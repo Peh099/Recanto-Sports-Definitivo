@@ -1,0 +1,8 @@
+/.godot/
+/gdre_export.log
+*.tmp
+*.keystore
+*.pfx
+*.p12
+.env
+.env.*

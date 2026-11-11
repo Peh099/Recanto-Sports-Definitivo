@@ -1,0 +1,2248 @@
+extends Node3D
+
+const HALF := Vector2(7.0, 12.0)
+const HOOP_Y := 3.05
+const BALL_RADIUS := 0.23
+const RIM_RADIUS := 0.49
+const BOARD_Z := 11.48
+const RIM_TUBE := 0.022
+const THREE_POINT_RADIUS := 5.2
+const CORNER_LINE_X := 4.85
+const BOARD_SIZE := Vector3(1.98, 1.12, 0.12)
+const HOOP_SUPPORT := [
+	[Vector3(0, 0.13, 12.12), Vector3(0.94, 0.26, 0.72)],
+	[Vector3(0, 1.87, 12.12), Vector3(0.24, 3.74, 0.28)],
+	[Vector3(0, 3.58, 11.91), Vector3(0.28, 0.28, 0.75)],
+	[Vector3(0, 0.83, 12.12), Vector3(0.31, 1.14, 0.35)],
+]
+var catch_attempts: Dictionary = {}
+var ball_pointer: Label
+var camera_pitch := 0.0
+var camera_yaw := 0.0
+var camera_initialized := false
+const LOOK_LIMIT := 1.54
+const GOAL := 11
+const GRAVITY := 15.0
+var roster: Array[Node3D] = []
+var rigs: Array[ModelRig] = []
+var owner_index: int = 0
+var pass_target: int = -1
+var flight_kind: String = ""
+var flight_time: float = 0.0
+var ball: MeshInstance3D
+var ball_velocity: Vector3
+var camera: Camera3D
+var score := [0, 0]
+const POSSESSION_SECONDS := 24.0
+var clock: float = POSSESSION_SECONDS
+var elapsed: float = 0.0
+var shot_charge: float = -1.0
+var pass_charge: float = -1.0
+var steal_held := false
+var shot_held := false
+var pass_held := false
+var cooldown := [0.0, 0.0, 0.0, 0.0]
+var decision: float = 0.0
+var jump_height: float = 0.0
+var jump_speed: float = 0.0
+var jump_held := false
+const BODY_WIDTH := 0.72
+const BODY_HEIGHT := 1.55
+var message: String = "Primeiro a 11 pontos"
+var hud: Label
+var feedback: Label
+const BOT_NAMES := ["Automático", "Luis", "Hian", "Anderson", "Edinho", "Gilvam", "Marcos", "Samuel", "Pedro"]
+var opening_tip := true
+var tip_hold := 0.8
+var tip_circle: MeshInstance3D
+const TIP_ORIGIN := Vector3(0, 1.85, 0)
+const TIP_RISE := 2.7
+var possession_marker: MeshInstance3D
+var finished: bool = false
+var result_left := 3.5
+var result_overlay: Label
+var shooting_practice := false
+var match_seconds := 0.0
+var timed_match := false
+var shot_cancelled := false
+var basket_display_left := 0.0
+var possession_text: Label
+var shot_team: int
+var shot_value: int
+var pass_window: float
+var view_yaw: float = 0.0
+var view_pitch: float = 0.0
+var hoop_sound_cooldown := 0.0
+var backstop_hit := false
+
+@export var arena_kind: String = "street"
+var vine_anchors: Array[Vector3] = []
+var vine_riders: Array[int] = []
+var vine_times: Array[float] = []
+var vine_angles: Array[Vector2] = []
+var vine_rates: Array[Vector2] = []
+var crossover_left: Array[float] = []
+var release_actor := -1
+var release_serial := 0
+var court_release_left := 0.0
+var court_release_kind := ""
+var dunk_actor := -1
+var dunk_left := 0.0
+var dunk_from := Vector3.ZERO
+const DUNK_REACH_TIME := 0.28
+const RUN_SPEED := 6.1
+const WALK_SPEED := 3.8
+const SHOT_ENERGY := 0.25
+const PASS_ENERGY := 0.10
+var boost_support: Array[float] = []
+const SUPPORT_TIME := 2.2
+var boosted_jump: Array[bool] = []
+var gait_phase: Array[float] = []
+var stamina: Array[float] = []
+var stamina_bar: ProgressBar
+var possession_guard: float = 0.0
+var movement_velocity := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+var dribble_contact: int = -1
+var preferred_hand := 1.0
+var visible_hand := 0.43
+var ball_gathered := false
+const SHOT_FULL_CHARGE := 0.9
+var notice_left: float = 0.0
+var steal_notice: Label
+const BOUNCE_AUDIO = preload("res://game/basketball/audio/bounce.ogg")
+const CHARGE_AUDIO = preload("res://game/basketball/audio/charge.ogg")
+const PASS_AUDIO = preload("res://game/basketball/audio/pass.ogg")
+const SCORE_AUDIO = preload("res://game/basketball/audio/score.ogg")
+const STEAL_AUDIO = preload("res://game/basketball/audio/steal.ogg")
+
+const LAN_SOUNDS := [BOUNCE_AUDIO, CHARGE_AUDIO, PASS_AUDIO, SCORE_AUDIO, STEAL_AUDIO]
+var net_poses: Array = []
+var net_turns: Array = []
+var net_motion: Array = []
+var net_ball := Vector3.ZERO
+var lan_looks: Array = []
+
+func play_lan_sound(index: int, gain: float) -> void:
+	if index >= 0 and index < LAN_SOUNDS.size():
+		_basket_sound(LAN_SOUNDS[index], gain)
+	elif index in [LAN_SOUNDS.size(), LAN_SOUNDS.size() + 1]:
+		_play_vine_swing(index - LAN_SOUNDS.size(), gain)
+	elif index == LAN_SOUNDS.size() + 2 and vine_voice != null:
+		vine_voice.stop()
+
+func _basket_sound(stream: AudioStream, gain: float = 0.0) -> void:
+	if session != null and session.hosting:
+		var sound := LAN_SOUNDS.find(stream)
+		if sound >= 0:
+			session.broadcast_sound(sound, gain)
+	var voice := AudioStreamPlayer.new()
+	voice.stream = stream
+	voice.bus = "sfx"
+	voice.volume_db = gain
+	add_child(voice)
+	voice.finished.connect(voice.queue_free)
+	voice.play()
+var court_hands: Array[Array] = []
+var vine_meshes: Array[MeshInstance3D] = []
+const VINE_SPEED := 3.5
+const VINE_HALF_PERIOD := PI / VINE_SPEED
+const VINE_SOUNDS := [
+	preload("res://game/basketball/audio/vine-forward.wav"),
+	preload("res://game/basketball/audio/vine-back.wav"),
+]
+var vine_voice: AudioStreamPlayer
+
+func _play_vine_swing(half_cycle: int, offset: float = 0.0) -> void:
+	if session != null and session.hosting:
+		session.broadcast_sound(LAN_SOUNDS.size() + half_cycle % 2, offset)
+	if vine_voice == null:
+		vine_voice = AudioStreamPlayer.new()
+		vine_voice.bus = "sfx"
+		add_child(vine_voice)
+	vine_voice.stream = VINE_SOUNDS[half_cycle % VINE_SOUNDS.size()]
+	vine_voice.play(offset)
+
+func _riding_vine(index: int) -> bool:
+	return vine_riders.has(index)
+
+func _release_vine(rider := -1) -> void:
+	for vine in vine_riders.size():
+		if vine_riders[vine] < 0 or (rider >= 0 and vine_riders[vine] != rider):
+			continue
+		vine_riders[vine] = -1
+		vine_meshes[vine].rotation = Vector3.ZERO
+		vine_meshes[vine].position = vine_anchors[vine] - Vector3.UP * 2.2
+	if not vine_riders.any(func(value: int): return value >= 0):
+		if session != null and session.hosting:
+			session.broadcast_sound(LAN_SOUNDS.size() + 2, 0.0)
+		if vine_voice != null:
+			vine_voice.stop()
+
+var knock_time := [0.0, 0.0, 0.0, 0.0]
+var air_speed := [0.0, 0.0, 0.0, 0.0]
+var airtime := [0.0, 0.0, 0.0, 0.0]
+var protecting: bool = false
+var pass_thrower: int = -1
+var aerial_target: int = -1
+const DUNK_RELEASE := 0.38
+const DUNK_TOLERANCE := 0.055
+var steal_attempts: Dictionary = {}
+const SWIPE_TIME := 0.28
+var session: Node
+var match_settings: Dictionary = {}
+var team_size: int = 2
+var local_slot: int = 0
+var remote_controls: Dictionary = {}
+const FRIEND_SKINS = preload("res://game/core/friend_bot_skins.gd")
+
+static func profile_look() -> Dictionary:
+	var cfg := GameConfig.character if GameConfig.character != null else CharacterConfig.new()
+	var fit := CharacterConfig.outfit_fit(cfg, GameConfig.menu_outfit)
+	var kit: Array = GameConfig.team_kit(true) if GameConfig.menu_outfit == "captain" else fit[1]
+	return {"cfg": fit[0].to_dict(), "kit": kit}
+
+func lan_input() -> Dictionary:
+	if is_instance_valid(pause_menu) and pause_menu.is_open():
+		return {"k": "input", "move": Vector2.ZERO, "yaw": camera_yaw, "pitch": camera_pitch, "guard": false, "shoot": false, "pass": false, "paused": true}
+	return {"k": "input", "move": Vector2(
+		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
+		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))),
+		"yaw": camera_yaw, "pitch": camera_pitch, "cancel_shot": Input.is_physical_key_pressed(KEY_X), "hand": preferred_hand, "fake": Input.is_physical_key_pressed(KEY_V), "jump": Input.is_physical_key_pressed(KEY_SPACE),
+		"shoot": Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT), "pass": Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT),
+		"steal": Input.is_physical_key_pressed(KEY_E), "guard": Input.is_physical_key_pressed(KEY_Q),
+		"run": Input.is_physical_key_pressed(KEY_CTRL), "grab": Input.is_physical_key_pressed(KEY_SHIFT)}
+
+func lan_state() -> Dictionary:
+	var poses: Array[Vector3] = []
+	var turns: Array[Vector3] = []
+	var motion: Array[Vector3] = []
+	for i in roster.size():
+		var actor := roster[i]
+		poses.append(actor.position)
+		turns.append(actor.rotation)
+		var velocity: Vector3 = movement_velocity[i]
+		velocity.y = jump_speed if i == 0 else float(air_speed[i])
+		motion.append(velocity)
+	return {"k": "state", "p": poses, "r": turns, "b": ball.position, "v": ball_velocity,
+		"motion": motion, "stamina": stamina, "riders": vine_riders, "vines": vine_meshes.map(func(mesh): return mesh.transform), "facing": rigs.map(func(rig): return rig.rotation.y), "elapsed": elapsed, "match_seconds": match_seconds, "swipes": steal_attempts, "supports": boost_support, "boosted": boosted_jump, "release_id": release_serial, "release_actor": release_actor, "release_kind": court_release_kind, "dunk_actor": dunk_actor, "dunk_left": dunk_left, "hand_offset": visible_hand, "gathered": ball_gathered, "tip": opening_tip, "tip_hold": tip_hold, "basket_display": basket_display_left, "shot_team": shot_team, "guard": possession_guard, "o": owner_index, "s": score, "c": clock, "m": message, "f": finished}
+
+func apply_lan_state(data: Dictionary) -> void:
+	if data.p.size() != roster.size() or data.r.size() != roster.size():
+		return
+	var snap: bool = net_poses.is_empty() or owner_index != data.o
+	net_poses = data.p
+	net_turns = data.r
+	net_motion = data.motion
+	stamina.assign(data.stamina)
+	vine_riders.assign(data.get("riders", vine_riders.duplicate()))
+	for i in roster.size():
+		rigs[i].rotation.y = data.facing[i]
+	net_ball = data.b
+	var transforms: Array = data.get("vines", [])
+	for vine in mini(vine_meshes.size(), transforms.size()):
+		vine_meshes[vine].transform = transforms[vine]
+	steal_attempts = data.get("swipes", {})
+	if data.has("supports"):
+		boost_support.assign(data.supports)
+	if data.has("boosted"):
+		boosted_jump.assign(data.boosted)
+	dunk_actor = int(data.get("dunk_actor", -1))
+	dunk_left = float(data.get("dunk_left", 0.0))
+	match_seconds = float(data.get("match_seconds", 0.0))
+	elapsed = data.elapsed
+	var received_release := int(data.get("release_id", 0))
+	if received_release != release_serial:
+		release_serial = received_release
+		release_actor = int(data.get("release_actor", -1))
+		court_release_kind = String(data.get("release_kind", ""))
+		court_release_left = 0.38
+	possession_guard = data.guard
+	if snap:
+		ball.position = net_ball
+	for i in roster.size():
+		if snap or roster[i].position.distance_to(net_poses[i]) > 3.0:
+			roster[i].position = net_poses[i]
+			roster[i].rotation = net_turns[i]
+	ball_velocity = data.v
+	score = data.s
+	visible_hand = float(data.get("hand_offset", 0.43))
+	ball_gathered = bool(data.get("gathered", false))
+	opening_tip = bool(data.get("tip", false))
+	tip_hold = float(data.get("tip_hold", 0.0))
+	basket_display_left = float(data.get("basket_display", 0.0))
+	shot_team = int(data.get("shot_team", 0))
+	if owner_index != data.o and int(data.o) >= 0:
+		_show_possession_change(int(data.o), owner_index)
+	owner_index = data.o
+	clock = data.c
+	message = data.m
+	finished = data.f
+
+func _remote_tick(index: int, data: Dictionary, dt: float) -> void:
+	var state: Dictionary = remote_controls.get(index, {})
+	if bool(data.get("paused", false)):
+		state.clear()
+	var yaw: float = fposmod(float(data.get("yaw", 0.0)), TAU)
+	var input: Vector2 = data.get("move", Vector2.ZERO)
+	if not input.is_finite() or not is_finite(yaw):
+		return
+	var guarding: bool = bool(data.get("guard", false)) and owner_index == index
+	state["guard"] = guarding
+	var hand := -1.0 if float(data.get("hand", 1.0)) < 0.0 else 1.0
+	if owner_index == index and hand != float(state.get("hand", 1.0)) and not _air_carry(index):
+		crossover_left[index] = 0.24
+	state["hand"] = hand
+	var fake := bool(data.get("fake", false))
+	if fake and not bool(state.get("fake", false)):
+		_request_boost_support(index)
+	state["fake"] = fake
+	_move(index, Vector3(input.x, 0, input.y).rotated(Vector3.UP, yaw), dt, _run_speed(index, dt, data.get("run", false) and not input.is_zero_approx(), guarding))
+	if not opening_tip:
+		roster[index].rotation.y = yaw
+	rigs[index].rotation.y = PI
+	var jumping: bool = data.get("jump", false)
+	var jump_pressed := jumping and not bool(state.get("jump", false))
+	state["jump"] = jumping
+	var was_riding := _riding_vine(index)
+	if _tick_vine(index, dt, data.get("grab", false), jump_pressed, Vector3(input.x, 0, input.y).rotated(Vector3.UP, yaw)):
+		air_speed[index] = 0.0
+	elif was_riding:
+		air_speed[index] = 5.0
+	else:
+		if jump_pressed and roster[index].position.y <= 0.0 and boost_support[index] <= 0.0 and _spend_energy(index, 0.12):
+			air_speed[index] = _jump_with_support(index)
+		roster[index].position.y = maxf(0.0, roster[index].position.y + float(air_speed[index]) * dt - 0.5 * _jump_gravity() * dt * dt)
+		air_speed[index] = float(air_speed[index]) - _jump_gravity() * dt if roster[index].position.y > 0.0 else 0.0
+	if knock_time[index] <= 0.0:
+		var shooting: bool = data.get("shoot", false)
+		if bool(data.get("cancel_shot", false)):
+			state["cancelled"] = true
+			state.erase("charge")
+		if not shooting:
+			if bool(state.get("cancelled", false)):
+				state["shoot"] = false
+			state["cancelled"] = false
+		var passing: bool = data.get("pass", false)
+		var stealing: bool = data.get("steal", false)
+		if owner_index == index and not guarding:
+			if shooting and not bool(state.get("cancelled", false)):
+				state["charge"] = minf(2.0, float(state.get("charge", 0.0)) + dt)
+			elif state.get("shoot", false) and not bool(state.get("cancelled", false)):
+				var pitch := clampf(float(data.get("pitch", 0.0)), -LOOK_LIMIT, LOOK_LIMIT)
+				var dir := Vector3(0, sin(pitch), -cos(pitch)).rotated(Vector3.UP, yaw)
+				_shoot(index, state.get("charge", 0.0), dir)
+				state.erase("charge")
+			if passing:
+				if not state.has("pass_charge"):
+					_basket_sound(CHARGE_AUDIO, -2.0)
+				state["pass_charge"] = minf(2.0, float(state.get("pass_charge", 0.0)) + dt)
+			elif state.get("pass", false) and owner_index == index:
+				var pitch := clampf(float(data.get("pitch", 0.0)), -LOOK_LIMIT, LOOK_LIMIT)
+				var direction := Vector3(0, sin(pitch), -cos(pitch)).rotated(Vector3.UP, yaw)
+				_manual_pass(index, float(state.get("pass_charge", 0.0)), direction)
+				state.erase("pass_charge")
+		else:
+			state.erase("charge")
+			state.erase("pass_charge")
+			if stealing and not state.get("steal", false):
+				_request_steal(index)
+		state["shoot"] = shooting
+		state["pass"] = passing
+		state["steal"] = stealing
+	remote_controls[index] = state
+
+func _pass_partner(index: int, facing: Vector3 = Vector3.ZERO) -> int:
+	var best := -INF
+	var choice := -1
+	for i in roster.size():
+		if i == index or _team(i) != _team(index) or knock_time[i] > 0.0:
+			continue
+		var delta := roster[i].position - roster[index].position
+		var quality := facing.dot(delta.normalized()) if not facing.is_zero_approx() else -delta.length()
+		if quality > best:
+			choice = i
+			best = quality
+	return choice
+
+func _gravity() -> float:
+	return 8.4 if arena_kind == "space" else GRAVITY
+
+func _jump_gravity() -> float:
+	return 9.5 if arena_kind == "space" else 17.0
+
+const ARENA_MODELS := "res://game/basketball/models/"
+var arena_model_cache: Dictionary = {}
+var arena_model_bounds: Dictionary = {}
+
+func _model_bounds(node: Node3D, parent_transform: Transform3D) -> AABB:
+	var pose := parent_transform * node.transform
+	var bounds := AABB()
+	if node is MeshInstance3D and node.mesh != null:
+		bounds = pose * node.get_aabb()
+	for child in node.get_children():
+		if child is Node3D:
+			var part := _model_bounds(child, pose)
+			if part.has_volume():
+				bounds = bounds.merge(part) if bounds.has_volume() else part
+	return bounds
+
+func _place_model(asset: String, at: Vector3, size: Vector3, yaw := 0.0) -> void:
+	if not arena_model_cache.has(asset):
+		arena_model_cache[asset] = load(ARENA_MODELS + asset + ".glb")
+	var scene: PackedScene = arena_model_cache[asset]
+	if scene == null:
+		return
+	var model := scene.instantiate() as Node3D
+	if not arena_model_bounds.has(asset):
+		arena_model_bounds[asset] = _model_bounds(model, Transform3D.IDENTITY)
+	var bounds: AABB = arena_model_bounds[asset]
+	if not bounds.has_volume():
+		model.free()
+		return
+	var mount := Node3D.new()
+	mount.position = at
+	mount.rotation.y = yaw
+	mount.scale = size / bounds.size
+	add_child(mount)
+	var pivot := Node3D.new()
+	pivot.position = -Vector3(bounds.get_center().x, bounds.position.y, bounds.get_center().z)
+	mount.add_child(pivot)
+	pivot.add_child(model)
+
+func _arena_details() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4519
+	_build_model_perimeter()
+	match arena_kind:
+		"street":
+			_build_city(rng)
+		"jungle":
+			_build_jungle(rng)
+		"space":
+			_build_station()
+
+func _build_model_perimeter() -> void:
+	var frame := Color("#526560") if arena_kind == "jungle" else Color("#405c70")
+	var wire := Shader.new()
+	wire.code = """
+shader_type spatial;
+render_mode cull_disabled;
+uniform vec2 span = vec2(15.0, 2.5);
+uniform vec4 wire_color : source_color = vec4(0.43, 0.56, 0.57, 1.0);
+void fragment() {
+	vec2 p = UV * span * 4.0;
+	float line_a = abs(fract(p.x + p.y + 0.5) - 0.5);
+	float line_b = abs(fract(p.x - p.y + 0.5) - 0.5);
+	float line = min(line_a, line_b);
+	ALBEDO = wire_color.rgb;
+	ROUGHNESS = 0.72;
+	ALPHA = 1.0 - smoothstep(0.035, 0.09, line);
+	ALPHA_SCISSOR_THRESHOLD = 0.28;
+}
+"""
+	for side in [-1.0, 1.0]:
+		_fence_span(Vector3(side * 7.65, 0, 0), 25.5, 2.35, PI * 0.5, wire, frame)
+		_fence_span(Vector3(0, 0, side * 12.75), 15.3, 5.4, 0.0, wire, frame)
+
+func _fence_span(at: Vector3, width: float, height: float, yaw: float, wire: Shader, frame: Color) -> void:
+	var quad := QuadMesh.new()
+	quad.size = Vector2(width, height)
+	var panel := _mesh(quad, at + Vector3.UP * height * 0.5, frame)
+	panel.rotation.y = yaw
+	panel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var material := ShaderMaterial.new()
+	material.shader = wire
+	material.set_shader_parameter("span", quad.size)
+	material.set_shader_parameter("wire_color", frame.lightened(0.22))
+	panel.material_override = material
+	for y in [0.12, height]:
+		var rail := _box(at + Vector3.UP * y, Vector3(width, 0.075, 0.075), frame)
+		rail.rotation.y = yaw
+	var along := Vector3.RIGHT.rotated(Vector3.UP, yaw)
+	var count := ceili(width / 3.2)
+	for i in range(count + 1):
+		var post := at + along * lerpf(-width * 0.5, width * 0.5, float(i) / count)
+		_place_model("station/wall-pillar", post, Vector3(0.13, height + 0.12, 0.13), yaw)
+
+func _build_city(rng: RandomNumberGenerator) -> void:
+	_box(Vector3(0, -0.24, 0), Vector3(94, 0.24, 94), Color("#a49e8a"))
+	var blocks := ["city/building-a", "city/building-d", "city/building-skyscraper-a", "city/building-skyscraper-c"]
+	for side in [-1.0, 1.0]:
+		for i in range(5):
+			var z := -15.0 + i * 7.5
+			_place_model("roads/road-straight", Vector3(side * 12, -0.11, z), Vector3(6, 0.12, 7.55))
+			_place_model(blocks[i % blocks.size()], Vector3(side * 21, 0, z), Vector3(6.7, 6.5 + i % 3 * 2.2, 6.8), -side * PI * 0.5)
+			_place_model("roads/light-curved", Vector3(side * 10, 0, z), Vector3(0.85, 3.6, 0.50), side * PI * 0.5)
+	for side in [-1.0, 1.0]:
+		for i in range(5):
+			var z := -29.0 + i * 14.0
+			_place_model(blocks[(i + 2) % blocks.size()], Vector3(side * 34, 0, z), Vector3(10, 9 + i % 3 * 3, 12), side * PI * 0.5)
+			_tree(Vector3(side * 16.0, 0, z), rng)
+	_place_model("city/building-g", Vector3(0, 0, -27), Vector3(17, 7.4, 8), 0.0)
+	var sign_label := Label3D.new()
+	sign_label.text = "✚  HOSPITAL"
+	sign_label.font_size = 78
+	sign_label.pixel_size = 0.014
+	sign_label.outline_size = 10
+	sign_label.position = Vector3(0, 7.8, -23.0)
+	add_child(sign_label)
+	_place_model("nature/platform_grass", Vector3(0, -0.55, 26), Vector3(27, 0.55, 14))
+	for x in [-10.0, -5.0, 0.0, 5.0, 10.0]:
+		_place_model("nature/path_stone", Vector3(x, 0.02, 24), Vector3(5, 0.12, 2))
+		_place_model("nature/flower_redA", Vector3(x, 0.02, 22.6), Vector3(0.7, 0.8, 0.7))
+		if x != 0.0:
+			_tree(Vector3(x, 0, 28.5), rng)
+			_place_model("nature/plant_bushDetailed", Vector3(x, 0, 26), Vector3(2, 1, 1.4))
+
+func _build_jungle(rng: RandomNumberGenerator) -> void:
+	_box(Vector3(0, -0.35, 0), Vector3(92, 0.40, 92), Color("#4c6c48"))
+	_build_jungle_canopy()
+	for half in [-1.0, 1.0]:
+		var anchor := Vector3(0, 6.3, half * 6.2)
+		vine_anchors.append(anchor)
+		vine_riders.append(-1)
+		vine_times.append(0.0)
+		vine_angles.append(Vector2.ZERO)
+		vine_rates.append(Vector2.ZERO)
+		_grow_vine_tree(anchor)
+		var vine := CylinderMesh.new()
+		vine.top_radius = 0.065
+		vine.bottom_radius = 0.045
+		vine.height = 4.4
+		vine_meshes.append(_mesh(vine, anchor - Vector3.UP * 2.2, Color("#86a756")))
+
+	for side in [-1.0, 1.0]:
+		for i in range(8):
+			var z := -17.5 + i * 5.0
+			_tree(Vector3(side * rng.randf_range(12.5, 17.0), 0, z), rng)
+			_place_model("nature/platform_grass", Vector3(side * 13.5, -0.85, z), Vector3(9.0, 0.85, 5.05))
+			_place_model("nature/plant_flatTall", Vector3(side * 9.2, 0, z), Vector3(1.35, 1.35, 1.2), rng.randf_range(0, TAU))
+			_place_model("nature/stone_largeA" if i % 2 == 0 else "nature/stone_largeD", Vector3(side * 11.2, 0, z + 1.5), Vector3(2.5, 1.2, 2.1), rng.randf_range(0, TAU))
+			if i % 2 == 0:
+				_place_model("nature/mushroom_redGroup", Vector3(side * 8.75, 0, z - 1.2), Vector3(0.9, 0.65, 0.8))
+		for i in range(7):
+			var z := -24.0 + i * 8.0
+			_tree(Vector3(side * 23.0, 0, z), rng)
+			_place_model("nature/plant_bushDetailed", Vector3(side * 17.0, 0, z), Vector3(3.2, 1.7, 2.6))
+			_place_model("nature/stone_largeD", Vector3(z * 0.7, 0, side * 27.0), Vector3(5.0, 3.4, 4.5), rng.randf_range(0, TAU))
+		_place_model("nature/bridge_center_wood", Vector3(0, -0.2, side * 19), Vector3(5, 1.4, 6))
+
+func _build_station() -> void:
+	_place_model("space/platform_large", Vector3(0, -2.4, 0), Vector3(31, 2.2, 37))
+	for side in [-1.0, 1.0]:
+		for i in range(5):
+			var z := -12.0 + 6.0 * i
+			_place_model("station/floor-panel", Vector3(side * 11.5, -0.22, z), Vector3(6, 0.21, 6))
+			_place_model("station/wall-window", Vector3(side * 14.5, 0, z), Vector3(5.75, 2.65, 0.5), side * PI * 0.5)
+		_place_model("station/wall-door-wide", Vector3(0, 0, side * 17), Vector3(6, 3.2, 0.8), PI if side > 0 else 0.0)
+	_place_model("space/hangar_roundGlass", Vector3(-11, 0, -24), Vector3(12, 6, 10))
+	_place_model("space/hangar_largeA", Vector3(11, 0, 24), Vector3(14, 6, 10), PI)
+	_place_model("space/satelliteDish_large", Vector3(11, 0, -23), Vector3(6, 8, 6))
+	_place_model("space/craft_cargoA", Vector3(-12, 3.5, 24), Vector3(9, 3, 9), 0.5)
+	for side in [-1.0, 1.0]:
+		for i in range(4):
+			_place_model("space/rock_crystalsLargeA", Vector3(side * (21 + i * 2.5), -4.0 - i, -22 + i * 15), Vector3(8, 5, 7), i * 0.7)
+
+func _grow_vine_tree(anchor: Vector3) -> void:
+	var side := signf(anchor.z)
+	var bark := Color("#59402c")
+	var roots := Vector3(side * 10.6, 0, anchor.z + side * 1.8)
+	var fork := Vector3(side * 8.2, 6.9, anchor.z + side * 0.9)
+	var elbow := Vector3(side * 4.2, 7.05, anchor.z)
+	_branch(roots, fork, 0.98, bark)
+	_branch(fork, elbow, 0.63, bark)
+	_branch(elbow, anchor, 0.36, bark)
+	_branch(anchor, anchor + Vector3(-side * 3.7, 1.6, -side * 2.4), 0.23, bark)
+	_branch(elbow, elbow + Vector3(-side * 2.2, 2.1, side * 3.3), 0.24, bark)
+	_branch(fork, fork + Vector3(side * 0.9, 3.1, -side * 2.4), 0.35, bark)
+	_branch(anchor + Vector3.UP * 0.25, anchor + Vector3.DOWN * 0.10, 0.105, Color("#627c42"))
+
+func _build_jungle_canopy() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2907
+	var leaves := SphereMesh.new()
+	leaves.radius = 1.0
+	leaves.height = 2.0
+	leaves.radial_segments = 12
+	leaves.rings = 7
+	for row in range(7):
+		for column in range(5):
+			var x := -10.0 + column * 5.0
+			var z := -15.0 + row * 5.0
+			var at := Vector3(x + rng.randf_range(-0.45, 0.45), rng.randf_range(8.4, 9.4), z + rng.randf_range(-0.45, 0.45))
+			var crown := _mesh(leaves, at, Color("#315a39").lerp(Color("#71954c"), rng.randf()))
+			crown.scale = Vector3(rng.randf_range(3.65, 4.25), rng.randf_range(1.15, 1.8), rng.randf_range(3.65, 4.25))
+			crown.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _branch(from: Vector3, to: Vector3, radius: float, color: Color) -> void:
+	var wood := CylinderMesh.new()
+	wood.top_radius = radius * 0.55
+	wood.bottom_radius = radius
+	wood.height = from.distance_to(to)
+	wood.radial_segments = 9
+	var piece := _mesh(wood, (from + to) * 0.5, color)
+	piece.quaternion = Quaternion(Vector3.UP, from.direction_to(to))
+	(piece.material_override as StandardMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+
+var tree_bark: StandardMaterial3D
+var tree_leaves: Array[ShaderMaterial] = []
+
+func _tree(at: Vector3, rng: RandomNumberGenerator) -> void:
+	if ClassDB.can_instantiate("Tree3D"):
+		if tree_bark == null:
+			tree_bark = StandardMaterial3D.new()
+			tree_bark.cull_mode = BaseMaterial3D.CULL_FRONT
+			tree_bark.albedo_texture = load("res://addons/Tree3D/textures/bark.jpg")
+			tree_bark.normal_enabled = true
+			tree_bark.normal_texture = load("res://addons/Tree3D/textures/bark_normal.png")
+			for index in [1, 2]:
+				var foliage := ShaderMaterial.new()
+				foliage.shader = load("res://addons/Tree3D/Materials/Tree3DUniversalMaterial.gdshader")
+				foliage.set_shader_parameter("texture_albedo", load("res://addons/Tree3D/textures/Branches%d.png" % index))
+				foliage.set_shader_parameter("sway_strength", 0.14)
+				foliage.set_shader_parameter("flutter_strength", 0.03)
+				tree_leaves.append(foliage)
+		var tree := ClassDB.instantiate("Tree3D") as Node3D
+		tree.set("seed", rng.randi_range(1, 32000))
+		tree.set("trunk_branches_count", 5)
+		tree.set("trunk_height", 6)
+		tree.set("trunk_length", rng.randf_range(3.0, 5.0))
+		tree.set("trunk_max_radius", 0.23)
+		tree.set("trunk_branch_length", 1.05)
+		tree.set("twig_scale", 0.85)
+		tree.set("material_trunk", tree_bark)
+		tree.set("material_twig", tree_leaves[rng.randi_range(0, tree_leaves.size() - 1)])
+		tree.position = at
+		tree.rotation.y = rng.randf_range(0.0, TAU)
+		add_child(tree)
+		return
+	var top := at + Vector3(rng.randf_range(-0.7, 0.7), rng.randf_range(4.0, 7.3), rng.randf_range(-0.7, 0.7))
+	_branch(at, top, rng.randf_range(0.22, 0.44), Color("#634833"))
+	for i in range(5):
+		var angle := i * TAU / 5.0 + rng.randf_range(-0.25, 0.25)
+		var reach := rng.randf_range(0.8, 2.2)
+		var tip := top + Vector3(cos(angle) * reach, rng.randf_range(-1.7, 0.45), sin(angle) * reach)
+		_branch(at.lerp(top, 0.64), tip, 0.11, Color("#594231"))
+		var leaves := SphereMesh.new()
+		leaves.radius = rng.randf_range(0.8, 1.65)
+		leaves.height = leaves.radius * rng.randf_range(1.15, 1.65)
+		leaves.radial_segments = 16
+		leaves.rings = 9
+		var crown := _mesh(leaves, tip, Color("#52794a").lerp(Color("#84a659"), rng.randf()))
+		(crown.material_override as StandardMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+		for cluster in range(3):
+			var leaf_offset := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.4, 0.65), rng.randf_range(-1, 1))
+			var foliage := _mesh(leaves, tip + leaf_offset, Color("#3e6d44").lerp(Color("#94b862"), rng.randf()))
+			foliage.scale = Vector3(0.56, 0.68, 0.56)
+
+func _tick_vine(index: int, dt: float, grab: bool, jump_pressed: bool, drive: Vector3) -> bool:
+	var vine := vine_riders.find(index)
+	if vine >= 0:
+		if not grab or jump_pressed or knock_time[index] > 0.0:
+			var rate := vine_rates[vine]
+			movement_velocity[index] = Vector3(rate.x, 0, rate.y) * 4.15
+			_release_vine(index)
+			return false
+		var previous_half := floori(vine_times[vine] / VINE_HALF_PERIOD)
+		vine_times[vine] += dt
+		var half_cycle := floori(vine_times[vine] / VINE_HALF_PERIOD)
+		if half_cycle != previous_half:
+			_play_vine_swing(half_cycle, fposmod(vine_times[vine], VINE_HALF_PERIOD))
+		var anchor := vine_anchors[vine]
+		var angle := vine_angles[vine]
+		var rate := vine_rates[vine]
+		rate += (Vector2(drive.x, drive.z).limit_length() * 3.2 - angle * 4.4 - rate * 0.65) * dt
+		angle = (angle + rate * dt).limit_length(0.52)
+		vine_angles[vine] = angle
+		vine_rates[vine] = rate.limit_length(1.8)
+		var horizontal := Vector2(sin(angle.x), sin(angle.y)) * 4.15
+		roster[index].position = anchor + Vector3(horizontal.x, -sqrt(4.15 * 4.15 - horizontal.length_squared()), horizontal.y)
+		var grip := roster[index].position + Vector3.UP * 0.30
+		vine_meshes[vine].position = (anchor + grip) * 0.5
+		vine_meshes[vine].quaternion = Quaternion(Vector3.UP, grip.direction_to(anchor))
+		return true
+	if grab and roster[index].position.y > 0.25 and knock_time[index] <= 0.0:
+		var nearest := -1
+		var reach := 1.55
+		for candidate in vine_riders.size():
+			if vine_riders[candidate] >= 0:
+				continue
+			var grip := vine_anchors[candidate] - Vector3.UP * 4.15
+			var distance := grip.distance_to(roster[index].position + Vector3.UP * 0.48)
+			if distance < reach:
+				nearest = candidate
+				reach = distance
+		if nearest >= 0:
+			vine_riders[nearest] = index
+			vine_times[nearest] = 0.0
+			vine_angles[nearest] = Vector2.ZERO
+			var momentum: Vector3 = movement_velocity[index]
+			vine_rates[nearest] = Vector2(momentum.x, momentum.z) / 4.15
+			_play_vine_swing(0)
+			return true
+	return false
+
+func _vine_local_drive() -> Vector3:
+	if pause_menu.is_open():
+		return Vector3.ZERO
+	var x := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
+	var z := float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
+	return Vector3(x, 0, z).rotated(Vector3.UP, view_yaw)
+
+func _tick_jump(dt: float, jumping: bool) -> void:
+	var was_riding := _riding_vine(0)
+	if _tick_vine(0, dt, not pause_menu.is_open() and Input.is_physical_key_pressed(KEY_SHIFT), jumping and not jump_held, _vine_local_drive()):
+		jump_height = roster[0].position.y
+		jump_held = jumping
+		return
+	if was_riding:
+		jump_speed = 5.0
+	if jumping and not jump_held and jump_height <= 0.0 and knock_time[0] <= 0.0 and boost_support[0] <= 0.0 and _spend_energy(0, 0.12):
+		jump_speed = _jump_with_support(0)
+	jump_held = jumping
+	jump_height = maxf(0.0, jump_height + jump_speed * dt - 0.5 * _jump_gravity() * dt * dt)
+	jump_speed = jump_speed - _jump_gravity() * dt if jump_height > 0.0 else 0.0
+	roster[0].position.y = jump_height
+
+func _award_basket() -> void:
+	if basket_display_left > 0.0 or flight_kind == "scored":
+		return
+	owner_index = -1
+	steal_attempts.clear()
+	catch_attempts.clear()
+	_basket_sound(SCORE_AUDIO)
+	score[shot_team] += shot_value
+	message = "Cesta de %d pontos!" % shot_value
+	basket_display_left = 1.40
+	ball_velocity = Vector3(ball_velocity.x * 0.28, clampf(ball_velocity.y * 0.26, -2.0, -0.8), ball_velocity.z * 0.28)
+	flight_kind = "scored"
+	_update_view()
+	_update_hud()
+
+var view_hands: Array[MeshInstance3D] = []
+var release_motion: float = 0.0
+var release_style: String = ""
+var timing_bar: ProgressBar
+var pause_menu: PauseMenu
+const PAUSE_SCENE = preload("res://game/ui/pause_menu.tscn")
+
+func _build_view_hands() -> void:
+	for i in range(2):
+		var hand := SphereMesh.new()
+		hand.radius = 0.11
+		hand.height = 0.22
+		var tint := GameConfig.character.skin_tone() if GameConfig.character != null else Color("#b68462")
+		var mesh := _mesh(hand, Vector3.ZERO, tint)
+		mesh.reparent(camera, false)
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_add_fingers(mesh, -1.0 if i == 0 else 1.0, tint)
+		view_hands.append(mesh)
+
+func _basketball_surface() -> ShaderMaterial:
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+varying vec3 ball_point;
+void vertex() {
+	ball_point = VERTEX;
+}
+void fragment() {
+	vec3 p = normalize(ball_point);
+	float arc = 0.46 * (1.0 - p.y * p.y);
+	float seam = min(min(abs(p.y), abs(p.x)), min(abs(p.z - arc), abs(p.z + arc)));
+	float stripe = 1.0 - smoothstep(0.018, 0.032, seam);
+	ALBEDO = mix(vec3(0.91, 0.34, 0.085), vec3(0.038, 0.022, 0.016), stripe);
+	ROUGHNESS = 0.82;
+}
+"""
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	return material
+
+func _add_fingers(palm: MeshInstance3D, side: float, tint: Color) -> void:
+	for finger in range(4):
+		var shape := CapsuleMesh.new()
+		shape.radius = 0.021
+		shape.height = 0.095 - absf(float(finger) - 1.5) * 0.012
+		var piece := _mesh(shape, Vector3.ZERO, tint)
+		piece.reparent(palm, false)
+		piece.position = Vector3((float(finger) - 1.5) * 0.042, 0.10, 0.0)
+		piece.rotation.z = (1.5 - float(finger)) * 0.14
+	var shape := CapsuleMesh.new()
+	shape.radius = 0.026
+	shape.height = 0.10
+	var thumb := _mesh(shape, Vector3.ZERO, tint)
+	thumb.reparent(palm, false)
+	thumb.position = Vector3(-side * 0.09, 0.015, -0.015)
+	thumb.rotation.z = side * 0.8
+
+func _held_position() -> Vector3:
+	if protecting:
+		return camera.to_global(Vector3(preferred_hand * 0.46, -0.68, -0.53))
+	if shot_charge >= 0.0:
+		return camera.to_global(Vector3(preferred_hand * 0.20, lerpf(-0.52, 0.02, smoothstep(0.0, 0.52, shot_charge)), -0.76))
+	if pass_charge >= 0.0:
+		return camera.to_global(Vector3(0.15, -0.43, lerpf(-0.92, -0.62, clampf(pass_charge / 0.35, 0.0, 1.0))))
+	if _air_carry(0):
+		return roster[0].position + Vector3(preferred_hand * 0.15, 1.18, -0.58).rotated(Vector3.UP, view_yaw)
+	return roster[0].position + Vector3(_dribble_side(), lerpf(0.25, 1.17, _dribble()), -0.76).rotated(Vector3.UP, view_yaw)
+
+func _animate_hands(dt: float) -> void:
+	release_motion = maxf(release_motion - dt, 0.0)
+	for i in range(view_hands.size()):
+		var side := -1.0 if i == 0 else 1.0
+		var target := Vector3(side * 0.35, -0.58, -0.65)
+		if _riding_vine(local_slot):
+			target = Vector3(side * 0.18, 0.25, -0.53)
+		elif dunk_actor == local_slot and (dunk_left > 0.0 or (court_release_kind == "dunk" and court_release_left > 0.0)):
+			var grip := camera.to_local(ball.position)
+			if dunk_left > 0.0:
+				target = grip + Vector3(side * 0.15, -0.12 if side == preferred_hand else 0.02, 0.06)
+			else:
+				var recovery := 1.0 - court_release_left / 0.64
+				target = Vector3(side * 0.23, 0.14 - recovery * 0.65, -0.60)
+		elif owner_index == local_slot:
+			var held := camera.to_local(ball.position if local_slot != 0 else _held_position())
+			if shot_charge >= 0.0 or pass_charge >= 0.0 or protecting or _air_carry(local_slot) or (i == 1) == (_dribble_side() > 0.0):
+				target = held + Vector3(side * 0.17, 0.09, 0.06)
+				if shot_charge >= 0.0:
+					target = held + (Vector3(side * 0.055, -0.16, 0.08) if side == preferred_hand else Vector3(side * 0.22, -0.025, 0.025))
+				target.y = maxf(target.y, -0.97)
+		elif opening_tip and roster[local_slot].position.y > 0.12:
+			var reach := camera.to_local(ball.position).limit_length(0.84)
+			target = reach + Vector3(side * 0.17, -0.08, 0.0)
+		elif release_motion > 0.0:
+			var reach := sin((1.0 - release_motion / 0.28) * PI)
+			if release_style == "shot" and side != preferred_hand:
+				reach *= 0.24
+			target += Vector3(0.0, reach * (0.46 if release_style == "shot" else 0.17), -reach * 0.39)
+		view_hands[i].position = view_hands[i].position.lerp(target, 1.0 - exp(-26.0 * dt))
+		view_hands[i].rotation.x = -0.85
+
+func _closest_rebound(team: int) -> int:
+	var closest := -1
+	var best := INF
+	var target := ball.position + ball_velocity * 0.20
+	for i in roster.size():
+		if _team(i) != team:
+			continue
+		var distance := _flat_distance(roster[i].position, target)
+		if distance < best:
+			best = distance
+			closest = i
+	return closest
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel") and not event.is_echo():
+		pause_menu.set_open(true)
+		get_viewport().set_input_as_handled()
+		return
+	if pause_menu.is_open():
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_V:
+		if session == null or session.hosting:
+			_request_boost_support(local_slot)
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_C:
+		preferred_hand *= -1.0
+		if owner_index == local_slot and not _air_carry(local_slot):
+			crossover_left[local_slot] = 0.24
+		return
+	if shooting_practice and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_R:
+		_recall_practice_ball()
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.physical_keycode == KEY_Q and event.pressed and not event.echo and owner_index < 0:
+		if session != null and not session.hosting:
+			session.request_catch()
+		else:
+			request_catch(local_slot)
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		view_yaw -= event.relative.x * 0.0025 * GameConfig.basketball_mouse_sensitivity
+		view_pitch = clampf(view_pitch - event.relative.y * 0.0025 * GameConfig.basketball_mouse_sensitivity, -LOOK_LIMIT, LOOK_LIMIT)
+
+func _update_view(dt := 1.0 / 60.0) -> void:
+	var blend := 1.0 if not camera_initialized else 1.0 - exp(-32.0 * dt)
+	camera_initialized = true
+	camera_pitch = lerpf(camera_pitch, view_pitch, blend)
+	camera_yaw = lerp_angle(camera_yaw, view_yaw, blend)
+	var fall := sin(clampf(knock_time[local_slot] / 1.25, 0.0, 1.0) * PI)
+	camera.rotation = Vector3(camera_pitch, camera_yaw, fall * 0.32)
+	camera.position = roster[local_slot].position + Vector3.UP * (1.62 - fall * 0.62)
+	tip_circle.visible = opening_tip
+
+func _ready() -> void:
+	if match_settings.is_empty():
+		match_settings = GameConfig.get_meta("basketball_settings", {})
+	team_size = clampi(int(match_settings.get("size", 2)), 1, 3)
+	shooting_practice = session == null and bool(match_settings.get("practice", false))
+	match_seconds = float(match_settings.get("duration", 0))
+	timed_match = match_seconds > 0.0 and not shooting_practice
+	var player_count := 1 if shooting_practice else team_size * 2
+	local_slot = session.local_slot if session != null else 0
+	if _team(local_slot) == 1:
+		view_yaw = PI
+	for list in [cooldown, knock_time, air_speed, airtime, movement_velocity]:
+		list.resize(player_count)
+	stamina.resize(player_count)
+	crossover_left.resize(player_count)
+	crossover_left.fill(0.0)
+	stamina.fill(1.0)
+	boost_support.resize(player_count)
+	boost_support.fill(0.0)
+	boosted_jump.resize(player_count)
+	boosted_jump.fill(false)
+	gait_phase.resize(player_count)
+	gait_phase.fill(0.0)
+	for i in player_count:
+		cooldown[i] = 0.0
+		knock_time[i] = 0.0
+		air_speed[i] = 0.0
+		airtime[i] = 0.0
+		movement_velocity[i] = Vector3.ZERO
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_box(Vector3(0, -0.13, 0), Vector3(33, 0.20, 40), Color("#243b52"))
+	_box(Vector3(0, -0.025, 0), Vector3(14, 0.05, 24), Color("#53547d") if arena_kind == "space" else (Color("#836a49") if arena_kind == "jungle" else Color("#b57343")))
+	var backdrop := WorldEnvironment.new()
+	var arena := Environment.new()
+	arena.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sky_material := ShaderMaterial.new()
+	match arena_kind:
+		"space": sky_material.shader = preload("res://game/court/space_sky.gdshader")
+		"jungle": sky_material.shader = preload("res://game/court/anime_sky.gdshader")
+		_: sky_material.shader = preload("res://game/court/anime_sky_sunset.gdshader")
+	sky.sky_material = sky_material
+	arena.sky = sky
+	arena.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	arena.ambient_light_color = Color("#c4dbf0")
+	arena.ambient_light_energy = 0.65
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-45, -24, 0)
+	sun.light_color = Color("#f9dfad")
+	sun.light_energy = 0.85
+	add_child(sun)
+	backdrop.environment = arena
+	add_child(backdrop)
+
+	for i in range(22):
+		_box(Vector3(0, 0.001, -11.5 + i * 1.08), Vector3(13.97, 0.005, 0.54), Color("#62638c") if arena_kind == "space" else (Color("#8f7656") if arena_kind == "jungle" else Color("#bd7b49")))
+	_paint_court()
+	for team in range(2):
+		var rim := _hoop(team)
+		_build_hoop(rim, signf(rim.z))
+	_arena_details()
+	for i in player_count:
+		var athlete := Node3D.new()
+		add_child(athlete)
+		roster.append(athlete)
+		var rig := ModelRig.new()
+		athlete.add_child(rig)
+		var color := Color("#3bb8e3") if _team(i) == 0 else Color("#e85e50")
+		var skin_tint := Color("#b98669")
+		if rig.setup():
+			var cfg := GameConfig.bot_character(_team(i), i)
+			var names: Array = match_settings.get("bots", [])
+			if i < names.size():
+				FRIEND_SKINS.apply(cfg, String(names[i]))
+			var kit: Array = [color, Color("#1c2740"), Color.WHITE]
+			var look: Dictionary = {}
+			var shared_looks: Array = match_settings.get("looks", [])
+			if i < shared_looks.size() and shared_looks[i] is Dictionary:
+				look = shared_looks[i]
+			elif i == 0:
+				look = profile_look()
+			elif session != null and session.hosting:
+				var peer_id: Variant = session.seats.find_key(i)
+				look = session.peer_looks.get(peer_id, {})
+			if look.get("cfg") is Dictionary:
+				cfg = CharacterConfig.from_dict(look.cfg)
+				var received_kit: Variant = look.get("kit")
+				if received_kit is Array and received_kit.size() >= 3 and received_kit[0] is Color and received_kit[1] is Color and received_kit[2] is Color:
+					kit = received_kit
+			elif not look.is_empty():
+				cfg = CharacterConfig.from_dict(look)
+			lan_looks.append({"cfg": cfg.to_dict(), "kit": kit})
+			rig.apply_config(cfg, kit)
+			skin_tint = cfg.skin_tone()
+		else:
+			lan_looks.append(null)
+			var capsule := CapsuleMesh.new()
+			capsule.radius = 0.31
+			capsule.height = 1.75
+			var avatar := _mesh(capsule, Vector3.UP * 0.875, color)
+			avatar.reparent(athlete, false)
+		rigs.append(rig)
+		var palms: Array[MeshInstance3D] = []
+		for j in range(2):
+			var palm := SphereMesh.new()
+			palm.radius = 0.105
+			palm.height = 0.21
+			var piece := _mesh(palm, Vector3.ZERO, skin_tint)
+			piece.reparent(athlete, false)
+			piece.position = Vector3(-0.35 if j == 0 else 0.35, 1.02, -0.13)
+			_add_fingers(piece, -1.0 if j == 0 else 1.0, skin_tint)
+			palms.append(piece)
+		court_hands.append(palms)
+		var label := Label3D.new()
+		var names: Array = match_settings.get("bots", [])
+		var chosen := String(names[i]) if i < names.size() else ""
+		label.text = "VOCÊ" if i == local_slot else (chosen if chosen not in ["", "Automático", "Você"] else "Bot %d" % (i + 1))
+		label.position.y = 2.05
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.modulate = color.lightened(0.35)
+		athlete.add_child(label)
+		lan_labels.append(label)
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.23
+	sphere.height = 0.46
+	ball = _mesh(sphere, Vector3.ZERO, Color("#ee8d3b"))
+	ball.material_override = _basketball_surface()
+	possession_marker = _ring(Vector3.ZERO, 0.58, Color("#ffdd62"))
+	possession_marker.hide()
+	tip_circle = _ring(Vector3(0, 0.045, 0), 1.24, Color("#ffdd62"))
+	camera = Camera3D.new()
+	add_child(camera)
+	camera.fov = 88.0
+	camera.near = 0.06
+	camera.current = true
+	roster[local_slot].hide()
+	_build_view_hands()
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	_build_scoreboard(layer)
+	result_overlay = Label.new()
+	layer.add_child(result_overlay)
+	result_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	result_overlay.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	result_overlay.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	UiStyle.style_label(result_overlay, "title", Color("#ffdd62"))
+	result_overlay.add_theme_font_size_override("font_size", 46)
+	result_overlay.add_theme_color_override("font_outline_color", Color("#172339"))
+	result_overlay.add_theme_constant_override("outline_size", 15)
+	result_overlay.hide()
+	ball_pointer = Label.new()
+	layer.add_child(ball_pointer)
+	ball_pointer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiStyle.style_label(ball_pointer, "body", Color("#ffdd62"))
+	ball_pointer.add_theme_color_override("font_outline_color", Color("#172031"))
+	ball_pointer.add_theme_constant_override("outline_size", 6)
+	steal_notice = Label.new()
+	layer.add_child(steal_notice)
+	steal_notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	steal_notice.offset_left = -190.0
+	steal_notice.offset_right = 190.0
+	steal_notice.offset_top = 64.0
+	steal_notice.offset_bottom = 104.0
+	steal_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	steal_notice.add_theme_font_size_override("font_size", 24)
+	steal_notice.add_theme_color_override("font_outline_color", Color("#102132"))
+	steal_notice.add_theme_constant_override("outline_size", 8)
+	steal_notice.hide()
+	var cross := Label.new()
+	cross.text = "+"
+	cross.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cross.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	layer.add_child(cross)
+	stamina_bar = ProgressBar.new()
+	layer.add_child(stamina_bar)
+	stamina_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	stamina_bar.offset_left = -157
+	stamina_bar.offset_right = 157
+	stamina_bar.offset_top = -55
+	stamina_bar.offset_bottom = -24
+	stamina_bar.max_value = 1.0
+	stamina_bar.show_percentage = false
+	stamina_bar.add_theme_stylebox_override("background", UiStyle.flat_box(Color("#182233"), 9))
+	stamina_bar.add_theme_stylebox_override("fill", UiStyle.flat_box(Color("#ffcb59"), 9))
+	var stamina_label := Label.new()
+	stamina_bar.add_child(stamina_label)
+	stamina_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stamina_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	stamina_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	stamina_label.add_theme_color_override("font_outline_color", Color("#182233"))
+	stamina_label.add_theme_constant_override("outline_size", 5)
+	stamina_label.text = "Estamina · parar/andar recupera"
+	stamina_label.add_theme_font_size_override("font_size", 12)
+	stamina_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	timing_bar = ProgressBar.new()
+	layer.add_child(timing_bar)
+	timing_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	timing_bar.offset_left = -72.0
+	timing_bar.offset_right = 72.0
+	timing_bar.offset_top = 26.0
+	timing_bar.offset_bottom = 36.0
+	timing_bar.max_value = 1.0
+	timing_bar.show_percentage = false
+	timing_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	timing_bar.hide()
+	cross.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cross.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_build_pause_menu()
+	_reset_play(0)
+	if shooting_practice:
+		roster[0].position = Vector3(0, 0, -4.8)
+		message = "Treino de arremesso · R para chamar a bola"
+		_update_view()
+		_update_hud()
+		return
+	roster[0].position = Vector3(0, 0, 3.3)
+	roster[team_size].position = Vector3(0, 0, -3.3)
+	owner_index = -1
+	opening_tip = true
+	possession_guard = 0.0
+	ball.position = TIP_ORIGIN
+	ball_velocity = Vector3.ZERO
+	tip_hold = 0.8
+	flight_time = 0.0
+	message = "BOLA AO ALTO  ·  Corra para o círculo central."
+	_update_view()
+
+func _build_pause_menu() -> void:
+	var overlay := CanvasLayer.new()
+	overlay.layer = 10
+	add_child(overlay)
+	pause_menu = PAUSE_SCENE.instantiate() as PauseMenu
+	pause_menu.pauses_tree = session == null
+	pause_menu.leave_override = func(): GameConfig.goto_scene("res://game/ui/menu.tscn")
+	overlay.add_child(pause_menu)
+	pause_menu.set_teams_available(false)
+	pause_menu.set_controls_text("WASD: mover  •  Ctrl: correr  •  Espaço: pular\nQ: pegar, receber ou proteger  •  E: roubar ou dar toco  •  X: cancelar arremesso  ·  C: crossover  ·  V: pesinho (aliado pula perto)\nMouse esquerdo: arremessar  •  Mouse direito: carregar e soltar passe na direção da mira\nNa Selva, segure Shift no ar para pegar o cipó e use WASD para balançar.")
+	pause_menu.opened.connect(func():
+		shot_charge = -1.0
+		pass_charge = -1.0
+		protecting = false)
+
+var lan_labels: Array[Label3D] = []
+
+func set_lan_names(names: Dictionary) -> void:
+	var bots: Array = match_settings.get("bots", [])
+	for i in lan_labels.size():
+		var bot := String(bots[i]) if i < bots.size() else ""
+		if bot.is_empty() or bot == "Automático" or bot == "Você":
+			bot = "Bot %d" % (i + 1)
+		lan_labels[i].text = "%s · %d" % [names[i], i + 1] if names.has(i) else "%s · Bot" % bot
+
+func _render_lan(dt: float) -> void:
+	if not net_poses.is_empty():
+		var blend := 1.0 - exp(-23.0 * dt)
+		for i in roster.size():
+			var actor := roster[i]
+			var velocity: Vector3 = net_motion[i]
+			actor.position = actor.position.lerp(net_poses[i], blend)
+			actor.rotation = Vector3(lerp_angle(actor.rotation.x, net_turns[i].x, blend),
+				lerp_angle(actor.rotation.y, net_turns[i].y, blend),
+				lerp_angle(actor.rotation.z, net_turns[i].z, blend))
+			_pose_athlete(i, velocity, dt)
+		ball.position = ball.position.lerp(net_ball, blend)
+	notice_left = maxf(0.0, notice_left - dt)
+	steal_notice.visible = notice_left > 0.0
+	var input := lan_input()
+	var holding := owner_index == local_slot and not finished
+	if bool(input.get("cancel_shot", false)):
+		shot_cancelled = true
+	if not bool(input.shoot):
+		shot_cancelled = false
+	protecting = holding and input.guard
+	shot_charge = maxf(shot_charge, 0.0) + dt if holding and input.shoot and not protecting and not shot_cancelled else -1.0
+	pass_charge = maxf(pass_charge, 0.0) + dt if holding and input.pass and not protecting else -1.0
+	_update_view(dt)
+	_animate_hands(dt)
+	_update_court_hands(dt)
+	_update_hud()
+
+func _physics_process(dt: float) -> void:
+	if session != null and not session.hosting:
+		_render_lan(dt)
+		return
+	if basket_display_left > 0.0:
+		basket_display_left = maxf(0.0, basket_display_left - dt)
+		var depth := HOOP_Y - ball.position.y
+		if depth < 0.58:
+			var pull := (_hoop(shot_team) - ball.position) * 10.0
+			ball_velocity.x = lerpf(ball_velocity.x, pull.x, minf(dt * 4.0, 1.0))
+			ball_velocity.z = lerpf(ball_velocity.z, pull.z, minf(dt * 4.0, 1.0))
+			ball_velocity.y = move_toward(ball_velocity.y, -1.35, dt * 4.0)
+		else:
+			ball_velocity.y -= _gravity() * dt
+		ball.position += ball_velocity * dt
+		_bounce_perimeter()
+		if ball.position.y < BALL_RADIUS:
+			ball.position.y = BALL_RADIUS
+			ball_velocity.y = absf(ball_velocity.y) * 0.38
+			ball_velocity.x *= 0.55
+			ball_velocity.z *= 0.55
+		_update_view()
+		_animate_hands(dt)
+		_update_court_hands(dt)
+		if basket_display_left <= 0.0:
+			finished = not shooting_practice and ((timed_match and match_seconds <= 0.0 and score[0] != score[1]) or (not timed_match and score[shot_team] >= GOAL))
+			if shooting_practice:
+				_recall_practice_ball()
+			elif not finished:
+				_reset_play(1 - shot_team)
+		_update_hud()
+		return
+	if finished:
+		result_left = maxf(0.0, result_left - dt)
+		_update_hud()
+		if result_left > 0.0:
+			return
+		if session == null:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			GameConfig.set_meta("basketball_return", "%s venceu!   %02d × %02d" % ["Casa" if score[0] > score[1] else "Visitante", score[0], score[1]])
+			GameConfig.goto_scene("res://game/ui/menu.tscn")
+		return
+	if timed_match and not opening_tip:
+		match_seconds = maxf(0.0, match_seconds - dt)
+		if match_seconds <= 0.0 and score[0] != score[1] and flight_kind not in ["shot", "dunk_reach"]:
+			finished = true
+			return
+	elapsed += dt
+	possession_guard = maxf(0.0, possession_guard - dt)
+	notice_left = maxf(0.0, notice_left - dt)
+	steal_notice.visible = notice_left > 0.0
+	if not opening_tip and not shooting_practice:
+		clock -= dt
+	decision -= dt
+	for i in roster.size():
+		crossover_left[i] = maxf(0.0, crossover_left[i] - dt)
+		boost_support[i] = maxf(0.0, boost_support[i] - dt)
+		cooldown[i] = maxf(0.0, cooldown[i] - dt)
+		knock_time[i] = maxf(0.0, knock_time[i] - dt)
+	var controls_active := not pause_menu.is_open()
+	protecting = controls_active and owner_index == 0 and Input.is_physical_key_pressed(KEY_Q)
+	var movement := Vector2(
+		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
+		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W)))
+	if not controls_active:
+		movement = Vector2.ZERO
+	_move(0, Vector3(movement.x, 0, movement.y).rotated(Vector3.UP, view_yaw), dt, _run_speed(0, dt, Input.is_physical_key_pressed(KEY_CTRL) and not movement.is_zero_approx(), protecting))
+	if not opening_tip:
+		roster[0].rotation.y = view_yaw
+	rigs[0].rotation.y = PI
+	var jumping := controls_active and Input.is_physical_key_pressed(KEY_SPACE)
+	var prior_heights: Array = roster.map(func(actor: Node3D): return actor.position.y)
+	_tick_jump(dt, jumping)
+	_update_view(dt)
+	if controls_active and not opening_tip:
+		_player_actions(dt)
+	_bots(dt)
+	_resolve_vertical_contacts(prior_heights)
+	for i in roster.size():
+		var velocity: Vector3 = movement_velocity[i]
+		velocity.y = jump_speed if i == 0 else float(air_speed[i])
+		_pose_athlete(i, velocity, dt)
+	for index in catch_attempts.keys():
+		catch_attempts[index] -= dt
+		if catch_attempts[index] <= 0.0:
+			catch_attempts.erase(index)
+	_step_ball(dt)
+	if basket_display_left > 0.0:
+		return
+	_tick_steal_attempts(dt)
+	_animate_hands(dt)
+	_update_court_hands(dt)
+	if clock <= 0.0:
+		message = "Tempo de posse esgotado"
+		_reset_play(1 - shot_team)
+	_update_hud()
+
+func _player_actions(dt: float) -> void:
+	var shoot := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	if Input.is_physical_key_pressed(KEY_X):
+		shot_cancelled = true
+		shot_charge = -1.0
+	if not shoot:
+		shot_cancelled = false
+	var pass_down := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	var steal := Input.is_physical_key_pressed(KEY_E)
+	var aim := -camera.basis.z
+	if knock_time[0] > 0.0:
+		return
+	if owner_index == 0:
+		if protecting:
+			shot_charge = -1.0
+			pass_charge = -1.0
+		elif shoot and not shot_held and not shot_cancelled:
+			shot_charge = 0.0
+		if pass_down and not pass_held and not protecting:
+			pass_charge = 0.0
+			_basket_sound(CHARGE_AUDIO, -2.0)
+		if shot_charge >= 0.0:
+			shot_charge += dt
+			if not shoot and shot_held:
+				_shoot(0, shot_charge, aim)
+		if owner_index == 0 and pass_charge >= 0.0:
+			pass_charge += dt
+			if not pass_down and pass_held:
+				_manual_pass(0, pass_charge, aim)
+	elif steal and not steal_held:
+		release_motion = 0.28
+		release_style = "steal"
+		_request_steal(0)
+	shot_held = shoot
+	pass_held = pass_down
+	steal_held = steal
+
+func _bots(dt: float) -> void:
+	for i in range(1, roster.size()):
+		if session != null and session.seats.values().has(i):
+			if session.inputs.has(i):
+				_remote_tick(i, session.inputs[i], dt)
+			continue
+		var target: Vector3
+		var goal := _hoop(_team(i))
+		if airtime[i] > 0.0:
+			airtime[i] = maxf(0.0, airtime[i] - dt)
+			air_speed[i] -= _jump_gravity() * dt
+			roster[i].position.y = maxf(0.0, roster[i].position.y + air_speed[i] * dt)
+		else:
+			roster[i].position.y = 0.0
+		if owner_index == i:
+			target = goal * 0.65 + Vector3(2.0 if i % 2 == 0 else -2.0, 0, 0)
+		elif owner_index < 0:
+			target = ball.position + ball_velocity * 0.20 if _closest_rebound(_team(i)) == i else goal * 0.32 + Vector3(3.0 if i % 2 == 1 else -3.0, 0.0, 0.0)
+		elif _team(owner_index) != _team(i):
+			var own_rim := _hoop(1 - _team(i))
+			var carrier := roster[owner_index].position
+			var primary := i == (_team(i) * team_size + (1 if _team(i) == 0 and team_size > 1 else 0))
+			target = carrier.move_toward(own_rim, 1.05) if primary else own_rim.lerp(carrier, 0.32) + Vector3(2.2 if i % 2 == 1 else -2.2, 0, 0)
+			if primary and carrier.y > 0.2 and airtime[i] <= 0.0 and _flat_distance(roster[i].position, carrier) < 1.45:
+				airtime[i] = 0.95
+				air_speed[i] = 6.6
+		elif i == 1 and owner_index == 0 and pass_charge >= 0.0 and _flat_distance(roster[i].position, goal) < 6.5:
+			target = goal + Vector3(0.0, 0.0, -signf(goal.z) * 1.05)
+			if airtime[i] <= 0.0:
+				airtime[i] = 1.3
+				air_speed[i] = 6.8
+		else:
+			target = goal * 0.46 + Vector3(-3.6 if i % 2 == 0 else 3.6, 0, 0)
+		if opening_tip and i == team_size and airtime[i] <= 0.0 and ball_velocity.y < 0.0 and ball.position.y < 4.15 and _flat_distance(roster[i].position, ball.position) < 1.1:
+			airtime[i] = 0.95
+			air_speed[i] = 7.1
+		_steer_bot(i, target, dt)
+		if owner_index >= 0 and _team(owner_index) != _team(i) and _dribble() < 0.26:
+			_request_steal(i)
+	if owner_index > 0 and decision <= 0.0 and (session == null or not session.seats.values().has(owner_index)):
+		var i := owner_index
+		var target := _hoop(_team(i))
+		var distance := _flat_distance(roster[i].position, target)
+		decision = 0.55
+		if distance < 5.8 or clock < 2.4:
+			_shoot(i, randf_range(0.37, 0.65), target + Vector3(randf_range(-0.33, 0.33), 0, 0))
+		elif _team(i) == 0 and _flat_distance(roster[0].position, target) + 1.0 < distance:
+			_pass(i, 0, 0.35)
+		elif _team(i) == 1 and randf() < 0.23:
+			var mate := _pass_partner(i)
+			if mate >= 0:
+				_pass(i, mate, randf_range(0.22, 0.49))
+
+func _steer_bot(index: int, target: Vector3, dt: float) -> void:
+	var at := roster[index].position
+	var goal := target - at
+	goal.y = 0.0
+	var distance := goal.length()
+	var direction := goal.normalized() * smoothstep(0.22, 1.25, distance)
+	for other in roster.size():
+		if other == index or absf(at.y - roster[other].position.y) >= BODY_HEIGHT:
+			continue
+		var offset := at - roster[other].position
+		offset.y = 0.0
+		var gap := offset.length()
+		if gap <= 0.01:
+			direction += Vector3.LEFT if index < other else Vector3.RIGHT
+		elif gap < 1.25:
+			direction += offset / gap * (1.25 - gap) * 1.20
+	_move(index, direction.limit_length(), dt, 3.35)
+
+func request_catch(index: int) -> void:
+	if not finished and basket_display_left <= 0.0 and flight_kind not in ["scored", "dunk_reach"] and owner_index < 0 and knock_time[index] <= 0.0:
+		catch_attempts[index] = 0.30
+
+func _spend_energy(index: int, cost: float) -> bool:
+	if stamina[index] < cost:
+		if index == 0:
+			message = "Sem estamina · pare ou caminhe para recuperar"
+		return false
+	stamina[index] -= cost
+	return true
+
+func _request_boost_support(index: int) -> void:
+	if roster.size() < 2 or opening_tip or finished:
+		return
+	var helper := index
+	if owner_index == index:
+		helper = -1
+		var nearest := 2.25
+		for mate in roster.size():
+			if mate == index or _team(mate) != _team(index) or _human_slot(mate):
+				continue
+			var distance := _flat_distance(roster[index].position, roster[mate].position)
+			if distance < nearest and not _air_carry(mate) and knock_time[mate] <= 0.0:
+				helper = mate
+				nearest = distance
+	if helper < 0 or owner_index == helper or _air_carry(helper) or knock_time[helper] > 0.0 or boost_support[helper] > 0.0:
+		return
+	if _spend_energy(helper, 0.12):
+		boost_support[helper] = SUPPORT_TIME
+		movement_velocity[helper] = Vector3.ZERO
+		message = "Pesinho pronto · pule perto do aliado"
+
+func _jump_with_support(index: int) -> float:
+	boosted_jump[index] = false
+	if owner_index != index:
+		return 7.1
+	for mate in roster.size():
+		if mate == index or _team(mate) != _team(index) or boost_support[mate] <= 0.0:
+			continue
+		if _flat_distance(roster[index].position, roster[mate].position) <= 1.45:
+			boost_support[mate] = 0.36
+			boosted_jump[index] = true
+			message = "Impulso do aliado! Mire para enterrar."
+			return sqrt(2.0 * _jump_gravity() * 2.85)
+	return 7.1
+
+func _run_speed(index: int, dt: float, wants_run: bool, guarding: bool) -> float:
+	var running: bool = wants_run and not guarding and not _riding_vine(index) and knock_time[index] <= 0.0
+	if running and stamina[index] > 0.07:
+		stamina[index] = maxf(0.0, stamina[index] - dt * 0.43)
+		return RUN_SPEED
+	return 2.65 if guarding else WALK_SPEED
+
+func _move(index: int, direction: Vector3, dt: float, speed: float) -> void:
+	if knock_time[index] > 0.0 or _riding_vine(index) or boost_support[index] > 0.0:
+		movement_velocity[index] = Vector3.ZERO
+		roster[index].rotation.z = lerpf(roster[index].rotation.z, 1.12 if knock_time[index] > 0.0 and index != 0 else 0.0, 1.0 - exp(-11.0 * dt))
+		return
+	roster[index].rotation.z = lerpf(roster[index].rotation.z, 0.0, 1.0 - exp(-10.0 * dt))
+	direction.y = 0.0
+	var previous: Vector3 = movement_velocity[index]
+	var next := previous.lerp(direction.limit_length() * speed, 1.0 - exp(-15.0 * dt))
+	movement_velocity[index] = next
+	var athlete := roster[index]
+	var start := athlete.position
+	for axis in [0, 2]:
+		var candidate := athlete.position
+		var limit := HALF.x if axis == 0 else HALF.y
+		candidate[axis] = clampf(candidate[axis] + next[axis] * dt, -limit + 0.35, limit - 0.35)
+		for other in roster:
+			if other == athlete or absf(candidate.y - other.position.y) >= BODY_HEIGHT:
+				continue
+			if _flat_distance(candidate, other.position) < minf(BODY_WIDTH, _flat_distance(athlete.position, other.position)):
+				candidate[axis] = athlete.position[axis]
+				break
+		athlete.position = candidate
+	var actual := (athlete.position - start) / maxf(dt, 0.001)
+	movement_velocity[index] = actual
+	if athlete.position.y <= 0.04 and speed < RUN_SPEED and actual.length_squared() < 20.0:
+		stamina[index] = minf(1.0, stamina[index] + dt * 0.18)
+	if actual.length_squared() > 0.01:
+		athlete.rotation.y = atan2(-actual.x, -actual.z)
+		rigs[index].rotation.y = PI
+
+func _resolve_vertical_contacts(prior_heights: Array) -> void:
+	for i in roster.size():
+		for j in range(i + 1, roster.size()):
+			if _flat_distance(roster[i].position, roster[j].position) >= BODY_WIDTH:
+				continue
+			var lower := i if prior_heights[i] <= prior_heights[j] else j
+			var upper := j if lower == i else i
+			if roster[upper].position.y - roster[lower].position.y >= BODY_HEIGHT:
+				continue
+			var lower_rise := roster[lower].position.y - float(prior_heights[lower])
+			if lower_rise > 0.0:
+				roster[lower].position.y = float(prior_heights[lower])
+				_stop_vertical_motion(lower)
+			if roster[upper].position.y - roster[lower].position.y < BODY_HEIGHT:
+				roster[upper].position.y = roster[lower].position.y + BODY_HEIGHT
+				_stop_vertical_motion(upper)
+
+func _stop_vertical_motion(index: int) -> void:
+	if index == 0:
+		jump_height = roster[0].position.y
+		jump_speed = 0.0
+	else:
+		air_speed[index] = 0.0
+
+func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
+	var rig := rigs[index]
+	var speed := Vector2(velocity.x, velocity.z).length()
+	var grounded := roster[index].position.y <= 0.04
+	var weight := 1.0 - exp(-16.0 * dt)
+	var air_pitch := clampf(-velocity.y * 0.016, -0.14, 0.14)
+	rig.rotation.x = lerpf(rig.rotation.x, 0.0 if grounded else air_pitch, weight)
+	rig.rotation.z = lerpf(rig.rotation.z, 0.0, weight)
+	var supporting := boost_support[index] > 0.0
+	var gather := supporting or (owner_index == index and (ball_gathered or (index == 0 and shot_charge >= 0.0)))
+	var support_pose := 1.0 if supporting else 0.0
+	rig.drive_procedural(speed, grounded, velocity.y, gather, dt, support_pose)
+	gait_phase[index] = fposmod(gait_phase[index] + speed * dt / 1.42, 1.0)
+	var bob := absf(sin(gait_phase[index] * TAU)) * minf(speed * 0.018, 0.075) if grounded else 0.0
+	rig.position.y = lerpf(rig.position.y, bob - support_pose * 0.22, weight)
+
+
+func _can_dunk(index: int) -> bool:
+	return boosted_jump[index] and roster[index].position.y > 1.45 		and _flat_distance(roster[index].position, _hoop(_team(index))) < (2.55 if aerial_target == index else 1.8)
+
+func _shoot(index: int, duration: float, aim: Vector3) -> void:
+	if not _spend_energy(index, SHOT_ENERGY):
+		if index == 0:
+			shot_charge = -1.0
+			pass_charge = -1.0
+		return
+	var rim := _hoop(_team(index))
+	var from := _held_position() if index == 0 else (ball.position if _human_slot(index) else roster[index].position + Vector3.UP * 1.64)
+	var distance := _flat_distance(from, rim)
+	var dunk := _can_dunk(index)
+	if dunk and absf(duration - DUNK_RELEASE) > DUNK_TOLERANCE:
+		var miss_target := rim + Vector3(0.66 if duration > DUNK_RELEASE else -0.66, 0.0, 0.22)
+		shot_team = _team(index)
+		shot_value = 2
+		_begin_flight(from, miss_target, 0.42, "loose")
+		message = "Enterrada cedo demais" if duration < DUNK_RELEASE else "Enterrada tarde demais"
+		return
+	var target := aim
+	if not _human_slot(index) and not dunk:
+		var bot_motion: Vector3 = movement_velocity[index]
+		var spread := clampf(0.38 + distance * 0.10 + bot_motion.length() * 0.055, 0.5, 1.65)
+		var angle := randf_range(0.0, TAU)
+		var miss := sqrt(randf()) * spread
+		target += Vector3(cos(angle), 0.0, sin(angle)) * miss
+	if dunk:
+		shot_team = _team(index)
+		shot_value = 2
+		dunk_actor = index
+		dunk_from = from
+		_launch_ball(from, Vector3.ZERO, "dunk_reach")
+		dunk_left = DUNK_REACH_TIME
+		court_release_kind = "dunk"
+		court_release_left = 0.64
+		message = "Enterrada!"
+		return
+	shot_team = _team(index)
+	shot_value = 3 if _is_three_point(roster[index].position, rim) else 2
+	var force := clampf(duration / SHOT_FULL_CHARGE, 0.0, 1.0)
+	var base_flight := clampf(1.04 + distance * 0.050, 1.08, 2.15)
+	var duration_flight := 0.40 if dunk else base_flight * lerpf(1.17, 0.80, force)
+	if _human_slot(index) and not dunk:
+		var launch_speed := lerpf(6.2, 14.5, force)
+		var lift := lerpf(0.20, 0.35, force)
+		if _air_carry(index):
+			lift *= 0.78
+		var arc_direction := (aim.normalized() + Vector3.UP * lift).normalized()
+		var momentum: Vector3 = movement_velocity[index]
+		var supported := smoothstep(0.12, 0.34, duration)
+		var toward := rim - from
+		var flat_direction := Vector3(arc_direction.x, 0, arc_direction.z).normalized()
+		if flat_direction.dot(Vector3(toward.x, 0, toward.z).normalized()) > 0.985 and not _air_carry(index):
+			var t := clampf(distance / maxf(launch_speed * Vector2(arc_direction.x, arc_direction.z).length(), 1.0), 0.3, 2.0)
+			var ideal := (toward + Vector3.UP * (0.5 * _gravity() * t * t)).normalized()
+			arc_direction = arc_direction.slerp(ideal, 0.15)
+		var airborne := _air_carry(index)
+		var carry := lerpf(0.30, 0.04, supported)
+		if airborne:
+			var rise := jump_speed if index == 0 else float(air_speed[index])
+			var lateral := arc_direction.cross(Vector3.UP).normalized()
+			var wobble := sin(elapsed * 13.0 + index) * lerpf(0.028, 0.075, clampf(absf(rise) / 6.0, 0.0, 1.0))
+			arc_direction = (arc_direction + lateral * wobble).normalized()
+			carry = maxf(carry, 0.20)
+		_launch_ball(from, arc_direction * launch_speed + momentum * carry, "shot")
+	else:
+		_begin_flight(from, target, duration_flight, "shot")
+	message = "Arremesso de %d pontos" % shot_value
+
+func _manual_pass(index: int, charge: float, direction: Vector3) -> void:
+	if not _spend_energy(index, PASS_ENERGY):
+		if index == 0:
+			shot_charge = -1.0
+			pass_charge = -1.0
+		return
+	var from := _held_position() if index == 0 else ball.position
+	var aim := direction.normalized()
+	var mate := _pass_partner(index, aim)
+	pass_target = mate
+	pass_thrower = index
+	aerial_target = mate if aim.y > 0.23 else -1
+	pass_window = 1.05
+	var speed := lerpf(7.0, 13.0, clampf(charge / 0.72, 0.0, 1.0))
+	if mate >= 0:
+		var offset := roster[mate].position + Vector3.UP * 1.2 - from
+		if aim.dot(offset.normalized()) > 0.97:
+			var travel := clampf(offset.length() / speed, 0.15, 1.1)
+			var velocity: Vector3 = movement_velocity[mate]
+			var predicted := offset + velocity * travel + Vector3.UP * (0.5 * _gravity() * travel * travel)
+			aim = aim.slerp(predicted.normalized(), 0.32)
+	_basket_sound(PASS_AUDIO)
+	_launch_ball(from, aim * speed, "pass")
+	message = "Passe alto" if aim.y > 0.23 else "Passe"
+
+func _pass(index: int, mate: int, duration: float, force_lob := false) -> void:
+	if not _spend_energy(index, PASS_ENERGY):
+		if index == 0:
+			shot_charge = -1.0
+			pass_charge = -1.0
+		return
+	_basket_sound(PASS_AUDIO)
+	var precision := absf(duration - 0.35)
+	var receiver := roster[mate]
+	var pass_speed := 18.0 if duration > 0.53 else 12.0
+	var from := _held_position() if index == 0 else roster[index].position + Vector3.UP * 1.36
+	var lob := force_lob or receiver.position.y > 0.30
+	var velocity: Vector3 = movement_velocity[mate]
+	var travel := clampf(from.distance_to(receiver.position + Vector3.UP * 1.18) / pass_speed, 0.25, 0.76)
+	for _iteration in range(3):
+		var intercept := receiver.position + velocity * travel + Vector3.UP * 1.18
+		travel = clampf(from.distance_to(intercept) / pass_speed, 0.25, 0.76)
+	var target := receiver.position + velocity * travel
+	target.x = clampf(target.x, -HALF.x + 0.25, HALF.x - 0.25)
+	target.z = clampf(target.z, -HALF.y + 0.25, HALF.y - 0.25)
+	target.y += 1.18
+	if lob:
+		var rising := jump_speed if mate == 0 else float(air_speed[mate])
+		travel = maxf(travel, 0.55)
+		target.y = maxf(0.75, receiver.position.y + rising * travel - 0.5 * _jump_gravity() * travel * travel) + 1.45
+		if not _human_slot(mate) and receiver.position.y < 0.1:
+			airtime[mate] = 0.95
+			air_speed[mate] = 7.0
+	target.x += clampf(duration - 0.35, -0.30, 0.30) * 0.45
+	pass_target = mate
+	pass_thrower = index
+	aerial_target = mate if lob else -1
+	pass_window = 1.23 if precision < 0.10 else 1.0
+	_begin_flight(from, target, travel, "pass")
+	if lob and mate >= 0:
+		message = "Passe aéreo!"
+		return
+	message = "Passe sem alvo" if mate < 0 else ("Passe no tempo" if precision < 0.10 else "Passe")
+
+func _update_court_hands(dt: float) -> void:
+	court_release_left = maxf(0.0, court_release_left - dt)
+	for i in roster.size():
+		for j in range(2):
+			var hand: MeshInstance3D = court_hands[i][j]
+			var side := -1.0 if j == 0 else 1.0
+			var velocity: Vector3 = net_motion[i] if i < net_motion.size() and session != null and not session.hosting else movement_velocity[i]
+			var swing := minf(velocity.length() * 0.035, 0.25)
+			var target := Vector3(side * 0.37, 0.98, -0.15 + sin(gait_phase[i] * TAU + j * PI) * swing)
+			if boost_support[i] > 0.0:
+				target = Vector3(side * 0.23, 0.80, -0.38)
+			elif j == 1 and steal_attempts.has(i):
+				target = _swipe_hand(1.0 - float(steal_attempts[i]) / SWIPE_TIME, roster[i].position.y > 0.25)
+			elif owner_index == i and (ball_gathered or (j == 1) == (_dribble_side() > 0.0)):
+				target = roster[i].to_local(ball.position) + Vector3(side * 0.14, 0.08, 0.04)
+			elif dunk_actor == i and dunk_left > 0.0:
+				target = roster[i].to_local(ball.position) + Vector3(side * 0.14, -0.10, 0.04)
+			elif release_actor == i and court_release_left > 0.0:
+				var extension := smoothstep(0.0, 0.12, court_release_left)
+				var shooting := court_release_kind in ["shot", "dunk"]
+				if court_release_kind == "dunk":
+					target = roster[i].to_local(_hoop(_team(i))) + Vector3(side * 0.17, -0.09, 0.0)
+				var main_hand := (j == 1) == (visible_hand > 0.0)
+				var follow := Vector3(side * 0.23, 1.88 if shooting and main_hand else 1.32, -0.66 if not shooting or main_hand else -0.28)
+				if court_release_kind != "dunk":
+					target = target.lerp(follow, extension)
+				else:
+					target = Vector3(side * 0.37, 0.98, -0.15).lerp(target, clampf(court_release_left / 0.64, 0.0, 1.0))
+			elif opening_tip and roster[i].position.y > 0.12:
+				var shoulder := Vector3(side * 0.29, 1.36, 0.0)
+				var grip := roster[i].to_local(ball.position) + Vector3(side * 0.16, -0.08, 0.0)
+				target = shoulder.move_toward(grip, 0.63)
+			elif roster[i].position.y > 0.35:
+				target.y = 1.48
+				target.z = -0.35
+			var hand_response := 38.0 if steal_attempts.has(i) else 15.0
+			hand.position = hand.position.lerp(target, 1.0 - exp(-hand_response * dt))
+			var wrist_pitch := -0.65 if steal_attempts.has(i) else sin(gait_phase[i] * TAU + j * PI) * swing
+			hand.rotation.x = lerpf(hand.rotation.x, wrist_pitch, 1.0 - exp(-17.0 * dt))
+
+func _swipe_hand(phase: float, airborne: bool) -> Vector3:
+	var extension := sin(clampf(phase, 0.0, 1.0) * PI)
+	var sweep := smoothstep(0.12, 0.78, phase)
+	if airborne:
+		return Vector3(lerpf(0.39, -0.24, sweep), 1.30 + extension * 0.64, -0.16 - extension * 0.66)
+	return Vector3(lerpf(0.44, -0.31, sweep), 1.16 - extension * 0.63, -0.16 - extension * 0.69)
+
+func _request_steal(index: int) -> void:
+	if basket_display_left > 0.0 or flight_kind in ["scored", "dunk_reach"] or cooldown[index] > 0.0 or knock_time[index] > 0.0 or owner_index == index:
+		return
+	if not _spend_energy(index, 0.11):
+		return
+	steal_attempts[index] = SWIPE_TIME
+	cooldown[index] = 0.62
+
+func _tick_steal_attempts(dt: float) -> void:
+	for index: int in steal_attempts.keys():
+		var before: float = steal_attempts[index]
+		var remaining := maxf(0.0, before - dt)
+		if remaining <= 0.0 or knock_time[index] > 0.0:
+			steal_attempts.erase(index)
+			continue
+		steal_attempts[index] = remaining
+		var contested_shot := owner_index < 0 and flight_kind == "shot" and shot_team != _team(index)
+		var contested_dribble := owner_index >= 0 and _team(index) != _team(owner_index)
+		if not contested_shot and not contested_dribble:
+			continue
+		var athlete := roster[index]
+		var airborne := athlete.position.y > 0.25
+		if contested_shot and not airborne:
+			continue
+		var start := athlete.to_global(_swipe_hand(1.0 - before / SWIPE_TIME, airborne))
+		var end := athlete.to_global(_swipe_hand(1.0 - remaining / SWIPE_TIME, airborne))
+		var touch := Geometry3D.get_closest_point_to_segment(ball.position, start, end)
+		if touch.distance_squared_to(ball.position) > pow(BALL_RADIUS + 0.085, 2.0):
+			continue
+		var push := (end - start) / maxf(dt, 0.001)
+		owner_index = -1
+		flight_kind = "swatted"
+		flight_time = 0.0
+		aerial_target = -1
+		pass_target = -1
+		shot_charge = -1.0
+		pass_charge = -1.0
+		dribble_contact = -1
+		ball_velocity = Vector3(push.x, 0.0, push.z).limit_length(3.4) + Vector3.DOWN * 2.4
+		_basket_sound(STEAL_AUDIO)
+		message = "Toco! Bola solta." if contested_shot else "Bola desviada! Dispute a posse."
+
+func _faces(index: int, point: Vector3) -> bool:
+	var offset := point - roster[index].position
+	offset.y = 0.0
+	return offset.length_squared() > 0.001 and (-roster[index].basis.z).dot(offset.normalized()) > 0.55
+
+func _begin_flight(from: Vector3, target: Vector3, duration: float, kind: String) -> void:
+	_launch_ball(from, (target - from) / duration + Vector3.UP * (_gravity() * duration * 0.5), kind)
+
+func _launch_ball(from: Vector3, velocity: Vector3, kind: String) -> void:
+	backstop_hit = false
+	if owner_index >= 0:
+		release_actor = owner_index
+		release_serial += 1
+		court_release_left = 0.38
+		court_release_kind = kind
+	if owner_index == 0:
+		release_motion = 0.28
+		release_style = kind
+	ball.position = from
+	ball_velocity = velocity
+	hoop_sound_cooldown = 0.0
+	flight_kind = kind
+	flight_time = 0.0
+	owner_index = -1
+	shot_charge = -1.0
+	pass_charge = -1.0
+
+func _step_ball(dt: float) -> void:
+	if dunk_left > 0.0:
+		dunk_left = maxf(0.0, dunk_left - dt)
+		var phase := 1.0 - dunk_left / DUNK_REACH_TIME
+		var rim := _hoop(shot_team)
+		var overhead := rim + Vector3(0, 0.68, -signf(rim.z) * 0.09)
+		var grip := rim + Vector3.UP * 0.32
+		if phase < 0.68:
+			ball.position = dunk_from.lerp(overhead, smoothstep(0.0, 0.68, phase))
+		else:
+			ball.position = overhead.lerp(grip, smoothstep(0.68, 1.0, phase))
+		if dunk_left <= 0.0:
+			flight_kind = "shot"
+			flight_time = 0.0
+			ball_velocity = Vector3.DOWN * 3.0
+			court_release_left = 0.64
+		return
+	if opening_tip and tip_hold > 0.0:
+		tip_hold = maxf(0.0, tip_hold - dt)
+		if tip_hold == 0.0:
+			ball_velocity = Vector3.UP * sqrt(2.0 * _gravity() * TIP_RISE)
+			flight_time = 0.0
+		return
+	if owner_index >= 0:
+		var actor := roster[owner_index]
+		var controls: Dictionary = remote_controls.get(owner_index, {})
+		var guard := protecting if owner_index == 0 else bool(controls.get("guard", false))
+		var charging := shot_charge >= 0.0 or pass_charge >= 0.0 if owner_index == 0 else controls.has("charge") or controls.has("pass_charge")
+		ball_gathered = _air_carry(owner_index) or guard or charging
+		var hand := preferred_hand if owner_index == 0 else float(controls.get("hand", 1.0))
+		if not _human_slot(owner_index):
+			hand = 1.0 if sin(elapsed * 2.2 + owner_index) >= 0.0 else -1.0
+		var hand_speed := 24.0 if crossover_left[owner_index] > 0.0 else 12.0
+		visible_hand = lerpf(visible_hand, hand * 0.43, 1.0 - exp(-hand_speed * dt))
+		var contact := floori(elapsed / 0.47 + 0.5)
+		if ball_gathered:
+			dribble_contact = -1
+		elif contact != dribble_contact:
+			if dribble_contact >= 0:
+				_basket_sound(BOUNCE_AUDIO, -4.0 if owner_index == 0 else -8.0)
+			dribble_contact = contact
+		var offset := Vector3(visible_hand, lerpf(0.25, 1.25, _dribble()), -0.72)
+		if ball_gathered:
+			offset = Vector3(hand * 0.15, 1.18, -0.55)
+			if guard:
+				offset = Vector3(hand * 0.43, 0.94, -0.43)
+			elif controls.has("charge"):
+				offset.y = lerpf(1.18, 1.68, smoothstep(0.0, 0.52, float(controls.charge)))
+		ball.position = _held_position() if owner_index == 0 else actor.position + offset.rotated(Vector3.UP, actor.rotation.y)
+		return
+	var before := ball.position
+	flight_time += dt
+	var steps := maxi(1, ceili(ball_velocity.length() * dt / 0.045))
+	var step := dt / steps
+	for _slice in steps:
+		var previous := ball.position
+		ball.position += ball_velocity * step - Vector3.UP * (0.5 * _gravity() * step * step)
+		ball_velocity.y -= _gravity() * step
+		if flight_kind == "shot" and flight_time > 0.025:
+			for i in roster.size():
+				if _team(i) == shot_team or roster[i].position.y <= 0.20 or not _faces(i, previous):
+					continue
+				var reach_point := roster[i].position + Vector3.UP * 1.65
+				if Geometry3D.get_closest_point_to_segment(reach_point, previous, ball.position).distance_to(reach_point) < 0.53:
+					flight_kind = "loose"
+					ball_velocity = ball_velocity * 0.30 + Vector3.DOWN * 3.0
+					message = "TOCO!"
+					break
+		hoop_sound_cooldown = maxf(0.0, hoop_sound_cooldown - step)
+		_collide_hoops(previous)
+		_bounce_perimeter()
+		if not opening_tip and not backstop_hit and flight_kind != "scored" and previous.y >= HOOP_Y and ball.position.y < HOOP_Y and ball_velocity.y < 0.0:
+			var fraction := (previous.y - HOOP_Y) / (previous.y - ball.position.y)
+			var crossing := previous.lerp(ball.position, fraction)
+			for team in range(2):
+				if _flat_distance(crossing, _hoop(team)) <= RIM_RADIUS - BALL_RADIUS + 0.008:
+					if team != shot_team or flight_kind != "shot":
+						shot_value = 2
+					shot_team = team
+					_award_basket()
+					return
+	if opening_tip and ball.position.y <= 0.23:
+		ball.position = TIP_ORIGIN
+		ball_velocity = Vector3.ZERO
+		tip_hold = 0.8
+		flight_time = 0.0
+		return
+	if ball.position.y <= 0.23:
+		ball.position.y = 0.23
+		ball_velocity.y = absf(ball_velocity.y) * 0.49
+		ball_velocity.x *= 0.68
+		ball_velocity.z *= 0.68
+		flight_kind = "loose"
+	if flight_kind == "pass" and flight_time > 0.085 and ball_velocity.length() >= 13.0:
+		for i in roster.size():
+			if i == pass_thrower or (i == pass_target and (not _human_slot(i) or catch_attempts.has(i))) or knock_time[i] > 0.0:
+				continue
+			var head := roster[i].position + Vector3.UP * 1.73
+			if Geometry3D.get_closest_point_to_segment(head, before, ball.position).distance_to(head) < 0.42:
+				knock_time[i] = 1.25
+				ball_velocity = Vector3(-ball_velocity.x * 0.38, 2.4, -ball_velocity.z * 0.38)
+				flight_kind = "loose"
+				message = "Bolada! Jogador derrubado."
+				return
+	if flight_kind == "swatted" or flight_time < 0.15 or (flight_kind == "shot" and ball.position.y >= HOOP_Y - 0.25):
+		return
+	var closest := -1
+	var reach := INF
+	for i in roster.size():
+		if knock_time[i] > 0.0 or (_human_slot(i) and not catch_attempts.has(i)):
+			continue
+		if opening_tip and (roster[i].position.y <= 0.12 or ball_velocity.y >= 0.0):
+			continue
+		var receive_height := 1.60 if opening_tip else (1.32 if i == aerial_target else 0.88)
+		# Opening possession requires an airborne catch.
+		var distance := ball.position.distance_to(roster[i].position + Vector3.UP * receive_height)
+		var threshold := pass_window if flight_kind == "pass" and i == pass_target else (1.05 if _human_slot(i) else 0.74)
+		if distance < minf(reach, threshold):
+			closest = i
+			reach = distance
+	if closest >= 0:
+		var caught_air := closest == aerial_target and roster[closest].position.y > 0.35
+		_take(closest)
+		if caught_air:
+			message = "Recepção aérea! Arremesse no ar."
+			var wants_finish := not _human_slot(closest)
+			if closest == 0:
+				wants_finish = not pause_menu.is_open() and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+			elif _human_slot(closest):
+				wants_finish = bool(session.inputs.get(closest, {}).get("shoot", false))
+			if wants_finish and _can_dunk(closest):
+				_shoot(closest, DUNK_RELEASE, _hoop(_team(closest)))
+
+func _human_slot(index: int) -> bool:
+	return index == 0 or (session != null and session.seats.values().has(index))
+
+func _paint_line(from: Vector2, to: Vector2, ink: Color) -> void:
+	var delta := to - from
+	var center := (from + to) * 0.5
+	var stripe := _box(Vector3(center.x, 0.014, center.y), Vector3(delta.length() + 0.025, 0.004, 0.065), ink)
+	stripe.rotation.y = -delta.angle()
+
+func _paint_arc(center: Vector2, radius: float, start: float, end: float, ink: Color) -> void:
+	var count := ceili(absf(end - start) * 12.0)
+	var previous := center + Vector2.from_angle(start) * radius
+	for i in range(1, count + 1):
+		var point := center + Vector2.from_angle(lerpf(start, end, float(i) / count)) * radius
+		_paint_line(previous, point, ink)
+		previous = point
+
+func _paint_court() -> void:
+	var ink := Color("#fff3d7")
+	var lane := Color("#365e83")
+	var apron := Color("#924b40")
+	if arena_kind == "jungle":
+		lane = Color("#536e55")
+		apron = Color("#755741")
+	elif arena_kind == "space":
+		ink = Color("#daf5ff")
+		lane = Color("#39446e")
+		apron = Color("#4b3b65")
+	for side in [-1.0, 1.0]:
+		_box(Vector3(side * 7.28, 0.003, 0), Vector3(0.56, 0.006, 25.12), apron)
+		_box(Vector3(0, 0.003, side * 12.28), Vector3(14.0, 0.006, 0.56), apron)
+		_box(Vector3(0, 0.008, side * 9.75), Vector3(3.6, 0.006, 4.5), lane)
+		_paint_line(Vector2(side * HALF.x, -HALF.y), Vector2(side * HALF.x, HALF.y), ink)
+		_paint_line(Vector2(-HALF.x, side * HALF.y), Vector2(HALF.x, side * HALF.y), ink)
+		for edge in [-1.0, 1.0]:
+			_paint_line(Vector2(edge * 1.8, side * HALF.y), Vector2(edge * 1.8, side * 7.5), ink)
+			for tick in [8.25, 9.20, 10.15]:
+				_paint_line(Vector2(edge * 1.8, side * tick), Vector2(edge * 2.02, side * tick), ink)
+		_paint_line(Vector2(-1.8, side * 7.5), Vector2(1.8, side * 7.5), ink)
+		var angle := asin(CORNER_LINE_X / THREE_POINT_RADIUS)
+		var rim_z: float = _hoop(0).z * -side
+		var center_angle: float = -side * PI * 0.5
+		var join_z: float = rim_z - side * THREE_POINT_RADIUS * cos(angle)
+		_paint_arc(Vector2(0, rim_z), THREE_POINT_RADIUS, center_angle - angle, center_angle + angle, ink)
+		for edge in [-1.0, 1.0]:
+			_paint_line(Vector2(edge * CORNER_LINE_X, side * HALF.y), Vector2(edge * CORNER_LINE_X, join_z), ink)
+		_paint_arc(Vector2(0, side * 7.5), 1.8, center_angle - PI * 0.5, center_angle + PI * 0.5, ink)
+		_paint_arc(Vector2(0, rim_z), 1.15, center_angle - PI * 0.5, center_angle + PI * 0.5, ink)
+	_paint_line(Vector2(-HALF.x, 0), Vector2(HALF.x, 0), ink)
+	_paint_arc(Vector2.ZERO, 1.8, 0.0, TAU, ink)
+
+func _is_three_point(at: Vector3, rim: Vector3) -> bool:
+	var inward := (rim.z - at.z) * signf(rim.z)
+	var corner_depth := sqrt(THREE_POINT_RADIUS * THREE_POINT_RADIUS - CORNER_LINE_X * CORNER_LINE_X)
+	if inward <= corner_depth:
+		return absf(at.x) >= CORNER_LINE_X
+	return _flat_distance(at, rim) >= THREE_POINT_RADIUS
+
+func _build_hoop(rim: Vector3, side: float) -> void:
+	for i in HOOP_SUPPORT.size():
+		var piece: Array = HOOP_SUPPORT[i]
+		var center: Vector3 = piece[0]
+		center.z *= side
+		_box(center, piece[1], Color("#416487") if i == 3 else Color("#25364a"))
+	var board := Vector3(0, 3.44, side * BOARD_Z)
+	var glass := _box(board, BOARD_SIZE, Color("#8dbbd6"))
+	var glazing := glass.material_override as StandardMaterial3D
+	glazing.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glazing.albedo_color = Color("#8dbbd6", 0.42)
+	glazing.roughness = 0.26
+	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var frame := Color("#33485f")
+	var face := side * (BOARD_Z - BOARD_SIZE.z * 0.5 - 0.005)
+	for edge in [-1.0, 1.0]:
+		_box(Vector3(0, board.y + edge * 0.535, face), Vector3(1.98, 0.05, 0.018), frame)
+		_box(Vector3(edge * 0.965, board.y, face), Vector3(0.05, 1.12, 0.018), frame)
+		_box(Vector3(0, 3.29 + edge * 0.19, face), Vector3(0.66, 0.028, 0.018), Color("#f4f8fc"))
+		_box(Vector3(edge * 0.32, 3.29, face), Vector3(0.028, 0.38, 0.018), Color("#f4f8fc"))
+	var rim_mesh := TorusMesh.new()
+	rim_mesh.outer_radius = RIM_RADIUS + RIM_TUBE * 2.0
+	rim_mesh.inner_radius = RIM_RADIUS
+	rim_mesh.rings = 48
+	rim_mesh.ring_segments = 12
+	var metal := _mesh(rim_mesh, rim, Color("#f06427"))
+	var coating := metal.material_override as StandardMaterial3D
+	coating.roughness = 0.34
+	coating.metallic = 0.22
+	var mount_length := BOARD_Z - absf(rim.z) - RIM_RADIUS - RIM_TUBE
+	_box(rim + Vector3(0, -0.04, side * (RIM_RADIUS + RIM_TUBE + mount_length * 0.5)),
+		Vector3(0.16, 0.075, mount_length), Color("#ca4b22"))
+	for i in range(12):
+		var angle := i * TAU / 12.0
+		var top := rim + Vector3(cos(angle) * (RIM_RADIUS + RIM_TUBE), -RIM_TUBE, sin(angle) * (RIM_RADIUS + RIM_TUBE))
+		for twist in [-0.23, 0.23]:
+			var bottom_angle: float = angle + twist
+			var bottom := rim + Vector3(cos(bottom_angle) * 0.255, -0.58, sin(bottom_angle) * 0.255)
+			_branch(top, bottom, 0.009, Color("#f4f1e6"))
+
+func _bounce_perimeter() -> void:
+	var limit := Vector2(HALF.x - 0.10, HALF.y - 0.10)
+	var hit := false
+	for axis in [0, 2]:
+		var edge := limit.x if axis == 0 else limit.y
+		if absf(ball.position[axis]) <= edge:
+			continue
+		var side := signf(ball.position[axis])
+		ball.position[axis] = side * edge
+		if ball_velocity[axis] * side > 0.0:
+			ball_velocity[axis] *= -0.52
+			if axis == 2:
+				backstop_hit = true
+				ball_velocity.z *= 0.48
+				ball_velocity.y = minf(ball_velocity.y, -1.5)
+				if flight_kind == "shot":
+					flight_kind = "loose"
+			hit = true
+	if hit:
+		ball_velocity.y *= 0.88
+		_basket_sound(BOUNCE_AUDIO, -6.0)
+		message = "Bola na grade"
+
+func _collide_hoops(previous: Vector3) -> void:
+	for team in range(2):
+		var rim := _hoop(team)
+		if absf(ball.position.z - rim.z) > 2.05:
+			continue
+		var radial := Vector3(ball.position.x - rim.x, 0, ball.position.z - rim.z)
+		if radial.length_squared() > 0.0001:
+			var metal := rim + radial.normalized() * (RIM_RADIUS + RIM_TUBE)
+			_bounce_off(metal, BALL_RADIUS + RIM_TUBE, 0.23, 0.73, "No aro!", previous)
+		var side := signf(rim.z)
+		_collide_hoop_box(Vector3(0, 3.44, side * BOARD_Z), BOARD_SIZE * 0.5,
+			0.31, 0.82, "Na tabela!", previous)
+		for piece in HOOP_SUPPORT:
+			var center: Vector3 = piece[0]
+			center.z *= side
+			_collide_hoop_box(center, piece[1] * 0.5, 0.17, 0.68, "No suporte!", previous)
+
+func _collide_hoop_box(center: Vector3, half: Vector3, bounce: float, friction: float,
+		caption: String, previous: Vector3) -> void:
+	var low := center - half
+	var high := center + half
+	var contact := ball.position.clamp(low, high)
+	if contact.is_equal_approx(ball.position):
+		var prior_contact := previous.clamp(low, high)
+		if prior_contact.is_equal_approx(previous):
+			return
+		contact = prior_contact
+	_bounce_off(contact, BALL_RADIUS, bounce, friction, caption, previous)
+
+func _bounce_off(contact: Vector3, radius: float, bounce: float, friction: float,
+		caption: String, previous: Vector3) -> void:
+	var offset := ball.position - contact
+	var length := offset.length()
+	if length >= radius:
+		return
+	var normal := offset / length if length > 0.0001 else (previous - contact).normalized()
+	if normal.is_zero_approx():
+		return
+	ball.position = contact + normal * (radius + 0.001)
+	var normal_speed := ball_velocity.dot(normal)
+	if normal_speed >= 0.0:
+		return
+	var tangent := ball_velocity - normal * normal_speed
+	var rebound := minf(-normal_speed * bounce, 4.0) if normal_speed < -0.85 else 0.0
+	ball_velocity = tangent * friction + normal * rebound
+	if normal_speed < -1.0 and hoop_sound_cooldown <= 0.0:
+		hoop_sound_cooldown = 0.12
+		_basket_sound(BOUNCE_AUDIO, -7.0)
+		message = caption
+
+func _take(index: int) -> void:
+	if owner_index != index and (opening_tip or flight_time > 0.0 or owner_index >= 0):
+		_show_possession_change(index, owner_index)
+	opening_tip = false
+	catch_attempts.erase(index)
+	if owner_index != index:
+		possession_guard = 1.10
+	if _team(index) != shot_team:
+		clock = POSSESSION_SECONDS
+	shot_team = _team(index)
+	owner_index = index
+	dribble_contact = -1
+	if aerial_target != index:
+		aerial_target = -1
+	pass_target = -1
+	flight_kind = ""
+	shot_charge = -1.0
+	pass_charge = -1.0
+	decision = 0.35
+	elapsed = 0.0
+
+func _recall_practice_ball() -> void:
+	dunk_left = 0.0
+	dunk_actor = -1
+	basket_display_left = 0.0
+	ball_velocity = Vector3.ZERO
+	_take(0)
+	ball.position = _held_position()
+
+func _reset_play(team: int, receiver := 0) -> void:
+	dunk_left = 0.0
+	dunk_actor = -1
+	boost_support.fill(0.0)
+	boosted_jump.fill(false)
+	steal_attempts.clear()
+	catch_attempts.clear()
+	aerial_target = -1
+	_release_vine()
+	for i in roster.size():
+		airtime[i] = 0.0
+		knock_time[i] = 0.0
+		movement_velocity[i] = Vector3.ZERO
+		roster[i].rotation.z = 0.0
+		roster[i].position = Vector3((i % team_size - (team_size - 1) * 0.5) * 3.1, 0.0, 5.7 if _team(i) == 0 else -5.7)
+	jump_height = 0.0
+	jump_speed = 0.0
+	clock = POSSESSION_SECONDS
+	var candidates: Array[int] = []
+	for index in roster.size():
+		if _team(index) == team:
+			candidates.append(index)
+	_take(candidates[clampi(receiver, 0, candidates.size() - 1)])
+
+func _show_possession_change(index: int, previous: int) -> void:
+	var stolen := previous >= 0 and _team(previous) != _team(index)
+	var name := "Você" if index == local_slot else lan_labels[index].text
+	steal_notice.text = ("%s roubou a bola" if stolen else "Posse: %s") % name
+	steal_notice.modulate = Color("#ffdd62")
+	notice_left = 1.45
+	steal_notice.show()
+
+func _build_scoreboard(layer: CanvasLayer) -> void:
+	var board := Control.new()
+	layer.add_child(board)
+	board.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	board.offset_left = -195.0
+	board.offset_right = 195.0
+	board.offset_top = 8.0
+	board.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var shell = preload("res://game/ui/scoreboard_shell.gd").new()
+	board.add_child(shell)
+	shell.fit(Vector2(390, 88), Vector2(220, 20))
+	hud = Label.new()
+	board.add_child(hud)
+	hud.position = Vector2(0, 17)
+	hud.size.x = 390
+	hud.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UiStyle.style_label(hud, "title", Color("#20314d"))
+	possession_text = Label.new()
+	board.add_child(possession_text)
+	possession_text.position = Vector2(0, 61)
+	possession_text.size.x = 390
+	possession_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UiStyle.style_label(possession_text, "small", Color("#20314d"))
+	feedback = Label.new()
+	layer.add_child(feedback)
+	feedback.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	feedback.offset_left = 24
+	feedback.offset_top = -88
+	UiStyle.style_label(feedback, "body", Color.WHITE)
+	feedback.add_theme_color_override("font_outline_color", Color("#102132"))
+	feedback.add_theme_constant_override("outline_size", 6)
+
+func _update_hud() -> void:
+	result_overlay.visible = finished
+	if finished:
+		var winner := "CASA" if score[0] > score[1] else "VISITANTE"
+		result_overlay.text = "%s VENCEU!\n\n%02d  ×  %02d" % [winner, score[0], score[1]]
+	possession_marker.visible = owner_index >= 0 and not finished
+	if possession_marker.visible:
+		var at := roster[owner_index].position
+		possession_marker.position = Vector3(at.x, 0.038, at.z)
+	for i in lan_labels.size():
+		lan_labels[i].outline_size = 11 if i == owner_index else 4
+		lan_labels[i].modulate = Color("#ffdd62") if i == owner_index else (Color("#80d8ff") if _team(i) == 0 else Color("#ff9d91"))
+	var possession := "Bola solta" if owner_index < 0 else ("Você" if owner_index == local_slot else lan_labels[owner_index].text)
+	hud.text = "Casa   %02d  ×  %02d   Visitante" % [score[0], score[1]]
+	possession_text.text = "%02d s   ·   %s" % [ceili(maxf(clock, 0.0)), possession]
+	_update_ball_pointer()
+	if timed_match:
+		var seconds := ceili(match_seconds)
+		var timer := "%02d:%02d" % [seconds / 60, seconds % 60]
+		if match_seconds <= 0.0 and score[0] == score[1]:
+			timer = "Morte súbita"
+		possession_text.text = timer + "  ·  " + possession_text.text
+	stamina_bar.value = stamina[local_slot]
+	var hint := "Q pegar / receber  ·  Ctrl correr  ·  Espaço pular  ·  E roubar / toco"
+	var dunk_ready := owner_index == local_slot and _can_dunk(local_slot)
+	if owner_index == local_slot:
+		hint = "Esquerdo: arremesso  ·  Direito: passe  ·  Q: proteger  ·  C: trocar mão"
+		if dunk_ready:
+			hint = "ENTERRADA  ·  Segure e solte no verde"
+			if shot_charge >= 0.0:
+				hint = "ENTERRADA  %.2f / 0,38 s%s" % [shot_charge, "   SOLTE!" if absf(shot_charge - DUNK_RELEASE) <= DUNK_TOLERANCE else ""]
+		elif shot_charge >= 0.0:
+			hint = "Mire no aro e solte para arremessar"
+		elif pass_charge >= 0.0:
+			hint = "PASSE  %.2f / 0,35 s%s" % [pass_charge, "   SOLTE!" if absf(pass_charge - 0.35) < 0.10 else ""]
+	if opening_tip:
+		hint = "Corra para o círculo central" if tip_hold > 0.0 or ball_velocity.y > 0.0 else "Bola descendo · Espaço para pular + Q para pegar"
+	if finished:
+		hint = "Vitória!" if score[_team(local_slot)] > score[1 - _team(local_slot)] else "Os adversários venceram."
+
+	var charging := shot_charge >= 0.0 or pass_charge >= 0.0
+	timing_bar.visible = charging and not finished
+	if charging:
+		var ideal := (DUNK_RELEASE if dunk_ready else 0.52) if shot_charge >= 0.0 else 0.35
+		var tolerance := DUNK_TOLERANCE if dunk_ready and shot_charge >= 0.0 else (0.045 if shot_charge >= 0.0 else 0.065)
+		var held := maxf(shot_charge, pass_charge)
+		timing_bar.value = clampf(held / (0.72 if shot_charge < 0.0 else (SHOT_FULL_CHARGE if not dunk_ready else ideal * 1.45)), 0.0, 1.0)
+		timing_bar.modulate = Color("#ffdd62") if shot_charge >= 0.0 and not dunk_ready else Color("#7cf0a7") if absf(held - ideal) <= tolerance else (Color("#f48873") if held > ideal else Color("#f7cc68"))
+	if possession_guard > 0.0 and owner_index == local_slot and not finished:
+		hint += "  ·  Posse protegida"
+	if arena_kind == "jungle" and not finished:
+		hint += "  ·  Shift: segurar cipó  ·  WASD: balançar"
+	if shooting_practice:
+		hud.text = "Treino de arremesso"
+		possession_text.text = "%d pontos   ·   R para chamar a bola" % score[0]
+	feedback.text = message + "\n" + hint
+
+func _update_ball_pointer() -> void:
+	ball_pointer.visible = owner_index != local_slot and not finished
+	if not ball_pointer.visible:
+		return
+	var screen := get_viewport().get_visible_rect().size
+	var bearing := camera.to_local(ball.position)
+	var horizontal := atan2(bearing.x, -bearing.z)
+	var vertical := atan2(bearing.y, Vector2(bearing.x, bearing.z).length())
+	var direction := Vector2(horizontal, -vertical * 2.0)
+	ball_pointer.text = "▲"
+	ball_pointer.size = ball_pointer.get_minimum_size()
+	ball_pointer.pivot_offset = ball_pointer.size * 0.5
+	ball_pointer.position = Vector2(screen.x * 0.5, screen.y - 112.0) - ball_pointer.pivot_offset
+	ball_pointer.rotation = direction.angle() + PI * 0.5 if direction.length_squared() > 0.015 else 0.0
+
+func _dribble() -> float:
+	var phase := fposmod(elapsed / 0.47 + 0.5, 1.0)
+	return 1.0 - pow(absf(phase * 2.0 - 1.0), 2.0)
+
+func _air_carry(index: int) -> bool:
+	return roster[index].position.y > 0.08 or _riding_vine(index)
+
+func _dribble_side() -> float:
+	return visible_hand
+
+func _hoop(team: int) -> Vector3:
+	return Vector3(0, HOOP_Y, -10.6 if team == 0 else 10.6)
+
+func _team(index: int) -> int:
+	var teams: Array = match_settings.get("teams", [])
+	if index >= 0 and index < teams.size():
+		return clampi(int(teams[index]), 0, 1)
+	return 0 if index < team_size else 1
+
+func _flat_distance(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
+
+func _ring(at: Vector3, radius: float, color: Color) -> MeshInstance3D:
+	var torus := TorusMesh.new()
+	torus.inner_radius = radius - 0.035
+	torus.outer_radius = radius
+	torus.rings = 48
+	torus.ring_segments = 8
+	return _mesh(torus, at, color)
+
+func _box(at: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
+	var box := BoxMesh.new()
+	box.size = size
+	return _mesh(box, at, color)
+
+func _mesh(mesh: Mesh, at: Vector3, color: Color) -> MeshInstance3D:
+	var item := MeshInstance3D.new()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = color
+	item.mesh = mesh
+	item.material_override = mat
+	item.position = at
+	add_child(item)
+	return item

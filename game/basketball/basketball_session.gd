@@ -1,0 +1,455 @@
+extends Node
+const PORT := 7826
+var peer := ENetMultiplayerPeer.new()
+var seats: Dictionary = {}
+var peer_looks: Dictionary = {}
+const COURT_SCRIPT = preload("res://game/basketball/basketball.gd")
+var inputs: Dictionary = {}
+var local_slot: int = 0
+var hosting := false
+var court: Node
+var settings: Dictionary
+var status: Label
+var format_picker: OptionButton
+var duration_picker: OptionButton
+var lobby: LobbyPanel
+const ARENAS := ["basketball_2v2", "basketball_jungle", "basketball_space"]
+var lobby_screen: Control
+var backdrop: TextureRect
+var result_label: Label
+var generation := 0
+var player_names: Dictionary = {}
+const BOT_NAMES = preload("res://game/basketball/basketball.gd").BOT_NAMES
+var sync_left := 0.0
+
+func _ready() -> void:
+	settings = GameConfig.get_meta("basketball_settings", {})
+	hosting = settings.get("network", "") == "host"
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	lobby_screen = Control.new()
+	layer.add_child(lobby_screen)
+	lobby_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop = TextureRect.new()
+	lobby_screen.add_child(backdrop)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	backdrop.modulate = Color(0.62, 0.67, 0.76)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var frame := PanelContainer.new()
+	lobby_screen.add_child(frame)
+	frame.position = Vector2(96, 88)
+	var panel := UiStyle.flat_box(Color("2a2a30") if UiStyle.dark else UiStyle.PRIMARY, 30)
+	panel.set_content_margin_all(18)
+	frame.add_theme_stylebox_override("panel", panel)
+	UiBackdrop.doodles(frame, Color(1, 1, 1, 0.04))
+	var card := PanelContainer.new()
+	var card_style := UiStyle.card_box(UiStyle._AUTO, UiStyle.RADIUS_SOFT)
+	card_style.set_content_margin_all(16)
+	card.add_theme_stylebox_override("panel", card_style)
+	frame.add_child(card)
+	var content := VBoxContainer.new()
+	card.add_child(content)
+	status = Label.new()
+	UiStyle.style_label(status, "small")
+	content.add_child(status)
+	format_picker = OptionButton.new()
+	for title in ["1 × 1", "2 × 2", "3 × 3"]:
+		format_picker.add_item(title)
+	format_picker.select(clampi(int(settings.get("size", 2)), 1, 3) - 1)
+	format_picker.visible = hosting
+	format_picker.item_selected.connect(_change_format)
+	content.add_child(format_picker)
+	duration_picker = OptionButton.new()
+	for title in ["11 pontos", "3 minutos", "5 minutos", "10 minutos"]:
+		duration_picker.add_item(title)
+	duration_picker.select(maxi(0, [0, 180, 300, 600].find(int(settings.get("duration", 0)))))
+	duration_picker.visible = hosting
+	duration_picker.item_selected.connect(func(index: int): settings["duration"] = [0, 180, 300, 600][index])
+	content.add_child(duration_picker)
+	result_label = Label.new()
+	result_label.hide()
+	content.add_child(result_label)
+	lobby = LobbyPanel.new()
+	content.add_child(lobby)
+	lobby.back_pressed.connect(func(): GameConfig.goto_scene("res://game/ui/menu.tscn"))
+	lobby.start_pressed.connect(_host_start)
+	lobby.stage_changed.connect(_change_stage)
+	lobby.cpu_pressed.connect(_choose_bot)
+	lobby.cpu_reroll.connect(_cycle_bot)
+	lobby.human_pressed.connect(_switch_guest)
+	lobby.side_pressed.connect(_pick_my_side)
+	_set_preview(String(settings.get("scene", "")))
+	_rebuild_roster()
+	status.text = "Conectando ao basquete LAN…  •  Esc para voltar"
+	var result: Error
+	if hosting:
+		player_names[0] = Net.local_display_name()
+		result = peer.create_server(PORT, 5)
+		peer.peer_connected.connect(_assign_peer)
+		peer.peer_disconnected.connect(_drop_peer)
+		if result == OK:
+			_update_lobby()
+	else:
+		result = peer.create_client(String(settings.get("address", "")), PORT)
+		peer.peer_connected.connect(_announce_identity)
+	if result != OK:
+		lobby.start_btn.hide()
+		status.text = "Falha na conexão LAN (%d). Esc para voltar." % result
+
+func _start_court() -> void:
+	var scene: PackedScene = load(String(settings.get("scene", "res://game/basketball/basketball.tscn")))
+	court = scene.instantiate()
+	court.session = self
+	court.match_settings = settings
+	add_child(court)
+	court.set_lan_names(player_names)
+	lobby_screen.hide()
+
+func _set_preview(scene: String) -> void:
+	var kind := scene.get_file().get_basename()
+	if kind not in ["jungle", "space", "basketball"]:
+		kind = "basketball"
+	backdrop.texture = load("res://game/basketball/previews/%s.jpg" % kind) as Texture2D
+
+func _update_lobby() -> void:
+	var capacity: int = settings.get("home", 1) + settings.get("away", 1)
+	status.text = "Sala LAN de basquete  ·  %d / %d conectados" % [seats.size() + 1, capacity]
+	_rebuild_roster()
+	var looks := {0: COURT_SCRIPT.profile_look()}
+	for id in seats:
+		looks[seats[id]] = peer_looks.get(id, {})
+	for id in seats:
+		_send(id, {"k": "waiting", "count": seats.size() + 1, "capacity": capacity, "slot": seats[id],
+			"scene": settings.get("scene", ""), "size": settings.get("size", 2),
+			"teams": settings.get("teams", []), "names": player_names, "bots": settings.bots, "looks": looks}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+
+func _rebuild_roster() -> void:
+	var size: int = settings.get("size", 2)
+	var bots: Array = settings.get("bots", []).duplicate()
+	while bots.size() < size * 2:
+		bots.append("Automático")
+	settings["bots"] = bots
+	var entries := [[], []]
+	for slot in range(size * 2):
+		var team := _slot_team(slot)
+		var cfg := GameConfig.bot_character(team, slot)
+		var human := player_names.has(slot)
+		if human:
+			var look: Dictionary = settings.get("lobby_looks", {}).get(slot, {})
+			if slot == local_slot:
+				look = COURT_SCRIPT.profile_look()
+			elif hosting:
+				look = peer_looks.get(seats.find_key(slot), {})
+			if look.get("cfg") is Dictionary:
+				cfg = CharacterConfig.from_dict(look.cfg)
+		else:
+			COURT_SCRIPT.FRIEND_SKINS.apply(cfg, String(bots[slot]))
+		entries[team].append({"kind": "human" if human else "cpu", "id": str(slot),
+			"name": player_names.get(slot, bots[slot]), "you": slot == local_slot,
+			"host": slot == 0, "cfg": cfg.to_dict()})
+	var stage_id: String = ARENAS[0]
+	for id in ARENAS:
+		if Stage.info(id).venue == settings.get("scene", ""):
+			stage_id = id
+	lobby.apply({"title": "Basquete LAN", "stage_ids": ARENAS, "stage": stage_id,
+		"size": size, "home": entries[0], "away": entries[1],
+		"my_side": 1 if _slot_team(local_slot) == 0 else -1, "side_editable": true,
+		"editable": hosting, "can_start": hosting, "hint": "Aguardando o anfitrião iniciar…"})
+	lobby.rules.hide()
+	format_picker.disabled = not seats.is_empty()
+
+func _change_format(index: int) -> void:
+	if not hosting or not seats.is_empty():
+		return
+	var old_size := int(settings.get("size", 2))
+	var old_bots: Array = settings.bots
+	var size := index + 1
+	var bots: Array = []
+	for team in range(2):
+		for slot in range(size):
+			bots.append(old_bots[team * old_size + slot] if slot < old_size else "Automático")
+	settings["size"] = size
+	settings.erase("teams")
+	settings["home"] = size
+	settings["away"] = size
+	settings["bots"] = bots
+	_update_lobby()
+
+func _change_stage(id: String) -> void:
+	if hosting and id in ARENAS:
+		settings["scene"] = Stage.info(id).venue
+		_set_preview(settings.scene)
+		_update_lobby()
+
+func _choose_bot(id: String) -> void:
+	if not hosting:
+		return
+	var slot := id.to_int()
+	var popup := PopupMenu.new()
+	lobby.add_child(popup)
+	for bot in BOT_NAMES:
+		popup.add_item(bot)
+	popup.add_item("Trocar de time")
+	popup.index_pressed.connect(func(index: int):
+		if index == BOT_NAMES.size():
+			var teams: Array = []
+			for seat in int(settings.size) * 2:
+				teams.append(_slot_team(seat))
+			for other in teams.size():
+				if teams[other] != teams[slot] and not player_names.has(other):
+					var prior: int = teams[other]
+					teams[other] = teams[slot]
+					teams[slot] = prior
+					break
+			settings["teams"] = teams
+		else:
+			settings.bots[slot] = BOT_NAMES[index]
+		_update_lobby())
+	popup.popup_hide.connect(popup.queue_free)
+	popup.position = Vector2i(DisplayServer.mouse_get_position())
+	popup.popup()
+
+func _cycle_bot(id: String) -> void:
+	if not hosting:
+		return
+	var slot := id.to_int()
+	settings.bots[slot] = BOT_NAMES[(BOT_NAMES.find(settings.bots[slot]) + 1) % BOT_NAMES.size()]
+	_update_lobby()
+
+func _slot_team(slot: int) -> int:
+	var teams: Array = settings.get("teams", [])
+	return int(teams[slot]) if slot < teams.size() else (0 if slot < int(settings.get("size", 2)) else 1)
+
+func _pick_my_side(side: int) -> void:
+	if side == 0:
+		return
+	var team := 0 if side == 1 else 1
+	if hosting:
+		_move_guest(team, 1)
+	else:
+		_send(1, {"k": "team", "team": team}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+
+func _switch_guest(id: String) -> void:
+	var slot := id.to_int()
+	if not hosting:
+		if slot == local_slot:
+			_pick_my_side(-1 if _slot_team(slot) == 0 else 1)
+		return
+	var peer_id: Variant = 1 if slot == 0 else seats.find_key(slot)
+	if peer_id != null:
+		_move_guest(1 - _slot_team(slot), int(peer_id))
+
+func _move_guest(team: int, id: int) -> void:
+	if court != null or (id != 1 and not seats.has(id)) or team not in [0, 1]:
+		return
+	var slot: int = 0 if id == 1 else seats[id]
+	if _slot_team(slot) == team:
+		return
+	var count := int(settings.get("size", 2)) * 2
+	var teams: Array = []
+	for index in count:
+		teams.append(_slot_team(index))
+	var swap := -1
+	for other in count:
+		if teams[other] == team and other != slot:
+			if swap < 0 or not player_names.has(other):
+				swap = other
+	if swap >= 0:
+		teams[swap] = teams[slot]
+		teams[slot] = team
+		settings["teams"] = teams
+		_update_lobby()
+
+func _return_to_lobby(final_score: Array) -> void:
+	remove_child(court)
+	court.queue_free()
+	court = null
+	inputs.clear()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	result_label.text = "%s VENCEU!   %02d × %02d" % ["CASA" if final_score[0] > final_score[1] else "VISITANTE", final_score[0], final_score[1]]
+	UiStyle.style_label(result_label, "title", Color("#ffdd62"))
+	result_label.add_theme_font_size_override("font_size", 30)
+	result_label.show()
+	lobby_screen.show()
+	if hosting:
+		_update_lobby()
+	else:
+		status.text = "Sala LAN de basquete\nAguardando o anfitrião iniciar novamente…"
+
+func _host_start() -> void:
+	if not hosting or court != null:
+		return
+	generation += 1
+	_start_court()
+	for id in seats:
+		_send_start(id, seats[id])
+
+func _send_start(id: int, slot: int) -> void:
+	var config := settings.duplicate()
+	config["looks"] = court.lan_looks
+	_send(id, {"k": "start", "config": config, "slot": slot, "round": generation, "names": player_names}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+
+func _assign_peer(id: int) -> void:
+	var size: int = settings.get("size", 2)
+	var chosen := -1
+	var capacity: int = settings.get("home", 1) + settings.get("away", 1)
+	if seats.size() + 1 >= capacity:
+		_send(id, {"k": "full"}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+		return
+	for team in range(2):
+		var humans: int = settings.get("home", 1) if team == 0 else settings.get("away", 1)
+		for offset in range(humans):
+			var slot := team * size + offset
+			if slot != 0 and not seats.values().has(slot):
+				chosen = slot
+				break
+		if chosen >= 0:
+			break
+	if chosen < 0:
+		for slot in range(1, size * 2):
+			if not player_names.has(slot):
+				chosen = slot
+				break
+	if chosen < 0:
+		_send(id, {"k": "full"}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+		return
+	seats[id] = chosen
+	player_names[chosen] = "Convidado %d" % (chosen + 1)
+	if court == null:
+		_update_lobby()
+	else:
+		_send_start(id, chosen)
+		_sync_names()
+
+func _drop_peer(id: int) -> void:
+	if seats.has(id):
+		inputs.erase(seats[id])
+		if court != null and court._riding_vine(seats[id]):
+			court._release_vine(seats[id])
+		player_names.erase(seats[id])
+		seats.erase(id)
+		peer_looks.erase(id)
+		if court == null:
+			_update_lobby()
+		else:
+			_sync_names()
+
+func _announce_identity(id: int) -> void:
+	if id == 1:
+		_send(1, {"k": "identity", "name": Net.local_display_name(), "look": COURT_SCRIPT.profile_look()}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+
+func _sync_names() -> void:
+	if court != null:
+		court.set_lan_names(player_names)
+		_send(0, {"k": "names", "names": player_names}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+
+func request_catch() -> void:
+	_send(1, {"k": "catch", "round": generation}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+
+func broadcast_sound(sound: int, gain: float) -> void:
+	if not seats.is_empty():
+		_send(0, {"k": "sound", "sound": sound, "gain": gain, "round": generation},
+			MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+
+func _send(id: int, value: Dictionary, mode: MultiplayerPeer.TransferMode) -> void:
+	peer.transfer_mode = mode
+	peer.set_target_peer(id)
+	peer.put_packet(var_to_bytes(value))
+
+func _process(dt: float) -> void:
+	if court == null and Input.is_action_just_pressed("ui_cancel"):
+		GameConfig.goto_scene("res://game/ui/menu.tscn")
+		return
+	if peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
+		if not hosting and court != null:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			GameConfig.goto_scene("res://game/ui/menu.tscn")
+		elif not hosting and status.text.begins_with("Sala LAN"):
+			status.text = "O anfitrião encerrou a sala."
+		return
+	peer.poll()
+	while peer.get_available_packet_count() > 0:
+		var sender := peer.get_packet_peer()
+		var packet := peer.get_packet()
+		if packet.size() > (8192 if hosting else 65536):
+			continue
+		var decoded: Variant = bytes_to_var(packet)
+		if not decoded is Dictionary:
+			continue
+		var data: Dictionary = decoded
+		match String(data.get("k", "")):
+			"team":
+				if hosting and seats.has(sender):
+					_move_guest(int(data.get("team", 0)), sender)
+			"identity":
+				if hosting and seats.has(sender):
+					var slot: int = seats[sender]
+					var look: Variant = data.get("look")
+					if look is Dictionary and look.get("cfg") is Dictionary:
+						peer_looks[sender] = look
+					var name := String(data.get("name", "")).strip_edges().left(24)
+					if not name.is_empty():
+						player_names[slot] = name
+					if court == null:
+						_update_lobby()
+					else:
+						_sync_names()
+			"names":
+				if not hosting and sender == 1 and court != null:
+					player_names = data.names
+					court.set_lan_names(player_names)
+			"sound":
+				if not hosting and sender == 1 and court != null and data.get("round", -1) == generation:
+					court.play_lan_sound(data.sound, data.gain)
+			"catch":
+				if hosting and court != null and seats.has(sender) and data.get("round", -1) == generation:
+					court.request_catch(seats[sender])
+			"input":
+				if hosting and court != null and seats.has(sender) and data.get("round", -1) == generation:
+					inputs[seats[sender]] = data
+			"waiting":
+				if not hosting and sender == 1 and court == null:
+					status.text = "Sala LAN de basquete  ·  %d / %d conectados\nAguardando o anfitrião iniciar…" % [data.count, data.capacity]
+					local_slot = data.slot
+					settings["size"] = data.size
+					settings["teams"] = data.get("teams", [])
+					settings["bots"] = data.bots
+					settings["scene"] = data.scene
+					settings["lobby_looks"] = data.get("looks", {})
+					player_names = data.names
+					_set_preview(data.scene)
+					_rebuild_roster()
+			"start":
+				if not hosting and sender == 1 and court == null:
+					settings = data.config
+					local_slot = data.slot
+					generation = data.get("round", 0)
+					player_names = data.get("names", {})
+					_start_court()
+			"end":
+				if not hosting and sender == 1 and court != null and data.get("round", -1) == generation:
+					_return_to_lobby(data.score)
+			"state":
+				if not hosting and sender == 1 and court != null and data.get("round", -1) == generation:
+					court.apply_lan_state(data)
+			"full":
+				if not hosting and sender == 1:
+					status.text = "Sala cheia. Esc para voltar."
+	sync_left -= dt
+	if sync_left > 0.0 or court == null:
+		return
+	sync_left = 0.033
+	if hosting and court.finished and court.result_left <= 0.0:
+		var final_score: Array = court.score.duplicate()
+		for id in seats:
+			_send(id, {"k": "end", "score": final_score, "round": generation}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+		_return_to_lobby(final_score)
+		return
+	var data: Dictionary = court.lan_state() if hosting else court.lan_input()
+	data["round"] = generation
+	_send(0 if hosting else 1, data, MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED)
+
+func _exit_tree() -> void:
+	peer.close()
