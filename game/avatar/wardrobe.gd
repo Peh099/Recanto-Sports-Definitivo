@@ -1,0 +1,389 @@
+extends Control
+
+const LOOK := preload("res://game/avatar/avatar_look.gd")
+var data: Dictionary
+var avatar: Node3D
+var camera: Camera3D
+var angle := 0.28
+var pitch := 0.13
+var distance := 3.7
+var orbiting := false
+var fields := {}
+var profiles := OptionButton.new()
+var balance := Label.new()
+var status := Label.new()
+var inventory: VBoxContainer
+var shop: VBoxContainer
+var save_timer := Timer.new()
+var preview_item := ""
+var shop_category := ""
+var preview_label := Label.new()
+
+func _ready() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var background := ColorRect.new()
+	background.color = Color("#151b2a")
+	add_child(background)
+	background.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	var margin := MarginContainer.new()
+	add_child(margin)
+	margin.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 30)
+	var layout := VBoxContainer.new()
+	layout.add_theme_constant_override("separation", 14)
+	margin.add_child(layout)
+	var header := HBoxContainer.new()
+	layout.add_child(header)
+	header.add_child(_button("Voltar", func():
+		_flush_save()
+		GameConfig.goto_scene("res://game/ui/menu.tscn")))
+	var title := _label("Personalizar atleta", 32)
+	title.size_flags_horizontal = SIZE_EXPAND_FILL
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	header.add_child(title)
+	header.add_child(balance)
+	var split := HSplitContainer.new()
+	split.size_flags_vertical = SIZE_EXPAND_FILL
+	layout.add_child(split)
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = SIZE_EXPAND_FILL
+	left.custom_minimum_size.x = 290
+	split.add_child(left)
+	_build_preview(left)
+	var hint := _label("Arraste para girar · Role para aproximar", 16)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	left.add_child(hint)
+	preview_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	preview_label.hide()
+	left.add_child(preview_label)
+	var panel := VBoxContainer.new()
+	panel.size_flags_horizontal = SIZE_EXPAND_FILL
+	panel.custom_minimum_size.x = 355
+	split.add_child(panel)
+	var profile_row := HBoxContainer.new()
+	panel.add_child(profile_row)
+	profile_row.add_child(_label("Perfil", 18))
+	profiles.size_flags_horizontal = SIZE_EXPAND_FILL
+	profile_row.add_child(profiles)
+	profiles.item_selected.connect(_switch_profile)
+	var new_profile := LineEdit.new()
+	new_profile.placeholder_text = "Nome do novo perfil"
+	new_profile.max_length = 24
+	new_profile.size_flags_horizontal = SIZE_EXPAND_FILL
+	var create := _button("Criar perfil", func():
+		var display_name := new_profile.text.strip_edges()
+		if display_name.is_empty():
+			status.text = "Digite o nome do novo perfil."
+			return
+		_flush_save()
+		var profile := ProfileStore.create_profile(display_name, false)
+		if profile == null:
+			status.text = "O limite de perfis foi atingido."
+			return
+		ProfileStore.switch_to(ProfileStore.profiles.find(profile))
+		new_profile.clear()
+		_load_profile())
+	var add_row := HBoxContainer.new()
+	add_row.add_child(new_profile)
+	add_row.add_child(create)
+	panel.add_child(add_row)
+	var tabs := TabContainer.new()
+	tabs.size_flags_vertical = SIZE_EXPAND_FILL
+	panel.add_child(tabs)
+	var custom := _tab(tabs, "Aparência")
+	_color(custom, "Cor da pele", "skin")
+	_color(custom, "Cor dos olhos", "eyes")
+	_color(custom, "Cor do cabelo", "hair")
+	_color(custom, "Cor da camiseta", "shirt")
+	_choice(custom, "Corte de cabelo", "hair_style", LOOK.HAIR_STYLES)
+	_choice(custom, "Estilo da boca", "mouth", LOOK.MOUTH_STYLES)
+	_slider(custom, "Tamanho dos olhos", "eye_size")
+	_slider(custom, "Tamanho do nariz", "nose_size")
+	_slider(custom, "Sobrancelhas", "brow_size")
+	_slider(custom, "Formato do rosto", "face")
+	_slider(custom, "Tamanho da orelha", "ears")
+	_slider(custom, "Altura", "height")
+	_slider(custom, "Porte físico", "weight")
+	inventory = _tab(tabs, "Inventário")
+	shop = _tab(tabs, "Loja")
+	tabs.tab_changed.connect(func(index):
+		if index != 2:
+			_clear_preview())
+	panel.add_child(status)
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	save_timer.one_shot = true
+	save_timer.wait_time = 0.3
+	add_child(save_timer)
+	save_timer.timeout.connect(_save)
+	_load_profile()
+
+func _build_preview(parent: Control) -> void:
+	var frame := SubViewportContainer.new()
+	frame.size_flags_vertical = SIZE_EXPAND_FILL
+	frame.stretch = true
+	parent.add_child(frame)
+	var viewport := SubViewport.new()
+	viewport.own_world_3d = true
+	frame.add_child(viewport)
+	var studio := Node3D.new()
+	viewport.add_child(studio)
+	var environment := WorldEnvironment.new()
+	environment.environment = Environment.new()
+	environment.environment.background_mode = Environment.BG_COLOR
+	environment.environment.background_color = Color("#25364c")
+	environment.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.environment.ambient_light_color = Color("#e2eaff")
+	environment.environment.ambient_light_energy = 0.7
+	studio.add_child(environment)
+	var key := DirectionalLight3D.new()
+	key.rotation_degrees = Vector3(-35, -25, 0)
+	key.light_energy = 1.4
+	studio.add_child(key)
+	var fill := DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(-18, 140, 0)
+	fill.light_color = Color("#9ad5ff")
+	fill.light_energy = 0.6
+	studio.add_child(fill)
+	var platform := MeshInstance3D.new()
+	var cylinder := CylinderMesh.new()
+	cylinder.top_radius = 0.82
+	cylinder.bottom_radius = 0.88
+	cylinder.height = 0.13
+	platform.mesh = cylinder
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color("#315775")
+	platform.material_override = material
+	platform.position.y = -0.07
+	studio.add_child(platform)
+	avatar = LOOK.attach(studio, {})
+	camera = Camera3D.new()
+	camera.fov = 40
+	studio.add_child(camera)
+	camera.current = true
+	_update_camera()
+	frame.gui_input.connect(_orbit)
+
+func _orbit(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		match event.button_index:
+			MOUSE_BUTTON_LEFT:
+				orbiting = event.pressed
+			MOUSE_BUTTON_WHEEL_UP:
+				if event.pressed:
+					distance = maxf(1.9, distance - 0.25)
+			MOUSE_BUTTON_WHEEL_DOWN:
+				if event.pressed:
+					distance = minf(6.0, distance + 0.25)
+	elif event is InputEventMouseMotion and orbiting:
+		if not event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			orbiting = false
+			return
+		angle -= event.relative.x * 0.012
+		pitch = clampf(pitch + event.relative.y * 0.008, -0.6, 0.9)
+	else:
+		return
+	_update_camera()
+
+func _update_camera() -> void:
+	var target := Vector3(0, 1.0, 0)
+	camera.position = target + Vector3(sin(angle) * cos(pitch), sin(pitch), cos(angle) * cos(pitch)) * distance
+	camera.look_at(target)
+
+func _label(value: String, font_size: int) -> Label:
+	var label := Label.new()
+	label.text = value
+	label.add_theme_font_size_override("font_size", font_size)
+	return label
+
+func _button(value: String, action: Callable, kind := "secondary") -> Button:
+	var button := Button.new()
+	button.text = value
+	UiStyle.style_button(button, kind, 15)
+	button.pressed.connect(action)
+	return button
+
+func _tab(parent: TabContainer, title: String) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.name = title
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	parent.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 10)
+	scroll.add_child(list)
+	return list
+
+func _row(parent: VBoxContainer, title: String, field: Control) -> void:
+	var row := HBoxContainer.new()
+	row.custom_minimum_size.y = 34
+	var label := _label(title, 17)
+	label.custom_minimum_size.x = 172
+	row.add_child(label)
+	field.size_flags_horizontal = SIZE_EXPAND_FILL
+	row.add_child(field)
+	parent.add_child(row)
+
+func _color(parent: VBoxContainer, title: String, key: String) -> void:
+	var field := ColorPickerButton.new()
+	field.edit_alpha = false
+	field.color_changed.connect(_change_color.bind(key))
+	fields[key] = field
+	_row(parent, title, field)
+
+func _change_color(value: Color, key: String) -> void:
+	_change(key, value)
+
+func _choice(parent: VBoxContainer, title: String, key: String, options: Array) -> void:
+	var field := OptionButton.new()
+	for option in options:
+		field.add_item(option)
+	field.item_selected.connect(func(index): _change(key, index))
+	fields[key] = field
+	_row(parent, title, field)
+
+func _slider(parent: VBoxContainer, title: String, key: String) -> void:
+	var slider := HSlider.new()
+	slider.min_value = -1.0
+	slider.max_value = 1.0
+	slider.step = 0.05
+	slider.value_changed.connect(func(value): _change(key, value))
+	fields[key] = slider
+	_row(parent, title, slider)
+
+func _load_profile() -> void:
+	preview_item = ""
+	preview_label.hide()
+	data = LOOK.read_profile()
+	profiles.clear()
+	for profile in ProfileStore.profiles:
+		profiles.add_item(profile.name)
+	profiles.select(ProfileStore.active_index)
+	for key in fields:
+		var field: Control = fields[key]
+		if field is ColorPickerButton:
+			field.color = data.look[key]
+		elif field is OptionButton:
+			field.select(data.look[key])
+		else:
+			field.set_value_no_signal(data.look[key])
+	_apply_look()
+	_refresh_items()
+	status.text = ""
+
+func _switch_profile(index: int) -> void:
+	_flush_save()
+	ProfileStore.switch_to(index)
+	_load_profile()
+
+func _change(key: String, value: Variant) -> void:
+	data.look[key] = value
+	_apply_look()
+	save_timer.start()
+
+func _apply_look() -> void:
+	if avatar != null:
+		var displayed: Dictionary = data.look.duplicate(true)
+		if not preview_item.is_empty():
+			displayed.equipped[LOOK.CATALOG[preview_item].slot] = preview_item
+		LOOK.apply(avatar, displayed)
+
+func _flush_save() -> void:
+	if not save_timer.is_stopped():
+		save_timer.stop()
+		_save()
+
+func _save() -> void:
+	if not LOOK.save_profile(data):
+		status.text = "Não foi possível salvar a personalização."
+
+func _refresh_items() -> void:
+	for list in [inventory, shop]:
+		for child in list.get_children():
+			list.remove_child(child)
+			child.queue_free()
+	balance.text = "%d créditos" % int(data.credits)
+	var categories := {
+		"": "Todos os itens", "asas": "Asas", "roupa": "Roupas", "costas": "Costas",
+		"joelhos": "Joelheiras", "cabeça": "Chapéus e faixas", "rosto": "Óculos",
+		"pulsos": "Pulsos e mãos", "calçados": "Calçados", "orelhas": "Brincos",
+	}
+	var category := OptionButton.new()
+	var keys := categories.keys()
+	for key in keys:
+		category.add_item(categories[key])
+	category.select(keys.find(shop_category))
+	category.item_selected.connect(func(index):
+		shop_category = keys[index]
+		_refresh_items())
+	shop.add_child(category)
+	if not preview_item.is_empty():
+		shop.add_child(_button("Encerrar prévia", _clear_preview))
+	if data.owned.is_empty():
+		inventory.add_child(_label("Compre acessórios na Loja para equipá-los aqui.", 16))
+	for id in LOOK.CATALOG:
+		var item: Dictionary = LOOK.CATALOG[id]
+		var owned: bool = id in data.owned
+		if owned:
+			var equipped: bool = data.look.equipped.get(item.slot) == id
+			_row(inventory, item.name, _button("Remover" if equipped else "Equipar", _equip.bind(id)))
+		if not shop_category.is_empty() and shop_category != item.slot:
+			continue
+		var actions := HBoxContainer.new()
+		var preview := _button("Em prova" if id == preview_item else "Provar", _preview.bind(id))
+		preview.disabled = id == preview_item
+		actions.add_child(preview)
+		var buy := _button("Comprado" if owned else "Comprar · %d" % int(item.price), _buy.bind(id), "primary")
+		buy.disabled = owned or int(data.credits) < int(item.price)
+		actions.add_child(buy)
+		_row(shop, item.name, actions)
+
+func _preview(id: String) -> void:
+	preview_item = id
+	preview_label.text = "Provando %s" % LOOK.CATALOG[id].name
+	preview_label.show()
+	var slot: String = LOOK.CATALOG[id].slot
+	angle = PI - 0.45 if slot in ["costas", "asas"] else 0.28
+	_update_camera()
+	_apply_look()
+	_refresh_items()
+
+func _clear_preview() -> void:
+	if preview_item.is_empty():
+		return
+	preview_item = ""
+	preview_label.hide()
+	_apply_look()
+	_refresh_items()
+
+func _buy(id: String) -> void:
+	var item: Dictionary = LOOK.CATALOG[id]
+	if id in data.owned or int(data.credits) < int(item.price):
+		return
+	var updated := data.duplicate(true)
+	updated.credits -= item.price
+	updated.owned.append(id)
+	if LOOK.save_profile(updated):
+		data = updated
+		_refresh_items()
+		status.text = "%s adicionado ao inventário." % item.name
+	else:
+		status.text = "Não foi possível salvar a compra."
+
+func _equip(id: String) -> void:
+	if id not in data.owned:
+		return
+	var updated := data.duplicate(true)
+	var slot: String = LOOK.CATALOG[id].slot
+	if updated.look.equipped.get(slot) == id:
+		updated.look.equipped.erase(slot)
+	else:
+		updated.look.equipped[slot] = id
+	if LOOK.save_profile(updated):
+		data = updated
+		_apply_look()
+		_refresh_items()
+		status.text = ""
+	else:
+		status.text = "Não foi possível salvar o equipamento."

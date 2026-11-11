@@ -2,6 +2,8 @@ extends Node3D
 ## Recanto tennis. Distances in metres, physics at a fixed 120 Hz.
 ## Tuning is original; equivalence with Aces' internal constants is not asserted.
 
+const AVATAR_LOOK := preload("res://game/avatar/avatar_look.gd")
+
 const W := 4.115
 const L := 11.885
 const SERVICE := 6.40
@@ -429,17 +431,15 @@ func _build_players() -> void:
 		athletes.append(athlete)
 		var rig := ModelRig.new()
 		athlete.add_child(rig)
-		var skin := Color("ffe6d6")
+		var color := Color("38c7de") if _team(i) == 0 else Color("ff805b")
+		var appearance := AVATAR_LOOK.local_look() if lan == null and i == local_primary_slot else AVATAR_LOOK.bot_look(i, color)
+		var skin: Color = AVATAR_LOOK.clean(appearance).skin
 		special_styles.append(i % 3)
-		if rig.setup():
-			var cfg: CharacterConfig = CharacterConfig.from_dict(local_bot_looks[i]) if i < local_bot_looks.size() else GameConfig.bot_character(_team(i), i)
-			if i == local_primary_slot and GameConfig.character != null:
-				cfg = CharacterConfig.from_dict(GameConfig.character.to_dict())
-			_set_special_style(i, cfg)
-			rig.apply_config(cfg, [Color("38c7de") if _team(i) == 0 else Color("ff805b"), Color("21334a"), Color.WHITE])
-			skin = cfg.skin_tone()
-			rig.play_clip("idle")
-		else:
+		if i == local_primary_slot and GameConfig.character != null:
+			_set_special_style(i, GameConfig.character)
+		elif i < local_bot_looks.size():
+			_set_special_style(i, CharacterConfig.from_dict(local_bot_looks[i]))
+		if AVATAR_LOOK.attach(rig, appearance, true) == null:
 			var body := CapsuleMesh.new()
 			body.radius = 0.3
 			body.height = 1.7
@@ -453,6 +453,7 @@ func _build_players() -> void:
 			palm_mesh.height = 0.25
 			var hand := _mesh(palm_mesh, Vector3(-0.4 if j == 0 else 0.4, 0.9, 0), skin)
 			hand.reparent(athlete, false)
+			AVATAR_LOOK.add_wristwear(hand, appearance)
 			hands.append(hand)
 		palms.append(hands)
 		var racket := Node3D.new()

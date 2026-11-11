@@ -1,5 +1,7 @@
 extends Node
 ## Host-authoritative ENet LAN. Only input intentions travel from clients.
+const AVATAR_LOOK := preload("res://game/avatar/avatar_look.gd")
+
 const PROTOCOL := 13
 const SNAPSHOT_INTERVAL := 1.0 / 30.0
 const INPUT_INTERVAL := 1.0 / 60.0
@@ -302,7 +304,9 @@ func _clean_name(value: String) -> String:
 	return value.left(24) if not value.is_empty() else "Jogador"
 
 func _local_look() -> Dictionary:
-	return GameConfig.character.to_dict() if GameConfig.character != null else {}
+	var appearance := GameConfig.character.to_dict() if GameConfig.character != null else {}
+	appearance["sports_avatar"] = AVATAR_LOOK.local_look()
+	return appearance
 
 func _connected() -> void:
 	connected = true
@@ -545,8 +549,13 @@ func _begin_match(data: Dictionary) -> void:
 		if match_looks.has(slot):
 			var cfg := CharacterConfig.from_dict(match_looks[slot])
 			court._set_special_style(slot, cfg)
-			court.rigs[slot].apply_config(cfg, [TeamCard.HOME_C if slot % 2 == 0 else TeamCard.AWAY_C, Color("#21334a"), Color.WHITE])
-			for hand in court.palms[slot]: hand.material_override = court._material(cfg.skin_tone())
+			var appearance: Variant = match_looks[slot].get("sports_avatar")
+			if appearance is Dictionary:
+				AVATAR_LOOK.replace(court.rigs[slot], appearance)
+				var skin: Color = AVATAR_LOOK.clean(appearance).skin
+				for hand in court.palms[slot]:
+					hand.material_override = court._material(skin)
+					AVATAR_LOOK.add_wristwear(hand, appearance)
 	panel.hide()
 	court.menu.hide()
 	court.play_button.disabled = not hosting

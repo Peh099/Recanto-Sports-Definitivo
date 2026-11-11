@@ -1,5 +1,7 @@
 extends Node3D
 
+const AVATAR_LOOK := preload("res://game/avatar/avatar_look.gd")
+
 const HALF := Vector2(7.0, 12.0)
 const HOOP_Y := 3.05
 const BALL_RADIUS := 0.23
@@ -199,7 +201,7 @@ static func profile_look() -> Dictionary:
 	var cfg := GameConfig.character if GameConfig.character != null else CharacterConfig.new()
 	var fit := CharacterConfig.outfit_fit(cfg, GameConfig.menu_outfit)
 	var kit: Array = GameConfig.team_kit(true) if GameConfig.menu_outfit == "captain" else fit[1]
-	return {"cfg": fit[0].to_dict(), "kit": kit}
+	return {"cfg": fit[0].to_dict(), "kit": kit, "avatar": AVATAR_LOOK.local_look()}
 
 func lan_input() -> Dictionary:
 	if is_instance_valid(pause_menu) and pause_menu.is_open():
@@ -727,15 +729,17 @@ var pause_menu: PauseMenu
 const PAUSE_SCENE = preload("res://game/ui/pause_menu.tscn")
 
 func _build_view_hands() -> void:
+	var appearance: Dictionary = lan_looks[local_slot].avatar
+	var tint: Color = AVATAR_LOOK.clean(appearance).skin
 	for i in range(2):
 		var hand := SphereMesh.new()
 		hand.radius = 0.11
 		hand.height = 0.22
-		var tint := GameConfig.character.skin_tone() if GameConfig.character != null else Color("#b68462")
 		var mesh := _mesh(hand, Vector3.ZERO, tint)
 		mesh.reparent(camera, false)
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_add_fingers(mesh, -1.0 if i == 0 else 1.0, tint)
+		AVATAR_LOOK.add_wristwear(mesh, appearance)
 		view_hands.append(mesh)
 
 func _basketball_surface() -> ShaderMaterial:
@@ -939,34 +943,20 @@ func _ready() -> void:
 		var rig := ModelRig.new()
 		athlete.add_child(rig)
 		var color := Color("#3bb8e3") if _team(i) == 0 else Color("#e85e50")
-		var skin_tint := Color("#b98669")
-		if rig.setup():
-			var cfg := GameConfig.bot_character(_team(i), i)
-			var names: Array = match_settings.get("bots", [])
-			if i < names.size():
-				FRIEND_SKINS.apply(cfg, String(names[i]))
-			var kit: Array = [color, Color("#1c2740"), Color.WHITE]
-			var look: Dictionary = {}
-			var shared_looks: Array = match_settings.get("looks", [])
-			if i < shared_looks.size() and shared_looks[i] is Dictionary:
-				look = shared_looks[i]
-			elif i == 0:
-				look = profile_look()
-			elif session != null and session.hosting:
-				var peer_id: Variant = session.seats.find_key(i)
-				look = session.peer_looks.get(peer_id, {})
-			if look.get("cfg") is Dictionary:
-				cfg = CharacterConfig.from_dict(look.cfg)
-				var received_kit: Variant = look.get("kit")
-				if received_kit is Array and received_kit.size() >= 3 and received_kit[0] is Color and received_kit[1] is Color and received_kit[2] is Color:
-					kit = received_kit
-			elif not look.is_empty():
-				cfg = CharacterConfig.from_dict(look)
-			lan_looks.append({"cfg": cfg.to_dict(), "kit": kit})
-			rig.apply_config(cfg, kit)
-			skin_tint = cfg.skin_tone()
-		else:
-			lan_looks.append(null)
+		var appearance := AVATAR_LOOK.bot_look(i, color)
+		var shared_looks: Array = match_settings.get("looks", [])
+		var player_look: Dictionary = {}
+		if i < shared_looks.size() and shared_looks[i] is Dictionary:
+			player_look = shared_looks[i]
+		elif i == local_slot:
+			player_look = profile_look()
+		elif session != null and session.hosting:
+			player_look = session.peer_looks.get(session.seats.find_key(i), {})
+		if player_look.get("avatar") is Dictionary:
+			appearance = player_look.avatar
+		lan_looks.append({"avatar": appearance})
+		var skin_tint: Color = AVATAR_LOOK.clean(appearance).skin
+		if AVATAR_LOOK.attach(rig, appearance, true) == null:
 			var capsule := CapsuleMesh.new()
 			capsule.radius = 0.31
 			capsule.height = 1.75
@@ -982,6 +972,7 @@ func _ready() -> void:
 			piece.reparent(athlete, false)
 			piece.position = Vector3(-0.35 if j == 0 else 0.35, 1.02, -0.13)
 			_add_fingers(piece, -1.0 if j == 0 else 1.0, skin_tint)
+			AVATAR_LOOK.add_wristwear(piece, appearance)
 			palms.append(piece)
 		court_hands.append(palms)
 		var label := Label3D.new()

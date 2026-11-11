@@ -78,14 +78,14 @@ func active() -> SavedProfile:
 
 
 
-func create_profile(display_name: String) -> SavedProfile:
+func create_profile(display_name: String, randomize_character := true) -> SavedProfile:
 	if profiles.size() >= PROFILE_MAX:
 		return null
 	var p: = SavedProfile.new()
 	p.set_name(display_name)
 
 
-	p.character = CharacterConfig.random(null, true, p).to_dict()
+	p.character = (CharacterConfig.random(null, true, p) if randomize_character else CharacterConfig.new()).to_dict()
 	Progression.spacewar_grant(p)
 	profiles.append(p)
 	_save()

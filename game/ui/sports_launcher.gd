@@ -20,6 +20,8 @@ func _ready() -> void:
 	_hero_head(_box(_sport_choose), "Basquete e Tênis")
 	_box(_sport_choose).add_child(_menu_btn("Basquete", "primary", func(): _show(_basketball_modes)))
 	_box(_sport_choose).add_child(_menu_btn("Tênis", "primary", func(): _show(_tennis_modes)))
+	_box(_sport_choose).add_child(_menu_btn("Personalizar atleta", "secondary",
+		_wipe_to.bind("res://game/avatar/wardrobe.tscn")))
 	_build_tennis_pages()
 	_basketball_page = _page()
 	_build_basketball_page()

@@ -1,0 +1,433 @@
+extends RefCounted
+
+const MODEL := "res://game/avatar/atleta_base.glb"
+const SAVE := "user://atleta_inventario.cfg"
+const START_CREDITS := 500
+const MOUTH_STYLES := ["Sorriso clássico", "Neutra", "Cara fechada", "Brava", "Sorriso de lado", "Surpresa", "Sorriso discreto"]
+const HAIR_STYLES := ["Volumoso clássico","Curto clássico","Raspado","Afro arredondado","Afro alto","Moicano","Topete lateral","Franja reta","Chanel","Coque alto","Rabo de cavalo","Tranças duplas","Tranças rentes","Cachos curtos","Cachos compridos","Penteado espetado","Coque duplo","Franja diagonal","Undercut","Dreads curtos"]
+const CATALOG := {
+	"wings_dusk": {"name": "Asas de morcego", "slot": "asas", "price": 150},
+	"wings_sun": {"name": "Asas douradas", "slot": "asas", "price": 160},
+	"uniform_ocean": {"name": "Uniforme oceano", "slot": "roupa", "price": 90},
+	"uniform_plum": {"name": "Uniforme ameixa", "slot": "roupa", "price": 90},
+	"uniform_racer": {"name": "Regata velocista", "slot": "roupa", "price": 105},
+	"pack_court": {"name": "Bolsa de quadra", "slot": "costas", "price": 85},
+	"pack_board": {"name": "Skate nas costas", "slot": "costas", "price": 120},
+	"pads_red": {"name": "Joelheiras rubi", "slot": "joelhos", "price": 70},
+	"pads_white": {"name": "Joelheiras gelo", "slot": "joelhos", "price": 70},
+	"beanie": {"name": "Gorro de lã", "slot": "cabeça", "price": 75},
+	"visor": {"name": "Viseira esportiva", "slot": "cabeça", "price": 80},
+	"headband": {"name": "Faixa de cabeça", "slot": "cabeça", "price": 55},
+	"glasses_square": {"name": "Óculos quadrados", "slot": "rosto", "price": 75},
+	"glasses_sport": {"name": "Óculos esportivos", "slot": "rosto", "price": 95},
+	"wristbands": {"name": "Munhequeiras turquesa", "slot": "pulsos", "price": 55},
+	"wristbands_coral": {"name": "Munhequeiras coral", "slot": "pulsos", "price": 55},
+	"gloves": {"name": "Luvas sem dedos", "slot": "pulsos", "price": 90},
+	"shoes_gold": {"name": "Tênis dourados", "slot": "calçados", "price": 85},
+	"shoes_ice": {"name": "Tênis de gelo", "slot": "calçados", "price": 85},
+	"earrings": {"name": "Brincos de estrela", "slot": "orelhas", "price": 70},
+	"wings": {"name": "Asas de nuvem", "slot": "asas", "price": 140},
+	"uniform": {"name": "Uniforme coral", "slot": "roupa", "price": 90},
+	"pack": {"name": "Mochila esportiva", "slot": "costas", "price": 95},
+	"pads": {"name": "Joelheiras", "slot": "joelhos", "price": 65},
+	"hat": {"name": "Chapéu pescador", "slot": "cabeça", "price": 85},
+	"cap": {"name": "Boné de quadra", "slot": "cabeça", "price": 75},
+	"glasses": {"name": "Óculos redondos", "slot": "rosto", "price": 65},
+}
+
+static var cached_model: PackedScene
+
+static func profile_key() -> String:
+	var profile := ProfileStore.active()
+	return profile.uid if profile != null and not profile.uid.is_empty() else "local"
+
+static func read_profile() -> Dictionary:
+	var file := ConfigFile.new()
+	file.load(SAVE)
+	var key := profile_key()
+	return {"credits": int(file.get_value(key, "credits", START_CREDITS)),
+		"owned": file.get_value(key, "owned", []), "look": clean(file.get_value(key, "look", {}))}
+
+static func save_profile(data: Dictionary) -> bool:
+	var file := ConfigFile.new()
+	file.load(SAVE)
+	var key := profile_key()
+	for field in ["credits", "owned", "look"]:
+		file.set_value(key, field, data[field])
+	return file.save(SAVE) == OK
+
+static func local_look() -> Dictionary:
+	return read_profile().look
+
+static func clean(source: Variant) -> Dictionary:
+	var raw: Dictionary = source if source is Dictionary else {}
+	var look := {}
+	for entry in [["skin", Color("#b97950")], ["eyes", Color("#593942")], ["hair", Color("#22253c")], ["shirt", Color("#16898e")]]:
+		var value: Variant = raw.get(entry[0], entry[1])
+		look[entry[0]] = Color(value.r, value.g, value.b) if value is Color else entry[1]
+	for key in ["height", "weight", "face", "ears", "eye_size", "nose_size", "brow_size"]:
+		var value: Variant = raw.get(key, 0.0)
+		look[key] = clampf(float(value), -1.0, 1.0) if (value is float or value is int) and is_finite(float(value)) else 0.0
+	var hair_style: Variant = raw.get("hair_style", 0)
+	look["hair_style"] = clampi(int(hair_style), 0, HAIR_STYLES.size() - 1) if hair_style is int else 0
+	var mouth: Variant = raw.get("mouth", 0)
+	look["mouth"] = clampi(int(mouth), 0, MOUTH_STYLES.size() - 1) if mouth is int else 0
+	var equipped := {}
+	var items: Variant = raw.get("equipped", {})
+	if items is Dictionary:
+		for id in CATALOG:
+			var slot: String = CATALOG[id].slot
+			if items.get(slot) == id:
+				equipped[slot] = id
+	look["equipped"] = equipped
+	return look
+
+static func bot_look(index: int, color: Color) -> Dictionary:
+	var skin := [Color("#a86846"), Color("#e9ac83"), Color("#85563e"), Color("#d08a60")]
+	return {"skin": skin[index % skin.size()], "shirt": color, "hair_style": index % 3,
+		"height": float(index % 3 - 1) * 0.28, "weight": float(index % 4 - 1) * 0.20}
+
+static func attach(parent: Node3D, source: Dictionary, match_hands := false) -> Node3D:
+	if cached_model == null:
+		var document := GLTFDocument.new()
+		var state := GLTFState.new()
+		if document.append_from_file(MODEL, state) != OK:
+			return null
+		var scene := document.generate_scene(state)
+		cached_model = PackedScene.new()
+		cached_model.pack(scene)
+		scene.free()
+	var avatar := cached_model.instantiate() as Node3D
+	avatar.name = "SportsAvatar"
+	avatar.scale = Vector3.ONE * 0.82
+	parent.add_child(avatar)
+	if match_hands:
+		avatar.set_meta("match_hands", true)
+	apply(avatar, source)
+	if match_hands:
+		for mesh in avatar.find_children("*", "MeshInstance3D", true, false):
+			var part := String(mesh.name).to_lower()
+			if part.begins_with("mão") or part.begins_with("m_o") or part.begins_with("polegar"):
+				mesh.hide()
+	return avatar
+
+static func replace(parent: Node3D, look: Dictionary) -> void:
+	var current := parent.get_node_or_null("SportsAvatar") as Node3D
+	if current != null:
+		apply(current, look)
+	else:
+		attach(parent, look, true)
+
+static func apply(avatar: Node3D, source: Dictionary) -> void:
+	var look := clean(source)
+	var old := avatar.get_node_or_null("Acessorios")
+	if old != null:
+		old.free()
+	var equipped: Dictionary = look.equipped
+	var color: Color = {
+		"uniform": Color("#dc624e"), "uniform_ocean": Color("#2479ba"),
+		"uniform_plum": Color("#913c8e"), "uniform_racer": Color("#e3a31d"),
+	}.get(equipped.get("roupa", ""), look.shirt)
+	for mesh in avatar.find_children("*", "MeshInstance3D", true, false):
+		var name := String(mesh.name).to_lower()
+		_shape(mesh, &"Alto", maxf(0.0, look.height))
+		_shape(mesh, &"Baixo", maxf(0.0, -look.height))
+		_shape(mesh, &"Porte_robusto", maxf(0.0, look.weight))
+		_shape(mesh, &"Porte_esguio", maxf(0.0, -look.weight))
+		if name.begins_with("orelha"):
+			mesh.scale = _base_scale(mesh) * (1.0 + float(look.ears) * 0.34)
+		if name == "sorriso":
+			mesh.visible = look.mouth == 0
+		if name == "rosto":
+			mesh.scale = _base_scale(mesh) * Vector3(1.0 + look.face * 0.10, 1.0 - look.face * 0.065, 1.0)
+		if name.begins_with("nariz"):
+			mesh.scale = _base_scale(mesh) * (1.0 + look.nose_size * 0.24)
+		if name.begins_with("sobrancelha"):
+			mesh.scale = _base_scale(mesh) * Vector3(1.0, 1.0 + look.brow_size * 0.35, 1.0)
+		if name.begins_with("olho") or name.begins_with("íris") or name.begins_with("pupila") or name.begins_with("brilho"):
+			mesh.scale = _base_scale(mesh) * (1.0 + look.eye_size * 0.16)
+		var shoe: String = equipped.get("calçados", "")
+		if name.begins_with("tênis") or name.begins_with("tenis") or name.begins_with("sapato") or name.begins_with("sola") or name.begins_with("cadarc"):
+			if not mesh.has_meta("original_override"):
+				mesh.set_meta("original_override", mesh.material_override if mesh.material_override != null else false)
+			if shoe.is_empty():
+				var original: Variant = mesh.get_meta("original_override")
+				mesh.material_override = original if original is Material else null
+			else:
+				_tint(mesh, Color("#e8a52e") if shoe == "shoes_gold" else Color("#a7deff"))
+		if name.begins_with("cabelo") or name.begins_with("mecha") or name.begins_with("cacho"):
+			mesh.visible = look.hair_style == 0 or (look.hair_style == 1 and name.begins_with("cabelo"))
+			_tint(mesh, look.hair)
+		elif name.begins_with("íris") or name.begins_with("iris"):
+			_tint(mesh, look.eyes)
+		elif name.begins_with("camiseta") or name.begins_with("manga"):
+			_tint(mesh, color)
+		elif name.begins_with("perna_short") or name == "cós" or name == "cos":
+			_tint(mesh, color.darkened(0.55))
+		elif name.begins_with("sobrancelha"):
+			_tint(mesh, look.hair.darkened(0.15))
+		elif name.begins_with("rosto") or name.begins_with("orelha") or name.begins_with("nariz") or name.begins_with("braço") or name.begins_with("bra_o") or name.begins_with("perna") or name.begins_with("mão") or name.begins_with("m_o") or name.begins_with("polegar") or name.begins_with("pesco") or name.begins_with("bochecha") or name == "gola_interna":
+			_tint(mesh, look.skin.lightened(0.09) if "interna" in name or "bochecha" in name else look.skin)
+	var accessories := Node3D.new()
+	accessories.name = "Acessorios"
+	avatar.add_child(accessories)
+	_add_accessories(accessories, look)
+	_add_hair(accessories, look)
+	_add_mouth(accessories, look)
+	if not avatar.has_meta("match_hands"):
+		_add_preview_wristwear(avatar, accessories, look)
+
+static func _base_scale(mesh: MeshInstance3D) -> Vector3:
+	if not mesh.has_meta("base_scale"):
+		mesh.set_meta("base_scale", mesh.scale)
+	return mesh.get_meta("base_scale")
+
+static func _shape(mesh: MeshInstance3D, name: StringName, weight: float) -> void:
+	var index := mesh.find_blend_shape_by_name(name)
+	if index >= 0:
+		mesh.set_blend_shape_value(index, weight)
+
+static func _tint(mesh: MeshInstance3D, color: Color) -> void:
+	var material := mesh.material_override as StandardMaterial3D
+	if material == null:
+		material = StandardMaterial3D.new()
+		mesh.material_override = material
+	material.albedo_color = color
+	material.roughness = 0.82
+
+static func _oval(parent: Node3D, at: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
+	var part := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radial_segments = 20
+	sphere.rings = 12
+	part.mesh = sphere
+	part.position = at
+	part.scale = size
+	_tint(part, color)
+	parent.add_child(part)
+	return part
+
+static func _add_accessories(parent: Node3D, look: Dictionary) -> void:
+	var items: Dictionary = look.equipped
+	var head := _head_offset(look)
+	var stretch: float = 1.0 + float(look.height) * 0.17
+	var width: float = 1.0 + float(look.weight) * 0.22
+	match items.get("asas", ""):
+		"wings", "wings_sun", "wings_dusk":
+			var wing: String = items.asas
+			var tint: Color = {"wings": Color("#e6edf9"), "wings_sun": Color("#f9bb40"), "wings_dusk": Color("#60478f")}[wing]
+			for side in [-1.0, 1.0]:
+				for feather in range(5):
+					var size := Vector3(0.34, 0.095, 0.055)
+					if wing == "wings_dusk":
+						size = Vector3(0.42 - feather * 0.037, 0.18, 0.055)
+					var part := _oval(parent, Vector3(side * (0.35 + feather * 0.075) * width, 1.20 * stretch - feather * 0.073, -0.27 * width), size, tint.darkened(feather * 0.045))
+					part.rotation.z = side * (0.70 - feather * 0.16)
+	match items.get("costas", ""):
+		"pack":
+			_oval(parent, Vector3(0, 1.02 * stretch, -0.27 * width), Vector3(0.36, 0.42, 0.22), Color("#6549aa"))
+			_oval(parent, Vector3(0, 0.96 * stretch, -0.37 * width), Vector3(0.23, 0.14, 0.045), Color("#ffbb66"))
+		"pack_court":
+			var bag := _oval(parent, Vector3(0, 0.99 * stretch, -0.29 * width), Vector3(0.62, 0.24, 0.22), Color("#23646b"))
+			bag.rotation.z = 0.42
+			_oval(parent, Vector3(0, 0.98 * stretch, -0.40 * width), Vector3(0.13, 0.13, 0.04), Color("#dfbb6e"))
+		"pack_board":
+			var board := _oval(parent, Vector3(0, 1.02 * stretch, -0.29 * width), Vector3(0.26, 0.77, 0.08), Color("#eb5b55"))
+			board.rotation.z = -0.46
+			for end in [-1.0, 1.0]:
+				for side in [-1.0, 1.0]:
+					_oval(board, Vector3(side * 0.36, end * 0.30, -0.7), Vector3(0.29, 0.115, 0.8), Color("#252742"))
+	if items.has("joelhos"):
+		var tint: Color = {"pads": Color("#35405f"), "pads_red": Color("#b53255"), "pads_white": Color("#d7eefa")}[items.joelhos]
+		for side in [-1.0, 1.0]:
+			_oval(parent, Vector3(side * 0.134 * width, 0.49 * stretch, 0.066 * width), Vector3(0.15, 0.17, 0.12), tint)
+	match items.get("cabeça", ""):
+		"hat":
+			_oval(parent, Vector3(0, 2.03 + head, 0), Vector3(1.10, 0.07, 0.86), Color("#f5ca73"))
+			_oval(parent, Vector3(0, 2.09 + head, 0), Vector3(0.83, 0.25, 0.69), Color("#d18c43"))
+		"cap":
+			_oval(parent, Vector3(0, 2.05 + head, -0.03), Vector3(0.95, 0.22, 0.76), Color("#385fba"))
+			_oval(parent, Vector3(0.03, 2.00 + head, 0.36), Vector3(0.67, 0.045, 0.39), Color("#263e87"))
+		"beanie":
+			_oval(parent, Vector3(0, 2.02 + head, -0.035), Vector3(0.91, 0.42, 0.76), Color("#9e3a6a"))
+			_oval(parent, Vector3(0, 2.24 + head, -0.03), Vector3.ONE * 0.19, Color("#ed859d"))
+		"visor", "headband":
+			var tint := Color("#f08236") if items.cabeça == "visor" else Color("#39c6aa")
+			_oval(parent, Vector3(0, 1.85 + head, 0), Vector3(0.91, 0.10, 0.78), tint)
+			if items.cabeça == "visor":
+				_oval(parent, Vector3(0, 1.82 + head, 0.43), Vector3(0.70, 0.045, 0.33), tint.darkened(0.21))
+	match items.get("rosto", ""):
+		"glasses":
+			for side in [-1.0, 1.0]:
+				var ring := MeshInstance3D.new()
+				var torus := TorusMesh.new()
+				torus.inner_radius = 0.108
+				torus.outer_radius = 0.127
+				ring.mesh = torus
+				ring.rotation.x = PI * 0.5
+				ring.position = Vector3(side * 0.171, 1.58 + head, 0.424)
+				_tint(ring, Color("#232c45"))
+				parent.add_child(ring)
+			_oval(parent, Vector3(0, 1.60 + head, 0.427), Vector3(0.115, 0.024, 0.025), Color("#232c45"))
+		"glasses_square":
+			var tint := Color("#483469")
+			for side in [-1.0, 1.0]:
+				for edge in [-1.0, 1.0]:
+					_block(parent, Vector3(side * 0.17, 1.58 + head + edge * 0.091, 0.44), Vector3(0.25, 0.025, 0.028), tint)
+					_block(parent, Vector3(side * 0.17 + edge * 0.115, 1.58 + head, 0.44), Vector3(0.023, 0.19, 0.028), tint)
+			_block(parent, Vector3(0, 1.60 + head, 0.44), Vector3(0.11, 0.025, 0.028), tint)
+		"glasses_sport":
+			_oval(parent, Vector3(0, 1.58 + head, 0.425), Vector3(0.64, 0.24, 0.16), Color("#184464"))
+			_oval(parent, Vector3(0, 1.62 + head, 0.502), Vector3(0.47, 0.035, 0.025), Color("#53d3df"))
+	if items.has("orelhas"):
+		for side in [-1.0, 1.0]:
+			var center := Vector3(side * (0.44 + look.ears * 0.03), 1.49 + head, 0.115)
+			for ray in range(5):
+				var angle := ray * TAU / 5.0
+				var point := _oval(parent, center + Vector3(sin(angle), cos(angle), 0) * 0.029, Vector3(0.026, 0.064, 0.025), Color("#f5b544"))
+				point.rotation.z = -angle
+
+static func _block(parent: Node3D, at: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
+	var part := MeshInstance3D.new()
+	var shape := BoxMesh.new()
+	shape.size = size
+	part.mesh = shape
+	part.position = at
+	_tint(part, color)
+	parent.add_child(part)
+	return part
+
+static func _head_offset(look: Dictionary) -> float:
+	return float(look.height) * (0.2356 if look.height >= 0.0 else 0.186)
+
+static func add_wristwear(hand: Node3D, source: Dictionary) -> void:
+	var old := hand.get_node_or_null("AcessorioPulso")
+	if old != null:
+		old.free()
+	var look := clean(source)
+	var item: String = look.equipped.get("pulsos", "")
+	if item.is_empty():
+		return
+	var parent := Node3D.new()
+	parent.name = "AcessorioPulso"
+	hand.add_child(parent)
+	var color: Color = {"wristbands": Color("#24bbbc"), "wristbands_coral": Color("#f47564"), "gloves": Color("#30354b")}[item]
+	_oval(parent, Vector3(0, -0.086, 0), Vector3(0.169, 0.077, 0.163), color)
+	if item == "gloves":
+		_oval(parent, Vector3(0, -0.016, 0), Vector3(0.223, 0.142, 0.226), color)
+
+static func _add_preview_wristwear(avatar: Node3D, parent: Node3D, look: Dictionary) -> void:
+	if not look.equipped.has("pulsos"):
+		return
+	for mesh in avatar.find_children("*", "MeshInstance3D", true, false):
+		var part := String(mesh.name).to_lower()
+		if not part.begins_with("mão") and not part.begins_with("m_o"):
+			continue
+		var wrist := Node3D.new()
+		parent.add_child(wrist)
+		wrist.position = avatar.to_local(mesh.global_position) + Vector3(-signf(mesh.position.x) * 0.065, look.height * 0.09, 0)
+		wrist.rotation.z = signf(mesh.position.x) * PI * 0.5
+		add_wristwear(wrist, look)
+
+static func _lock(parent: Node3D, at: Vector3, size: Vector3, color: Color, tilt := 0.0) -> void:
+	_oval(parent, at, size, color).rotation.z = tilt
+
+static func _add_hair(parent: Node3D, look: Dictionary) -> void:
+	var style: int = look.hair_style
+	if style < 3:
+		return
+	var hair := Node3D.new()
+	parent.add_child(hair)
+	hair.position.y = _head_offset(look)
+	var color: Color = look.hair
+	_lock(hair, Vector3(0, 1.89, -0.04), Vector3(0.87, 0.44, 0.76), color)
+	match style:
+		3, 4, 13, 14:
+			var tall := 0.16 if style == 4 else 0.0
+			var curl := 0.33 if style < 5 else 0.22
+			for i in range(14):
+				var angle := i * TAU / 14.0
+				var radius := 0.33 if style != 13 else 0.30
+				_lock(hair, Vector3(cos(angle) * radius, 1.98 + tall + sin(i * 2.6) * 0.04, sin(angle) * radius - 0.035), Vector3.ONE * curl, color.lightened(0.035 * (i % 3)))
+			for i in range(5):
+				var angle := i * TAU / 5.0
+				_lock(hair, Vector3(cos(angle) * 0.17, 2.09 + tall, sin(angle) * 0.17 - 0.06), Vector3.ONE * curl, color)
+			if style == 14:
+				for side in [-1.0, 1.0]:
+					for i in range(4):
+						_lock(hair, Vector3(side * (0.36 + i * 0.025), 1.88 - i * 0.14, -0.14), Vector3(0.25, 0.27, 0.27), color.lightened(i * 0.022))
+		5:
+			hair.get_child(0).scale = Vector3(0.79, 0.28, 0.69)
+			for i in range(5):
+				_lock(hair, Vector3(0, 2.02 + sin(i * PI / 4.0) * 0.13, 0.31 - i * 0.155), Vector3(0.22, 0.42, 0.25), color.lightened(i * 0.022))
+		6, 17, 18:
+			for i in range(4):
+				var direction := -1.0 if style == 17 else 1.0
+				_lock(hair, Vector3((i - 1.5) * 0.15 * direction, 2.10 - i * (0.064 if style == 17 else 0.023), 0.20 + i * 0.03), Vector3(0.32, 0.34 if style == 6 else 0.25, 0.39), color.lightened(i * 0.029), direction * (0.76 if style == 17 else 0.43))
+			if style == 18:
+				hair.get_child(0).scale = Vector3(0.77, 0.26, 0.70)
+		7, 8:
+			for i in range(5):
+				_lock(hair, Vector3((i - 2) * 0.143, 1.93, 0.32), Vector3(0.22, 0.24, 0.20), color.lightened(i * 0.018))
+			if style == 8:
+				for side in [-1.0, 1.0]:
+					_lock(hair, Vector3(side * 0.35, 1.69, -0.06), Vector3(0.29, 0.64, 0.60), color, side * 0.16)
+				_lock(hair, Vector3(0, 1.69, -0.31), Vector3(0.71, 0.63, 0.26), color)
+		9, 16:
+			if style == 9:
+				_lock(hair, Vector3(0, 2.18, -0.20), Vector3(0.36, 0.33, 0.35), color.lightened(0.06))
+			else:
+				for side in [-1.0, 1.0]:
+					_lock(hair, Vector3(side * 0.32, 2.10, -0.15), Vector3.ONE * 0.32, color.lightened(0.06))
+		10, 11, 19:
+			var tails := [-1.0, 1.0] if style == 11 else [0.0]
+			if style == 19:
+				tails = [-1.0, -0.4, 0.4, 1.0]
+			for side in tails:
+				_lock(hair, Vector3(side * 0.33, 1.95, -0.37), Vector3(0.13, 0.12, 0.13), Color("#d9946c"))
+				for i in range(5):
+					var x: float = side * (0.33 + i * 0.024)
+					var shift := sin(i * 2.0) * 0.045 if style == 11 else 0.0
+					_lock(hair, Vector3(x + shift, 1.9 - i * 0.095, -0.44 - i * 0.027), Vector3(0.19 if style == 10 else 0.12, 0.20, 0.18), color.lightened(i * 0.02), shift * 8)
+		12:
+			for row in range(5):
+				for i in range(8):
+					var at := float(i) / 7.0
+					_lock(hair, Vector3((row - 2) * 0.14, 1.94 + sin(at * PI) * 0.20, 0.34 - at * 0.72), Vector3(0.12, 0.12, 0.15), color.lightened(0.13 if i % 2 == 0 else 0.04))
+		15:
+			for i in range(8):
+				var angle := i * TAU / 8.0
+				var spike := CylinderMesh.new()
+				spike.top_radius = 0.012
+				spike.bottom_radius = 0.103
+				spike.height = 0.30 + i % 3 * 0.055
+				var tuft := MeshInstance3D.new()
+				tuft.mesh = spike
+				hair.add_child(tuft)
+				tuft.position = Vector3(cos(angle) * 0.27, 2.05, sin(angle) * 0.27)
+				tuft.quaternion = Quaternion(Vector3.UP, Vector3(cos(angle) * 0.53, 1.0, sin(angle) * 0.53).normalized())
+				_tint(tuft, color.lightened(i * 0.018))
+
+
+static func _add_mouth(parent: Node3D, look: Dictionary) -> void:
+	var style: int = look.mouth
+	if style == 0:
+		return
+	var y := 1.41 + _head_offset(look)
+	var ink := Color("#41252e")
+	if style == 5:
+		_oval(parent, Vector3(0, y, 0.372), Vector3(0.098, 0.105, 0.035), ink)
+		_oval(parent, Vector3(0, y - 0.023, 0.390), Vector3(0.050, 0.024, 0.009), Color("#be6c79"))
+		return
+	var points: Array[Vector2]
+	match style:
+		1: points = [Vector2(-0.076, 0), Vector2(0.0, 0), Vector2(0.076, 0)]
+		2: points = [Vector2(-0.078, -0.026), Vector2(-0.037, 0.012), Vector2(0.037, 0.012), Vector2(0.078, -0.026)]
+		3: points = [Vector2(-0.081, -0.021), Vector2(-0.038, 0.017), Vector2(0.0, 0.028), Vector2(0.048, 0.017), Vector2(0.088, -0.019)]
+		4: points = [Vector2(-0.078, -0.007), Vector2(-0.021, -0.02), Vector2(0.042, -0.008), Vector2(0.087, 0.032)]
+		_: points = [Vector2(-0.081, 0.027), Vector2(-0.052, -0.011), Vector2(0.004, -0.024), Vector2(0.061, -0.012), Vector2(0.082, 0.025)]
+	for i in range(points.size() - 1):
+		var segment := points[i + 1] - points[i]
+		var center := (points[i + 1] + points[i]) * 0.5
+		_lock(parent, Vector3(center.x, y + center.y, 0.382 - absf(center.x) * 0.18),
+			Vector3(segment.length() + 0.021, 0.023 if style == 3 else 0.018, 0.025), ink, segment.angle())
