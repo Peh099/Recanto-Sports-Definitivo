@@ -10,7 +10,8 @@ config_version=5
 
 [application]
 
-config/name="Recanto - Basquete e Tênis"
+config/name="Recanto Sports"
+config/version="0.1.0"
 config/description="Recanto Sports"
 run/main_scene="res://game/ui/menu.tscn"
 config/use_custom_user_dir=true

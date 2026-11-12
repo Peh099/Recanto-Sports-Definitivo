@@ -2,6 +2,10 @@ extends Node3D
 ## Recanto tennis. Distances in metres, physics at a fixed 120 Hz.
 ## Tuning is original; equivalence with Aces' internal constants is not asserted.
 
+const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+const ART := preload("res://game/ui/recanto/court_art.gd")
+const MOTION := preload("res://game/avatar/athlete_motion.gd")
+const ATHLETE_ARM := preload("res://game/avatar/athlete_arm.gd")
 const AVATAR_LOOK := preload("res://game/avatar/avatar_look.gd")
 
 const W := 4.115
@@ -113,6 +117,8 @@ var chance: MeshInstance3D
 var chance_owner := -1
 var chance_position := Vector3.ZERO
 var palms: Array[Array] = []
+var court_arms: Array[Array] = []
+var arm_looks: Array[Dictionary] = []
 const PAD_CONTROLS = preload("res://game/tennis/pad_controls.gd")
 var pads_config = PAD_CONTROLS.new()
 var controller_panel: PanelContainer
@@ -281,64 +287,46 @@ func _ring(pos: Vector3, radius: float, color: Color) -> MeshInstance3D:
 	return _mesh(mesh, pos, color)
 
 func _build_court() -> void:
-	var env := WorldEnvironment.new()
-	var e := Environment.new()
-	e.background_mode = Environment.BG_SKY
-	var sky := Sky.new()
-	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color("#3781b6")
-	sky_material.sky_horizon_color = Color("#dce9e4")
-	sky_material.ground_horizon_color = Color("#8dada1")
-	sky_material.ground_bottom_color = Color("#3e665a")
-	sky.sky_material = sky_material
-	e.sky = sky
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color("#d8e6ef")
-	e.ambient_light_energy = 0.45
-	env.environment = e
-	add_child(env)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-55, -30, 0)
-	sun.light_energy = 0.9
-	sun.light_color = Color("#ffe4bc")
-	sun.shadow_enabled = true
-	add_child(sun)
-	_box(Vector3(0, -0.25, 0), Vector3(80, 0.4, 80), Color("#426b59"))
-	var surround := _box(Vector3(0, -0.035, 0), Vector3(16, 0.06, 35), Color("#337568"))
-	_surface(surround, Color("#28685e"))
-	var court := _box(Vector3(0, 0, 0), Vector3(W * 2, 0.025, L * 2), Color("#286b90"))
-	_surface(court, Color("#27627f"))
+	ART.light_court(self, "tennis")
+	_box(Vector3(0, -0.25, 0), Vector3(80, 0.4, 80), Color("#374363"))
+	var surround := _box(Vector3(0, -0.035, 0), Vector3(16, 0.06, 35), Color("#27546c"))
+	_surface(surround, Color("#27546c"))
+	var court := _box(Vector3(0, 0, 0), Vector3(W * 2, 0.025, L * 2), Color("#338d80"))
+	_surface(court, Color("#338d80"))
 	for z in [-SERVICE * 0.5, SERVICE * 0.5]:
-		var service_box := _box(Vector3(0, 0.015, z), Vector3(W * 2 - 0.06, 0.01, SERVICE - 0.06), Color("#327693"))
-		_surface(service_box, Color("#32738b"))
+		var service_box := _box(Vector3(0, 0.015, z), Vector3(W * 2 - 0.06, 0.01, SERVICE - 0.06), Color("#3b9b88"))
+		_surface(service_box, Color("#3b9b88"))
 	for x in [-W, W]:
-		_box(Vector3(x, 0.022, 0), Vector3(0.065, 0.02, L * 2), Color.WHITE)
+		_box(Vector3(x, 0.022, 0), Vector3(0.065, 0.02, L * 2), ART.CREAM)
 	for z in [-L, -SERVICE, SERVICE, L]:
-		_box(Vector3(0, 0.024, z), Vector3(W * 2, 0.02, 0.065), Color.WHITE)
-	_box(Vector3(0, 0.025, 0), Vector3(0.065, 0.02, SERVICE * 2), Color.WHITE)
+		_box(Vector3(0, 0.024, z), Vector3(W * 2, 0.02, 0.065), ART.CREAM)
+	_box(Vector3(0, 0.025, 0), Vector3(0.065, 0.02, SERVICE * 2), ART.CREAM)
 	for z in [-L, L]:
-		_box(Vector3(0, 0.026, z), Vector3(0.065, 0.02, 0.3), Color.WHITE)
+		_box(Vector3(0, 0.026, z), Vector3(0.065, 0.02, 0.3), ART.CREAM)
 	# Open mesh net, no opaque wall obscuring low balls.
 	for x in [-5.0, 5.0]:
-		_box(Vector3(x, 0.6, 0), Vector3(0.12, 1.2, 0.12), Color("ffeac1"))
+		_box(Vector3(x, 0.6, 0), Vector3(0.12, 1.2, 0.12), ART.MINT)
 	for j in range(7):
-		_box(Vector3(0, 0.13 + j * 0.13, 0), Vector3(10, 0.012, 0.012), Color("d7efea"))
+		_box(Vector3(0, 0.13 + j * 0.13, 0), Vector3(10, 0.012, 0.012), Color("#cbeadf"))
 	for j in range(67):
-		_box(Vector3(-4.95 + j * 0.15, 0.48, 0), Vector3(0.009, 0.86, 0.009), Color("d7efea"))
-	_box(Vector3(0, 0.95, 0), Vector3(10, 0.06, 0.04), Color.WHITE)
+		_box(Vector3(-4.95 + j * 0.15, 0.48, 0), Vector3(0.009, 0.86, 0.009), Color("#cbeadf"))
+	_box(Vector3(0, 0.95, 0), Vector3(10, 0.06, 0.04), ART.CREAM)
 	for side in [-1, 1]:
 		for row in range(3):
-			_box(Vector3(side * (8.5 + row * 0.7), 0.25 + row * 0.45, 0), Vector3(0.65, 0.5 + row * 0.9, 25), Color("#c8b38a"))
-		for j in range(10):
-			var trunk := CylinderMesh.new()
-			trunk.top_radius = 0.12
-			trunk.bottom_radius = 0.18
-			trunk.height = 2.3
-			_mesh(trunk, Vector3(side * 15, 1.15, -15 + j * 3.3), Color("987654"))
-			var crown := SphereMesh.new()
-			crown.radius = 1.3
-			crown.height = 2.3
-			_mesh(crown, Vector3(side * 15, 3.0, -15 + j * 3.3), Color("#2f6d50"))
+			_box(Vector3(side * (8.5 + row * 0.7), 0.25 + row * 0.45, 0), Vector3(0.65, 0.5 + row * 0.9, 25), Color("#6b668f"))
+		for j in range(9):
+			var z := -16.0 + j * 4.0
+			ART.tree(self, Vector3(side * (14.2 + float(j % 3)), 0, z), 4.0 + float(j % 3) * 0.65, Color("#484e89"), 2100 + j * 11 + int(side))
+		for j in range(5):
+			var z := -24.0 + j * 12.0
+			var height := 4.6 + float(j % 3) * 2.2
+			var x: float = side * (26.0 + float(j % 2) * 2.5)
+			_box(Vector3(x, height * 0.5, z), Vector3(6.2, height, 7.3), Color("#55587f").lightened(float(j % 3) * 0.08))
+			for window_row in range(3):
+				for window_column in range(3):
+					var tint := Color("#ffd59c") if (window_row + window_column + j) % 3 == 0 else Color("#798ab1")
+					_box(Vector3(x - side * 3.12, 1.25 + window_row * 1.25, z + (window_column - 1) * 1.65),
+						Vector3(0.08, 0.54, 0.72), tint)
 	_arena_polish()
 	get_viewport().msaa_3d = Viewport.MSAA_2X
 	var sphere := SphereMesh.new()
@@ -400,7 +388,7 @@ func _surface(mesh: MeshInstance3D, color: Color) -> void:
 func _arena_polish() -> void:
 	# Boundary advertising and stylised crowds use the game's rounded visual language.
 	for side in [-1.0, 1.0]:
-		_box(Vector3(side * 7.9, 0.35, 0), Vector3(0.12, 0.7, 27), Color("#142f3b"))
+		_box(Vector3(side * 7.9, 0.35, 0), Vector3(0.12, 0.7, 27), ART.NIGHT)
 		for row in range(2):
 			for seat in range(13):
 				var z := -11.5 + seat * 1.9
@@ -409,17 +397,35 @@ func _arena_polish() -> void:
 				var body := CapsuleMesh.new()
 				body.radius = 0.18
 				body.height = 0.5
-				var palette := [Color("#e7ba69"), Color("#4e819d"), Color("#c86c5b"), Color("#c9d2bc")]
+				var palette := [ART.GOLD, ART.MINT, ART.CORAL, ART.LAVENDER]
 				_mesh(body, Vector3(x, y + 0.25, z), palette[(seat + row) % 4])
 				var head := SphereMesh.new()
 				head.radius = 0.15
 				head.height = 0.32
 				_mesh(head, Vector3(x, y + 0.65, z), Color("#e7c8a0"))
-		_box(Vector3(0, 0.55, side * 16.0), Vector3(15, 1.1, 0.12), Color("#142f3b"))
+		_box(Vector3(0, 0.55, side * 16.0), Vector3(15, 1.1, 0.12), ART.NIGHT)
+		for i in range(9):
+			var x := (i - 4) * 6.1
+			var height := 3.1 + float((i + 2) % 4) * 1.36
+			var z: float = side * (30.0 + float(i % 3) * 2.1)
+			_box(Vector3(x, height * 0.5, z), Vector3(5.7, height, 5.6), Color("#414b76").lightened(float(i % 4) * 0.045))
+			for floor_index in range(2):
+				for window in range(3):
+					var tint := Color("#d4a988") if (i + floor_index + window) % 3 == 0 else Color("#697cb1")
+					_box(Vector3(x + (window - 1) * 1.31, 1.25 + floor_index * 1.2, z - side * 2.82),
+						Vector3(0.60, 0.45, 0.065), tint)
+		ART.tree(self, Vector3(-11.4, 0, side * 21.4), 5.4, Color("#50548d"), 804 + int(side))
+		ART.tree(self, Vector3(12.6, 0, side * 21.8), 5.9, Color("#50548d"), 818 + int(side))
 	add_child(preload("res://game/tennis/court_adverts.gd").new())
-	for x in [-6.0, 6.0]:
-		_box(Vector3(x, 1.1, -14.0), Vector3(0.08, 2.2, 0.08), Color("#ddd4b8"))
-		_box(Vector3(x + 0.35, 1.85, -14.0), Vector3(0.65, 0.65, 0.025), Color("#f3c85e"))
+	for x in [-11.6, 11.6]:
+		for z in [-12.0, 0.0, 12.0]:
+			_box(Vector3(x, 1.65, z), Vector3(0.11, 3.3, 0.11), ART.NIGHT)
+			var cap := CylinderMesh.new()
+			cap.top_radius = 0.24
+			cap.bottom_radius = 0.36
+			cap.height = 0.18
+			var lamp := _mesh(cap, Vector3(x, 3.34, z), ART.GOLD)
+			lamp.material_override = _material(ART.GOLD, 0.52)
 	# Recessed sideline lanes and painted sponsor marks keep the blue court legible.
 	for side in [-1.0, 1.0]:
 		_box(Vector3(side * 6.0, 0.01, 0), Vector3(0.03, 0.02, 28), Color("#6d9a8a"))
@@ -446,6 +452,9 @@ func _build_players() -> void:
 			var mesh := _mesh(body, Vector3.UP * 0.85, Color("38c7de") if _team(i) == 0 else Color("ff805b"))
 			mesh.reparent(athlete, false)
 		rigs.append(rig)
+		var look := AVATAR_LOOK.clean(appearance)
+		arm_looks.append(look)
+		var arms: Array[ATHLETE_ARM] = []
 		var hands: Array = []
 		for j in range(2):
 			var palm_mesh := SphereMesh.new()
@@ -455,7 +464,9 @@ func _build_players() -> void:
 			hand.reparent(athlete, false)
 			AVATAR_LOOK.add_wristwear(hand, appearance)
 			hands.append(hand)
+			arms.append(ATHLETE_ARM.new(athlete, hand, AVATAR_LOOK.shirt_color(look)))
 		palms.append(hands)
+		court_arms.append(arms)
 		var racket := Node3D.new()
 		athlete.add_child(racket)
 		racket.position = Vector3(0.55, 0.9, 0)
@@ -494,12 +505,7 @@ func _button(parent: Node, text: String, callback: Callable) -> Button:
 	button.text = text
 	button.focus_mode = Control.FOCUS_ALL
 	button.custom_minimum_size.y = 44
-	var focus := StyleBoxFlat.new()
-	focus.bg_color = Color("#274e60")
-	focus.border_color = Color("#ffda72")
-	focus.set_border_width_all(3)
-	focus.set_corner_radius_all(8)
-	button.add_theme_stylebox_override("focus", focus)
+	VISUAL.button(button)
 	parent.add_child(button)
 	button.pressed.connect(callback)
 	return button
@@ -518,6 +524,7 @@ func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	var root := Control.new()
+	root.theme = VISUAL.build()
 	layer.add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -571,6 +578,11 @@ func _build_ui() -> void:
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	special_overlay = preload("res://game/tennis/special_overlay.gd").new()
 	root.add_child(special_overlay)
+	var shade := ColorRect.new()
+	shade.color = Color("#14172b99")
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var menu_center := CenterContainer.new()
 	root.add_child(menu_center)
 	menu_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -578,7 +590,8 @@ func _build_ui() -> void:
 	menu = PanelContainer.new()
 	menu_center.add_child(menu)
 	menu.custom_minimum_size.x = 532
-	UiStyle.style_panel(menu, UiStyle.card(), 20)
+	menu.add_theme_stylebox_override("panel", VISUAL.surface(VISUAL.PANEL, 24, 10, VISUAL.MINT))
+	menu.visibility_changed.connect(func(): shade.visible = menu.visible)
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 15)
@@ -586,17 +599,18 @@ func _build_ui() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 7)
 	margin.add_child(box)
-	menu_title = _label(box, "Tênis", 28)
-	menu_title.add_theme_color_override("font_color", UiStyle.text())
+	box.add_child(VISUAL.label("RECANTO SPORTS  /  TÊNIS", 13, VISUAL.MINT, VISUAL.NUMBERS))
+	menu_title = VISUAL.label("TÊNIS", 46, VISUAL.CREAM, VISUAL.DISPLAY)
+	box.add_child(menu_title)
 	result_panel = VBoxContainer.new()
 	result_panel.add_theme_constant_override("separation", 8)
 	box.add_child(result_panel)
 	result_heading = _label(result_panel, "", 34)
 	result_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	result_heading.add_theme_font_override("font", UiStyle.font(UiStyle.FONT_BLACK))
+	result_heading.add_theme_font_override("font", VISUAL.DISPLAY)
 	result_detail = _label(result_panel, "", 16)
 	result_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	result_detail.add_theme_color_override("font_color", UiStyle.text())
+	result_detail.add_theme_color_override("font_color", VISUAL.CREAM)
 	result_panel.hide()
 	var setup := GridContainer.new()
 	setup.columns = 2
@@ -609,16 +623,16 @@ func _build_ui() -> void:
 	length_choice = _setup_choice(setup, "Duração", ["1 set", "Melhor de 3", "Torneio curto"])
 	var play_row := HBoxContainer.new()
 	box.add_child(play_row)
-	play_button = _setup_button(play_row, "Jogar / Nova partida", _start_match, "primary")
-	resume_button = _setup_button(play_row, "Continuar", _resume, "secondary")
+	play_button = _setup_button(play_row, "Jogar / Nova partida", _start_match, "secondary")
+	resume_button = _setup_button(play_row, "Continuar", _resume, "primary")
 	var links := HBoxContainer.new()
 	box.add_child(links)
 	_setup_button(links, "Controles", _open_controller_menu, "secondary")
-	_setup_button(links, "LAN • CRIAR / ENTRAR EM SALA", func(): lan.open_lobby(), "blue")
+	_setup_button(links, "Sala LAN", func(): lan.open_lobby(), "blue")
 	_setup_button(links, "Voltar ao Recanto", _back, "secondary")
 	var help := _label(box, "WASD / analógico para mover · J/K/L para golpear · segure para carregar
 Espaço / analógico direito para rolada · Esc / Start para pausar", 13)
-	help.add_theme_color_override("font_color", UiStyle.muted())
+	help.add_theme_color_override("font_color", VISUAL.MUTED)
 	result_setup.assign([setup, help, resume_button])
 	_update_hud()
 	play_button.grab_focus.call_deferred()
@@ -630,7 +644,7 @@ func _setup_choice(parent: Node, title: String, choices: Array) -> OptionButton:
 	var choice := _choice(column, title, choices)
 	var label := column.get_child(0) as Label
 	label.add_theme_font_size_override("font_size", 14)
-	label.add_theme_color_override("font_color", UiStyle.text())
+	label.add_theme_color_override("font_color", VISUAL.CREAM)
 	choice.custom_minimum_size.y = 32
 	return choice
 
@@ -638,7 +652,7 @@ func _setup_button(parent: Node, title: String, action: Callable, kind: String) 
 	var button := _button(parent, title, action)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.custom_minimum_size.y = 35
-	UiStyle.style_button(button, kind, 14)
+	VISUAL.button(button, kind)
 	return button
 
 func _start_match() -> void:
@@ -670,7 +684,7 @@ func _start_match() -> void:
 	time = 0.0
 	winner_team = -1
 	finish_reason = ""
-	menu_title.text = "Tênis"
+	menu_title.text = "PARTIDA PAUSADA"
 	tiebreak = false
 	pause = false
 	menu.hide()
@@ -748,6 +762,8 @@ func _reset_point() -> void:
 		slow_active[i] = false
 		slow_spent[i] = 0.0
 		slow_used[i] = false
+		swing_time[i] = 0.0
+		_update_racket(i)
 	_ball_to_server()
 	landing.hide()
 	_message(("SEGUNDO SAQUE" if faults else "SAQUE") + " • " + _team_name(_team(server)))
@@ -1112,7 +1128,7 @@ func _tick_special_intro(delta: float) -> void:
 	athletes[zone_owner].position = special_start.lerp(special_intercept, smoothstep(0.0, 0.85, progress))
 	athletes[zone_owner].position.y = sin(PI * progress) * arc
 	rigs[zone_owner].drive(0, false, cos(PI * progress) * 5.0, _athlete_animation(zone_owner))
-	_update_racket(zone_owner)
+	_update_racket(zone_owner, delta)
 	if progress >= 1.0:
 		athletes[zone_owner].position = special_intercept
 		ball.position = special_intercept + Vector3(0.22, 2.0, -_side(zone_owner) * 0.7)
@@ -1319,7 +1335,7 @@ func _physics_process(delta: float) -> void:
 		rigs[i].drive(old.distance_to(athletes[i].position) / delta, true, 0.0, _athlete_animation(i))
 		swing_time[i] = maxf(0, swing_time[i] - delta)
 		serve_pose[i] = maxf(0, serve_pose[i] - delta)
-		_update_racket(i)
+		_update_racket(i, delta)
 	if state == "serve":
 		_ball_to_server()
 	elif state == "toss":
@@ -1345,7 +1361,7 @@ func _physics_process(delta: float) -> void:
 
 func _athlete_animation(i: int) -> String:
 	if zone_owner == i and zone_phase == "intro":
-		return ["spike", "serve", "receive_r"][special_styles[i]]
+		return ["spike", "serve", "recieve_r"][special_styles[i]]
 	if trick_left[i] > 0:
 		return "dive_r" if trick_dir[i].x >= 0 else "dive_l"
 	if state == "toss" and i == server:
@@ -1353,7 +1369,7 @@ func _athlete_animation(i: int) -> String:
 	if serve_pose[i] > 0:
 		return "spike"
 	if swing_time[i] > 0:
-		return "receive_r" if stroke_side[i] >= 0 else "receive_l"
+		return "recieve_r" if stroke_side[i] >= 0 else "recieve_l"
 	if motion[i].length() > 0.8:
 		if absf(motion[i].x) > absf(motion[i].y):
 			return "strafe_right" if motion[i].x * _side(i) > 0 else "strafe_left"
@@ -1642,7 +1658,7 @@ func _finish(winner: int, reason: String) -> void:
 	landing.hide()
 	winner_team = winner
 	finish_reason = reason
-	menu_title.text = "Partida encerrada"
+	menu_title.text = "PARTIDA ENCERRADA"
 	menu.show()
 	play_button.grab_focus.call_deferred()
 	_message(reason)
@@ -1692,6 +1708,7 @@ func _update_hud() -> void:
 
 func _score_cell(parent: Node, value: String, font_size: int, width: float) -> Label:
 	var cell := _label(parent, value, font_size)
+	cell.add_theme_font_override("font", VISUAL.NUMBERS)
 	cell.custom_minimum_size.x = width
 	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1837,53 +1854,109 @@ func _update_camera(delta: float) -> void:
 		var time_left := 1.0 - zone_time / SPECIAL_AIM_TIME if aim_view else 0.0
 		special_overlay.update_view(overlay_phase, target_pixel, confirm, target_valid, time_left)
 
-func _update_racket(i: int) -> void:
+func _update_racket(i: int, delta := 0.0) -> void:
 	var racket: Node3D = rackets[i]
-	if state == "toss" and server == i:
-		var load_pose := clampf(toss / (TOSS_PEAK - SERVE_CONTACT), 0, 1)
-		racket.position = Vector3(0.48, lerpf(0.9, 1.85, load_pose), lerpf(0, 0.25, load_pose))
-		racket.rotation = Vector3(-0.5 * load_pose, 0, -0.5 * load_pose)
-	elif serve_pose[i] > 0:
-		var phase: float = 1.0 - serve_pose[i] / 0.38
-		racket.position = Vector3(0.35, 1.95 - phase * 1.1, -0.15 - sin(phase * PI) * 0.7)
-		racket.rotation = Vector3(-phase * 2.4, 0, -0.3)
-	else:
-		racket.position = Vector3(0.55, 0.9, 0)
-		racket.rotation = Vector3(0, 0, sin(swing_time[i] / 0.3 * PI) * -1.8)
-	# The existing rig exposes animated hand coordinates: keep the grip attached.
-	if rigs[i].has_method("hands_animated") and rigs[i].hands_animated():
-		racket.position = rigs[i].hand_local(true)
-		for j in range(2):
-			palms[i][j].position = rigs[i].hand_local(j == 1)
-	# Tennis-specific hand poses layered over the original Recanto locomotion.
-	var right := Vector3(0.45, 1.05, -0.16)
-	var left := Vector3(-0.28, 1.05, -0.10)
+	var racket_pose := Vector3(0.12, 0.0, -0.23)
+	var right := Vector3(0.42, 0.78, -0.28)
+	var stride := sin(time * 10.0) * minf(motion[i].length() * 0.04, 0.20)
+	var left := Vector3(-0.29, 0.51, -0.05 + stride)
 	var twist := 0.0
 	if state == "toss" and server == i:
 		var load := clampf(toss / TOSS_PEAK, 0, 1)
 		right = Vector3(0.42, lerpf(1.1, 1.85, load), 0.28)
 		left = Vector3(-0.24, lerpf(1.15, 2.25, load), -0.16)
 		twist = -0.22 * load
+		racket_pose = Vector3(0.55 * load, 0.0, -0.55 * load)
 	elif serve_pose[i] > 0:
 		var follow: float = 1.0 - serve_pose[i] / 0.38
-		right = Vector3(lerpf(0.22, -0.45, follow), lerpf(2.45, 1.05, follow), -0.35 - sin(follow * PI) * 0.35)
-		left = Vector3(-0.45, 1.0, 0.05)
+		right = _stroke_arc(Vector3(0.34, 1.62, 0.12), Vector3(0.24, 1.76, -0.38),
+			Vector3(-0.28, 1.00, -0.27), follow, 0.31)
+		left = Vector3(-0.31, lerpf(1.37, 0.68, smoothstep(0.0, 0.68, follow)), -0.10)
 		twist = lerpf(-0.1, 0.3, follow)
+		racket_pose = Vector3(follow * 2.4, 0.0, -0.3)
 	elif swing_time[i] > 0:
 		var phase: float = 1.0 - swing_time[i] / 0.3
 		var side: float = stroke_side[i]
-		right = Vector3(lerpf(side * 0.7, -side * 0.55, phase), 1.1 + sin(phase * PI) * 0.3, -0.2 - sin(phase * PI) * 0.65)
-		left = Vector3(-side * 0.45, 1.0, 0.1)
+		right = _stroke_arc(Vector3(side * 0.47, 0.91, 0.18), Vector3(side * 0.36, 1.04, -0.47),
+			Vector3(-side * 0.23, 1.30, -0.22), phase, 0.43)
+		left = Vector3(-0.32, 0.72 + sin(phase * PI) * 0.13, lerpf(-0.26, 0.12, phase))
 		twist = lerpf(-side * 0.3, side * 0.3, phase)
+		racket_pose = Vector3(0.26 * sin(phase * PI), -side * 0.4, lerpf(-side * 0.95, side * 1.2, phase))
 	elif charging[i] and held[i]:
-		right = Vector3(stroke_side[i] * 0.65, 1.18, 0.24)
+		right = Vector3(stroke_side[i] * 0.48, 0.91, 0.19)
 		left = Vector3(-0.25, 1.0, -0.15)
 		twist = -stroke_side[i] * 0.25
-	palms[i][0].position = left
-	palms[i][1].position = right
-	racket.position = right
+		racket_pose = Vector3(-0.24, 0.25 * stroke_side[i], -0.82 * stroke_side[i])
 	rigs[i].rotation.y = lerp_angle(rigs[i].rotation.y, twist, 0.2)
 	rigs[i].rotation.z = clampf(-motion[i].x * 0.012, -0.10, 0.10)
+	var animator := MOTION.from_rig(rigs[i]) as MOTION
+	if animator != null:
+		var clip := _athlete_animation(i)
+		var phase := -1.0
+		if swing_time[i] > 0.0:
+			clip = "recieve_r" if stroke_side[i] >= 0 else "recieve_l"
+			phase = 1.0 - swing_time[i] / 0.3
+		elif serve_pose[i] > 0.0:
+			phase = 1.0 - serve_pose[i] / 0.38
+		elif state == "toss" and server == i:
+			phase = clampf(toss / TOSS_PEAK, 0.0, 1.0)
+		elif clip.is_empty():
+			clip = "jog" if motion[i].length() > 0.55 else "idle"
+		animator.animate(clip, delta, 1.0, false, phase, athletes[i].position.y < 0.04)
+	var look := arm_looks[i]
+	var blend := 1.0 - exp(-30.0 * delta) if delta > 0.0 else 1.0
+	for j in range(2):
+		var side := -1.0 if j == 0 else 1.0
+		var shoulder := ATHLETE_ARM.shoulder(athletes[i], rigs[i], side, look.height, look.weight)
+		var goal := left if j == 0 else right
+		goal.z *= -1.0
+		if animator != null and (trick_left[i] > 0.0 or (j == 0 and motion[i].length() > 0.6 and swing_time[i] <= 0.0 and state != "toss")):
+			var gesture := animator.arm_target(side).rotated(Vector3.UP, rigs[i].rotation.y)
+			goal = goal.lerp(shoulder + gesture, 0.86 if trick_left[i] > 0.0 else 0.57)
+		var arm: ATHLETE_ARM = court_arms[i][j]
+		var bend := Vector3(side * 0.23, -0.82, -0.54)
+		var wrist := Vector3.ZERO
+		if state == "toss" and server == i:
+			var load := clampf(toss / TOSS_PEAK, 0.0, 1.0)
+			bend = bend.lerp(Vector3(side * 0.88, -0.43, -0.30), load)
+			wrist = Vector3.UP * load * 0.19
+		elif serve_pose[i] > 0.0 and j == 1:
+			var follow := clampf(1.0 - serve_pose[i] / 0.38, 0.0, 1.0)
+			bend = Vector3(lerpf(0.77, -0.35, follow), -0.67, lerpf(-0.55, 0.48, follow))
+			wrist = Vector3(0, -0.23, 0.18) * follow
+		elif swing_time[i] > 0.0 and j == 1:
+			var follow := clampf(1.0 - swing_time[i] / 0.3, 0.0, 1.0)
+			bend = Vector3(stroke_side[i] * lerpf(0.91, -0.44, follow), -0.50, lerpf(-0.64, 0.33, follow))
+			wrist = Vector3(-stroke_side[i] * 0.19, 0.07, 0.12) * sin(follow * PI)
+		if animator != null and (trick_left[i] > 0.0 or (j == 0 and motion[i].length() > 0.6 and state != "toss")):
+			var guide := animator.arm_bend(side).rotated(Vector3.UP, rigs[i].rotation.y)
+			bend = bend.lerp(guide, 0.78 if trick_left[i] > 0.0 else 0.58)
+		var hand: MeshInstance3D = palms[i][j]
+		arm.pose(hand, shoulder, hand.position.lerp(goal, blend), bend, 1.23 + float(look.height) * 0.13, delta, wrist)
+	racket.position = palms[i][1].position
+	racket.rotation = racket.rotation.lerp(racket_pose, blend)
+
+func _stroke_arc(preparation: Vector3, contact: Vector3, finish: Vector3, phase: float, contact_phase: float) -> Vector3:
+	var progress := clampf(phase, 0.0, 1.0)
+	var arc := Vector3.UP * 0.08
+	if progress < contact_phase:
+		var approach := progress / contact_phase
+		return preparation.bezier_interpolate(preparation.lerp(contact, 0.28) + arc,
+			preparation.lerp(contact, 0.74), contact, approach * approach)
+	var follow := (progress - contact_phase) / (1.0 - contact_phase)
+	return contact.bezier_interpolate(contact.lerp(finish, 0.24),
+		contact.lerp(finish, 0.79) + arc, finish, 1.0 - pow(1.0 - follow, 2.0))
+
+func _set_arm_look(slot: int, appearance: Dictionary) -> void:
+	var look := AVATAR_LOOK.clean(appearance)
+	arm_looks[slot] = look
+	var skin := _material(look.skin)
+	for j in range(2):
+		var hand: MeshInstance3D = palms[slot][j]
+		hand.material_override = skin
+		court_arms[slot][j].recolor(skin, AVATAR_LOOK.shirt_color(look))
+		AVATAR_LOOK.add_wristwear(hand, appearance)
+
 
 func _on_chance(i: int) -> bool:
 	return chance_owner == _team(i) and athletes[i].position.distance_to(chance_position) < 1.5 and ball.position.y > 1.6 and ball.position.z * _side(i) > 0
@@ -2162,12 +2235,7 @@ func _pad_connection_changed(device: int, connected: bool) -> void:
 		_message("CONTROLE DESCONECTADO • RECONECTE E CONTINUE")
 
 func _menu_style() -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.045, 0.10, 0.14, 0.97)
-	style.border_color = Color("#496978")
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(15)
-	return style
+	return VISUAL.surface(Color(VISUAL.PANEL, 0.97), 16, 8, VISUAL.MINT)
 
 func _bounded_position(i: int, position_value: Vector3, wide: float = 1.3, deep: float = 2.2) -> Vector3:
 	position_value.x = clampf(position_value.x, -_court_width() - wide, _court_width() + wide)
@@ -2213,7 +2281,7 @@ func _move_zone_receiver(delta: float) -> void:
 		motion[receiver] = motion[receiver].move_toward(direction * movement_speed, acceleration * delta)
 		athletes[receiver].position = _bounded_position(receiver, athletes[receiver].position + Vector3(motion[receiver].x, 0, motion[receiver].y) * delta)
 		if rigs[receiver].has_method("drive"): rigs[receiver].drive(motion[receiver].length(),true,0)
-		_update_racket(receiver)
+		_update_racket(receiver, delta)
 
 func _pay_trick(i: int, total_cost: float) -> void:
 	var debit := minf(energy[i], maxf(0.0, total_cost - trick_energy_paid[i]))
@@ -2361,14 +2429,16 @@ func _prepare_players(count: int) -> void:
 		rigs.pop_back()
 		rackets.pop_back()
 		palms.pop_back()
+		court_arms.pop_back()
+		arm_looks.pop_back()
 		actor_tags.pop_back()
 	_ensure_player_arrays()
 	_build_players()
 	if player_count == 4 and doubles_lines.is_empty():
 		for side in [-1.0,1.0]:
-			doubles_lines.append(_box(Vector3(side*4.8,0,0),Vector3(1.37,0.025,L*2),Color("#286b90")))
-			doubles_lines.append(_box(Vector3(side*5.485,0.025,0),Vector3(0.065,0.02,L*2),Color.WHITE))
-		for z in [-L,L]: doubles_lines.append(_box(Vector3(0,0.026,z),Vector3(10.97,0.02,0.065),Color.WHITE))
+			doubles_lines.append(_box(Vector3(side*4.8,0,0),Vector3(1.37,0.025,L*2),Color("#338d80")))
+			doubles_lines.append(_box(Vector3(side*5.485,0.025,0),Vector3(0.065,0.02,L*2),ART.CREAM))
+		for z in [-L,L]: doubles_lines.append(_box(Vector3(0,0.026,z),Vector3(10.97,0.02,0.065),ART.CREAM))
 	for piece in doubles_lines: piece.visible = player_count == 4
 	for piece in get_children():
 		if piece is MeshInstance3D and piece.mesh is BoxMesh and absf(piece.position.z) < 0.01 and piece.position.y > 0.08 and piece.position.y < 1.21 and piece.mesh.size.z < 0.2:

@@ -1,5 +1,8 @@
 extends Control
 
+const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+const MOTION := preload("res://game/avatar/athlete_motion.gd")
+const ARM := preload("res://game/avatar/athlete_arm.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
 var data: Dictionary
 var avatar: Node3D
@@ -18,11 +21,15 @@ var save_timer := Timer.new()
 var preview_item := ""
 var shop_category := ""
 var preview_label := Label.new()
+var motion_clip := ""
+var motion_hands: Array[MeshInstance3D] = []
+var motion_arms: Array[ARM] = []
 
 func _ready() -> void:
+	theme = VISUAL.build()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var background := ColorRect.new()
-	background.color = Color("#151b2a")
+	background.color = VISUAL.NIGHT
 	add_child(background)
 	background.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	var margin := MarginContainer.new()
@@ -38,7 +45,7 @@ func _ready() -> void:
 	header.add_child(_button("Voltar", func():
 		_flush_save()
 		GameConfig.goto_scene("res://game/ui/menu.tscn")))
-	var title := _label("Personalizar atleta", 32)
+	var title := VISUAL.label("PERSONALIZAR ATLETA", 44, VISUAL.CREAM, VISUAL.DISPLAY)
 	title.size_flags_horizontal = SIZE_EXPAND_FILL
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	header.add_child(title)
@@ -125,6 +132,7 @@ func _build_preview(parent: Control) -> void:
 	parent.add_child(frame)
 	var viewport := SubViewport.new()
 	viewport.own_world_3d = true
+	viewport.msaa_3d = Viewport.MSAA_4X
 	frame.add_child(viewport)
 	var studio := Node3D.new()
 	viewport.add_child(studio)
@@ -157,12 +165,79 @@ func _build_preview(parent: Control) -> void:
 	platform.position.y = -0.07
 	studio.add_child(platform)
 	avatar = LOOK.attach(studio, {})
+	_build_motion_preview(parent, studio)
 	camera = Camera3D.new()
 	camera.fov = 40
 	studio.add_child(camera)
 	camera.current = true
 	_update_camera()
 	frame.gui_input.connect(_orbit)
+
+func _build_motion_preview(parent: Control, studio: Node3D) -> void:
+	var row := HBoxContainer.new()
+	parent.add_child(row)
+	row.add_child(_label("Animação", 16))
+	var choices := OptionButton.new()
+	choices.size_flags_horizontal = SIZE_EXPAND_FILL
+	choices.add_item("Pose de personalização")
+	var names := MOTION.names()
+	var labels := {"dive": "Mergulho", "dive_l": "Dash lateral esquerdo",
+		"dive_r": "Dash lateral direito", "jog": "Corrida leve", "sprint": "Corrida rápida",
+		"serve": "Saque", "spike": "Cortada", "set": "Levantamento"}
+	for clip in names:
+		choices.add_item(labels.get(clip, clip.capitalize()))
+		choices.set_item_metadata(choices.item_count - 1, clip)
+	row.add_child(choices)
+	choices.item_selected.connect(func(index):
+		motion_clip = "" if index == 0 else String(choices.get_item_metadata(index))
+		_apply_look()
+		_update_camera())
+	for side in [-1.0, 1.0]:
+		var hand := MeshInstance3D.new()
+		var mesh := SphereMesh.new()
+		mesh.radius = 0.076
+		mesh.height = 0.175
+		hand.mesh = mesh
+		hand.hide()
+		studio.add_child(hand)
+		motion_hands.append(hand)
+		motion_arms.append(ARM.new(studio, hand, Color.WHITE))
+
+func _refresh_motion_arms(look: Dictionary) -> void:
+	var active := not motion_clip.is_empty()
+	for mesh in avatar.find_children("*", "MeshInstance3D", true, false):
+		var name := String(mesh.name).to_lower()
+		if name.begins_with("braço") or name.begins_with("bra_o") or name.begins_with("manga") or name.begins_with("mão") or name.begins_with("m_o") or name.begins_with("polegar"):
+			mesh.visible = not active
+	for i in motion_hands.size():
+		var hand := motion_hands[i]
+		var arm := motion_arms[i]
+		hand.visible = active
+		for part in [arm.upper, arm.forearm, arm.sleeve, arm.elbow_joint]:
+			part.visible = active
+		var skin := StandardMaterial3D.new()
+		skin.albedo_color = look.skin
+		skin.roughness = 0.76
+		hand.material_override = skin
+		arm.recolor(skin, LOOK.shirt_color(look))
+		LOOK.add_wristwear(hand, look)
+	if active:
+		_pose_preview(0.0)
+
+func _process(delta: float) -> void:
+	if not motion_clip.is_empty() and avatar != null:
+		_pose_preview(delta)
+
+func _pose_preview(delta: float) -> void:
+	var animator: MOTION = avatar.get_meta("motion")
+	animator.animate(motion_clip, delta, 1.0, true, -1.0, not motion_clip.begins_with("jump_") and not motion_clip.ends_with("_air"))
+	var body: Transform3D = avatar.get_meta("motion_body")
+	var studio := avatar.get_parent() as Node3D
+	for i in motion_hands.size():
+		var side := -1.0 if i == 0 else 1.0
+		var start := studio.to_local(avatar.to_global(body * Vector3(side * ARM.SHOULDER.x, ARM.SHOULDER.y, ARM.SHOULDER.z)))
+		var target := start + animator.arm_target(side) * avatar.scale.x
+		motion_arms[i].pose(motion_hands[i], start, target, animator.arm_bend(side), 1.0, delta)
 
 func _orbit(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
@@ -187,7 +262,8 @@ func _orbit(event: InputEvent) -> void:
 
 func _update_camera() -> void:
 	var target := Vector3(0, 1.0, 0)
-	camera.position = target + Vector3(sin(angle) * cos(pitch), sin(pitch), cos(angle) * cos(pitch)) * distance
+	var framing := distance if motion_clip.is_empty() else distance + 0.38
+	camera.position = target + Vector3(sin(angle) * cos(pitch), sin(pitch), cos(angle) * cos(pitch)) * framing
 	camera.look_at(target)
 
 func _label(value: String, font_size: int) -> Label:
@@ -199,7 +275,7 @@ func _label(value: String, font_size: int) -> Label:
 func _button(value: String, action: Callable, kind := "secondary") -> Button:
 	var button := Button.new()
 	button.text = value
-	UiStyle.style_button(button, kind, 15)
+	VISUAL.button(button, kind)
 	button.pressed.connect(action)
 	return button
 
@@ -287,7 +363,12 @@ func _apply_look() -> void:
 		var displayed: Dictionary = data.look.duplicate(true)
 		if not preview_item.is_empty():
 			displayed.equipped[LOOK.CATALOG[preview_item].slot] = preview_item
+		if motion_clip.is_empty():
+			avatar.remove_meta("match_hands")
+		else:
+			avatar.set_meta("match_hands", true)
 		LOOK.apply(avatar, displayed)
+		_refresh_motion_arms(LOOK.clean(displayed))
 
 func _flush_save() -> void:
 	if not save_timer.is_stopped():

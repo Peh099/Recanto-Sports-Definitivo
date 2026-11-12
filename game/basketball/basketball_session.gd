@@ -1,4 +1,6 @@
 extends Node
+
+const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const PORT := 7826
 var peer := ENetMultiplayerPeer.new()
 var seats: Dictionary = {}
@@ -28,6 +30,7 @@ func _ready() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	lobby_screen = Control.new()
+	lobby_screen.theme = VISUAL.build()
 	layer.add_child(lobby_screen)
 	lobby_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	backdrop = TextureRect.new()
@@ -40,12 +43,12 @@ func _ready() -> void:
 	var frame := PanelContainer.new()
 	lobby_screen.add_child(frame)
 	frame.position = Vector2(96, 88)
-	var panel := UiStyle.flat_box(Color("2a2a30") if UiStyle.dark else UiStyle.PRIMARY, 30)
+	var panel := VISUAL.surface(VISUAL.NIGHT, 24, 18, VISUAL.CORAL)
 	panel.set_content_margin_all(18)
 	frame.add_theme_stylebox_override("panel", panel)
 	UiBackdrop.doodles(frame, Color(1, 1, 1, 0.04))
 	var card := PanelContainer.new()
-	var card_style := UiStyle.card_box(UiStyle._AUTO, UiStyle.RADIUS_SOFT)
+	var card_style := VISUAL.surface(VISUAL.PANEL, 16, 16)
 	card_style.set_content_margin_all(16)
 	card.add_theme_stylebox_override("panel", card_style)
 	frame.add_child(card)
@@ -73,6 +76,12 @@ func _ready() -> void:
 	content.add_child(result_label)
 	lobby = LobbyPanel.new()
 	content.add_child(lobby)
+	for team in [lobby.home, lobby.away]:
+		team.recanto_colors = true
+		team.setup(team.side)
+	VISUAL.button(lobby.start_btn, "primary")
+	VISUAL.button(lobby.back_btn)
+	lobby._title.add_theme_color_override("font_color", VISUAL.CREAM)
 	lobby.back_pressed.connect(func(): GameConfig.goto_scene("res://game/ui/menu.tscn"))
 	lobby.start_pressed.connect(_host_start)
 	lobby.stage_changed.connect(_change_stage)

@@ -1,7 +1,22 @@
-# Recanto — Basquete e Tênis
+# Recanto Sports
 
-Abra o project.godot no Godot 4.7.2 e pressione F5. O seletor abre a configuração original de cada esporte. Os jogadores usam formas simples nas cores das equipes.
+Jogo esportivo cartunesco com basquete e tênis. Este repositório contém o projeto independente para **Godot 4.7.2**.
 
-O projeto usa um diretório próprio para configurações e perfis. Mantém os recursos compartilhados necessários às cenas e configurações dos dois esportes.
+## Como testar
 
-Para restaurar os modelos de cenário em uma cópia nova, use o PCK da V19.7 com `python tools/restore_model_imports.py "CAMINHO/Recanto-Sports.pck"` antes de importar o projeto. A pasta de cache do Godot é local.
+1. Abra `project.godot` no editor do Godot.
+2. Pressione **F5** e selecione **Entrar no jogo**.
+3. Escolha um esporte ou abra **Personalizar atleta** para ver o modelo 3D, a loja, o inventário e o seletor **Animação**.
+
+O projeto mantém o diretório de dados existente para carregar perfis, compras e personalizações.
+
+## Identidade visual
+
+Abra o [guia visual](docs/identidade-visual/index.html) localmente no navegador. Ele reúne a paleta, a tipografia, os cards, os padrões de quadra e as duas ilustrações de abertura. Os [tokens](docs/identidade-visual/tokens.json) registram os valores para reutilização. As fontes e suas licenças OFL estão em [game/ui/recanto](game/ui/recanto/).
+
+## Manutenção
+
+- Para reconstruir a biblioteca com os 54 clipes originais, execute `godot --headless --path . --script tools/bake_athlete_motion.gd -- "CAMINHO/player_char.glb"` com o GLB do projeto original.
+- Se precisar restaurar modelos de cenário em uma cópia nova, use o PCK da V19.7 com `python tools/restore_model_imports.py "CAMINHO/Recanto-Sports.pck"` antes de importar o projeto. O cache do Godot é local.
+
+Consulte o [histórico de versões](CHANGELOG.md) para ver as mudanças e os testes.

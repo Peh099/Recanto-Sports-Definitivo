@@ -1,0 +1,9 @@
+Use case: stylized-concept
+
+Mode: built-in image generation
+
+basquete.png
+Wide landscape 16:9 standalone background for an original cartoon sports videogame identity guide. stylized outdoor basketball court in a Brazilian neighborhood at late afternoon, coral painted key, navy fence, violet building shadows, chunky warm clouds. Two original vinyl-toy-inspired athletes with oversized heads, thin long athletic arms, one with dark skin and afro, silhouettes predominantly on right half, basketball and hoop right. Left half subdued dark navy shadow and clean space for overlay. Polished stylized 3D toy-like models, matte materials, rounded bevels, simplified shapes, dynamic low courtside eye-level camera, bold original art direction, readable large silhouettes. No text, no lettering, no logos, no UI, no watermarks.
+
+tenis.png
+Wide landscape 16:9 standalone background for an original cartoon sports videogame identity guide. stylized outdoor tennis court in a Brazilian public park in cool blue hour, mint green court, cyan lines, dark purple rounded trees, layered dusky cyan clouds. One original vinyl-toy-inspired athlete with an oversized head, long athletic arms and racket on right half near net, left half dark muted blue and spacious for overlay. Polished stylized 3D toy-like models, matte materials, rounded bevels, simplified shapes, dynamic low courtside eye-level camera, bold original art direction, readable large silhouettes. No text, no lettering, no logos, no UI, no watermarks.

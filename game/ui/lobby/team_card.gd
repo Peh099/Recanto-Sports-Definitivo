@@ -22,6 +22,7 @@ signal join_pressed
 
 const CARD: = Vector2(342, 216)
 
+var recanto_colors := false
 const HOME_C: = Color("4de288")
 const AWAY_C: = Color("f859b4")
 
@@ -256,15 +257,21 @@ func _init() -> void :
 	_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	centre.add_child(_rows)
 
+func _team_color() -> Color:
+	if recanto_colors:
+		return Color("#ff806d") if side > 0 else Color("#60e3bb")
+	return HOME_C if side > 0 else AWAY_C
+
 func setup(team_side: int) -> void :
 	side = team_side
 
 
-	var base: Color = HOME_C if side > 0 else AWAY_C
+	var base := _team_color()
 	_ink = base.darkened(0.22) if side > 0 else base.darkened(0.06)
 	_fill = base
 	_deco.col = Color(1, 1, 1, 0.45)
-	_title.text = "home" if side > 0 else "away"
+	_title.text = ("CASA" if side > 0 else "VISITANTE") if recanto_colors else ("home" if side > 0 else "away")
+	_deco.visible = not recanto_colors
 
 	_title.add_theme_color_override("font_color", Color.WHITE)
 	_title.add_theme_color_override("font_outline_color", UiStyle.INK)
@@ -296,7 +303,8 @@ func setup(team_side: int) -> void :
 	off.content_margin_right = 12.0
 	_join.add_theme_stylebox_override("disabled", off)
 	_join.add_theme_color_override("font_disabled_color", Color(_ink, 0.6))
-	UiStyle.press_bounce(_join)
+	if not recanto_colors:
+		UiStyle.press_bounce(_join)
 	set_selected(false, true)
 
 
@@ -304,11 +312,16 @@ func setup(team_side: int) -> void :
 
 
 func set_selected(on: bool, can_join: bool, why: = "") -> void :
-	var base: Color = HOME_C if side > 0 else AWAY_C
+	var base := _team_color()
 	var box: = StyleBoxFlat.new()
 
 
-	box.bg_color = base if on else Color.WHITE.lerp(base, 0.82)
+	box.bg_color = Color("#303857") if on else Color("#14172b")
+	if recanto_colors:
+		box.border_color = base
+		box.set_border_width_all(1)
+	else:
+		box.bg_color = base if on else Color.WHITE.lerp(base, 0.82)
 	box.corner_radius_top_left = RADIUS if side > 0 else 0
 	box.corner_radius_bottom_left = RADIUS if side > 0 else 0
 	box.corner_radius_top_right = 0 if side > 0 else RADIUS
@@ -321,7 +334,7 @@ func set_selected(on: bool, can_join: bool, why: = "") -> void :
 	_mine.visible = on
 	_join.visible = not on and can_join
 	_join.disabled = why != ""
-	_join.text = String(JOIN_WORDS.get(why, "join"))
+	_join.text = String(JOIN_WORDS.get(why, "Escolher lado" if recanto_colors else "join"))
 	_join.focus_mode = Control.FOCUS_NONE if why != "" else Control.FOCUS_ALL
 
 

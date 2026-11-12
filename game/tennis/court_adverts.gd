@@ -1,7 +1,8 @@
 extends Node3D
 ## The same pair of display textures is shared by every court board.
-const LOGO := preload("res://game/stage/kits/draco_plane.png")
-const PORTRAIT := preload("res://game/tennis/cartaz_cristalina.png")
+const ART := preload("res://game/ui/recanto/court_art.gd")
+const LOGO := preload("res://game/logo/recanto_icon.svg")
+const DISPLAY := preload("res://game/ui/recanto/BarlowCondensed-ExtraBold.ttf")
 const DISPLAY_SIZE := Vector2i(800, 144)
 const HOLD_TIME := 5.0
 
@@ -24,7 +25,7 @@ class Advert extends Control:
 		var fit := minf(image_rect.size.x / logo.get_width(), image_rect.size.y / logo.get_height())
 		var image_size := logo.get_size() * fit
 		draw_texture_rect(logo, Rect2(image_rect.get_center() - image_size * 0.5, image_size), false)
-		var font := UiStyle.font(UiStyle.FONT_BLACK)
+		var font := DISPLAY
 		for line in title.size():
 			var y := size.y * 0.5 + 14 + (float(line) - (title.size() - 1) * 0.5) * 47
 			draw_string(font, Vector2(180, y), title[line], HORIZONTAL_ALIGNMENT_LEFT, 610, 36, foreground)
@@ -32,8 +33,8 @@ class Advert extends Control:
 func _ready() -> void:
 	# The headless runner does not have a renderer for the display textures.
 	if DisplayServer.get_name() == "headless": return
-	adverts.append(_advert(LOGO, ["DRACO VOLANS"], Color("#182d49"), Color.WHITE, Color("#e4bf55")))
-	adverts.append(_advert(PORTRAIT, ["PROCURA-SE FUNCIONARIO", "FANTASMA DE CRISTALINA"], Color("#ffe7a1"), Color("#241c14"), Color("#d95b36")))
+	adverts.append(_advert(LOGO, ["RECANTO SPORTS"], ART.NIGHT, ART.CREAM, ART.MINT))
+	adverts.append(_advert(LOGO, ["QUADRA RECANTO"], ART.PANEL, ART.CREAM, ART.LAVENDER))
 	for side in [-1.0, 1.0]:
 		for z in [-9.0, -3.0, 3.0, 9.0]:
 			_board(Vector3(side * 7.83, 0.35, z), -side * PI * 0.5, Vector2(5.75, 0.64))

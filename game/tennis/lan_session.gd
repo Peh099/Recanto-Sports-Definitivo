@@ -1,4 +1,6 @@
 extends Node
+
+const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 ## Host-authoritative ENet LAN. Only input intentions travel from clients.
 const AVATAR_LOOK := preload("res://game/avatar/avatar_look.gd")
 
@@ -93,18 +95,18 @@ func _build_ui() -> void:
 	panel = PanelContainer.new()
 	panel.custom_minimum_size.x = 530
 	center.add_child(panel)
-	UiStyle.style_panel(panel, UiStyle.card(), 20)
+	panel.add_theme_stylebox_override("panel", VISUAL.surface(VISUAL.PANEL, 24, 12, VISUAL.MINT))
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 14)
 	var inner := PanelContainer.new()
-	UiStyle.style_panel(inner, UiStyle.card(), 16)
+	inner.add_theme_stylebox_override("panel", VISUAL.surface(VISUAL.PANEL, 16, 8))
 	panel.add_child(inner)
 	inner.add_child(margin)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
 	margin.add_child(box)
-	_caption(box, "Tênis LAN", 26)
+	box.add_child(VISUAL.label("TÊNIS LAN", 44, VISUAL.MINT, VISUAL.DISPLAY))
 	status = _caption(box, "", 15)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	connection = HBoxContainer.new()
@@ -157,6 +159,7 @@ func _build_ui() -> void:
 	team_frame.add_child(team_row)
 	for team in range(2):
 		var card := TeamCard.new()
+		card.recanto_colors = true
 		card.setup(1 if team == 0 else -1)
 		card.join_pressed.connect(_choose_team.bind(team))
 		team_row.add_child(card)
@@ -180,7 +183,7 @@ func _build_ui() -> void:
 
 func _caption(parent: Node, value: String, font_size: int) -> Label:
 	var label: Label = court._label(parent, value, font_size)
-	label.add_theme_color_override("font_color", UiStyle.text())
+	label.add_theme_color_override("font_color", VISUAL.CREAM)
 	return label
 
 func _toggle(parent: Node, title: String, value: bool) -> CheckButton:
@@ -189,8 +192,8 @@ func _toggle(parent: Node, title: String, value: bool) -> CheckButton:
 	button.button_pressed = value
 	button.add_theme_font_size_override("font_size", 14)
 	for state in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color", "font_focus_color"]:
-		button.add_theme_color_override(state, UiStyle.text())
-	button.add_theme_color_override("font_disabled_color", UiStyle.muted())
+		button.add_theme_color_override(state, VISUAL.CREAM)
+	button.add_theme_color_override("font_disabled_color", VISUAL.MUTED)
 	button.toggled.connect(func(_value): _broadcast_lobby())
 	parent.add_child(button)
 	return button
@@ -199,7 +202,7 @@ func _lobby_button(parent: Node, title: String, callback: Callable, kind := "pri
 	var button: Button = court._button(parent, title, callback)
 	button.custom_minimum_size.y = 34
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UiStyle.style_button(button, kind, 16)
+	VISUAL.button(button, kind)
 	return button
 
 func open_lobby() -> void:
@@ -427,8 +430,7 @@ func _refresh_lobby() -> void:
 	host_options.visible = in_room and hosting
 	court_banner.visible = in_room
 	team_frame.visible = in_room
-	var frame_color := UiStyle.PRIMARY if in_room and not UiStyle.dark else UiStyle.card()
-	var frame_style := UiStyle.flat_box(frame_color, 20)
+	var frame_style := VISUAL.surface(VISUAL.PANEL, 24, 12, VISUAL.MINT)
 	frame_style.set_content_margin_all(10 if in_room else 0)
 	panel.add_theme_stylebox_override("panel", frame_style)
 	waiting.visible = in_room
@@ -552,10 +554,7 @@ func _begin_match(data: Dictionary) -> void:
 			var appearance: Variant = match_looks[slot].get("sports_avatar")
 			if appearance is Dictionary:
 				AVATAR_LOOK.replace(court.rigs[slot], appearance)
-				var skin: Color = AVATAR_LOOK.clean(appearance).skin
-				for hand in court.palms[slot]:
-					hand.material_override = court._material(skin)
-					AVATAR_LOOK.add_wristwear(hand, appearance)
+				court._set_arm_look(slot, appearance)
 	panel.hide()
 	court.menu.hide()
 	court.play_button.disabled = not hosting
@@ -744,7 +743,7 @@ func render_client(delta: float) -> void:
 		athlete.position = position_goal if athlete.position.distance_squared_to(position_goal) > 16.0 else athlete.position.lerp(position_goal, blend)
 		var airborne := athlete.position.y > 0.06
 		court.rigs[slot].drive(court.motion[slot].length(), not airborne, 0.0, _client_animation(slot))
-		court._update_racket(slot)
+		court._update_racket(slot, delta)
 	var ball_goal := target_ball
 	if court.state == "rally" and court.zone_owner < 0 and not court.pause and target_ball.y > 0.4:
 		var lead: float = minf(snapshot_age, SNAPSHOT_INTERVAL) * court.special_slow_scale

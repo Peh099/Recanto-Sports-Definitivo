@@ -16,6 +16,8 @@ signal closed
 signal seat_requested(side: int)
 
 @export var pauses_tree: = true
+var sports_style := false
+const SPORTS_VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 
 
 func set_teams_available(on: bool) -> void :
@@ -100,10 +102,19 @@ var _custom_controls := false
 
 func set_controls_text(text: String) -> void:
 	_custom_controls = true
+	if sports_style:
+		var how: Button = $PausePanel/PauseBox/HowToBtn
+		how.disabled = false
+		how.focus_mode = FOCUS_ALL
 	$HowToPopup/HowToBox/Manual.hide()
 	var controls := Label.new()
 	controls.text = text
-	UiStyle.style_label(controls, "body")
+	if sports_style:
+		controls.add_theme_color_override("font_color", SPORTS_VISUAL.CREAM)
+		controls.custom_minimum_size.x = 470
+		controls.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	else:
+		UiStyle.style_label(controls, "body")
 	var box: VBoxContainer = $HowToPopup/HowToBox
 	box.add_child(controls)
 	box.move_child(controls, box.get_child_count() - 2)
@@ -146,7 +157,9 @@ func _ready() -> void :
 
 		if not _settings_washed:
 			_settings_washed = true
-			UiStyle.wash($SettingsPopup / SettingsBox / Panel))
+			UiStyle.wash($SettingsPopup / SettingsBox / Panel)
+			if sports_style:
+				_sports_submenus())
 	$SettingsPopup / SettingsBox / SettingsBackBtn.pressed.connect( func():
 		$SettingsPopup.visible = false
 		$PausePanel.visible = true)
@@ -159,7 +172,9 @@ func _ready() -> void :
 	settings_panel.set_scope(SettingsPanel.Scope.ALL)
 	settings_panel.retheme_requested.connect( func(_dark: bool):
 		UiStyle.wash(self)
-		settings_panel.rebuild())
+		settings_panel.rebuild()
+		if sports_style:
+			_sports_submenus.call_deferred())
 
 
 
@@ -256,7 +271,10 @@ func _ready() -> void :
 
 	for panel in [$PausePanel, $SettingsPopup, $HowToPopup, $TeamsPopup]:
 		panel.visibility_changed.connect(_on_panel_shown.bind(panel))
-	_restyle_pause_menu()
+	if sports_style:
+		_restyle_sports_pause()
+	else:
+		_restyle_pause_menu()
 
 
 
@@ -605,7 +623,8 @@ var _tab_cd: = 0.0
 func _process(delta: float) -> void :
 	if _open:
 		_poll_nav(delta)
-		_tilt_cards(delta)
+		if not sports_style:
+			_tilt_cards(delta)
 
 func _poll_nav(delta: float) -> void :
 	if PAD_KEYBOARD.is_open():
@@ -797,3 +816,87 @@ func _input(event: InputEvent) -> void :
 		if event.is_action_pressed(a):
 			get_viewport().set_input_as_handled()
 			return
+
+func _restyle_sports_pause() -> void:
+	theme = SPORTS_VISUAL.build()
+	_tint = ColorRect.new()
+	_tint.color = Color("#14172baa")
+	_tint.mouse_filter = MOUSE_FILTER_IGNORE
+	_tint.hide()
+	add_child(_tint)
+	_tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	move_child(_tint, 0)
+	var panel: PanelContainer = $PausePanel
+	panel.add_theme_stylebox_override("panel", SPORTS_VISUAL.surface(SPORTS_VISUAL.PANEL, 24, 24, SPORTS_VISUAL.CORAL))
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+	panel.offset_left = 40
+	panel.offset_right = 428
+	panel.offset_top = -218
+	panel.offset_bottom = 218
+	var box: VBoxContainer = $PausePanel/PauseBox
+	box.add_theme_constant_override("separation", 10)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	var tag := SPORTS_VISUAL.label("RECANTO SPORTS  /  BASQUETE", 13, SPORTS_VISUAL.CORAL, SPORTS_VISUAL.NUMBERS)
+	box.add_child(tag)
+	box.move_child(tag, 0)
+	var title: Label = $PausePanel/PauseBox/PauseTitle
+	title.text = "PARTIDA PAUSADA"
+	title.add_theme_font_override("font", SPORTS_VISUAL.DISPLAY)
+	title.add_theme_font_size_override("font_size", 43)
+	title.add_theme_color_override("font_color", SPORTS_VISUAL.CREAM)
+	title.remove_theme_constant_override("outline_size")
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var labels := {
+		"ResumeBtn": "Continuar partida", "SettingsBtn": "Configurações", "TeamsBtn": "Equipes",
+		"ControllersBtn": "Controles conectados", "HowToBtn": "Como jogar",
+		"MenuBtn": "Voltar ao menu", "ExitBtn": "Sair do jogo",
+	}
+	for key in labels:
+		var button: Button = box.get_node(key)
+		button.text = labels[key]
+		button.icon = null
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		SPORTS_VISUAL.button(button, "primary" if key == "ResumeBtn" else "secondary")
+	_sports_submenus()
+
+func _sports_submenus() -> void:
+	for popup in [$SettingsPopup, $HowToPopup]:
+		popup.add_theme_stylebox_override("panel", SPORTS_VISUAL.surface(SPORTS_VISUAL.PANEL, 24, 20))
+	for back in [$SettingsPopup/SettingsBox/SettingsBackBtn, $HowToPopup/HowToBox/HowToBackBtn]:
+		back.text = "Voltar"
+		SPORTS_VISUAL.button(back)
+	var settings_title: Label = $SettingsPopup/SettingsBox/SettingsTitle
+	var how_title: Label = $HowToPopup/HowToBox/HowToTitle
+	settings_title.text = "CONFIGURAÇÕES"
+	how_title.text = "COMO JOGAR"
+	for title in [settings_title, how_title]:
+		title.add_theme_font_override("font", SPORTS_VISUAL.DISPLAY)
+		title.add_theme_font_size_override("font_size", 36)
+		title.add_theme_color_override("font_color", SPORTS_VISUAL.CREAM)
+	var settings := $SettingsPopup/SettingsBox/Panel
+	for node in settings.find_children("*", "Control", true, false):
+		if node is Button:
+			SPORTS_VISUAL.button(node)
+			node.custom_minimum_size.y = 30
+		elif node is Label:
+			node.add_theme_font_override("font", SPORTS_VISUAL.BODY)
+			node.add_theme_color_override("font_color", SPORTS_VISUAL.CREAM)
+		elif node is TabContainer:
+			node.add_theme_stylebox_override("panel", SPORTS_VISUAL.surface(SPORTS_VISUAL.NIGHT, 14, 12))
+			node.add_theme_stylebox_override("tab_selected", SPORTS_VISUAL.surface(SPORTS_VISUAL.YELLOW, 10, 8))
+			node.add_theme_stylebox_override("tab_unselected", SPORTS_VISUAL.surface(SPORTS_VISUAL.PANEL, 10, 8))
+			node.add_theme_color_override("font_selected_color", SPORTS_VISUAL.NIGHT)
+			node.add_theme_color_override("font_unselected_color", SPORTS_VISUAL.MUTED)
+			node.add_theme_font_override("font", SPORTS_VISUAL.BODY)
+		elif node is HSlider:
+			node.add_theme_stylebox_override("slider", _sports_slider_track(SPORTS_VISUAL.LINE))
+			node.add_theme_stylebox_override("grabber_area", _sports_slider_track(SPORTS_VISUAL.MINT))
+			node.add_theme_stylebox_override("grabber_area_highlight", _sports_slider_track(SPORTS_VISUAL.YELLOW))
+		elif node is PanelContainer:
+			node.add_theme_stylebox_override("panel", SPORTS_VISUAL.surface(SPORTS_VISUAL.NIGHT, 12, 8))
+
+func _sports_slider_track(color: Color) -> StyleBoxFlat:
+	var track := SPORTS_VISUAL.surface(color, 4, 0, color)
+	track.content_margin_top = 3
+	track.content_margin_bottom = 3
+	return track

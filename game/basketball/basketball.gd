@@ -1,5 +1,8 @@
 extends Node3D
 
+const ART := preload("res://game/ui/recanto/court_art.gd")
+const MOTION := preload("res://game/avatar/athlete_motion.gd")
+const ATHLETE_ARM := preload("res://game/avatar/athlete_arm.gd")
 const AVATAR_LOOK := preload("res://game/avatar/avatar_look.gd")
 
 const HALF := Vector2(7.0, 12.0)
@@ -145,6 +148,8 @@ func _basket_sound(stream: AudioStream, gain: float = 0.0) -> void:
 	voice.finished.connect(voice.queue_free)
 	voice.play()
 var court_hands: Array[Array] = []
+var court_arms: Array[Array] = []
+var arm_looks: Array[Dictionary] = []
 var vine_meshes: Array[MeshInstance3D] = []
 const VINE_SPEED := 3.5
 const VINE_HALF_PERIOD := PI / VINE_SPEED
@@ -410,11 +415,26 @@ func _place_model(asset: String, at: Vector3, size: Vector3, yaw := 0.0) -> void
 	pivot.position = -Vector3(bounds.get_center().x, bounds.position.y, bounds.get_center().z)
 	mount.add_child(pivot)
 	pivot.add_child(model)
+	var tint := ART.LAVENDER if asset.begins_with("station/") or asset.begins_with("space/") else (
+		ART.MINT if asset.begins_with("nature/") else Color("#d59aac"))
+	for node in model.find_children("*", "MeshInstance3D", true, false):
+		for surface in node.mesh.get_surface_count():
+			var base := node.get_active_material(surface) as StandardMaterial3D
+			if base == null:
+				continue
+			var colored := base.duplicate() as StandardMaterial3D
+			colored.albedo_color = base.albedo_color.lerp(tint, 0.29)
+			colored.roughness = 0.86
+			colored.metallic_specular = 0.24
+			node.set_surface_override_material(surface, colored)
+
 
 func _arena_details() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4519
 	_build_model_perimeter()
+	for side in [-1.0, 1.0]:
+		ART.sign(self, Vector3(0, 1.05, side * 13.2), PI if side > 0.0 else 0.0, 4.6, ART.CORAL, "RECANTO SPORTS")
 	match arena_kind:
 		"street":
 			_build_city(rng)
@@ -424,7 +444,7 @@ func _arena_details() -> void:
 			_build_station()
 
 func _build_model_perimeter() -> void:
-	var frame := Color("#526560") if arena_kind == "jungle" else Color("#405c70")
+	var frame := Color("#354c55") if arena_kind == "jungle" else Color("#343956")
 	var wire := Shader.new()
 	wire.code = """
 shader_type spatial;
@@ -467,7 +487,7 @@ func _fence_span(at: Vector3, width: float, height: float, yaw: float, wire: Sha
 		_place_model("station/wall-pillar", post, Vector3(0.13, height + 0.12, 0.13), yaw)
 
 func _build_city(rng: RandomNumberGenerator) -> void:
-	_box(Vector3(0, -0.24, 0), Vector3(94, 0.24, 94), Color("#a49e8a"))
+	_box(Vector3(0, -0.24, 0), Vector3(94, 0.24, 94), Color("#8b7289"))
 	var blocks := ["city/building-a", "city/building-d", "city/building-skyscraper-a", "city/building-skyscraper-c"]
 	for side in [-1.0, 1.0]:
 		for i in range(5):
@@ -481,6 +501,12 @@ func _build_city(rng: RandomNumberGenerator) -> void:
 			_place_model(blocks[(i + 2) % blocks.size()], Vector3(side * 34, 0, z), Vector3(10, 9 + i % 3 * 3, 12), side * PI * 0.5)
 			_tree(Vector3(side * 16.0, 0, z), rng)
 	_place_model("city/building-g", Vector3(0, 0, -27), Vector3(17, 7.4, 8), 0.0)
+	for row in range(2):
+		for i in range(7):
+			var x := (i - 3) * 7.9
+			var z := (-39.0 if row == 0 else 39.0) - float(i % 2) * 3.4
+			_place_model(blocks[(i + row) % blocks.size()], Vector3(x, 0, z),
+				Vector3(7.2, 8.0 + float((i + 2 * row) % 4) * 2.4, 7.4), PI if row == 1 else 0.0)
 	var sign_label := Label3D.new()
 	sign_label.text = "✚  HOSPITAL"
 	sign_label.font_size = 78
@@ -497,7 +523,7 @@ func _build_city(rng: RandomNumberGenerator) -> void:
 			_place_model("nature/plant_bushDetailed", Vector3(x, 0, 26), Vector3(2, 1, 1.4))
 
 func _build_jungle(rng: RandomNumberGenerator) -> void:
-	_box(Vector3(0, -0.35, 0), Vector3(92, 0.40, 92), Color("#4c6c48"))
+	_box(Vector3(0, -0.35, 0), Vector3(92, 0.40, 92), Color("#355e60"))
 	_build_jungle_canopy()
 	for half in [-1.0, 1.0]:
 		var anchor := Vector3(0, 6.3, half * 6.2)
@@ -530,6 +556,18 @@ func _build_jungle(rng: RandomNumberGenerator) -> void:
 		_place_model("nature/bridge_center_wood", Vector3(0, -0.2, side * 19), Vector3(5, 1.4, 6))
 
 func _build_station() -> void:
+	var planet_mesh := SphereMesh.new()
+	planet_mesh.radius = 13.0
+	planet_mesh.height = 26.0
+	var planet := _mesh(planet_mesh, Vector3(-51, 23, -74), Color("#a397e4"))
+	planet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var ring_mesh := TorusMesh.new()
+	ring_mesh.inner_radius = 16
+	ring_mesh.outer_radius = 20
+	var ring := _mesh(ring_mesh, planet.position, Color("#edafc9"))
+	ring.rotation_degrees = Vector3(20, 10, 24)
+	ring.scale.y = 0.10
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_place_model("space/platform_large", Vector3(0, -2.4, 0), Vector3(31, 2.2, 37))
 	for side in [-1.0, 1.0]:
 		for i in range(5):
@@ -547,7 +585,7 @@ func _build_station() -> void:
 
 func _grow_vine_tree(anchor: Vector3) -> void:
 	var side := signf(anchor.z)
-	var bark := Color("#59402c")
+	var bark := Color("#5a454d")
 	var roots := Vector3(side * 10.6, 0, anchor.z + side * 1.8)
 	var fork := Vector3(side * 8.2, 6.9, anchor.z + side * 0.9)
 	var elbow := Vector3(side * 4.2, 7.05, anchor.z)
@@ -572,7 +610,7 @@ func _build_jungle_canopy() -> void:
 			var x := -10.0 + column * 5.0
 			var z := -15.0 + row * 5.0
 			var at := Vector3(x + rng.randf_range(-0.45, 0.45), rng.randf_range(8.4, 9.4), z + rng.randf_range(-0.45, 0.45))
-			var crown := _mesh(leaves, at, Color("#315a39").lerp(Color("#71954c"), rng.randf()))
+			var crown := _mesh(leaves, at, Color("#255b55").lerp(Color("#5a9f73"), rng.randf()))
 			crown.scale = Vector3(rng.randf_range(3.65, 4.25), rng.randf_range(1.15, 1.8), rng.randf_range(3.65, 4.25))
 			crown.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -586,56 +624,9 @@ func _branch(from: Vector3, to: Vector3, radius: float, color: Color) -> void:
 	piece.quaternion = Quaternion(Vector3.UP, from.direction_to(to))
 	(piece.material_override as StandardMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 
-var tree_bark: StandardMaterial3D
-var tree_leaves: Array[ShaderMaterial] = []
-
 func _tree(at: Vector3, rng: RandomNumberGenerator) -> void:
-	if ClassDB.can_instantiate("Tree3D"):
-		if tree_bark == null:
-			tree_bark = StandardMaterial3D.new()
-			tree_bark.cull_mode = BaseMaterial3D.CULL_FRONT
-			tree_bark.albedo_texture = load("res://addons/Tree3D/textures/bark.jpg")
-			tree_bark.normal_enabled = true
-			tree_bark.normal_texture = load("res://addons/Tree3D/textures/bark_normal.png")
-			for index in [1, 2]:
-				var foliage := ShaderMaterial.new()
-				foliage.shader = load("res://addons/Tree3D/Materials/Tree3DUniversalMaterial.gdshader")
-				foliage.set_shader_parameter("texture_albedo", load("res://addons/Tree3D/textures/Branches%d.png" % index))
-				foliage.set_shader_parameter("sway_strength", 0.14)
-				foliage.set_shader_parameter("flutter_strength", 0.03)
-				tree_leaves.append(foliage)
-		var tree := ClassDB.instantiate("Tree3D") as Node3D
-		tree.set("seed", rng.randi_range(1, 32000))
-		tree.set("trunk_branches_count", 5)
-		tree.set("trunk_height", 6)
-		tree.set("trunk_length", rng.randf_range(3.0, 5.0))
-		tree.set("trunk_max_radius", 0.23)
-		tree.set("trunk_branch_length", 1.05)
-		tree.set("twig_scale", 0.85)
-		tree.set("material_trunk", tree_bark)
-		tree.set("material_twig", tree_leaves[rng.randi_range(0, tree_leaves.size() - 1)])
-		tree.position = at
-		tree.rotation.y = rng.randf_range(0.0, TAU)
-		add_child(tree)
-		return
-	var top := at + Vector3(rng.randf_range(-0.7, 0.7), rng.randf_range(4.0, 7.3), rng.randf_range(-0.7, 0.7))
-	_branch(at, top, rng.randf_range(0.22, 0.44), Color("#634833"))
-	for i in range(5):
-		var angle := i * TAU / 5.0 + rng.randf_range(-0.25, 0.25)
-		var reach := rng.randf_range(0.8, 2.2)
-		var tip := top + Vector3(cos(angle) * reach, rng.randf_range(-1.7, 0.45), sin(angle) * reach)
-		_branch(at.lerp(top, 0.64), tip, 0.11, Color("#594231"))
-		var leaves := SphereMesh.new()
-		leaves.radius = rng.randf_range(0.8, 1.65)
-		leaves.height = leaves.radius * rng.randf_range(1.15, 1.65)
-		leaves.radial_segments = 16
-		leaves.rings = 9
-		var crown := _mesh(leaves, tip, Color("#52794a").lerp(Color("#84a659"), rng.randf()))
-		(crown.material_override as StandardMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
-		for cluster in range(3):
-			var leaf_offset := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.4, 0.65), rng.randf_range(-1, 1))
-			var foliage := _mesh(leaves, tip + leaf_offset, Color("#3e6d44").lerp(Color("#94b862"), rng.randf()))
-			foliage.scale = Vector3(0.56, 0.68, 0.56)
+	var crown := Color("#32795f") if arena_kind == "jungle" else Color("#476d63")
+	ART.tree(self, at, rng.randf_range(4.3, 6.1), crown, rng.randi())
 
 func _tick_vine(index: int, dt: float, grab: bool, jump_pressed: bool, drive: Vector3) -> bool:
 	var vine := vine_riders.find(index)
@@ -722,10 +713,12 @@ func _award_basket() -> void:
 	_update_hud()
 
 var view_hands: Array[MeshInstance3D] = []
+var view_arms: Array[ATHLETE_ARM] = []
 var release_motion: float = 0.0
 var release_style: String = ""
 var timing_bar: ProgressBar
 var pause_menu: PauseMenu
+const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const PAUSE_SCENE = preload("res://game/ui/pause_menu.tscn")
 
 func _build_view_hands() -> void:
@@ -741,6 +734,10 @@ func _build_view_hands() -> void:
 		_add_fingers(mesh, -1.0 if i == 0 else 1.0, tint)
 		AVATAR_LOOK.add_wristwear(mesh, appearance)
 		view_hands.append(mesh)
+		view_arms.append(ATHLETE_ARM.new(camera, mesh, AVATAR_LOOK.shirt_color(arm_looks[local_slot]), true))
+		var side := -1.0 if i == 0 else 1.0
+		view_arms[i].pose(mesh, Vector3(side * 0.29, -0.75, 0.13),
+			Vector3(side * 0.35, -0.58, -0.65), Vector3(side * 0.36, -0.86, 0.25), 2.02)
 
 func _basketball_surface() -> ShaderMaterial:
 	var shader := Shader.new()
@@ -795,9 +792,14 @@ func _animate_hands(dt: float) -> void:
 	release_motion = maxf(release_motion - dt, 0.0)
 	for i in range(view_hands.size()):
 		var side := -1.0 if i == 0 else 1.0
-		var target := Vector3(side * 0.35, -0.58, -0.65)
+		var step := sin(gait_phase[local_slot] * TAU + i * PI)
+		var pace := clampf(movement_velocity[local_slot].length() * 0.12, 0.0, 0.7)
+		var target := Vector3(side * 0.33, -0.60 + step * pace * 0.045, -0.62 + step * pace * 0.10)
+		var bend := Vector3(side * 0.28, -0.83, 0.42)
+		var wrist := Vector3.ZERO
 		if _riding_vine(local_slot):
 			target = Vector3(side * 0.18, 0.25, -0.53)
+			bend = Vector3(side * 0.83, -0.18, 0.45)
 		elif dunk_actor == local_slot and (dunk_left > 0.0 or (court_release_kind == "dunk" and court_release_left > 0.0)):
 			var grip := camera.to_local(ball.position)
 			if dunk_left > 0.0:
@@ -810,18 +812,27 @@ func _animate_hands(dt: float) -> void:
 			if shot_charge >= 0.0 or pass_charge >= 0.0 or protecting or _air_carry(local_slot) or (i == 1) == (_dribble_side() > 0.0):
 				target = held + Vector3(side * 0.17, 0.09, 0.06)
 				if shot_charge >= 0.0:
+					var lift := smoothstep(0.0, 0.52, shot_charge)
+					bend = Vector3(side * (0.55 - lift * 0.43), -0.96, 0.18 + lift * 0.45)
+					wrist = Vector3.UP * lift * 0.24
 					target = held + (Vector3(side * 0.055, -0.16, 0.08) if side == preferred_hand else Vector3(side * 0.22, -0.025, 0.025))
 				target.y = maxf(target.y, -0.97)
+				if shot_charge < 0.0 and pass_charge < 0.0 and not _air_carry(local_slot):
+					bend.z += clampf(-target.y, 0.0, 1.0) * 0.44
+					wrist = Vector3.DOWN * (0.09 + (1.0 - _dribble()) * 0.22)
 		elif opening_tip and roster[local_slot].position.y > 0.12:
 			var reach := camera.to_local(ball.position).limit_length(0.84)
 			target = reach + Vector3(side * 0.17, -0.08, 0.0)
 		elif release_motion > 0.0:
 			var reach := sin((1.0 - release_motion / 0.28) * PI)
+			bend = bend.lerp(Vector3(side * 0.12, -0.24, 0.92), reach)
+			wrist = Vector3(0, -0.26, -0.16) * reach
 			if release_style == "shot" and side != preferred_hand:
 				reach *= 0.24
 			target += Vector3(0.0, reach * (0.46 if release_style == "shot" else 0.17), -reach * 0.39)
-		view_hands[i].position = view_hands[i].position.lerp(target, 1.0 - exp(-26.0 * dt))
-		view_hands[i].rotation.x = -0.85
+		var hand := view_hands[i]
+		var goal := hand.position.lerp(target, 1.0 - exp(-26.0 * dt))
+		view_arms[i].pose(hand, Vector3(side * 0.29, -0.75, 0.13), goal, bend, 2.02, dt, wrist)
 
 func _closest_rebound(team: int) -> int:
 	var closest := -1
@@ -905,32 +916,14 @@ func _ready() -> void:
 		airtime[i] = 0.0
 		movement_velocity[i] = Vector3.ZERO
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	_box(Vector3(0, -0.13, 0), Vector3(33, 0.20, 40), Color("#243b52"))
-	_box(Vector3(0, -0.025, 0), Vector3(14, 0.05, 24), Color("#53547d") if arena_kind == "space" else (Color("#836a49") if arena_kind == "jungle" else Color("#b57343")))
-	var backdrop := WorldEnvironment.new()
-	var arena := Environment.new()
-	arena.background_mode = Environment.BG_SKY
-	var sky := Sky.new()
-	var sky_material := ShaderMaterial.new()
-	match arena_kind:
-		"space": sky_material.shader = preload("res://game/court/space_sky.gdshader")
-		"jungle": sky_material.shader = preload("res://game/court/anime_sky.gdshader")
-		_: sky_material.shader = preload("res://game/court/anime_sky_sunset.gdshader")
-	sky.sky_material = sky_material
-	arena.sky = sky
-	arena.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	arena.ambient_light_color = Color("#c4dbf0")
-	arena.ambient_light_energy = 0.65
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-45, -24, 0)
-	sun.light_color = Color("#f9dfad")
-	sun.light_energy = 0.85
-	add_child(sun)
-	backdrop.environment = arena
-	add_child(backdrop)
-
+	_box(Vector3(0, -0.13, 0), Vector3(33, 0.20, 40), ART.NIGHT)
+	_box(Vector3(0, -0.025, 0), Vector3(14, 0.05, 24), Color("#544477") if arena_kind == "space" else (Color("#a36f57") if arena_kind == "jungle" else Color("#ca6e5f")))
+	ART.light_court(self, arena_kind)
+	var boards := {
+		"street": Color("#d77a67"), "jungle": Color("#ad785d"), "space": Color("#5e4c85"),
+	}
 	for i in range(22):
-		_box(Vector3(0, 0.001, -11.5 + i * 1.08), Vector3(13.97, 0.005, 0.54), Color("#62638c") if arena_kind == "space" else (Color("#8f7656") if arena_kind == "jungle" else Color("#bd7b49")))
+		_box(Vector3(0, 0.001, -11.5 + i * 1.08), Vector3(13.97, 0.005, 0.54), boards[arena_kind])
 	_paint_court()
 	for team in range(2):
 		var rim := _hoop(team)
@@ -963,6 +956,9 @@ func _ready() -> void:
 			var avatar := _mesh(capsule, Vector3.UP * 0.875, color)
 			avatar.reparent(athlete, false)
 		rigs.append(rig)
+		var look := AVATAR_LOOK.clean(appearance)
+		arm_looks.append(look)
+		var arms: Array[ATHLETE_ARM] = []
 		var palms: Array[MeshInstance3D] = []
 		for j in range(2):
 			var palm := SphereMesh.new()
@@ -974,7 +970,9 @@ func _ready() -> void:
 			_add_fingers(piece, -1.0 if j == 0 else 1.0, skin_tint)
 			AVATAR_LOOK.add_wristwear(piece, appearance)
 			palms.append(piece)
+			arms.append(ATHLETE_ARM.new(athlete, piece, AVATAR_LOOK.shirt_color(look)))
 		court_hands.append(palms)
+		court_arms.append(arms)
 		var label := Label3D.new()
 		var names: Array = match_settings.get("bots", [])
 		var chosen := String(names[i]) if i < names.size() else ""
@@ -999,6 +997,7 @@ func _ready() -> void:
 	camera.current = true
 	roster[local_slot].hide()
 	_build_view_hands()
+	_update_court_hands(1.0)
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	_build_scoreboard(layer)
@@ -1007,7 +1006,8 @@ func _ready() -> void:
 	result_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	result_overlay.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	result_overlay.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	UiStyle.style_label(result_overlay, "title", Color("#ffdd62"))
+	result_overlay.add_theme_font_override("font", VISUAL.DISPLAY)
+	result_overlay.add_theme_color_override("font_color", VISUAL.YELLOW)
 	result_overlay.add_theme_font_size_override("font_size", 46)
 	result_overlay.add_theme_color_override("font_outline_color", Color("#172339"))
 	result_overlay.add_theme_constant_override("outline_size", 15)
@@ -1044,8 +1044,8 @@ func _ready() -> void:
 	stamina_bar.offset_bottom = -24
 	stamina_bar.max_value = 1.0
 	stamina_bar.show_percentage = false
-	stamina_bar.add_theme_stylebox_override("background", UiStyle.flat_box(Color("#182233"), 9))
-	stamina_bar.add_theme_stylebox_override("fill", UiStyle.flat_box(Color("#ffcb59"), 9))
+	stamina_bar.add_theme_stylebox_override("background", VISUAL.surface(VISUAL.NIGHT, 9, 0))
+	stamina_bar.add_theme_stylebox_override("fill", VISUAL.surface(VISUAL.MINT, 9, 0, VISUAL.MINT))
 	var stamina_label := Label.new()
 	stamina_bar.add_child(stamina_label)
 	stamina_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1094,6 +1094,7 @@ func _build_pause_menu() -> void:
 	overlay.layer = 10
 	add_child(overlay)
 	pause_menu = PAUSE_SCENE.instantiate() as PauseMenu
+	pause_menu.sports_style = true
 	pause_menu.pauses_tree = session == null
 	pause_menu.leave_override = func(): GameConfig.goto_scene("res://game/ui/menu.tscn")
 	overlay.add_child(pause_menu)
@@ -1465,12 +1466,32 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	rig.rotation.x = lerpf(rig.rotation.x, 0.0 if grounded else air_pitch, weight)
 	rig.rotation.z = lerpf(rig.rotation.z, 0.0, weight)
 	var supporting := boost_support[index] > 0.0
-	var gather := supporting or (owner_index == index and (ball_gathered or (index == 0 and shot_charge >= 0.0)))
-	var support_pose := 1.0 if supporting else 0.0
-	rig.drive_procedural(speed, grounded, velocity.y, gather, dt, support_pose)
 	gait_phase[index] = fposmod(gait_phase[index] + speed * dt / 1.42, 1.0)
-	var bob := absf(sin(gait_phase[index] * TAU)) * minf(speed * 0.018, 0.075) if grounded else 0.0
-	rig.position.y = lerpf(rig.position.y, bob - support_pose * 0.22, weight)
+	var animator := MOTION.from_rig(rig) as MOTION
+	if animator == null:
+		return
+	var clip := "idle"
+	var phase := -1.0
+	if supporting:
+		clip = "sit"
+		phase = 0.56
+	elif release_actor == index and court_release_left > 0.0:
+		clip = "spike" if court_release_kind == "dunk" else ("set_air" if not grounded else "set") if court_release_kind == "shot" else "recieve"
+		phase = clampf(1.0 - court_release_left / (0.64 if court_release_kind == "dunk" else 0.38), 0.0, 1.0)
+	elif steal_attempts.has(index):
+		clip = "recieve_r"
+		phase = 1.0 - float(steal_attempts[index]) / SWIPE_TIME
+	elif not grounded:
+		clip = "jump_rise" if velocity.y >= 0.0 else "jump_fall"
+	elif owner_index == index and ball_gathered and speed < 0.7:
+		clip = "charge"
+		phase = 0.24
+	elif speed > 0.18:
+		clip = "sprint" if speed >= 5.0 else "jog"
+	var moving := clip in ["sprint", "jog"]
+	var stride := Vector2(gait_phase[index], smoothstep(0.06, 3.8, speed)) if moving else Vector2(-1.0, 0.0)
+	animator.animate(clip, dt, clampf(speed * 0.35, 0.7, 1.55) if moving else 1.0, false, phase, grounded, stride)
+	rig.position.y = lerpf(rig.position.y, 0.0, weight)
 
 
 func _can_dunk(index: int) -> bool:
@@ -1614,14 +1635,21 @@ func _update_court_hands(dt: float) -> void:
 			var hand: MeshInstance3D = court_hands[i][j]
 			var side := -1.0 if j == 0 else 1.0
 			var velocity: Vector3 = net_motion[i] if i < net_motion.size() and session != null and not session.hosting else movement_velocity[i]
-			var swing := minf(velocity.length() * 0.035, 0.25)
-			var target := Vector3(side * 0.37, 0.98, -0.15 + sin(gait_phase[i] * TAU + j * PI) * swing)
+			var target := Vector3(side * 0.29, 0.51, -0.045)
+			var bend := Vector3(side * 0.20, -0.80, 0.62)
+			var wrist := Vector3.ZERO
 			if boost_support[i] > 0.0:
 				target = Vector3(side * 0.23, 0.80, -0.38)
 			elif j == 1 and steal_attempts.has(i):
-				target = _swipe_hand(1.0 - float(steal_attempts[i]) / SWIPE_TIME, roster[i].position.y > 0.25)
+				var phase := 1.0 - float(steal_attempts[i]) / SWIPE_TIME
+				target = _swipe_hand(phase, roster[i].position.y > 0.25)
+				bend = Vector3(lerpf(0.82, -0.35, phase), -0.49, 0.70)
+				wrist = Vector3(-0.22, -0.09, 0) * sin(phase * PI)
 			elif owner_index == i and (ball_gathered or (j == 1) == (_dribble_side() > 0.0)):
 				target = roster[i].to_local(ball.position) + Vector3(side * 0.14, 0.08, 0.04)
+				var lift := smoothstep(0.38, 1.48, target.y)
+				bend = Vector3(side * lerpf(0.42, 0.12, lift), lerpf(-0.52, -0.97, lift), lerpf(0.92, 0.20, lift))
+				wrist = Vector3.DOWN * (0.09 + (1.0 - _dribble()) * 0.22) if not ball_gathered else Vector3.UP * 0.12
 			elif dunk_actor == i and dunk_left > 0.0:
 				target = roster[i].to_local(ball.position) + Vector3(side * 0.14, -0.10, 0.04)
 			elif release_actor == i and court_release_left > 0.0:
@@ -1630,11 +1658,13 @@ func _update_court_hands(dt: float) -> void:
 				if court_release_kind == "dunk":
 					target = roster[i].to_local(_hoop(_team(i))) + Vector3(side * 0.17, -0.09, 0.0)
 				var main_hand := (j == 1) == (visible_hand > 0.0)
-				var follow := Vector3(side * 0.23, 1.88 if shooting and main_hand else 1.32, -0.66 if not shooting or main_hand else -0.28)
+				bend = bend.lerp(Vector3(side * 0.12, -0.32, 0.92), extension)
+				wrist = Vector3(0, -0.27, -0.15) * extension if main_hand else Vector3.ZERO
+				var follow := Vector3(side * (0.15 if shooting and main_hand else 0.25), 1.62 if shooting and main_hand else 1.22, -0.50 if not shooting or main_hand else -0.26)
 				if court_release_kind != "dunk":
 					target = target.lerp(follow, extension)
 				else:
-					target = Vector3(side * 0.37, 0.98, -0.15).lerp(target, clampf(court_release_left / 0.64, 0.0, 1.0))
+					target = Vector3(side * 0.34, 0.63, -0.10).lerp(target, clampf(court_release_left / 0.64, 0.0, 1.0))
 			elif opening_tip and roster[i].position.y > 0.12:
 				var shoulder := Vector3(side * 0.29, 1.36, 0.0)
 				var grip := roster[i].to_local(ball.position) + Vector3(side * 0.16, -0.08, 0.0)
@@ -1643,9 +1673,20 @@ func _update_court_hands(dt: float) -> void:
 				target.y = 1.48
 				target.z = -0.35
 			var hand_response := 38.0 if steal_attempts.has(i) else 15.0
-			hand.position = hand.position.lerp(target, 1.0 - exp(-hand_response * dt))
-			var wrist_pitch := -0.65 if steal_attempts.has(i) else sin(gait_phase[i] * TAU + j * PI) * swing
-			hand.rotation.x = lerpf(hand.rotation.x, wrist_pitch, 1.0 - exp(-17.0 * dt))
+			var look := arm_looks[i]
+			var shoulder := ATHLETE_ARM.shoulder(roster[i], rigs[i], side, look.height, look.weight)
+			var animator := MOTION.from_rig(rigs[i]) as MOTION
+			if animator != null and target.is_equal_approx(Vector3(side * 0.29, 0.51, -0.045)):
+				var swing := animator.arm_target(-side)
+				var stride := Vector3(-swing.x, swing.y, -swing.z)
+				var movement := clampf(velocity.length() * 0.25, 0.0, 0.82)
+				target = target.lerp(shoulder + stride, movement)
+				var guide := animator.arm_bend(-side)
+				bend = bend.lerp(Vector3(-guide.x, guide.y, -guide.z), movement * 0.84)
+			var goal := hand.position.lerp(target, 1.0 - exp(-hand_response * dt))
+			var arm: ATHLETE_ARM = court_arms[i][j]
+			arm.pose(hand, shoulder, goal, bend, 1.18 + float(look.height) * 0.13, dt, wrist)
+
 
 func _swipe_hand(phase: float, airborne: bool) -> Vector3:
 	var extension := sin(clampf(phase, 0.0, 1.0) * PI)
@@ -1874,16 +1915,16 @@ func _paint_arc(center: Vector2, radius: float, start: float, end: float, ink: C
 		previous = point
 
 func _paint_court() -> void:
-	var ink := Color("#fff3d7")
-	var lane := Color("#365e83")
-	var apron := Color("#924b40")
+	var ink := ART.CREAM
+	var lane := Color("#344d7c")
+	var apron := Color("#a54f54")
 	if arena_kind == "jungle":
-		lane = Color("#536e55")
-		apron = Color("#755741")
+		lane = Color("#28796b")
+		apron = Color("#405464")
 	elif arena_kind == "space":
-		ink = Color("#daf5ff")
-		lane = Color("#39446e")
-		apron = Color("#4b3b65")
+		ink = Color("#eee7ff")
+		lane = Color("#314d75")
+		apron = Color("#423862")
 	for side in [-1.0, 1.0]:
 		_box(Vector3(side * 7.28, 0.003, 0), Vector3(0.56, 0.006, 25.12), apron)
 		_box(Vector3(0, 0.003, side * 12.28), Vector3(14.0, 0.006, 0.56), apron)
@@ -2096,21 +2137,21 @@ func _build_scoreboard(layer: CanvasLayer) -> void:
 	board.offset_right = 195.0
 	board.offset_top = 8.0
 	board.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var shell = preload("res://game/ui/scoreboard_shell.gd").new()
+	var shell := PanelContainer.new()
+	shell.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	shell.add_theme_stylebox_override("panel", VISUAL.surface(VISUAL.PANEL, 20, 12, VISUAL.CORAL))
+	shell.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	board.add_child(shell)
-	shell.fit(Vector2(390, 88), Vector2(220, 20))
-	hud = Label.new()
-	board.add_child(hud)
-	hud.position = Vector2(0, 17)
-	hud.size.x = 390
+	var scores := VBoxContainer.new()
+	scores.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	scores.add_theme_constant_override("separation", 4)
+	shell.add_child(scores)
+	hud = VISUAL.label("", 24, VISUAL.CREAM, VISUAL.NUMBERS)
 	hud.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UiStyle.style_label(hud, "title", Color("#20314d"))
-	possession_text = Label.new()
-	board.add_child(possession_text)
-	possession_text.position = Vector2(0, 61)
-	possession_text.size.x = 390
+	scores.add_child(hud)
+	possession_text = VISUAL.label("", 14, VISUAL.MUTED, VISUAL.NUMBERS)
 	possession_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UiStyle.style_label(possession_text, "small", Color("#20314d"))
+	scores.add_child(possession_text)
 	feedback = Label.new()
 	layer.add_child(feedback)
 	feedback.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
