@@ -1156,7 +1156,7 @@ func _item_card(it: AccessoryItem) -> Control:
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(v)
 	var badge := Label.new()
-	badge.text = str(info.get("tag", "GEAR"))
+	badge.text = "NEW  •  RETRO" if it.id == "jump_cap" else str(info.get("tag", "GEAR"))
 	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	badge.add_theme_font_override("font", UiStyle.font(UiStyle.FONT_BLACK))
 	badge.add_theme_font_size_override("font_size", 10 if _compact else 12)

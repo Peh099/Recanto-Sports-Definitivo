@@ -9,7 +9,7 @@ const ITEMS := {
     "sleekvisor": {"name": "Neon Serve Visor", "group": "court", "tag": "TENNIS", "description": "Ready for the fastest serves.", "order": 3},
     "beanie": {"name": "Courtside Beanie", "group": "court", "tag": "FANS", "description": "Stay warm cheering from the stands.", "order": 4},
     "headphones": {"name": "Warm-up Headphones", "group": "court", "tag": "TRAINING", "description": "Find your rhythm before the whistle.", "order": 5},
-    "jump_cap": {"name": "Jump Cap", "group": "arcade", "tag": "RETRO", "description": "A red cap with a golden court badge. Ready for the next jump.", "order": 6},
+    "jump_cap": {"name": "Jump Cap", "group": "arcade", "tag": "RETRO", "description": "A red cap with a golden court badge. Ready for the next jump.", "order": -1},
     "sprout": {"name": "Lucky Sprout", "group": "arcade", "tag": "RETRO", "description": "A tiny green boost for extra confidence.", "order": 7},
     "spinny_hat": {"name": "Spin Serve Hat", "group": "court", "tag": "TENNIS", "description": "A playful spinner for spectacular serves.", "order": 8},
     "crown": {"name": "Finals Crown", "group": "court", "tag": "CHAMPION", "description": "Celebrate your biggest finals victory.", "order": 9},
