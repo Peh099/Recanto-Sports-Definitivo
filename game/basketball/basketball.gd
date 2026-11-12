@@ -9,8 +9,8 @@ const HALF := Vector2(7.0, 12.0)
 const HOOP_Y := 3.05
 const GRIP := preload("res://game/avatar/basketball_grip.gd")
 const BALL_RADIUS := 0.23
-const RIM_RADIUS := 0.49
-const BOARD_Z := 11.48
+const RIM_RADIUS := 0.423
+const BOARD_Z := 11.33
 const RIM_TUBE := 0.022
 const THREE_POINT_RADIUS := 5.2
 const CORNER_LINE_X := 4.85
@@ -18,7 +18,7 @@ const BOARD_SIZE := Vector3(1.98, 1.12, 0.12)
 const HOOP_SUPPORT := [
 	[Vector3(0, 0.13, 12.12), Vector3(0.94, 0.26, 0.72)],
 	[Vector3(0, 1.87, 12.12), Vector3(0.24, 3.74, 0.28)],
-	[Vector3(0, 3.58, 11.91), Vector3(0.28, 0.28, 0.75)],
+	[Vector3(0, 3.58, 11.835), Vector3(0.28, 0.28, 0.90)],
 	[Vector3(0, 0.83, 12.12), Vector3(0.31, 1.14, 0.35)],
 ]
 var catch_attempts: Dictionary = {}
@@ -2184,16 +2184,60 @@ func _build_hoop(rim: Vector3, side: float) -> void:
 	var coating := metal.material_override as StandardMaterial3D
 	coating.roughness = 0.34
 	coating.metallic = 0.22
-	var mount_length := BOARD_Z - absf(rim.z) - RIM_RADIUS - RIM_TUBE
-	_box(rim + Vector3(0, -0.04, side * (RIM_RADIUS + RIM_TUBE + mount_length * 0.5)),
-		Vector3(0.16, 0.075, mount_length), Color("#ca4b22"))
-	for i in range(12):
-		var angle := i * TAU / 12.0
-		var top := rim + Vector3(cos(angle) * (RIM_RADIUS + RIM_TUBE), -RIM_TUBE, sin(angle) * (RIM_RADIUS + RIM_TUBE))
-		for twist in [-0.23, 0.23]:
-			var bottom_angle: float = angle + twist
-			var bottom := rim + Vector3(cos(bottom_angle) * 0.255, -0.58, sin(bottom_angle) * 0.255)
-			_branch(top, bottom, 0.009, Color("#f4f1e6"))
+	var rim_joint := rim + Vector3(0, -0.045, side * (RIM_RADIUS + RIM_TUBE))
+	var board_joint := Vector3(0, rim.y + 0.015, side * (BOARD_Z - BOARD_SIZE.z * 0.5))
+	_branch(rim_joint, board_joint, 0.043, Color("#ca4b22"))
+	_build_hoop_net(rim)
+
+func _build_hoop_net(rim: Vector3) -> void:
+	const LOOPS := 12
+	const ROWS := 5
+	const CORD_RADIUS := 0.006
+	var opening := RIM_RADIUS + RIM_TUBE
+	var heights := [-0.016, -0.12, -0.23, -0.35, -0.47, -0.58]
+	var radii := [opening, opening * 0.95, opening * 0.85, opening * 0.73, 0.275, 0.255]
+	var points := PackedVector3Array()
+	var angle_step := TAU / LOOPS
+	for row in range(ROWS + 1):
+		for loop in range(LOOPS):
+			var angle := (float(loop) + float(row % 2) * 0.5) * angle_step
+			points.append(Vector3(cos(angle) * radii[row], heights[row], sin(angle) * radii[row]))
+
+	var cord := CylinderMesh.new()
+	cord.top_radius = CORD_RADIUS
+	cord.bottom_radius = CORD_RADIUS
+	cord.height = 1.0
+	cord.radial_segments = 8
+	var fiber := StandardMaterial3D.new()
+	fiber.albedo_color = Color("#eee8da")
+	fiber.roughness = 0.92
+	cord.material = fiber
+	var weave := MultiMesh.new()
+	weave.transform_format = MultiMesh.TRANSFORM_3D
+	weave.mesh = cord
+	weave.instance_count = LOOPS * (ROWS * 2 + 1)
+	var strand := 0
+	for row in range(ROWS + 1):
+		for loop in range(LOOPS):
+			var start := points[row * LOOPS + loop]
+			var ends := PackedVector3Array()
+			if row == ROWS:
+				ends.append(points[row * LOOPS + (loop + 1) % LOOPS])
+			else:
+				# Stagger neighboring rows so the cords meet at the corners of each diamond.
+				var neighbor := posmod(loop + (1 if row % 2 == 1 else -1), LOOPS)
+				ends.append(points[(row + 1) * LOOPS + loop])
+				ends.append(points[(row + 1) * LOOPS + neighbor])
+			for end in ends:
+				var rotation := Basis(Quaternion(Vector3.UP, start.direction_to(end)))
+				var length := start.distance_to(end) + CORD_RADIUS
+				var basis := rotation.scaled_local(Vector3(1.0, length, 1.0))
+				weave.set_instance_transform(strand, Transform3D(basis, (start + end) * 0.5))
+				strand += 1
+	var net := MultiMeshInstance3D.new()
+	net.multimesh = weave
+	net.position = rim
+	add_child(net)
 
 func _bounce_perimeter() -> void:
 	var limit := Vector2(HALF.x - 0.10, HALF.y - 0.10)
@@ -2234,6 +2278,14 @@ func _collide_hoops(previous: Vector3) -> void:
 			var center: Vector3 = piece[0]
 			center.z *= side
 			_collide_hoop_box(center, piece[1] * 0.5, 0.17, 0.68, "No suporte!", previous)
+		# A slow ball can balance between the back of the rim and the glass.
+		var behind_rim := (ball.position.z - rim.z) * side
+		var above_rim := ball.position.y - rim.y
+		if behind_rim >= RIM_RADIUS - RIM_TUBE and absf(ball.position.z) < BOARD_Z \
+				and above_rim > 0.0 and above_rim <= BALL_RADIUS + RIM_TUBE \
+				and absf(ball.position.x) < RIM_RADIUS and ball_velocity.length_squared() < 0.36:
+			var roll_side := -1.0 if ball.position.x < 0.0 else 1.0
+			ball_velocity.x = roll_side * 0.85
 
 func _collide_hoop_box(center: Vector3, half: Vector3, bounce: float, friction: float,
 		caption: String, previous: Vector3) -> void:
