@@ -1090,6 +1090,8 @@ func _rebuild_panel() -> void :
 		return
 	_grid.columns = _item_columns()
 	var items: = _tab_items()
+	if _tab == "head" and not items.any(func(it): return it.id == "jump_cap"):
+		push_warning("Shop: Jump Cap is not available in AccessoryCatalog. Check the Godot Import tab and the Debugger output.")
 	if items.is_empty():
 		var none: = Label.new()
 		none.text = "nothing here yet"

@@ -61,6 +61,20 @@ static func _scan() -> Array:
 					item.id = path.get_file().trim_suffix(".tres")
 				seen[path] = true
 				found.append(item)
+	# Register featured items explicitly as a fallback when directory scans
+	# miss freshly added resources (editor import/export differences).
+	for path in ["res://game/character/accessories/jump_cap.tres"]:
+		if seen.has(path):
+			continue
+		var featured: Resource = load(path)
+		if featured is AccessoryItem:
+			var item: AccessoryItem = featured as AccessoryItem
+			if item.id == "":
+				item.id = path.get_file().trim_suffix(".tres")
+			found.append(item)
+			seen[path] = true
+		else:
+			push_warning("AccessoryCatalog: featured item could not be loaded: " + path)
 	found.sort_custom( func(a, b): return a.id < b.id)
 	return found
 
