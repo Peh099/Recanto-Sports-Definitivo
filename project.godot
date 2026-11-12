@@ -17,9 +17,10 @@ run/main_scene="res://game/ui/menu.tscn"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="Recanto-Basquete-e-Tenis"
 config/features=PackedStringArray("4.7", "Forward Plus")
-boot_splash/bg_color=Color(1, 0.84, 0.24, 1)
+boot_splash/bg_color=Color(0, 0, 0, 1)
 boot_splash/show_image=false
 config/icon="res://game/logo/recanto_icon.svg"
+config/windows_native_icon="res://game/logo/recanto_app.ico"
 
 [autoload]
 
@@ -252,7 +253,7 @@ common/physics_interpolation=true
 rendering_device/driver="d3d12"
 rendering_device/driver.windows="d3d12"
 textures/vram_compression/import_etc2_astc=true
-environment/defaults/default_clear_color=Color(1, 0.84, 0.24, 1)
+environment/defaults/default_clear_color=Color(0, 0, 0, 1)
 
 [shader_globals]
 

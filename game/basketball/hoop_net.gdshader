@@ -13,7 +13,8 @@ void vertex() {
 		vec3 point = VERTEX - rim_center;
 		float depth = clamp((-point.y - 0.020) / (net_depth - 0.020), 0.0, 1.0);
 		float ball_depth = -ball_offset.y;
-		float contact = exp(-pow((point.y - ball_offset.y) / 0.15, 2.0));
+		float distance_to_ball = (point.y - ball_offset.y) / 0.15;
+		float contact = exp(-distance_to_ball * distance_to_ball);
 		contact *= smoothstep(-0.08, 0.04, ball_depth);
 		contact *= 1.0 - smoothstep(net_depth, net_depth + 0.25, ball_depth);
 		vec2 radial = normalize(point.xz);
