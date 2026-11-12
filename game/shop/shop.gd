@@ -41,6 +41,7 @@ const TABS: = [
 	{"id": "titles", "label": "titles", "cats": []}, 
 ]
 const TITLES: = preload("res://game/titles/title_catalog.gd")
+const SHOP_CATALOG := preload("res://game/shop/shop_catalog.gd")
 const TITLE_CHIP: = preload("res://game/ui/title_chip.gd")
 const NAME_PILL: = preload("res://game/ui/title_name_pill.gd")
 
@@ -113,6 +114,9 @@ var _head: VBoxContainer
 var _title_band: Control
 var _shelf_row: HBoxContainer
 var _shelf_btns: = {}
+var _collection_row: HBoxContainer
+var _collection_btns := {}
+var _collection := "all"
 var _search: LineEdit
 var _sort: UiSelect
 var _sort_mode: = SORT_DEFAULT
@@ -452,7 +456,7 @@ func _build_shell() -> void :
 	title.add_theme_color_override("font_color", UiStyle.text())
 	hv.add_child(title)
 	var sub: = Label.new()
-	sub.text = "new gear and cosmetics"
+	sub.text = "court-ready gear & arcade finds"
 	UiStyle.style_label(sub, "small", UiStyle.muted())
 	sub.add_theme_font_size_override("font_size", 14)
 	sub.visible = not _compact
@@ -799,7 +803,7 @@ func _build_head(pv: VBoxContainer) -> void :
 	inner.add_child(glass)
 	_search = LineEdit.new()
 	_search.name = "Search"
-	_search.placeholder_text = "search"
+	_search.placeholder_text = "search gear, tags..."
 	_search.clear_button_enabled = true
 	_search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_search.max_length = 40
@@ -833,6 +837,20 @@ func _build_head(pv: VBoxContainer) -> void :
 		_arrange(false)
 		_scroll.scroll_vertical = 0)
 	tools.add_child(_sort)
+	_collection_row = HBoxContainer.new()
+	_collection_row.name = "Collections"
+	_collection_row.add_theme_constant_override("separation", 6)
+	for choice in [["all", "all gear"], ["court", "sports gear"], ["arcade", "arcade finds"]]:
+		var key: String = choice[0]
+		var filter_btn := Button.new()
+		filter_btn.text = str(choice[1])
+		filter_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		filter_btn.custom_minimum_size.y = 28 if _compact else 34
+		_paint_shelf_tab(filter_btn, key == _collection)
+		filter_btn.pressed.connect(func(): _set_collection(key))
+		_collection_row.add_child(filter_btn)
+		_collection_btns[key] = filter_btn
+	_head.add_child(_collection_row)
 
 	_none_lbl = Label.new()
 	_none_lbl.name = "NoneFound"
@@ -865,7 +883,18 @@ func _sync_filters() -> void :
 
 
 
+func _set_collection(which: String) -> void:
+	_collection = which
+	for key in _collection_btns:
+		_paint_shelf_tab(_collection_btns[key], key == which)
+	_arrange(false)
+	if _scroll != null:
+		_scroll.scroll_vertical = 0
+
+
 func _shows(w: Dictionary, needle: String) -> bool:
+	if str(w["kind"]) == "acc" and not SHOP_CATALOG.matches((w["item"] as AccessoryItem).id, _collection):
+		return false
 	if needle != "" and not String(w["hay"]).contains(needle):
 		return false
 	if _earned_only and String(w["kind"]) == "title" and _shelf == "titles" and not TITLES.earned(w["item"]):
@@ -880,7 +909,10 @@ func _set_sort(mode: int) -> void :
 
 
 func _stock(kind: String, item: Resource, ware_name: String, price: int) -> void :
-	var ware: = {"kind": kind, "item": item, "name": ware_name, "hay": ware_name.to_lower(), 
+	var terms := ware_name
+	if kind == "acc" and item is AccessoryItem:
+		terms += " " + SHOP_CATALOG.keywords((item as AccessoryItem).id)
+	var ware: = {"kind": kind, "item": item, "name": ware_name, "hay": terms.to_lower(),
 		"price": price, "at": _wares.size(), "node": null}
 	ware["state"] = _state_of(ware)
 	ware["owned"] = String(ware["state"]) != ""
@@ -1005,6 +1037,7 @@ func _arrange(reorder: = true) -> void :
 		_none_lbl.text = "nothing here matches \"%s\"" % needle if needle != "" else "nothing here matches the filter"
 
 func _select_tab(id: String) -> void :
+	_clear_selection()
 	_tab = id
 	for tid in _tab_btns:
 		var b: Button = _tab_btns[tid]
@@ -1023,10 +1056,11 @@ func _tab_items() -> Array:
 	var seen: = {}
 	for c in cats:
 		for it in AccessoryCatalog.for_category(c):
-			if it == null or it.price <= 0 or seen.has(it.id):
+			if it == null or it.price <= 0 or seen.has(it.id) or not SHOP_CATALOG.listed(it.id):
 				continue
 			seen[it.id] = true
 			out.append(it)
+	out.sort_custom(func(a, b): return SHOP_CATALOG.order_of(a.id) < SHOP_CATALOG.order_of(b.id))
 	return out
 
 func _rebuild_panel() -> void :
@@ -1042,6 +1076,7 @@ func _rebuild_panel() -> void :
 	if _title_band != null:
 		_title_band.visible = _tab == "titles"
 		_shelf_row.visible = _tab == "titles"
+	_collection_row.visible = _tab != "titles"
 	_sync_filters()
 	if _tab == "titles":
 		_build_titles()
@@ -1057,7 +1092,7 @@ func _rebuild_panel() -> void :
 		return
 	_thumb_gen += 1
 	for it in items:
-		_stock("acc", it, it.name_or_id(), it.price)
+		_stock("acc", it, SHOP_CATALOG.name_for(it), it.price)
 	_fill(_build_gen)
 	_render_thumbs(items, _thumb_gen)
 
@@ -1070,7 +1105,7 @@ func _paint_card(card: Control, picked: bool) -> void :
 	var box: = UiStyle.flat_box(UiStyle.card(), 22)
 	if picked:
 		box.set_border_width_all(4)
-		box.border_color = UiStyle.SECONDARY
+		box.border_color = card.get_meta("shop_accent", UiStyle.SECONDARY)
 	var hov: = box.duplicate() as StyleBoxFlat
 	if not picked:
 		hov.bg_color = UiStyle.card().lerp(UiStyle.SECONDARY, 0.05)
@@ -1098,20 +1133,32 @@ func _paint_picked() -> void :
 
 func _item_card(it: AccessoryItem) -> Control:
 	var owned: = Progression.owns(it.id, it.price, _who())
+	var info: Dictionary = SHOP_CATALOG.meta(it.id)
+	var accent: Color = SHOP_CATALOG.accent(it.id)
 	var card: = Button.new()
-	card.custom_minimum_size = Vector2(128, 132) if _compact else Vector2(164, 176)
-	card.toggle_mode = false
+	card.name = "GearCard_" + it.id
+	card.custom_minimum_size = Vector2(128, 164) if _compact else Vector2(164, 198)
+	card.tooltip_text = str(info.get("description", ""))
+	card.set_meta("shop_accent", accent)
 	UiStyle.style_button(card, "secondary", 14)
 	_paint_card(card, it.id == _sel)
-	card.pressed.connect( func(): _select(it))
+	card.pressed.connect(func(): _select(it))
 	var v: = VBoxContainer.new()
 	v.set_anchors_preset(Control.PRESET_FULL_RECT)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_theme_constant_override("separation", 4)
+	v.add_theme_constant_override("separation", 3)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(v)
+	var badge := Label.new()
+	badge.text = str(info.get("tag", "GEAR"))
+	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	badge.add_theme_font_override("font", UiStyle.font(UiStyle.FONT_BLACK))
+	badge.add_theme_font_size_override("font_size", 10 if _compact else 12)
+	badge.add_theme_color_override("font_color", accent)
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(badge)
 	var thumb: = TextureRect.new()
-	thumb.custom_minimum_size = Vector2(90, 76) if _compact else Vector2(120, 108)
+	thumb.custom_minimum_size = Vector2(90, 74) if _compact else Vector2(120, 98)
 	thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	thumb.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -1120,11 +1167,13 @@ func _item_card(it: AccessoryItem) -> Control:
 		thumb.texture = _thumb_cache[it.id]
 	v.add_child(thumb)
 	var nm: = Label.new()
-	nm.text = it.name_or_id()
+	nm.text = SHOP_CATALOG.name_for(it)
 	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	nm.add_theme_font_override("font", UiStyle.font(UiStyle.FONT_BLACK))
-	nm.add_theme_font_size_override("font_size", 13 if _compact else 16)
+	nm.add_theme_font_size_override("font_size", 12 if _compact else 14)
 	nm.add_theme_color_override("font_color", UiStyle.text())
+	nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	nm.clip_text = true
 	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(nm)
 	if owned:
@@ -1204,7 +1253,7 @@ func _ware(id: String) -> Dictionary:
 	var it: = AccessoryCatalog.by_id(id)
 	if it == null:
 		return {}
-	return {"id": id, "name": it.name_or_id(), "price": it.price, 
+	return {"id": id, "name": SHOP_CATALOG.name_for(it), "price": it.price, 
 		"owned": Progression.owns(it.id, it.price, _who())}
 
 
@@ -1212,7 +1261,9 @@ func _ware(id: String) -> Dictionary:
 func _refresh_buy() -> void :
 	var ware: = _ware(_sel)
 	if ware.is_empty():
+		_clear_selection()
 		return
+	_sel_name.tooltip_text = str(SHOP_CATALOG.meta(_sel).get("description", ""))
 	_sel_name.text = String(ware["name"])
 	_fit_sel_name()
 	if _sel_thumb != null:
@@ -1235,9 +1286,10 @@ func _refresh_buy() -> void :
 		_buy_btn.text = "earn it"
 		_buy_btn.disabled = true
 	else:
-		_buy_btn.text = "owned" if owned else ("buy  " + _comma(price))
-
-		_buy_btn.disabled = owned or not Progression.can_afford(price, _who())
+		var affordable: bool = Progression.can_afford(price, _who())
+		var balance: int = _who().coins if _who() != null else 0
+		_buy_btn.text = "owned" if owned else (("buy  " + _comma(price)) if affordable else ("need  " + _comma(maxi(price - balance, 0))))
+		_buy_btn.disabled = owned or not affordable
 	_paint_buy( not owned and not bool(ware.get("earn", false)))
 
 
@@ -1350,6 +1402,7 @@ func _build_titles() -> void :
 	_show_title_preview()
 
 func _open_shelf(which: String) -> void :
+	_clear_selection()
 	_shelf = which
 	_rebuild_panel()
 	_scroll.scroll_vertical = 0
@@ -1492,6 +1545,19 @@ func _show_title_preview() -> void :
 		if worn_id == "":
 			say = "your title"
 	_title_pill.show_name(who, style, 22 if _compact else 30, true, say)
+
+func _clear_selection() -> void:
+	_sel = ""
+	if _sel_name != null:
+		_sel_name.text = "pick an item"
+		_sel_name.tooltip_text = ""
+	if _sel_thumb != null:
+		_sel_thumb.texture = null
+		_sel_thumb.visible = false
+	if _buy_btn != null:
+		_buy_btn.text = "select"
+		_buy_btn.disabled = true
+
 
 func _refresh_coins() -> void :
 	var p: = _who()
