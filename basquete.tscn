@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://dwqnuieakhqx1"]
+
+[ext_resource type="Script" path="res://basquete.gd" id="1"]
+
+[node name="Basquete" type="Node3D" unique_id=1216257023]
+script = ExtResource("1")

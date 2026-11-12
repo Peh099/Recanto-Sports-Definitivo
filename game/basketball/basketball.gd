@@ -9,7 +9,10 @@ const HALF := Vector2(7.0, 12.0)
 const HOOP_Y := 3.05
 const GRIP := preload("res://game/avatar/basketball_grip.gd")
 const BALL_RADIUS := 0.23
-const RIM_RADIUS := 0.423
+const RIM_RADIUS := 0.44
+const NET_DEPTH := 0.43
+const NET_SHADER := preload("res://game/basketball/hoop_net.gdshader")
+const BASKET_DISPLAY_TIME := 1.40
 const BOARD_Z := 11.33
 const RIM_TUBE := 0.022
 const THREE_POINT_RADIUS := 5.2
@@ -79,6 +82,9 @@ var match_seconds := 0.0
 var timed_match := false
 var shot_cancelled := false
 var basket_display_left := 0.0
+var hoop_nets: Array[MultiMeshInstance3D] = []
+var net_swing_direction := Vector2.RIGHT
+var net_reacting := false
 var possession_text: Label
 var shot_team: int
 var shot_value: int
@@ -747,7 +753,7 @@ func _award_basket() -> void:
 	_basket_sound(SCORE_AUDIO)
 	score[shot_team] += shot_value
 	message = "Cesta de %d pontos!" % shot_value
-	basket_display_left = 1.40
+	basket_display_left = BASKET_DISPLAY_TIME
 	ball_velocity = Vector3(ball_velocity.x * 0.28, clampf(ball_velocity.y * 0.26, -2.0, -0.8), ball_velocity.z * 0.28)
 	flight_kind = "scored"
 	_update_view()
@@ -1218,6 +1224,25 @@ func _render_lan(dt: float) -> void:
 	_update_court_hands(dt)
 	_update_hud()
 
+func _process(_delta: float) -> void:
+	if ball == null:
+		return
+	var reacting := basket_display_left > 0.0
+	if not reacting and not net_reacting:
+		return
+	if reacting and not net_reacting:
+		var travel := Vector2(ball_velocity.x, ball_velocity.z)
+		net_swing_direction = travel.normalized() if travel.length_squared() > 0.01 else Vector2.RIGHT
+	net_reacting = reacting
+	var rim := _hoop(shot_team)
+	for net in hoop_nets:
+		var material := net.material_override as ShaderMaterial
+		var active := reacting and net.position.is_equal_approx(rim)
+		material.set_shader_parameter("reaction_time", maxf(0.0, BASKET_DISPLAY_TIME - basket_display_left) if active else -1.0)
+		if active:
+			material.set_shader_parameter("ball_offset", ball.global_position - net.global_position)
+			material.set_shader_parameter("swing_direction", net_swing_direction)
+
 func _physics_process(dt: float) -> void:
 	if session != null and not session.hosting:
 		_render_lan(dt)
@@ -1225,7 +1250,7 @@ func _physics_process(dt: float) -> void:
 	if basket_display_left > 0.0:
 		basket_display_left = maxf(0.0, basket_display_left - dt)
 		var depth := HOOP_Y - ball.position.y
-		if depth < 0.58:
+		if depth < NET_DEPTH:
 			var pull := (_hoop(shot_team) - ball.position) * 10.0
 			ball_velocity.x = lerpf(ball_velocity.x, pull.x, minf(dt * 4.0, 1.0))
 			ball_velocity.z = lerpf(ball_velocity.z, pull.z, minf(dt * 4.0, 1.0))
@@ -2186,7 +2211,7 @@ func _build_hoop(rim: Vector3, side: float) -> void:
 	coating.metallic = 0.22
 	var rim_joint := rim + Vector3(0, -0.045, side * (RIM_RADIUS + RIM_TUBE))
 	var board_joint := Vector3(0, rim.y + 0.015, side * (BOARD_Z - BOARD_SIZE.z * 0.5))
-	_branch(rim_joint, board_joint, 0.043, Color("#ca4b22"))
+	_branch(rim_joint, board_joint, 0.055, Color("#ca4b22"))
 	_build_hoop_net(rim)
 
 func _build_hoop_net(rim: Vector3) -> void:
@@ -2194,7 +2219,7 @@ func _build_hoop_net(rim: Vector3) -> void:
 	const ROWS := 5
 	const CORD_RADIUS := 0.006
 	var opening := RIM_RADIUS + RIM_TUBE
-	var heights := [-0.016, -0.12, -0.23, -0.35, -0.47, -0.58]
+	var heights := [-0.016, -0.09, -0.17, -0.26, -0.35, -NET_DEPTH]
 	var radii := [opening, opening * 0.95, opening * 0.85, opening * 0.73, 0.275, 0.255]
 	var points := PackedVector3Array()
 	var angle_step := TAU / LOOPS
@@ -2208,10 +2233,6 @@ func _build_hoop_net(rim: Vector3) -> void:
 	cord.bottom_radius = CORD_RADIUS
 	cord.height = 1.0
 	cord.radial_segments = 8
-	var fiber := StandardMaterial3D.new()
-	fiber.albedo_color = Color("#eee8da")
-	fiber.roughness = 0.92
-	cord.material = fiber
 	var weave := MultiMesh.new()
 	weave.transform_format = MultiMesh.TRANSFORM_3D
 	weave.mesh = cord
@@ -2237,7 +2258,14 @@ func _build_hoop_net(rim: Vector3) -> void:
 	var net := MultiMeshInstance3D.new()
 	net.multimesh = weave
 	net.position = rim
+	var fiber := ShaderMaterial.new()
+	fiber.shader = NET_SHADER
+	fiber.set_shader_parameter("net_depth", NET_DEPTH)
+	net.material_override = fiber
+	net.extra_cull_margin = 0.3
 	add_child(net)
+	fiber.set_shader_parameter("rim_center", net.global_position)
+	hoop_nets.append(net)
 
 func _bounce_perimeter() -> void:
 	var limit := Vector2(HALF.x - 0.10, HALF.y - 0.10)
