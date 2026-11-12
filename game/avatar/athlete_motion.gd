@@ -17,6 +17,8 @@ var _body := Transform3D.IDENTITY
 var _height := 0.0
 var stride := Vector2(-1.0, 0.0)
 var _gait_mesh: GAIT_MESH
+var _basketball_stance_weight := 0.0
+var _basketball_lead_side := 1.0
 
 func _init(avatar: Node3D) -> void:
 	_avatar = avatar
@@ -58,6 +60,7 @@ func bind(height: float) -> void:
 		_bind[gear] = gear.transform
 
 func animate(clip: String, delta: float, pace := 1.0, repeat := false, phase := -1.0, grounded := false, cycle := Vector2(-1.0, 0.0), contact_gait := false) -> void:
+	_basketball_stance_weight = 0.0
 	if not _clips.has(clip):
 		clip = "idle"
 	var changed := clip != _clip
@@ -82,6 +85,11 @@ func animate(clip: String, delta: float, pace := 1.0, repeat := false, phase := 
 	stride = cycle if contact_gait else Vector2(-1.0, 0.0)
 	_apply(grounded, cycle, contact_gait)
 
+func apply_basketball_stance(weight: float, lead_side := 1.0) -> void:
+	_basketball_stance_weight = clampf(weight, 0.0, 1.0)
+	_basketball_lead_side = -1.0 if lead_side < 0.0 else 1.0
+	_apply(true, Vector2(-1.0, 0.0), false)
+
 func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 	var spine_delta := (_pose[0] - _rest[0]) * BODY_SCALE
 	var hip := Vector3(0, 0.77 + _height * 0.14, 0)
@@ -91,9 +99,15 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 		var run := stride.y
 		var cycle := stride.x * TAU
 		var load := (1.0 - cos(cycle * 2.0)) * 0.5
-		spine_delta = Vector3(-cos(cycle) * lerpf(0.018, 0.012, run),
-			lerpf(-0.075, -0.100, run) + load * lerpf(0.025, 0.035, run), 0)
-		torso = Basis(Vector3.UP, -cos(cycle) * lerpf(0.067, 0.113, run)) * Basis(Vector3.RIGHT, lerpf(0.055, 0.13, run))
+		spine_delta = Vector3(-cos(cycle) * lerpf(0.020, 0.014, run),
+			lerpf(-0.070, -0.105, run) + load * lerpf(0.030, 0.048, run), 0)
+		# Lean into the run while the shoulders counter-rotate against each stride.
+		torso = Basis(Vector3.UP, -cos(cycle) * lerpf(0.075, 0.135, run)) * Basis(Vector3.RIGHT, lerpf(0.045, 0.155, run))
+	elif _basketball_stance_weight > 0.0:
+		var stance := _basketball_stance_weight
+		spine_delta = Vector3(0.0, -0.045 * stance, 0.0)
+		# Triple-threat posture: soft hip hinge, upright spine, relaxed shoulders.
+		torso = Basis(Vector3.UP, 0.025 * stance) * Basis(Vector3.RIGHT, 0.12 * stance)
 	_body = _around(hip, torso, spine_delta)
 	var thighs: Array[Transform3D] = []
 	var shins: Array[Transform3D] = []
@@ -112,6 +126,16 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 		var gait_foot := Basis.IDENTITY
 		if contact_gait:
 			top_pose = top + spine_delta
+		elif _basketball_stance_weight > 0.0:
+			var stance := _basketball_stance_weight
+			var lead := sign_side == _basketball_lead_side
+			top_pose = top + spine_delta
+			var foot_forward := 0.155 if lead else -0.085
+			var stance_target := Vector3(ankle.x, ankle.y, foot_forward * stance)
+			var stance_chain := _leg_chain(top_pose, stance_target, top.distance_to(knee), knee.distance_to(ankle))
+			thigh_axis = top_pose.direction_to(stance_chain[0])
+			shin_axis = stance_chain[0].direction_to(stance_chain[1])
+			gait_foot = Basis(Vector3.RIGHT, deg_to_rad(-4.0 if lead else 3.0) * stance)
 		if stride.x >= 0.0:
 			var phase := fposmod(stride.x + side * 0.5, 1.0)
 			var swing := phase >= 0.55
@@ -147,13 +171,13 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 		var shin := Basis(Quaternion((ankle - knee).normalized(), shin_axis))
 		var knee_pose := top_pose + thigh * (knee - top)
 		var ankle_pose := knee_pose + shin * (ankle - knee)
-		if contact_gait:
+		if contact_gait or _basketball_stance_weight > 0.0:
 			gait_joints.append_array([top_pose, knee_pose, ankle_pose])
 		var foot_rest := (_rest[index + 3] - _rest[index + 2]).normalized()
 		var foot_axis := (_pose[index + 3] - _pose[index + 2]).normalized()
 		thighs.append(_around(top, thigh, top_pose - top))
 		shins.append(_around(knee, shin, knee_pose - knee))
-		var foot_rotation := gait_foot if contact_gait else Basis(Quaternion(foot_rest, foot_axis))
+		var foot_rotation := gait_foot if contact_gait or _basketball_stance_weight > 0.0 else Basis(Quaternion(foot_rest, foot_axis))
 		var shoe := _around(ankle, foot_rotation, ankle_pose - ankle)
 		shoes.append(shoe)
 		lowest = minf(lowest, minf((shoe * Vector3(ankle.x, 0.017, 0.22)).y,
@@ -210,7 +234,7 @@ func _step_cycle(phase: float, running: float, ankle: Vector3) -> Dictionary:
 		var edge_speed := -2.0 * reach * (1.0 - support) / support
 		travel = (2.0 * t3 - 3.0 * t2 + 1.0) * -reach + (t3 - 2.0 * t2 + t) * edge_speed
 		travel += (-2.0 * t3 + 3.0 * t2) * reach + (t3 - t2) * edge_speed
-		lift = pow(sin(PI * t), 1.65) * lerpf(0.11, 0.21, running)
+		lift = pow(sin(PI * t), 1.65) * lerpf(0.12, 0.245, running)
 		pitch = lerpf(toe_angle, heel_angle, smoothstep(0.05, 0.88, t))
 	var foot_basis := Basis(Vector3.RIGHT, pitch)
 	var heel := Vector3(0, 0.017 - ankle.y, -0.071)

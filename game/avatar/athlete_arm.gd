@@ -80,18 +80,21 @@ func walk(hand: MeshInstance3D, shoulder_anchor: Vector3, side: float, cycle: Ve
 		forward: Vector3, height: float) -> void:
 	var model_side := side * signf(forward.z)
 	var angle := cycle.x * TAU + (PI if model_side < 0.0 else 0.0)
-	var effort := lerpf(0.54, 1.0, cycle.y)
+	var run := clampf(cycle.y, 0.0, 1.0)
+	var effort := lerpf(0.58, 1.0, run)
 	var swing := -cos(angle) * effort
-	var upper_angle := swing * 0.42 + 0.025
-	var flex := 0.22 + effort * (0.24 + maxf(swing, 0.0) * 0.31)
-	var spread := deg_to_rad(lerpf(10.0, 14.0, effort) - maxf(swing, 0.0) * 1.8)
+	# Running form: shoulders drive the elbows forward and back, with a bent arm
+	# and a small outward track so the hands do not swing across the chest.
+	var upper_angle := swing * lerpf(0.43, 0.66, run) + 0.025
+	var flex := lerpf(0.42, 0.68, run) + maxf(swing, 0.0) * 0.22
+	var spread := deg_to_rad(lerpf(11.0, 15.0, effort) - maxf(swing, 0.0) * 1.2)
 	var upper_dir := Vector3.RIGHT * side * sin(spread) + (
 		Vector3.DOWN * cos(upper_angle) + forward * sin(upper_angle)) * cos(spread)
 	var lower_angle := upper_angle + flex
 	var forearm := (Vector3.RIGHT * side * lerpf(0.075, -0.035, maxf(swing, 0.0)) +
 		Vector3.DOWN * cos(lower_angle) + forward * sin(lower_angle)).normalized()
-	var glide := Vector3(side * (0.011 + absf(swing) * 0.010),
-		sin(angle) * effort * 0.016 + maxf(swing, 0.0) * 0.011, 0) + forward * swing * 0.058
+	var glide := Vector3(side * (0.014 + absf(swing) * 0.012),
+		sin(angle) * effort * 0.020 + maxf(swing, 0.0) * 0.014, 0) + forward * swing * lerpf(0.065, 0.090, run)
 	var shoulder := shoulder_anchor + glide
 	var size := 0.84 + height * 0.09
 	var elbow := shoulder + upper_dir * UPPER * size
@@ -146,6 +149,20 @@ func pose(hand: MeshInstance3D, shoulder_anchor: Vector3, target: Vector3, bend:
 	var center := start + axis * along
 	if forward != Vector3.ZERO:
 		pole = _limit_elbow(pole, axis, forward, center - shoulder_anchor, end - shoulder_anchor, rise, size)
+	# Keep the elbow slightly outside the rib cage. This anatomical pole constraint
+	# prevents a tracked hand or racket pose from pulling the upper arm through the
+	# torso when the wrist crosses the character's center line.
+	var outward := Vector3.RIGHT * signf(shoulder_anchor.x)
+	var lateral := outward - axis * outward.dot(axis)
+	if lateral.length_squared() > 0.0001:
+		lateral = lateral.normalized()
+		var outwardness := pole.dot(lateral)
+		var minimum_outward := 0.22
+		if outwardness < minimum_outward:
+			var tangent := pole - lateral * outwardness
+			if tangent.length_squared() < 0.0001:
+				tangent = axis.cross(lateral)
+			pole = lateral * minimum_outward + tangent.normalized() * sqrt(1.0 - minimum_outward * minimum_outward)
 	_elbow_direction = pole
 	var elbow := center + pole * rise
 	var forearm_axis := (end - elbow).normalized()

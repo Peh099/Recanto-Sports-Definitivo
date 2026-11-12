@@ -1382,7 +1382,7 @@ func _physics_process(delta: float) -> void:
 
 func _athlete_animation(i: int) -> String:
 	if zone_owner == i and zone_phase == "intro":
-		return ["spike", "serve", "recieve_r"][special_styles[i]]
+		return "spike"
 	if trick_left[i] > 0:
 		return "dive_r" if trick_dir[i].x >= 0 else "dive_l"
 	if state == "toss" and i == server:
@@ -1914,7 +1914,11 @@ func _update_racket(i: int, delta := 0.0) -> void:
 	if animator != null:
 		var clip := _athlete_animation(i)
 		var phase := -1.0
-		if swing_time[i] > 0.0:
+		if zone_owner == i and zone_phase == "intro":
+			# Keep the special's launch animation moving through its frames instead
+			# of freezing at the clip's folded final pose while the player aims.
+			phase = clampf(zone_time / SPECIAL_INTRO, 0.0, 0.999)
+		elif swing_time[i] > 0.0:
 			clip = "recieve_r" if stroke_side[i] >= 0 else "recieve_l"
 			phase = 1.0 - swing_time[i] / 0.3
 		elif serve_pose[i] > 0.0:
@@ -1936,29 +1940,35 @@ func _update_racket(i: int, delta := 0.0) -> void:
 		var shoulder := ATHLETE_ARM.shoulder(athletes[i], rigs[i], side, look.height, look.weight)
 		var goal := left if j == 0 else right
 		goal.z *= -1.0
-		if animator != null and (trick_left[i] > 0.0 or (j == 0 and motion[i].length() > 0.6 and swing_time[i] <= 0.0 and state != "toss")):
+		if animator != null and trick_left[i] > 0.0:
 			var gesture := animator.arm_target(side).rotated(Vector3.UP, rigs[i].rotation.y)
-			goal = goal.lerp(shoulder + gesture, 0.86 if trick_left[i] > 0.0 else 0.57)
+			goal = goal.lerp(shoulder + gesture, 0.42)
 		var arm: ATHLETE_ARM = court_arms[i][j]
-		var bend := Vector3(side * 0.26, -0.90, 0.17)
+		# The elbow stays on the outside of the torso throughout the stroke.
+		# Clip-derived elbow hints can reverse sides between frames and make a
+		# sharp, unnatural L, especially during serves and the special.
+		var bend := Vector3(side * 0.38, -0.88, 0.12)
 		var wrist := Vector3.ZERO
 		if state == "toss" and server == i:
 			var load := clampf(toss / TOSS_PEAK, 0.0, 1.0)
-			bend = bend.lerp(Vector3(side * 0.88, -0.43, -0.30), load)
-			wrist = Vector3.UP * load * 0.19
+			if j == 1:
+				goal = Vector3(0.32, lerpf(1.38, 1.60, load), 0.02)
+				bend = Vector3(0.34, -0.78, 0.10)
+				wrist = Vector3.UP * load * 0.08
+			else:
+				goal = Vector3(-0.29, lerpf(0.82, 1.02, load), -0.12)
+				bend = Vector3(-0.38, -0.88, 0.12)
 		elif serve_pose[i] > 0.0 and j == 1:
 			var follow := clampf(1.0 - serve_pose[i] / 0.38, 0.0, 1.0)
-			bend = Vector3(lerpf(0.77, -0.35, follow), -0.67, lerpf(-0.55, 0.48, follow))
-			wrist = Vector3(0, -0.23, 0.18) * follow
+			bend = Vector3(lerpf(0.38, 0.28, follow), -0.84, lerpf(-0.12, 0.20, follow))
+			wrist = Vector3(0, -0.10, 0.10) * follow
 		elif swing_time[i] > 0.0 and j == 1:
 			var follow := clampf(1.0 - swing_time[i] / 0.3, 0.0, 1.0)
-			bend = Vector3(stroke_side[i] * lerpf(0.91, -0.44, follow), -0.50, lerpf(-0.64, 0.33, follow))
-			wrist = Vector3(-stroke_side[i] * 0.19, 0.07, 0.12) * sin(follow * PI)
-		if animator != null and (trick_left[i] > 0.0 or (j == 0 and motion[i].length() > 0.6 and state != "toss")):
-			var guide := animator.arm_bend(side).rotated(Vector3.UP, rigs[i].rotation.y)
-			bend = bend.lerp(guide, 0.78 if trick_left[i] > 0.0 else 0.58)
+			bend = Vector3(lerpf(0.40, 0.28, follow), -0.78, lerpf(-0.18, 0.20, follow))
+			wrist = Vector3(-0.07, 0.04, 0.08) * sin(follow * PI)
 		var hand: MeshInstance3D = palms[i][j]
-		if j == 0 and animator != null and animator.stride.x >= 0.0 and not charging[i]:
+		var striking := state == "toss" and server == i or serve_pose[i] > 0.0 or swing_time[i] > 0.0 or trick_left[i] > 0.0
+		if animator != null and animator.stride.x >= 0.0 and not charging[i] and not striking:
 			arm.walk(hand, shoulder, side, animator.stride, Vector3.BACK, look.height)
 			continue
 		var target := arm.track(goal, delta, 30.0)
