@@ -86,6 +86,7 @@ var _purse: Control
 var _grid: GridContainer
 var _tab_btns: = {}
 var _sel_name: Label
+var _sel_tag: Label
 var _sel_thumb: TextureRect
 var _sel_card: Control
 var _buy_btn: Button
@@ -655,13 +656,13 @@ func _build_shell() -> void :
 	cv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	crow.add_child(cv)
-	var small: = Label.new()
-	small.text = "selected"
-	UiStyle.style_label(small, "small", UiStyle.muted())
-	small.visible = not _short
+	_sel_tag = Label.new()
+	_sel_tag.text = "SELECTED"
+	UiStyle.style_label(_sel_tag, "small", UiStyle.muted())
+	_sel_tag.visible = not _short
 	if _compact:
-		small.add_theme_font_size_override("font_size", 11)
-	cv.add_child(small)
+		_sel_tag.add_theme_font_size_override("font_size", 11)
+	cv.add_child(_sel_tag)
 	_sel_name = Label.new()
 	_sel_name.text = "pick an item"
 	_sel_name.add_theme_font_override("font", UiStyle.font(UiStyle.FONT_BLACK))
@@ -884,7 +885,11 @@ func _sync_filters() -> void :
 
 
 func _set_collection(which: String) -> void:
+	if which == _collection:
+		return
 	_collection = which
+	_clear_selection()
+	_apply_preview("")
 	for key in _collection_btns:
 		_paint_shelf_tab(_collection_btns[key], key == which)
 	_arrange(false)
@@ -1034,10 +1039,11 @@ func _arrange(reorder: = true) -> void :
 			_host.move_child(_wares[i]["node"], i)
 	_none_lbl.visible = found == 0 and not _wares.is_empty()
 	if _none_lbl.visible:
-		_none_lbl.text = "nothing here matches \"%s\"" % needle if needle != "" else "nothing here matches the filter"
+		_none_lbl.text = "No gear matching \"%s\"" % needle if needle != "" else "No items in this collection. Try All Gear."
 
 func _select_tab(id: String) -> void :
 	_clear_selection()
+	_apply_preview("")
 	_tab = id
 	for tid in _tab_btns:
 		var b: Button = _tab_btns[tid]
@@ -1263,7 +1269,12 @@ func _refresh_buy() -> void :
 	if ware.is_empty():
 		_clear_selection()
 		return
-	_sel_name.tooltip_text = str(SHOP_CATALOG.meta(_sel).get("description", ""))
+	var selected_info: Dictionary = SHOP_CATALOG.meta(_sel)
+	_sel_name.tooltip_text = str(selected_info.get("description", ""))
+	if _sel_tag != null:
+		_sel_tag.text = str(selected_info.get("tag", "selected")).to_upper()
+		_sel_tag.add_theme_color_override("font_color",
+			SHOP_CATALOG.accent(_sel) if not selected_info.is_empty() else UiStyle.muted())
 	_sel_name.text = String(ware["name"])
 	_fit_sel_name()
 	if _sel_thumb != null:
@@ -1548,6 +1559,9 @@ func _show_title_preview() -> void :
 
 func _clear_selection() -> void:
 	_sel = ""
+	if _sel_tag != null:
+		_sel_tag.text = "SELECTED"
+		_sel_tag.add_theme_color_override("font_color", UiStyle.muted())
 	if _sel_name != null:
 		_sel_name.text = "pick an item"
 		_sel_name.tooltip_text = ""

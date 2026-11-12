@@ -1,16 +1,16 @@
 [gd_resource type="Resource" script_class="AccessoryItem" load_steps=3 format=3]
 
-[ext_resource type="PackedScene" uid="uid://bu81kj8ghqhpt" path="res://game/character/accessories/key.blend" id="1"]
+[ext_resource type="PackedScene" path="res://game/character/accessories/shop_models/key.glb" id="1"]
 [ext_resource type="Script" uid="uid://c1rhe1l732pov" path="res://game/character/accessory_item.gd" id="2"]
 
 [resource]
 script = ExtResource("2")
 id = "key"
-display_name = "key"
+display_name = "Secret Arena Key"
 mesh = ExtResource("1")
 category = "extra"
 mount = "chest"
-price = 1000
+price = 650
 start_colors = PackedColorArray(0.96, 0.76, 0.22, 1, 0.96, 0.76, 0.22, 1, 0.96, 0.76, 0.22, 1)
 locked_colors = null
 no_outline = null
