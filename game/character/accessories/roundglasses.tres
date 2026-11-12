@@ -1,14 +1,15 @@
 [gd_resource type="Resource" script_class="AccessoryItem" load_steps=3 format=3 uid="uid://c5pjwltq4o2kd"]
 
-[ext_resource type="PackedScene" uid="uid://djk5ftmlyggsw" path="res://game/character/accessories/roundglasses.blend" id="1"]
+[ext_resource type="PackedScene" path="res://game/character/accessories/shop_models/roundglasses.glb" id="1"]
 [ext_resource type="Script" uid="uid://c1rhe1l732pov" path="res://game/character/accessory_item.gd" id="2"]
 
 [resource]
 script = ExtResource("2")
 id = "roundglasses"
-display_name = "round glasses"
+display_name = "Retro Fan Glasses"
 mesh = ExtResource("1")
-price = 1000
+category = "face"
+price = 220
 start_colors = PackedColorArray(0, 0, 0, 1, 0, 0, 0, 1)
 locked_colors = null
 no_outline = PackedInt32Array(1)
