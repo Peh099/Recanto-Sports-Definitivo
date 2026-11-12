@@ -5,13 +5,18 @@ const WRIST := 0.070
 const UPPER := 0.236
 const LOWER := 0.251
 
+var wrist_offset := WRIST
+var shoulder_position := Vector3.ZERO
 var upper: MeshInstance3D
 var forearm: MeshInstance3D
 var sleeve: MeshInstance3D
 var elbow_joint: MeshInstance3D
+var shoulder_cover: MeshInstance3D
 var _elbow_direction := Vector3.ZERO
 var _shoulder_offset := Vector3.ZERO
 var _wrist_bias := Vector3.ZERO
+var _target := Vector3.ZERO
+var _has_target := false
 
 func _init(parent: Node3D, hand: MeshInstance3D, shirt: Color, first_person := false) -> void:
 	upper = _segment(parent, 0.066, 0.060, hand.material_override)
@@ -29,6 +34,15 @@ func _init(parent: Node3D, hand: MeshInstance3D, shirt: Color, first_person := f
 	if first_person:
 		for part in [upper, forearm, sleeve, elbow_joint]:
 			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func cover_shoulder(parent: Node3D) -> void:
+	var cloth := SphereMesh.new()
+	cloth.radius = 0.10
+	cloth.height = 0.20
+	cloth.radial_segments = 24
+	cloth.rings = 12
+	shoulder_cover = _part(parent, cloth, sleeve.material_override)
+	shoulder_cover.scale = Vector3(1.02, 0.86, 0.96)
 
 func _segment(parent: Node3D, top: float, bottom: float, material: Material) -> MeshInstance3D:
 	var cylinder := CylinderMesh.new()
@@ -62,8 +76,47 @@ static func shoulder(actor: Node3D, rig: Node3D, side: float, height: float, wei
 	var body: Transform3D = model.get_meta("motion_body", Transform3D.IDENTITY)
 	return actor.to_local(model.to_global(body * local))
 
+func walk(hand: MeshInstance3D, shoulder_anchor: Vector3, side: float, cycle: Vector2,
+		forward: Vector3, height: float) -> void:
+	var model_side := side * signf(forward.z)
+	var angle := cycle.x * TAU + (PI if model_side < 0.0 else 0.0)
+	var effort := lerpf(0.54, 1.0, cycle.y)
+	var swing := -cos(angle) * effort
+	var upper_angle := swing * 0.42 + 0.025
+	var flex := 0.22 + effort * (0.24 + maxf(swing, 0.0) * 0.31)
+	var spread := deg_to_rad(lerpf(10.0, 14.0, effort) - maxf(swing, 0.0) * 1.8)
+	var upper_dir := Vector3.RIGHT * side * sin(spread) + (
+		Vector3.DOWN * cos(upper_angle) + forward * sin(upper_angle)) * cos(spread)
+	var lower_angle := upper_angle + flex
+	var forearm := (Vector3.RIGHT * side * lerpf(0.075, -0.035, maxf(swing, 0.0)) +
+		Vector3.DOWN * cos(lower_angle) + forward * sin(lower_angle)).normalized()
+	var glide := Vector3(side * (0.011 + absf(swing) * 0.010),
+		sin(angle) * effort * 0.016 + maxf(swing, 0.0) * 0.011, 0) + forward * swing * 0.058
+	var shoulder := shoulder_anchor + glide
+	var size := 0.84 + height * 0.09
+	var elbow := shoulder + upper_dir * UPPER * size
+	place_joints(hand, shoulder_anchor, shoulder, elbow, elbow + forearm * LOWER * size, forearm)
+	_target = hand.position
+	_has_target = true
+
+static func sport_glide(anchor: Vector3, target: Vector3, side: float, forward: Vector3) -> Vector3:
+	var reach := target - anchor
+	var raise := smoothstep(0.05, 0.46, reach.y)
+	var reach_forward := smoothstep(0.10, 0.48, reach.dot(forward))
+	var rotate := clampf(reach.x * side, -0.30, 0.32)
+	return Vector3(side * rotate * 0.06, raise * 0.040, 0) + forward * (
+		reach_forward * 0.046 - (1.0 - reach_forward) * raise * 0.012)
+
+func track(target: Vector3, delta: float, response: float) -> Vector3:
+	if not _has_target or delta <= 0.0:
+		_target = target
+		_has_target = true
+	else:
+		_target = _target.lerp(target, 1.0 - exp(-response * delta))
+	return _target
+
 func pose(hand: MeshInstance3D, shoulder_anchor: Vector3, target: Vector3, bend: Vector3,
-		size := 1.0, delta := 0.0, wrist_bias := Vector3.ZERO) -> void:
+		size := 1.0, delta := 0.0, wrist_bias := Vector3.ZERO, forward := Vector3.ZERO, shoulder_glide := Vector3.ZERO) -> void:
 	var reach := (UPPER + LOWER) * size
 	var requested := target - shoulder_anchor
 	var direction := requested.normalized()
@@ -74,29 +127,75 @@ func pose(hand: MeshInstance3D, shoulder_anchor: Vector3, target: Vector3, bend:
 	var blend := 1.0 - exp(-16.0 * delta) if delta > 0.0 else 1.0
 	_shoulder_offset = _shoulder_offset.lerp(desired_offset, blend)
 	_wrist_bias = _wrist_bias.lerp(wrist_bias, blend)
-	var start := shoulder_anchor + _shoulder_offset
+	var start := shoulder_anchor + _shoulder_offset + shoulder_glide
 	var offset := target - start
 	var axis := offset.normalized() if offset.length_squared() > 0.00001 else Vector3.DOWN
-	var distance := clampf(offset.length() - WRIST, reach * 0.35, reach * 0.97)
+	var distance := clampf(offset.length() - wrist_offset, reach * 0.53, reach * 0.97)
 	var end := start + axis * distance
-	var pole := _bend_direction(axis, bend, delta)
+	var hint := bend
+	if forward != Vector3.ZERO:
+		var outward := Vector3.RIGHT * signf(shoulder_anchor.x)
+		var natural := Vector3.DOWN + outward * 0.34 - forward * 0.12
+		var gesture := bend.limit_length() * 0.50
+		hint = natural + gesture
+	var pole := _bend_direction(axis, hint, delta)
 	var upper_length := UPPER * size
 	var lower_length := LOWER * size
 	var along := (upper_length * upper_length - lower_length * lower_length + distance * distance) / (2.0 * distance)
 	var rise := sqrt(maxf(upper_length * upper_length - along * along, 0.0))
-	var elbow := start + axis * along + pole * rise
+	var center := start + axis * along
+	if forward != Vector3.ZERO:
+		pole = _limit_elbow(pole, axis, forward, center - shoulder_anchor, end - shoulder_anchor, rise, size)
+	_elbow_direction = pole
+	var elbow := center + pole * rise
 	var forearm_axis := (end - elbow).normalized()
-	var palm_axis := (forearm_axis * 0.70 + axis * 0.30 + _wrist_bias).normalized()
+	var flex := _wrist_bias + axis * 0.13
+	flex = (flex - forearm_axis * flex.dot(forearm_axis)).limit_length(0.24)
+	var palm_axis := (forearm_axis + flex).normalized()
+	place_joints(hand, shoulder_anchor, start, elbow, end, palm_axis)
+
+func place_joints(hand: MeshInstance3D, shoulder_anchor: Vector3, start: Vector3,
+		elbow: Vector3, end: Vector3, palm_axis: Vector3) -> void:
+	shoulder_position = start
 	var palm_side := hand.basis.x - palm_axis * hand.basis.x.dot(palm_axis)
 	if palm_side.length_squared() < 0.0001:
 		palm_side = _basis(palm_axis).x
 	palm_side = palm_side.normalized()
 	hand.basis = Basis(palm_side, palm_axis, palm_side.cross(palm_axis))
-	hand.position = end + hand.basis.y * WRIST
+	hand.position = end + hand.basis.y * wrist_offset
 	elbow_joint.position = elbow
-	_fit(upper, start, elbow, 0.016)
+	if shoulder_cover == null:
+		_fit(upper, start, elbow, 0.016)
+		_fit(sleeve, shoulder_anchor - start.direction_to(elbow) * 0.025, start.lerp(elbow, 0.42), 0.018)
+	else:
+		var arm_axis := start.direction_to(elbow)
+		var cuff := start.lerp(elbow, 0.52)
+		shoulder_cover.position = shoulder_anchor.lerp(start, 0.52) - Vector3.RIGHT * signf(shoulder_anchor.x) * 0.015
+		_fit(sleeve, start - arm_axis * 0.038, cuff, 0.014)
+		# Start the skin inside the cuff, leaving no hidden shoulder mesh to poke through.
+		_fit(upper, cuff - arm_axis * 0.014, elbow, 0.012)
 	_fit(forearm, elbow, end, 0.026)
-	_fit(sleeve, shoulder_anchor - (elbow - start).normalized() * 0.025, start.lerp(elbow, 0.42), 0.018)
+
+func _limit_elbow(pole: Vector3, axis: Vector3, forward: Vector3, center: Vector3,
+		wrist: Vector3, radius: float, size: float) -> Vector3:
+	# Restrict the fore-aft component without changing the length of either bone.
+	var front := forward - axis * forward.dot(axis)
+	var leverage := front.length() * radius
+	if leverage < 0.001:
+		return pole
+	var front_axis := front.normalized()
+	var center_depth := center.dot(forward)
+	var wrist_depth := wrist.dot(forward)
+	var low := clampf((minf(-0.064 * size, wrist_depth) - center_depth) / leverage, -1.0, 1.0)
+	var high := clampf((maxf(wrist_depth, 0.0) + 0.014 * size - center_depth) / leverage, low, 1.0)
+	var alignment := pole.dot(front_axis)
+	var constrained := clampf(alignment, low, high)
+	if is_equal_approx(alignment, constrained):
+		return pole
+	var tangent := pole - front_axis * alignment
+	if tangent.length_squared() < 0.0001:
+		tangent = axis.cross(front_axis)
+	return front_axis * constrained + tangent.normalized() * sqrt(maxf(0.0, 1.0 - constrained * constrained))
 
 func _bend_direction(axis: Vector3, hint: Vector3, delta: float) -> Vector3:
 	var wanted := hint - axis * hint.dot(axis)
@@ -111,7 +210,6 @@ func _bend_direction(axis: Vector3, hint: Vector3, delta: float) -> Vector3:
 		var turn := atan2(axis.dot(previous.cross(wanted)), previous.dot(wanted))
 		var step := turn * (1.0 - exp(-16.0 * delta))
 		wanted = previous.rotated(axis, clampf(step, -9.0 * delta, 9.0 * delta))
-	_elbow_direction = wanted
 	return wanted
 
 func _fit(part: MeshInstance3D, start: Vector3, end: Vector3, overlap: float) -> void:

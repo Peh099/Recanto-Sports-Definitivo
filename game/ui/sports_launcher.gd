@@ -3,7 +3,9 @@ extends Control
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const BASKET_ART := preload("res://game/ui/recanto/basquete.png")
 const TENNIS_ART := preload("res://game/ui/recanto/tenis.png")
-const WARDROBE := "res://game/avatar/wardrobe.tscn"
+const WARDROBE := preload("res://game/avatar/wardrobe.tscn")
+const HUB_SETTINGS := preload("res://game/ui/recanto/hub_settings.gd")
+const RAIL_EDGE := 248
 const BASKETBALL_ARENAS := ["basketball_2v2", "basketball_jungle", "basketball_space"]
 
 var _home: Control
@@ -17,7 +19,15 @@ var _tennis_setup_panel: VBoxContainer
 var _visible_page: Control
 var _backdrop: TextureRect
 var _shade: TextureRect
-var _header_section: Label
+var _system: Control
+var _controls: Control
+var _wardrobe_page: MarginContainer
+var _wardrobe: Control
+var _wardrobe_section := 0
+var _header_nav: HBoxContainer
+var _rail: PanelContainer
+var _rail_buttons: Array[Button] = []
+var _account_buttons: Array[Button] = []
 var _header_back: Button
 var _pages: Array[Control] = []
 
@@ -26,7 +36,14 @@ func _ready() -> void:
 	theme = VISUAL.build()
 	_build_background()
 	_build_header()
-	_home = _page(false)
+	_build_rail()
+	_home = _page(false, false)
+	_system = _page()
+	_controls = _page()
+	HUB_SETTINGS.system(_box(_system))
+	HUB_SETTINGS.controls(_box(_controls))
+	_wardrobe_page = _page_margin(true)
+	_pages.append(_wardrobe_page)
 	_sport_choose = _page(false)
 	_build_opening()
 	_build_sport_cards()
@@ -35,7 +52,7 @@ func _ready() -> void:
 	_build_basketball_page()
 	_basketball_modes = _page()
 	_build_basketball_modes()
-	_show(_sport_choose if Engine.has_meta("recanto_entered") else _home)
+	_show(_system if Engine.has_meta("recanto_entered") else _home)
 	if GameConfig.has_meta("basketball_return"):
 		_restore_basketball()
 	elif GameConfig.has_meta("tennis_return"):
@@ -79,21 +96,72 @@ func _build_header() -> void:
 	row.add_child(_brand_mark(46))
 	var logo := VISUAL.label("RECANTO SPORTS", 30, VISUAL.CREAM, VISUAL.DISPLAY)
 	row.add_child(logo)
-	_header_section = VISUAL.label("", 21, VISUAL.MUTED, VISUAL.DISPLAY)
-	_header_section.size_flags_horizontal = SIZE_EXPAND_FILL
-	_header_section.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(_header_section)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
+	row.add_child(spacer)
+	_header_nav = HBoxContainer.new()
+	row.add_child(_header_nav)
+	for entry in [["Inventário", 1], ["Loja", 2], ["Perfil", 0]]:
+		var button := _menu_btn(entry[0], "secondary", _open_wardrobe.bind(entry[1]))
+		_header_nav.add_child(button)
+		_account_buttons.append(button)
+	var right_space := Control.new()
+	right_space.size_flags_horizontal = SIZE_EXPAND_FILL
+	row.add_child(right_space)
 	_header_back = _menu_btn("‹  Voltar", "secondary", _navigate_back)
 	row.add_child(_header_back)
 
-func _page(framed := true) -> MarginContainer:
+func _build_rail() -> void:
+	_rail = PanelContainer.new()
+	_rail.add_theme_stylebox_override("panel", VISUAL.surface(Color(VISUAL.NIGHT, 0.93), 20, 14))
+	add_child(_rail)
+	_rail.set_anchors_and_offsets_preset(PRESET_TOP_LEFT)
+	_rail.offset_left = 22
+	_rail.offset_right = RAIL_EDGE - 12
+	_rail.offset_top = 122
+	var links := VBoxContainer.new()
+	links.add_theme_constant_override("separation", 9)
+	_rail.add_child(links)
+	for entry in [["Jogar  →", _play_menu], ["Sistema", _show_system], ["Controles", _show_controls]]:
+		var button := _menu_btn(entry[0], "secondary", entry[1])
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		links.add_child(button)
+		_rail_buttons.append(button)
+	links.add_child(HSeparator.new())
+	var exit := _menu_btn("Sair", "secondary", get_tree().quit)
+	exit.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	links.add_child(exit)
+
+func _play_menu() -> void:
+	_show(_sport_choose)
+
+func _show_system() -> void:
+	_show(_system)
+
+func _show_controls() -> void:
+	_show(_controls)
+
+func _open_wardrobe(index: int) -> void:
+	_wardrobe_section = index
+	if _wardrobe == null:
+		_wardrobe = WARDROBE.instantiate()
+		_wardrobe.set("embedded", true)
+		_wardrobe_page.add_child(_wardrobe)
+	_wardrobe.call("open_section", index)
+	_show(_wardrobe_page)
+
+func _page_margin(with_rail: bool) -> MarginContainer:
 	var page := MarginContainer.new()
 	add_child(page)
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	page.add_theme_constant_override("margin_top", 90)
-	page.add_theme_constant_override("margin_bottom", 40)
-	for side in ["left", "right"]:
-		page.add_theme_constant_override("margin_" + side, 28)
+	page.add_theme_constant_override("margin_top", 99)
+	page.add_theme_constant_override("margin_bottom", 26)
+	page.add_theme_constant_override("margin_right", 28)
+	page.add_theme_constant_override("margin_left", RAIL_EDGE if with_rail else 28)
+	return page
+
+func _page(framed := true, with_rail := true) -> MarginContainer:
+	var page := _page_margin(with_rail)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
@@ -156,10 +224,6 @@ func _build_sport_cards() -> void:
 		VISUAL.CORAL, func(): _show(_basketball_modes))
 	_sport_card(cards, "TÊNIS", "Partida local ou LAN", TENNIS_ART,
 		VISUAL.MINT, func(): _show(_tennis_modes))
-	var actions := HBoxContainer.new()
-	content.add_child(actions)
-	actions.add_child(_menu_btn("Personalizar atleta", "secondary", _wipe_to.bind(WARDROBE)))
-	actions.add_child(_menu_btn("Sair", "secondary", get_tree().quit))
 	_sport_choose.set_meta("focus", first)
 
 func _sport_card(row: HBoxContainer, title: String, details: String, art: Texture2D, accent: Color,
@@ -187,17 +251,27 @@ func _sport_card(row: HBoxContainer, title: String, details: String, art: Textur
 
 func _enter_menu() -> void:
 	Engine.set_meta("recanto_entered", true)
-	_show(_sport_choose)
+	_show(_system)
 
 func _show(page: Control) -> void:
+	if _visible_page == _wardrobe_page and page != _wardrobe_page and _wardrobe != null:
+		_wardrobe.call("close_section")
 	_visible_page = page
 	for candidate in _pages:
 		candidate.visible = candidate == page
 	var tennis := page in [_tennis_modes, _tennis_setup, _tennis_join]
 	var basketball := page in [_basketball_page, _basketball_modes]
-	_header_section.text = "BASQUETE" if basketball else ("TÊNIS" if tennis else "")
-	_header_section.add_theme_color_override("font_color", VISUAL.CORAL if basketball else (VISUAL.MINT if tennis else VISUAL.MUTED))
-	_header_back.visible = page != _home
+	var inside := page != _home
+	_rail.visible = inside
+	_header_nav.visible = inside
+	_header_back.visible = inside
+	var play := page == _sport_choose or tennis or basketball
+	for index in _rail_buttons.size():
+		var active: bool = [play, page == _system, page == _controls][index]
+		VISUAL.button(_rail_buttons[index], "primary" if active else "secondary")
+	for index in _account_buttons.size():
+		var active: bool = page == _wardrobe_page and [1, 2, 0][index] == _wardrobe_section
+		VISUAL.button(_account_buttons[index], "primary" if active else "secondary", VISUAL.LAVENDER)
 	_backdrop.texture = _basketball_map_art if page == _basketball_page else (TENNIS_ART if tennis else BASKET_ART)
 	_backdrop.modulate = Color.WHITE if page == _home else Color("#69718c")
 	_shade.texture = _gradient(PackedColorArray([
@@ -206,7 +280,7 @@ func _show(page: Control) -> void:
 		Color("#14172bf0"), Color("#14172ba5"), Color("#14172ba5"), Color("#14172bf0"),
 	]))
 	var target := page.get_meta("focus") as Control if page.has_meta("focus") else null
-	if target == null:
+	if target == null and page.has_meta("content"):
 		for button in _box(page).find_children("*", "Button", true, false):
 			if button.is_visible_in_tree() and not button.disabled:
 				target = button
@@ -216,7 +290,8 @@ func _show(page: Control) -> void:
 
 func _navigate_back() -> void:
 	match _visible_page:
-		_sport_choose: _show(_home)
+		_system: _show(_home)
+		_sport_choose, _controls, _wardrobe_page: _show(_system)
 		_basketball_modes, _tennis_modes: _show(_sport_choose)
 		_basketball_page: _show(_basketball_modes)
 		_tennis_setup, _tennis_join: _show(_tennis_modes)
@@ -340,22 +415,6 @@ func _build_basketball_page() -> void:
 	_basketball_side.add_item("Seu time: Visitante")
 	page.add_child(_basketball_side)
 	_basketball_format.item_selected.connect(func(_index): _basketball_rebuild_roster())
-	var mouse_row := HBoxContainer.new()
-	page.add_child(mouse_row)
-	var mouse_label := Label.new()
-	mouse_row.add_child(mouse_label)
-	var sensitivity := HSlider.new()
-	sensitivity.min_value = 0.10
-	sensitivity.max_value = 3.0
-	sensitivity.step = 0.05
-	sensitivity.value = GameConfig.basketball_mouse_sensitivity
-	sensitivity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mouse_row.add_child(sensitivity)
-	mouse_label.text = "Sensibilidade do mouse  %.2f×" % sensitivity.value
-	sensitivity.value_changed.connect(func(value: float):
-		GameConfig.basketball_mouse_sensitivity = value
-		mouse_label.text = "Sensibilidade do mouse  %.2f×" % value
-		GameConfig.save_settings())
 	_basketball_roster = HBoxContainer.new()
 	_basketball_roster.add_theme_constant_override("separation", 8)
 	page.add_child(_basketball_roster)

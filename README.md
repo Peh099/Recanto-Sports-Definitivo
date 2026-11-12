@@ -5,8 +5,8 @@ Jogo esportivo cartunesco com basquete e tênis. Este repositório contém o pro
 ## Como testar
 
 1. Abra `project.godot` no editor do Godot.
-2. Pressione **F5** e selecione **Entrar no jogo**.
-3. Escolha um esporte ou abra **Personalizar atleta** para ver o modelo 3D, a loja, o inventário e o seletor **Animação**.
+2. Pressione **F5** e selecione **Entrar no jogo** para abrir o menu principal.
+3. Use **Jogar** para escolher um esporte. No topo, **Perfil** abre a personalização e a prévia de animações, e **Inventário** e **Loja** abrem suas respectivas seções.
 
 O projeto mantém o diretório de dados existente para carregar perfis, compras e personalizações.
 

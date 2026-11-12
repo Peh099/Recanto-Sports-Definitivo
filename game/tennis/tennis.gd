@@ -119,6 +119,7 @@ var chance_position := Vector3.ZERO
 var palms: Array[Array] = []
 var court_arms: Array[Array] = []
 var arm_looks: Array[Dictionary] = []
+var gait_phase: Array[float] = []
 const PAD_CONTROLS = preload("res://game/tennis/pad_controls.gd")
 var pads_config = PAD_CONTROLS.new()
 var controller_panel: PanelContainer
@@ -182,10 +183,12 @@ var winner_team := -1
 var finish_reason := ""
 var notice: Label
 var hint: Label
+var hint_card: PanelContainer
 var bars: Array[ProgressBar] = []
 var charge_panels: Array[PanelContainer] = []
 var charge_bars: Array[ProgressBar] = []
 var charge_labels: Array[Label] = []
+var charge_fill: StyleBoxFlat
 var charge_display := [0.0, 0.0]
 var shown_charge := [0.0, 0.0]
 var shown_shot := [0, 0]
@@ -344,10 +347,11 @@ func _build_court() -> void:
 		trail.append(part)
 		trail_positions.append(Vector3.ZERO)
 	shadow = _ring(Vector3.ZERO, 0.14, Color("233e48"))
-	landing = _ring(Vector3.ZERO, 0.4, Color("ffe179"))
+	landing = _ring(Vector3.ZERO, 0.4, VISUAL.YELLOW)
 	landing.hide()
 	target_label = Label3D.new()
 	target_label.position.y = 0.7
+	VISUAL.world_label(target_label, VISUAL.YELLOW)
 	target_label.font_size = 45
 	target_label.pixel_size = 0.004
 	target_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -355,15 +359,15 @@ func _build_court() -> void:
 	for axis in range(2):
 		var cross := _box(Vector3(0, 0.02, 0), Vector3(1.25, 0.025, 0.035) if axis == 0 else Vector3(0.035, 0.025, 1.25), Color("#ffb96c"))
 		cross.reparent(landing, false)
-	chance = _ring(Vector3.ZERO, 0.8, Color("ffe179"))
+	chance = _ring(Vector3.ZERO, 0.8, VISUAL.YELLOW)
 	chance.hide()
-	special_aura = _ring(Vector3.ZERO, 0.92, Color("#52caff"))
-	special_aura.material_override = _material(Color("#52caff"), 2.0)
+	special_aura = _ring(Vector3.ZERO, 0.92, VISUAL.LAVENDER)
+	special_aura.material_override = _material(VISUAL.LAVENDER, 2.0)
 	special_aura.hide()
 	var spark_mesh := BoxMesh.new()
 	spark_mesh.size = Vector3(0.07, 0.16, 0.07)
 	for i in range(8):
-		var spark := _mesh(spark_mesh, Vector3.ZERO, Color("#a5e7ff"))
+		var spark := _mesh(spark_mesh, Vector3.ZERO, VISUAL.LAVENDER)
 		spark.material_override = special_aura.material_override
 		spark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		spark.hide()
@@ -437,7 +441,7 @@ func _build_players() -> void:
 		athletes.append(athlete)
 		var rig := ModelRig.new()
 		athlete.add_child(rig)
-		var color := Color("38c7de") if _team(i) == 0 else Color("ff805b")
+		var color := VISUAL.CORAL if _team(i) == 0 else VISUAL.MINT
 		var appearance := AVATAR_LOOK.local_look() if lan == null and i == local_primary_slot else AVATAR_LOOK.bot_look(i, color)
 		var skin: Color = AVATAR_LOOK.clean(appearance).skin
 		special_styles.append(i % 3)
@@ -449,7 +453,7 @@ func _build_players() -> void:
 			var body := CapsuleMesh.new()
 			body.radius = 0.3
 			body.height = 1.7
-			var mesh := _mesh(body, Vector3.UP * 0.85, Color("38c7de") if _team(i) == 0 else Color("ff805b"))
+			var mesh := _mesh(body, Vector3.UP * 0.85, VISUAL.CORAL if _team(i) == 0 else VISUAL.MINT)
 			mesh.reparent(athlete, false)
 		rigs.append(rig)
 		var look := AVATAR_LOOK.clean(appearance)
@@ -458,19 +462,23 @@ func _build_players() -> void:
 		var hands: Array = []
 		for j in range(2):
 			var palm_mesh := SphereMesh.new()
-			palm_mesh.radius = 0.105
-			palm_mesh.height = 0.25
+			palm_mesh.radius = 0.068
+			palm_mesh.height = 0.148
 			var hand := _mesh(palm_mesh, Vector3(-0.4 if j == 0 else 0.4, 0.9, 0), skin)
 			hand.reparent(athlete, false)
 			AVATAR_LOOK.add_wristwear(hand, appearance)
 			hands.append(hand)
-			arms.append(ATHLETE_ARM.new(athlete, hand, AVATAR_LOOK.shirt_color(look)))
+			var arm := ATHLETE_ARM.new(athlete, hand, AVATAR_LOOK.shirt_color(look).lightened(0.12))
+			arm.wrist_offset = 0.046
+			arm.cover_shoulder(athlete)
+			arms.append(arm)
 		palms.append(hands)
 		court_arms.append(arms)
+		gait_phase.append(0.0)
 		var racket := Node3D.new()
 		athlete.add_child(racket)
 		racket.position = Vector3(0.55, 0.9, 0)
-		var hoop := _ring(Vector3(0, 0.48, 0), 0.3, Color("ffe29d"))
+		var hoop := _ring(Vector3(0, 0.48, 0), 0.3, VISUAL.YELLOW)
 		hoop.reparent(racket, false)
 		hoop.rotation_degrees.x = 90
 		for j in range(-2, 3):
@@ -478,12 +486,13 @@ func _build_players() -> void:
 			line.reparent(racket, false)
 			line = _box(Vector3(0, 0.48 + j * 0.085, 0), Vector3(0.48, 0.008, 0.008), Color.WHITE)
 			line.reparent(racket, false)
-		var handle := _box(Vector3(0, 0.07, 0), Vector3(0.08, 0.35, 0.08), Color("263647"))
+		var handle := _box(Vector3(0, 0.07, 0), Vector3(0.08, 0.35, 0.08), VISUAL.PANEL)
 		handle.reparent(racket, false)
 		rackets.append(racket)
 		var tag := Label3D.new()
 		tag.text = "VOCÊ" if i == 0 else "CPU / P2"
 		tag.position.y = 2.2
+		VISUAL.world_label(tag, color)
 		tag.font_size = 38
 		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		athlete.add_child(tag)
@@ -496,7 +505,7 @@ func _label(parent: Node, text: String, size: int = 22) -> Label:
 	var label := Label.new()
 	label.text = text
 	label.add_theme_font_size_override("font_size", size)
-	label.add_theme_color_override("font_color", Color("fff5dc"))
+	label.add_theme_color_override("font_color", VISUAL.CREAM)
 	parent.add_child(label)
 	return label
 
@@ -557,25 +566,37 @@ func _build_ui() -> void:
 		score_rows.append(row)
 	score_status = _label(scores, "", 11)
 	score_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	notice = _label(root, "", 21)
+	notice = VISUAL.label("", 30, VISUAL.CREAM, VISUAL.DISPLAY)
+	notice.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
+	notice.add_theme_constant_override("outline_size", 5)
+	root.add_child(notice)
 	notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	notice.offset_left = -280
 	notice.offset_right = 280
 	notice.offset_top = 124
 	notice.offset_bottom = 152
 	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	speed_label = _label(root, "", 15)
+	speed_label = VISUAL.label("", 15, VISUAL.YELLOW, VISUAL.NUMBERS)
+	speed_label.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
+	speed_label.add_theme_constant_override("outline_size", 4)
+	root.add_child(speed_label)
 	speed_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	speed_label.offset_left = -100
 	speed_label.offset_right = 100
 	speed_label.offset_top = 106
 	speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint = _label(root, "", 13)
-	hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	hint.offset_top = -57
-	hint.offset_left = 24
-	hint.offset_right = -24
+	hint_card = VISUAL.hud_panel(VISUAL.LINE, 8)
+	root.add_child(hint_card)
+	hint_card.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	hint_card.offset_top = -62
+	hint_card.offset_bottom = -14
+	hint_card.offset_left = 194
+	hint_card.offset_right = -194
+	hint = VISUAL.label("", 13, VISUAL.MUTED)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint_card.add_child(hint)
 	special_overlay = preload("res://game/tennis/special_overlay.gd").new()
 	root.add_child(special_overlay)
 	var shade := ColorRect.new()
@@ -1685,7 +1706,7 @@ func _update_hud() -> void:
 	for widget in [scoreboard, match_hud, speed_label]:
 		widget.visible = show_game and not local_intro
 	notice.visible = show_game and not local_intro and not (zone_owner >= 0 and zone_base == 6 and zone_phase == "aim")
-	hint.visible = show_game and not local_intro and not local_aim
+	hint_card.visible = show_game and not local_intro and not local_aim and not menu.visible
 	speed_label.text = "%d km/h" % serve_speed if serve_speed > 0 and service_flight else ""
 	var own := _hud_actor(0)
 	var other := _hud_actor(1)
@@ -1720,7 +1741,7 @@ func _update_scoreboard(own_team: int, own_name: String, other_name: String) -> 
 		var team := own_team if row_index == 0 else 1 - own_team
 		var row: Array = score_rows[row_index]
 		row[0].text = own_name if row_index == 0 else other_name
-		row[0].add_theme_color_override("font_color", TeamCard.HOME_C if team == 0 else TeamCard.AWAY_C)
+		row[0].add_theme_color_override("font_color", VISUAL.CORAL if team == 0 else VISUAL.MINT)
 		row[1].text = "—" if finished else "Vant." if _point_text(team) == "AD" else _point_text(team)
 		row[2].text = str(games[team])
 		row[3].text = str(sets[team])
@@ -1739,8 +1760,8 @@ func _update_scoreboard(own_team: int, own_name: String, other_name: String) -> 
 		widget.visible = not finished
 	if finished:
 		result_heading.text = "Você venceu!" if _team_name(winner_team) == "VOCÊ" else "%s venceu!" % _team_name(winner_team).capitalize()
-		var team_color := TeamCard.HOME_C if winner_team == 0 else TeamCard.AWAY_C
-		result_heading.add_theme_color_override("font_color", team_color.darkened(0.4) if not UiStyle.dark else team_color)
+		var team_color := VISUAL.CORAL if winner_team == 0 else VISUAL.MINT
+		result_heading.add_theme_color_override("font_color", team_color)
 		var final_score := "%s %d × %d %s em sets" % [own_name, sets[own_team], sets[1 - own_team], other_name]
 		if finish_reason.begins_with("KO"):
 			result_detail.text = "Vitória por nocaute · sem raquetes"
@@ -1857,9 +1878,9 @@ func _update_camera(delta: float) -> void:
 func _update_racket(i: int, delta := 0.0) -> void:
 	var racket: Node3D = rackets[i]
 	var racket_pose := Vector3(0.12, 0.0, -0.23)
-	var right := Vector3(0.42, 0.78, -0.28)
+	var right := Vector3(0.36, 0.82, -0.31)
 	var stride := sin(time * 10.0) * minf(motion[i].length() * 0.04, 0.20)
-	var left := Vector3(-0.29, 0.51, -0.05 + stride)
+	var left := Vector3(-0.26, 0.58, -0.15 + stride)
 	var twist := 0.0
 	if state == "toss" and server == i:
 		var load := clampf(toss / TOSS_PEAK, 0, 1)
@@ -1883,7 +1904,7 @@ func _update_racket(i: int, delta := 0.0) -> void:
 		twist = lerpf(-side * 0.3, side * 0.3, phase)
 		racket_pose = Vector3(0.26 * sin(phase * PI), -side * 0.4, lerpf(-side * 0.95, side * 1.2, phase))
 	elif charging[i] and held[i]:
-		right = Vector3(stroke_side[i] * 0.48, 0.91, 0.19)
+		right = Vector3(stroke_side[i] * 0.46, 0.90, 0.08)
 		left = Vector3(-0.25, 1.0, -0.15)
 		twist = -stroke_side[i] * 0.25
 		racket_pose = Vector3(-0.24, 0.25 * stroke_side[i], -0.82 * stroke_side[i])
@@ -1902,7 +1923,12 @@ func _update_racket(i: int, delta := 0.0) -> void:
 			phase = clampf(toss / TOSS_PEAK, 0.0, 1.0)
 		elif clip.is_empty():
 			clip = "jog" if motion[i].length() > 0.55 else "idle"
-		animator.animate(clip, delta, 1.0, false, phase, athletes[i].position.y < 0.04)
+		var speed: float = motion[i].length()
+		gait_phase[i] = fposmod(gait_phase[i] + speed * delta / 1.42, 1.0)
+		var grounded := athletes[i].position.y < 0.04
+		var forward_gait := grounded and clip == "jog"
+		var cycle := Vector2(gait_phase[i], smoothstep(1.4, 4.0, speed))
+		animator.animate(clip, delta, 1.0, false, phase, grounded, cycle if forward_gait else Vector2(-1.0, 0.0), forward_gait)
 	var look := arm_looks[i]
 	var blend := 1.0 - exp(-30.0 * delta) if delta > 0.0 else 1.0
 	for j in range(2):
@@ -1914,7 +1940,7 @@ func _update_racket(i: int, delta := 0.0) -> void:
 			var gesture := animator.arm_target(side).rotated(Vector3.UP, rigs[i].rotation.y)
 			goal = goal.lerp(shoulder + gesture, 0.86 if trick_left[i] > 0.0 else 0.57)
 		var arm: ATHLETE_ARM = court_arms[i][j]
-		var bend := Vector3(side * 0.23, -0.82, -0.54)
+		var bend := Vector3(side * 0.26, -0.90, 0.17)
 		var wrist := Vector3.ZERO
 		if state == "toss" and server == i:
 			var load := clampf(toss / TOSS_PEAK, 0.0, 1.0)
@@ -1932,7 +1958,12 @@ func _update_racket(i: int, delta := 0.0) -> void:
 			var guide := animator.arm_bend(side).rotated(Vector3.UP, rigs[i].rotation.y)
 			bend = bend.lerp(guide, 0.78 if trick_left[i] > 0.0 else 0.58)
 		var hand: MeshInstance3D = palms[i][j]
-		arm.pose(hand, shoulder, hand.position.lerp(goal, blend), bend, 1.23 + float(look.height) * 0.13, delta, wrist)
+		if j == 0 and animator != null and animator.stride.x >= 0.0 and not charging[i]:
+			arm.walk(hand, shoulder, side, animator.stride, Vector3.BACK, look.height)
+			continue
+		var target := arm.track(goal, delta, 30.0)
+		arm.pose(hand, shoulder, target, bend, 1.14 + float(look.height) * 0.13, delta, wrist, Vector3.BACK,
+			ATHLETE_ARM.sport_glide(shoulder, target, side, Vector3.BACK))
 	racket.position = palms[i][1].position
 	racket.rotation = racket.rotation.lerp(racket_pose, blend)
 
@@ -1954,7 +1985,7 @@ func _set_arm_look(slot: int, appearance: Dictionary) -> void:
 	for j in range(2):
 		var hand: MeshInstance3D = palms[slot][j]
 		hand.material_override = skin
-		court_arms[slot][j].recolor(skin, AVATAR_LOOK.shirt_color(look))
+		court_arms[slot][j].recolor(skin, AVATAR_LOOK.shirt_color(look).lightened(0.12))
 		AVATAR_LOOK.add_wristwear(hand, appearance)
 
 
@@ -2325,28 +2356,24 @@ func _predict_trick(i: int, direction: Vector2) -> Dictionary:
 	return {}
 
 func _build_charge_bars(root: Control) -> void:
-	var panel := PanelContainer.new()
+	var panel := VISUAL.hud_panel(VISUAL.MINT, 8)
 	root.add_child(panel)
-	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	panel.offset_left = 18
-	panel.offset_right = 180
-	panel.offset_top = -109
-	panel.offset_bottom = -67
-	var style := _menu_style()
-	style.set_content_margin_all(6)
-	panel.add_theme_stylebox_override("panel", style)
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	panel.offset_left = -128
+	panel.offset_right = 128
+	panel.offset_top = -122
+	panel.offset_bottom = -72
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 1)
+	box.add_theme_constant_override("separation", 4)
 	panel.add_child(box)
-	charge_labels.append(_label(box, "FORÇA", 11))
+	var caption := VISUAL.label("FORÇA", 12, VISUAL.CREAM, VISUAL.NUMBERS)
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(caption)
+	charge_labels.append(caption)
 	var bar := ProgressBar.new()
-	bar.custom_minimum_size = Vector2(148, 7)
 	bar.max_value = 1.0
 	bar.step = 0.001
-	bar.show_percentage = false
-	bar.add_theme_stylebox_override("background", UiStyle.flat_box(Color("#385263"), 4))
-	bar.add_theme_stylebox_override("fill", UiStyle.flat_box(UiStyle.PRIMARY, 4))
+	charge_fill = VISUAL.meter(bar, VISUAL.YELLOW, 8)
 	box.add_child(bar)
 	charge_bars.append(bar)
 	charge_panels.append(panel)
@@ -2360,10 +2387,14 @@ func _update_charge_bars() -> void:
 	if serve_bar:
 		var quality := clampf(1.0 - absf(toss - TOSS_PEAK) / 0.53, 0, 1) if state == "toss" else 0.0
 		charge_bars[0].value = quality
-		charge_labels[0].text = "SAQUE · " + ("NICE!" if quality >= 0.88 else "TOQUE NO ÁPICE" if state == "toss" else "LANCE A BOLA")
+		charge_fill.bg_color = VISUAL.MINT if quality >= 0.88 else VISUAL.YELLOW
+		charge_fill.border_color = charge_fill.bg_color
+		charge_labels[0].text = "SAQUE · " + ("REBATA AGORA" if quality >= 0.88 else "TOQUE NO ÁPICE" if state == "toss" else "LANCE A BOLA")
 	else:
 		var value: float = charge_value[i] if charging[i] else shown_charge[i]
 		charge_bars[0].value = value
+		charge_fill.bg_color = VISUAL.YELLOW
+		charge_fill.border_color = VISUAL.YELLOW
 		charge_labels[0].text = (SHOTS[shot_kind[i]] if charging[i] else SHOTS[shown_shot[i]]) + " · " + ("MÁXIMA" if value >= 0.99 else "%d%%" % roundi(value * 100))
 
 func _team(actor: int) -> int:
@@ -2430,6 +2461,7 @@ func _prepare_players(count: int) -> void:
 		rackets.pop_back()
 		palms.pop_back()
 		court_arms.pop_back()
+		gait_phase.pop_back()
 		arm_looks.pop_back()
 		actor_tags.pop_back()
 	_ensure_player_arrays()

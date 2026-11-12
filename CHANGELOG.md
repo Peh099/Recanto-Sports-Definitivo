@@ -1,5 +1,15 @@
 # Histórico de versões
 
+## 0.2.0
+
+- Menu principal com Inventário, Loja e Perfil no topo e Jogar, Sistema e Controles na lateral. O seletor de esportes abre pelo botão **Jogar**.
+- Ajustes de áudio e vídeo em Sistema, com sensibilidade do mouse do basquete e opções de controle do tênis na seção Controles.
+- Passada do Atleta V2 revisada no estúdio e integrada aos dois esportes. Ombros articulados, braços mais próximos da anatomia humana, mangas cobrindo as articulações e joelhos com folga em relação ao short.
+- HUD de partida com a identidade Recanto Sports. No basquete, medidores circulares de estamina e carga no canto inferior direito. No tênis, barras de saque e força, energia, estado da raquete e mira do golpe especial.
+- Capturas do [menu Jogar](docs/menus/jogar.png) e das [configurações do sistema](docs/menus/sistema.png).
+
+Validação local no Godot 4.7.2. Foram conferidos os caminhos do menu e a aplicação do visual do atleta e dos indicadores em partidas locais.
+
 ## 0.1.0
 
 Primeira versão numerada do projeto independente Recanto Sports para Godot 4.7.2.

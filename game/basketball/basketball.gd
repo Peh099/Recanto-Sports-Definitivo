@@ -55,6 +55,8 @@ const BODY_WIDTH := 0.72
 const BODY_HEIGHT := 1.55
 var message: String = "Primeiro a 11 pontos"
 var hud: Label
+var score_home: Label
+var score_away: Label
 var feedback: Label
 const BOT_NAMES := ["Automático", "Luis", "Hian", "Anderson", "Edinho", "Gilvam", "Marcos", "Samuel", "Pedro"]
 var opening_tip := true
@@ -104,7 +106,8 @@ const SUPPORT_TIME := 2.2
 var boosted_jump: Array[bool] = []
 var gait_phase: Array[float] = []
 var stamina: Array[float] = []
-var stamina_bar: ProgressBar
+const RADIAL_METER := preload("res://game/ui/recanto/radial_meter.gd")
+var stamina_meter: RADIAL_METER
 var possession_guard: float = 0.0
 var movement_velocity := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 var dribble_contact: int = -1
@@ -716,7 +719,10 @@ var view_hands: Array[MeshInstance3D] = []
 var view_arms: Array[ATHLETE_ARM] = []
 var release_motion: float = 0.0
 var release_style: String = ""
-var timing_bar: ProgressBar
+var charge_meter: RADIAL_METER
+var result_card: PanelContainer
+var result_score: Label
+var feedback_hint: Label
 var pause_menu: PauseMenu
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const PAUSE_SCENE = preload("res://game/ui/pause_menu.tscn")
@@ -760,21 +766,21 @@ void fragment() {
 	material.shader = shader
 	return material
 
-func _add_fingers(palm: MeshInstance3D, side: float, tint: Color) -> void:
+func _add_fingers(palm: MeshInstance3D, side: float, tint: Color, size := 1.0) -> void:
 	for finger in range(4):
 		var shape := CapsuleMesh.new()
-		shape.radius = 0.021
-		shape.height = 0.095 - absf(float(finger) - 1.5) * 0.012
+		shape.radius = 0.021 * size
+		shape.height = (0.095 - absf(float(finger) - 1.5) * 0.012) * size
 		var piece := _mesh(shape, Vector3.ZERO, tint)
 		piece.reparent(palm, false)
-		piece.position = Vector3((float(finger) - 1.5) * 0.042, 0.10, 0.0)
+		piece.position = Vector3((float(finger) - 1.5) * 0.042, 0.10, 0.0) * size
 		piece.rotation.z = (1.5 - float(finger)) * 0.14
 	var shape := CapsuleMesh.new()
-	shape.radius = 0.026
-	shape.height = 0.10
+	shape.radius = 0.026 * size
+	shape.height = 0.10 * size
 	var thumb := _mesh(shape, Vector3.ZERO, tint)
 	thumb.reparent(palm, false)
-	thumb.position = Vector3(-side * 0.09, 0.015, -0.015)
+	thumb.position = Vector3(-side * 0.09, 0.015, -0.015) * size
 	thumb.rotation.z = side * 0.8
 
 func _held_position() -> Vector3:
@@ -795,7 +801,7 @@ func _animate_hands(dt: float) -> void:
 		var step := sin(gait_phase[local_slot] * TAU + i * PI)
 		var pace := clampf(movement_velocity[local_slot].length() * 0.12, 0.0, 0.7)
 		var target := Vector3(side * 0.33, -0.60 + step * pace * 0.045, -0.62 + step * pace * 0.10)
-		var bend := Vector3(side * 0.28, -0.83, 0.42)
+		var bend := Vector3(side * 0.18, -0.91, -0.12)
 		var wrist := Vector3.ZERO
 		if _riding_vine(local_slot):
 			target = Vector3(side * 0.18, 0.25, -0.53)
@@ -816,9 +822,11 @@ func _animate_hands(dt: float) -> void:
 					bend = Vector3(side * (0.55 - lift * 0.43), -0.96, 0.18 + lift * 0.45)
 					wrist = Vector3.UP * lift * 0.24
 					target = held + (Vector3(side * 0.055, -0.16, 0.08) if side == preferred_hand else Vector3(side * 0.22, -0.025, 0.025))
-				target.y = maxf(target.y, -0.97)
+				target.y = maxf(target.y, -0.86)
 				if shot_charge < 0.0 and pass_charge < 0.0 and not _air_carry(local_slot):
-					bend.z += clampf(-target.y, 0.0, 1.0) * 0.44
+					var bounce := _dribble()
+					target = camera.to_local(_dribble_palm(local_slot, ball.position, side))
+					bend = Vector3(side * lerpf(0.20, 0.42, bounce), -0.95, lerpf(-0.30, 0.18, bounce))
 					wrist = Vector3.DOWN * (0.09 + (1.0 - _dribble()) * 0.22)
 		elif opening_tip and roster[local_slot].position.y > 0.12:
 			var reach := camera.to_local(ball.position).limit_length(0.84)
@@ -831,8 +839,8 @@ func _animate_hands(dt: float) -> void:
 				reach *= 0.24
 			target += Vector3(0.0, reach * (0.46 if release_style == "shot" else 0.17), -reach * 0.39)
 		var hand := view_hands[i]
-		var goal := hand.position.lerp(target, 1.0 - exp(-26.0 * dt))
-		view_arms[i].pose(hand, Vector3(side * 0.29, -0.75, 0.13), goal, bend, 2.02, dt, wrist)
+		var goal := view_arms[i].track(target, dt, 26.0)
+		view_arms[i].pose(hand, Vector3(side * 0.29, -0.75, 0.13), goal, bend, 2.02, dt, wrist, Vector3.FORWARD)
 
 func _closest_rebound(team: int) -> int:
 	var closest := -1
@@ -935,7 +943,7 @@ func _ready() -> void:
 		roster.append(athlete)
 		var rig := ModelRig.new()
 		athlete.add_child(rig)
-		var color := Color("#3bb8e3") if _team(i) == 0 else Color("#e85e50")
+		var color := VISUAL.CORAL if _team(i) == 0 else VISUAL.MINT
 		var appearance := AVATAR_LOOK.bot_look(i, color)
 		var shared_looks: Array = match_settings.get("looks", [])
 		var player_look: Dictionary = {}
@@ -962,15 +970,18 @@ func _ready() -> void:
 		var palms: Array[MeshInstance3D] = []
 		for j in range(2):
 			var palm := SphereMesh.new()
-			palm.radius = 0.105
-			palm.height = 0.21
+			palm.radius = 0.068
+			palm.height = 0.136
 			var piece := _mesh(palm, Vector3.ZERO, skin_tint)
 			piece.reparent(athlete, false)
 			piece.position = Vector3(-0.35 if j == 0 else 0.35, 1.02, -0.13)
-			_add_fingers(piece, -1.0 if j == 0 else 1.0, skin_tint)
+			_add_fingers(piece, -1.0 if j == 0 else 1.0, skin_tint, 0.64)
 			AVATAR_LOOK.add_wristwear(piece, appearance)
 			palms.append(piece)
-			arms.append(ATHLETE_ARM.new(athlete, piece, AVATAR_LOOK.shirt_color(look)))
+			var arm := ATHLETE_ARM.new(athlete, piece, AVATAR_LOOK.shirt_color(look).lightened(0.12))
+			arm.wrist_offset = 0.046
+			arm.cover_shoulder(athlete)
+			arms.append(arm)
 		court_hands.append(palms)
 		court_arms.append(arms)
 		var label := Label3D.new()
@@ -987,9 +998,9 @@ func _ready() -> void:
 	sphere.height = 0.46
 	ball = _mesh(sphere, Vector3.ZERO, Color("#ee8d3b"))
 	ball.material_override = _basketball_surface()
-	possession_marker = _ring(Vector3.ZERO, 0.58, Color("#ffdd62"))
+	possession_marker = _ring(Vector3.ZERO, 0.58, VISUAL.YELLOW)
 	possession_marker.hide()
-	tip_circle = _ring(Vector3(0, 0.045, 0), 1.24, Color("#ffdd62"))
+	tip_circle = _ring(Vector3(0, 0.045, 0), 1.24, VISUAL.YELLOW)
 	camera = Camera3D.new()
 	add_child(camera)
 	camera.fov = 88.0
@@ -1001,74 +1012,7 @@ func _ready() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	_build_scoreboard(layer)
-	result_overlay = Label.new()
-	layer.add_child(result_overlay)
-	result_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	result_overlay.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	result_overlay.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	result_overlay.add_theme_font_override("font", VISUAL.DISPLAY)
-	result_overlay.add_theme_color_override("font_color", VISUAL.YELLOW)
-	result_overlay.add_theme_font_size_override("font_size", 46)
-	result_overlay.add_theme_color_override("font_outline_color", Color("#172339"))
-	result_overlay.add_theme_constant_override("outline_size", 15)
-	result_overlay.hide()
-	ball_pointer = Label.new()
-	layer.add_child(ball_pointer)
-	ball_pointer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UiStyle.style_label(ball_pointer, "body", Color("#ffdd62"))
-	ball_pointer.add_theme_color_override("font_outline_color", Color("#172031"))
-	ball_pointer.add_theme_constant_override("outline_size", 6)
-	steal_notice = Label.new()
-	layer.add_child(steal_notice)
-	steal_notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	steal_notice.offset_left = -190.0
-	steal_notice.offset_right = 190.0
-	steal_notice.offset_top = 64.0
-	steal_notice.offset_bottom = 104.0
-	steal_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	steal_notice.add_theme_font_size_override("font_size", 24)
-	steal_notice.add_theme_color_override("font_outline_color", Color("#102132"))
-	steal_notice.add_theme_constant_override("outline_size", 8)
-	steal_notice.hide()
-	var cross := Label.new()
-	cross.text = "+"
-	cross.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cross.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	layer.add_child(cross)
-	stamina_bar = ProgressBar.new()
-	layer.add_child(stamina_bar)
-	stamina_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	stamina_bar.offset_left = -157
-	stamina_bar.offset_right = 157
-	stamina_bar.offset_top = -55
-	stamina_bar.offset_bottom = -24
-	stamina_bar.max_value = 1.0
-	stamina_bar.show_percentage = false
-	stamina_bar.add_theme_stylebox_override("background", VISUAL.surface(VISUAL.NIGHT, 9, 0))
-	stamina_bar.add_theme_stylebox_override("fill", VISUAL.surface(VISUAL.MINT, 9, 0, VISUAL.MINT))
-	var stamina_label := Label.new()
-	stamina_bar.add_child(stamina_label)
-	stamina_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	stamina_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	stamina_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	stamina_label.add_theme_color_override("font_outline_color", Color("#182233"))
-	stamina_label.add_theme_constant_override("outline_size", 5)
-	stamina_label.text = "Estamina · parar/andar recupera"
-	stamina_label.add_theme_font_size_override("font_size", 12)
-	stamina_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	timing_bar = ProgressBar.new()
-	layer.add_child(timing_bar)
-	timing_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	timing_bar.offset_left = -72.0
-	timing_bar.offset_right = 72.0
-	timing_bar.offset_top = 26.0
-	timing_bar.offset_bottom = 36.0
-	timing_bar.max_value = 1.0
-	timing_bar.show_percentage = false
-	timing_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	timing_bar.hide()
-	cross.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	cross.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_build_match_overlays(layer)
 	_build_pause_menu()
 	_reset_play(0)
 	if shooting_practice:
@@ -1489,8 +1433,8 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	elif speed > 0.18:
 		clip = "sprint" if speed >= 5.0 else "jog"
 	var moving := clip in ["sprint", "jog"]
-	var stride := Vector2(gait_phase[index], smoothstep(0.06, 3.8, speed)) if moving else Vector2(-1.0, 0.0)
-	animator.animate(clip, dt, clampf(speed * 0.35, 0.7, 1.55) if moving else 1.0, false, phase, grounded, stride)
+	var stride := Vector2(gait_phase[index], smoothstep(2.0, 5.0, speed)) if moving else Vector2(-1.0, 0.0)
+	animator.animate(clip, dt, clampf(speed * 0.35, 0.7, 1.55) if moving else 1.0, false, phase, grounded, stride, moving)
 	rig.position.y = lerpf(rig.position.y, 0.0, weight)
 
 
@@ -1634,9 +1578,8 @@ func _update_court_hands(dt: float) -> void:
 		for j in range(2):
 			var hand: MeshInstance3D = court_hands[i][j]
 			var side := -1.0 if j == 0 else 1.0
-			var velocity: Vector3 = net_motion[i] if i < net_motion.size() and session != null and not session.hosting else movement_velocity[i]
 			var target := Vector3(side * 0.29, 0.51, -0.045)
-			var bend := Vector3(side * 0.20, -0.80, 0.62)
+			var bend := Vector3(side * 0.21, -0.90, -0.12)
 			var wrist := Vector3.ZERO
 			if boost_support[i] > 0.0:
 				target = Vector3(side * 0.23, 0.80, -0.38)
@@ -1648,8 +1591,12 @@ func _update_court_hands(dt: float) -> void:
 			elif owner_index == i and (ball_gathered or (j == 1) == (_dribble_side() > 0.0)):
 				target = roster[i].to_local(ball.position) + Vector3(side * 0.14, 0.08, 0.04)
 				var lift := smoothstep(0.38, 1.48, target.y)
-				bend = Vector3(side * lerpf(0.42, 0.12, lift), lerpf(-0.52, -0.97, lift), lerpf(0.92, 0.20, lift))
-				wrist = Vector3.DOWN * (0.09 + (1.0 - _dribble()) * 0.22) if not ball_gathered else Vector3.UP * 0.12
+				bend = Vector3(side * lerpf(0.42, 0.12, lift), lerpf(-0.52, -0.97, lift), lerpf(-0.20, 0.17, lift))
+				if not ball_gathered:
+					target = roster[i].to_local(_dribble_palm(i, ball.position, side))
+					wrist = Vector3.DOWN * (0.08 + (1.0 - _dribble()) * 0.20)
+				else:
+					wrist = Vector3.UP * 0.12
 			elif dunk_actor == i and dunk_left > 0.0:
 				target = roster[i].to_local(ball.position) + Vector3(side * 0.14, -0.10, 0.04)
 			elif release_actor == i and court_release_left > 0.0:
@@ -1676,17 +1623,23 @@ func _update_court_hands(dt: float) -> void:
 			var look := arm_looks[i]
 			var shoulder := ATHLETE_ARM.shoulder(roster[i], rigs[i], side, look.height, look.weight)
 			var animator := MOTION.from_rig(rigs[i]) as MOTION
-			if animator != null and target.is_equal_approx(Vector3(side * 0.29, 0.51, -0.045)):
-				var swing := animator.arm_target(-side)
-				var stride := Vector3(-swing.x, swing.y, -swing.z)
-				var movement := clampf(velocity.length() * 0.25, 0.0, 0.82)
-				target = target.lerp(shoulder + stride, movement)
-				var guide := animator.arm_bend(-side)
-				bend = bend.lerp(Vector3(-guide.x, guide.y, -guide.z), movement * 0.84)
-			var goal := hand.position.lerp(target, 1.0 - exp(-hand_response * dt))
 			var arm: ATHLETE_ARM = court_arms[i][j]
-			arm.pose(hand, shoulder, goal, bend, 1.18 + float(look.height) * 0.13, dt, wrist)
+			if animator != null and animator.stride.x >= 0.0 and target.is_equal_approx(Vector3(side * 0.29, 0.51, -0.045)):
+				arm.walk(hand, shoulder, side, animator.stride, Vector3.FORWARD, look.height)
+				continue
+			var goal := arm.track(target, dt, hand_response)
+			arm.pose(hand, shoulder, goal, bend, 1.10 + float(look.height) * 0.13, dt, wrist, Vector3.FORWARD,
+				ATHLETE_ARM.sport_glide(shoulder, goal, side, Vector3.FORWARD))
 
+
+func _dribble_palm(actor: int, at: Vector3, side: float) -> Vector3:
+	var body := roster[actor]
+	var contact := body.to_local(at)
+	var bounce := smoothstep(0.48, 1.02, contact.y)
+	# The hand presses the top of the ball, then recovers above the bounce.
+	var palm := Vector3(lerpf(side * 0.28, contact.x + side * 0.035, bounce),
+		maxf(0.63, contact.y + 0.18), lerpf(-0.35, contact.z + 0.02, bounce))
+	return body.to_global(palm)
 
 func _swipe_hand(phase: float, airborne: bool) -> Vector3:
 	var extension := sin(clampf(phase, 0.0, 1.0) * PI)
@@ -2125,56 +2078,131 @@ func _show_possession_change(index: int, previous: int) -> void:
 	var stolen := previous >= 0 and _team(previous) != _team(index)
 	var name := "Você" if index == local_slot else lan_labels[index].text
 	steal_notice.text = ("%s roubou a bola" if stolen else "Posse: %s") % name
-	steal_notice.modulate = Color("#ffdd62")
+	steal_notice.modulate = Color.WHITE
 	notice_left = 1.45
 	steal_notice.show()
 
 func _build_scoreboard(layer: CanvasLayer) -> void:
-	var board := Control.new()
-	layer.add_child(board)
-	board.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	board.offset_left = -195.0
-	board.offset_right = 195.0
-	board.offset_top = 8.0
-	board.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var shell := PanelContainer.new()
-	shell.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	shell.add_theme_stylebox_override("panel", VISUAL.surface(VISUAL.PANEL, 20, 12, VISUAL.CORAL))
-	shell.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	board.add_child(shell)
+	var shell := VISUAL.hud_panel(VISUAL.CORAL, 12)
+	layer.add_child(shell)
+	shell.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	shell.offset_left = -226.0
+	shell.offset_right = 226.0
+	shell.offset_top = 12.0
 	var scores := VBoxContainer.new()
 	scores.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	scores.add_theme_constant_override("separation", 4)
 	shell.add_child(scores)
-	hud = VISUAL.label("", 24, VISUAL.CREAM, VISUAL.NUMBERS)
+	var score_row := HBoxContainer.new()
+	score_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	score_row.add_theme_constant_override("separation", 18)
+	scores.add_child(score_row)
+	score_home = VISUAL.label("CASA", 20, VISUAL.CORAL, VISUAL.DISPLAY)
+	score_home.custom_minimum_size.x = 92
+	score_home.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	score_row.add_child(score_home)
+	hud = VISUAL.label("", 26, VISUAL.CREAM, VISUAL.NUMBERS)
 	hud.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	scores.add_child(hud)
+	score_row.add_child(hud)
+	score_away = VISUAL.label("VISITANTE", 20, VISUAL.MINT, VISUAL.DISPLAY)
+	score_away.custom_minimum_size.x = 92
+	score_row.add_child(score_away)
 	possession_text = VISUAL.label("", 14, VISUAL.MUTED, VISUAL.NUMBERS)
 	possession_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	scores.add_child(possession_text)
-	feedback = Label.new()
-	layer.add_child(feedback)
-	feedback.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	feedback.offset_left = 24
-	feedback.offset_top = -88
-	UiStyle.style_label(feedback, "body", Color.WHITE)
-	feedback.add_theme_color_override("font_outline_color", Color("#102132"))
-	feedback.add_theme_constant_override("outline_size", 6)
+	var help := VISUAL.hud_panel()
+	layer.add_child(help)
+	help.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	help.anchor_right = 0.0
+	help.offset_left = 18
+	help.offset_right = 454
+	help.offset_top = -98
+	help.offset_bottom = -16
+	var lines := VBoxContainer.new()
+	lines.add_theme_constant_override("separation", 3)
+	help.add_child(lines)
+	feedback = VISUAL.label("", 17, VISUAL.CREAM, VISUAL.DISPLAY)
+	feedback.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	lines.add_child(feedback)
+	feedback_hint = VISUAL.label("", 13, VISUAL.MUTED)
+	feedback_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lines.add_child(feedback_hint)
+
+func _build_match_overlays(layer: CanvasLayer) -> void:
+	var cross := VISUAL.label("+", 20, VISUAL.CREAM, VISUAL.NUMBERS)
+	layer.add_child(cross)
+	cross.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cross.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cross.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	cross.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cross.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
+	cross.add_theme_constant_override("outline_size", 4)
+	ball_pointer = VISUAL.label("▲", 22, VISUAL.YELLOW)
+	layer.add_child(ball_pointer)
+	ball_pointer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ball_pointer.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
+	ball_pointer.add_theme_constant_override("outline_size", 5)
+	steal_notice = VISUAL.label("", 26, VISUAL.YELLOW, VISUAL.DISPLAY)
+	layer.add_child(steal_notice)
+	steal_notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	steal_notice.offset_left = -190.0
+	steal_notice.offset_right = 190.0
+	steal_notice.offset_top = 84.0
+	steal_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	steal_notice.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
+	steal_notice.add_theme_constant_override("outline_size", 6)
+	steal_notice.hide()
+
+	stamina_meter = _corner_meter(layer, 20)
+	charge_meter = _corner_meter(layer, 134)
+	charge_meter.hide()
+
+	result_card = VISUAL.hud_panel(VISUAL.CORAL, 22)
+	layer.add_child(result_card)
+	result_card.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	result_card.offset_left = -202
+	result_card.offset_right = 202
+	result_card.offset_top = -90
+	var result := VBoxContainer.new()
+	result.add_theme_constant_override("separation", 5)
+	result_card.add_child(result)
+	var caption := VISUAL.label("PLACAR FINAL", 14, VISUAL.MUTED, VISUAL.NUMBERS)
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	result.add_child(caption)
+	result_overlay = VISUAL.label("", 46, VISUAL.YELLOW, VISUAL.DISPLAY)
+	result_overlay.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	result.add_child(result_overlay)
+	result_score = VISUAL.label("", 30, VISUAL.CREAM, VISUAL.NUMBERS)
+	result_score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	result.add_child(result_score)
+	result_card.hide()
+
+func _corner_meter(layer: CanvasLayer, right: float) -> RADIAL_METER:
+	var meter := RADIAL_METER.new()
+	layer.add_child(meter)
+	meter.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	meter.offset_left = -right - 110.0
+	meter.offset_right = -right
+	meter.offset_top = -132.0
+	meter.offset_bottom = -20.0
+	return meter
 
 func _update_hud() -> void:
-	result_overlay.visible = finished
+	result_card.visible = finished
 	if finished:
 		var winner := "CASA" if score[0] > score[1] else "VISITANTE"
-		result_overlay.text = "%s VENCEU!\n\n%02d  ×  %02d" % [winner, score[0], score[1]]
+		result_overlay.text = "%s VENCEU!" % winner
+		result_overlay.add_theme_color_override("font_color", VISUAL.CORAL if score[0] > score[1] else VISUAL.MINT)
+		result_score.text = "%02d  ×  %02d" % [score[0], score[1]]
 	possession_marker.visible = owner_index >= 0 and not finished
 	if possession_marker.visible:
 		var at := roster[owner_index].position
 		possession_marker.position = Vector3(at.x, 0.038, at.z)
 	for i in lan_labels.size():
 		lan_labels[i].outline_size = 11 if i == owner_index else 4
-		lan_labels[i].modulate = Color("#ffdd62") if i == owner_index else (Color("#80d8ff") if _team(i) == 0 else Color("#ff9d91"))
+		lan_labels[i].modulate = VISUAL.YELLOW if i == owner_index else (VISUAL.CORAL if _team(i) == 0 else VISUAL.MINT)
 	var possession := "Bola solta" if owner_index < 0 else ("Você" if owner_index == local_slot else lan_labels[owner_index].text)
-	hud.text = "Casa   %02d  ×  %02d   Visitante" % [score[0], score[1]]
+	hud.text = "%02d  ×  %02d" % [score[0], score[1]]
 	possession_text.text = "%02d s   ·   %s" % [ceili(maxf(clock, 0.0)), possession]
 	_update_ball_pointer()
 	if timed_match:
@@ -2183,7 +2211,9 @@ func _update_hud() -> void:
 		if match_seconds <= 0.0 and score[0] == score[1]:
 			timer = "Morte súbita"
 		possession_text.text = timer + "  ·  " + possession_text.text
-	stamina_bar.value = stamina[local_slot]
+	var reserve := stamina[local_slot]
+	var stamina_color := VISUAL.CORAL if reserve < 0.25 else VISUAL.MINT
+	stamina_meter.display(reserve, "ESTAMINA", "%d%%" % roundi(reserve * 100), stamina_color)
 	var hint := "Q pegar / receber  ·  Ctrl correr  ·  Espaço pular  ·  E roubar / toco"
 	var dunk_ready := owner_index == local_slot and _can_dunk(local_slot)
 	if owner_index == local_slot:
@@ -2202,21 +2232,28 @@ func _update_hud() -> void:
 		hint = "Vitória!" if score[_team(local_slot)] > score[1 - _team(local_slot)] else "Os adversários venceram."
 
 	var charging := shot_charge >= 0.0 or pass_charge >= 0.0
-	timing_bar.visible = charging and not finished
+	charge_meter.visible = charging and not finished
 	if charging:
 		var ideal := (DUNK_RELEASE if dunk_ready else 0.52) if shot_charge >= 0.0 else 0.35
 		var tolerance := DUNK_TOLERANCE if dunk_ready and shot_charge >= 0.0 else (0.045 if shot_charge >= 0.0 else 0.065)
 		var held := maxf(shot_charge, pass_charge)
-		timing_bar.value = clampf(held / (0.72 if shot_charge < 0.0 else (SHOT_FULL_CHARGE if not dunk_ready else ideal * 1.45)), 0.0, 1.0)
-		timing_bar.modulate = Color("#ffdd62") if shot_charge >= 0.0 and not dunk_ready else Color("#7cf0a7") if absf(held - ideal) <= tolerance else (Color("#f48873") if held > ideal else Color("#f7cc68"))
+		var force := clampf(held / (0.72 if shot_charge < 0.0 else (SHOT_FULL_CHARGE if not dunk_ready else ideal * 1.45)), 0.0, 1.0)
+		var good := absf(held - ideal) <= tolerance
+		var free_shot := shot_charge >= 0.0 and not dunk_ready
+		var accent := VISUAL.YELLOW if free_shot else (VISUAL.MINT if good else (VISUAL.CORAL if held > ideal else VISUAL.YELLOW))
+		var action := "ENTERRADA" if dunk_ready else ("ARREMESSO" if shot_charge >= 0.0 else "PASSE")
+		charge_meter.display(force, action, "SOLTE" if good and not free_shot else "%d%%" % roundi(force * 100), accent)
 	if possession_guard > 0.0 and owner_index == local_slot and not finished:
 		hint += "  ·  Posse protegida"
 	if arena_kind == "jungle" and not finished:
 		hint += "  ·  Shift: segurar cipó  ·  WASD: balançar"
 	if shooting_practice:
+		score_home.hide()
+		score_away.hide()
 		hud.text = "Treino de arremesso"
 		possession_text.text = "%d pontos   ·   R para chamar a bola" % score[0]
-	feedback.text = message + "\n" + hint
+	feedback.text = message
+	feedback_hint.text = hint
 
 func _update_ball_pointer() -> void:
 	ball_pointer.visible = owner_index != local_slot and not finished
@@ -2230,7 +2267,7 @@ func _update_ball_pointer() -> void:
 	ball_pointer.text = "▲"
 	ball_pointer.size = ball_pointer.get_minimum_size()
 	ball_pointer.pivot_offset = ball_pointer.size * 0.5
-	ball_pointer.position = Vector2(screen.x * 0.5, screen.y - 112.0) - ball_pointer.pivot_offset
+	ball_pointer.position = Vector2(screen.x * 0.5, screen.y - 78.0) - ball_pointer.pivot_offset
 	ball_pointer.rotation = direction.angle() + PI * 0.5 if direction.length_squared() > 0.015 else 0.0
 
 func _dribble() -> float:

@@ -83,3 +83,22 @@ static func label(value: String, pixels: int, color := CREAM, face: Font = BODY)
 	result.add_theme_font_size_override("font_size", pixels)
 	result.add_theme_color_override("font_color", color)
 	return result
+static func meter(bar: ProgressBar, tint: Color, height: int) -> StyleBoxFlat:
+	bar.show_percentage = false
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.custom_minimum_size.y = height
+	bar.add_theme_stylebox_override("background", surface(NIGHT, 5, 0))
+	var fill := surface(tint, 5, 0, tint)
+	bar.add_theme_stylebox_override("fill", fill)
+	return fill
+
+static func hud_panel(accent := LINE, padding := 10) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_theme_stylebox_override("panel", surface(Color(PANEL, 0.96), 14, padding, accent))
+	return panel
+
+static func world_label(label: Label3D, tint := CREAM) -> void:
+	label.font = DISPLAY
+	label.modulate = tint
+	label.outline_modulate = NIGHT

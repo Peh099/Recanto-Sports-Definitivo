@@ -24,30 +24,36 @@ var preview_label := Label.new()
 var motion_clip := ""
 var motion_hands: Array[MeshInstance3D] = []
 var motion_arms: Array[ARM] = []
+var embedded := false
+var _tabs: TabContainer
+var _heading: Label
+var _profile_controls: Array[Control] = []
 
 func _ready() -> void:
 	theme = VISUAL.build()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var background := ColorRect.new()
-	background.color = VISUAL.NIGHT
+	background.color = Color(VISUAL.NIGHT, 0.92) if embedded else VISUAL.NIGHT
 	add_child(background)
 	background.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	var margin := MarginContainer.new()
 	add_child(margin)
 	margin.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 30)
+		margin.add_theme_constant_override("margin_" + side, 16 if embedded else 30)
 	var layout := VBoxContainer.new()
 	layout.add_theme_constant_override("separation", 14)
 	margin.add_child(layout)
 	var header := HBoxContainer.new()
 	layout.add_child(header)
-	header.add_child(_button("Voltar", func():
-		_flush_save()
-		GameConfig.goto_scene("res://game/ui/menu.tscn")))
+	if not embedded:
+		header.add_child(_button("Voltar", func():
+			_flush_save()
+			GameConfig.goto_scene("res://game/ui/menu.tscn")))
 	var title := VISUAL.label("PERSONALIZAR ATLETA", 44, VISUAL.CREAM, VISUAL.DISPLAY)
 	title.size_flags_horizontal = SIZE_EXPAND_FILL
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_heading = title
 	header.add_child(title)
 	header.add_child(balance)
 	var split := HSplitContainer.new()
@@ -70,6 +76,7 @@ func _ready() -> void:
 	split.add_child(panel)
 	var profile_row := HBoxContainer.new()
 	panel.add_child(profile_row)
+	_profile_controls.append(profile_row)
 	profile_row.add_child(_label("Perfil", 18))
 	profiles.size_flags_horizontal = SIZE_EXPAND_FILL
 	profile_row.add_child(profiles)
@@ -95,7 +102,10 @@ func _ready() -> void:
 	add_row.add_child(new_profile)
 	add_row.add_child(create)
 	panel.add_child(add_row)
+	_profile_controls.append(add_row)
 	var tabs := TabContainer.new()
+	_tabs = tabs
+	tabs.tabs_visible = not embedded
 	tabs.size_flags_vertical = SIZE_EXPAND_FILL
 	panel.add_child(tabs)
 	var custom := _tab(tabs, "Aparência")
@@ -124,6 +134,16 @@ func _ready() -> void:
 	add_child(save_timer)
 	save_timer.timeout.connect(_save)
 	_load_profile()
+
+func open_section(index: int) -> void:
+	_tabs.current_tab = index
+	_heading.text = ["PERFIL DO ATLETA", "INVENTÁRIO", "LOJA"][index]
+	for control in _profile_controls:
+		control.visible = index == 0
+
+func close_section() -> void:
+	_flush_save()
+	_clear_preview()
 
 func _build_preview(parent: Control) -> void:
 	var frame := SubViewportContainer.new()

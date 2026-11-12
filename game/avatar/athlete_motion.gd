@@ -1,5 +1,6 @@
 extends RefCounted
 
+const GAIT_MESH := preload("res://game/avatar/athlete_gait_mesh.gd")
 const DATA := preload("res://game/avatar/movimentos_recanto.res")
 const POINTS := 16
 const BODY_SCALE := 0.55
@@ -14,6 +15,8 @@ var _clip := ""
 var _time := 0.0
 var _body := Transform3D.IDENTITY
 var _height := 0.0
+var stride := Vector2(-1.0, 0.0)
+var _gait_mesh: GAIT_MESH
 
 func _init(avatar: Node3D) -> void:
 	_avatar = avatar
@@ -23,6 +26,11 @@ static func names() -> PackedStringArray:
 	var result := PackedStringArray(clips.keys())
 	result.sort()
 	return result
+
+func set_gait_appearance(skin: Color, shorts: Color) -> void:
+	if _gait_mesh == null:
+		_gait_mesh = GAIT_MESH.new(_avatar)
+	_gait_mesh.recolor(skin, shorts)
 
 func reset_bind() -> void:
 	for part in _bind:
@@ -43,13 +51,13 @@ func bind(height: float) -> void:
 	if source == null:
 		source = _avatar
 	for part in source.get_children():
-		if part is Node3D:
+		if part is Node3D and (_gait_mesh == null or not _gait_mesh.owns(part)):
 			_bind[part] = part.transform
 	var gear := _avatar.get_node_or_null("Acessorios") as Node3D
 	if gear != null:
 		_bind[gear] = gear.transform
 
-func animate(clip: String, delta: float, pace := 1.0, repeat := false, phase := -1.0, grounded := false, stride := Vector2(-1.0, 0.0)) -> void:
+func animate(clip: String, delta: float, pace := 1.0, repeat := false, phase := -1.0, grounded := false, cycle := Vector2(-1.0, 0.0), contact_gait := false) -> void:
 	if not _clips.has(clip):
 		clip = "idle"
 	var changed := clip != _clip
@@ -71,27 +79,39 @@ func animate(clip: String, delta: float, pace := 1.0, repeat := false, phase := 
 		blend = 1.0
 	for i in POINTS:
 		_pose[i] = _pose[i].lerp(frames[first + i].lerp(frames[last + i], frame - floorf(frame)), blend)
-	_apply(grounded, stride)
+	stride = cycle if contact_gait else Vector2(-1.0, 0.0)
+	_apply(grounded, cycle, contact_gait)
 
-func _apply(grounded: bool, stride: Vector2) -> void:
+func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 	var spine_delta := (_pose[0] - _rest[0]) * BODY_SCALE
 	var hip := Vector3(0, 0.77 + _height * 0.14, 0)
 	var torso_axis := (_pose[1] - _pose[0]).normalized()
 	var torso := Basis(Quaternion(Vector3.UP, torso_axis))
+	if contact_gait:
+		var run := stride.y
+		var cycle := stride.x * TAU
+		var load := (1.0 - cos(cycle * 2.0)) * 0.5
+		spine_delta = Vector3(-cos(cycle) * lerpf(0.018, 0.012, run),
+			lerpf(-0.075, -0.100, run) + load * lerpf(0.025, 0.035, run), 0)
+		torso = Basis(Vector3.UP, -cos(cycle) * lerpf(0.067, 0.113, run)) * Basis(Vector3.RIGHT, lerpf(0.055, 0.13, run))
 	_body = _around(hip, torso, spine_delta)
 	var thighs: Array[Transform3D] = []
 	var shins: Array[Transform3D] = []
 	var shoes: Array[Transform3D] = []
 	var lowest := INF
+	var gait_joints: Array[Vector3] = []
 	for side in range(2):
 		var index := 8 + side * 4
 		var sign_side := 1.0 if side == 0 else -1.0
 		var top := hip + Vector3(sign_side * 0.112, 0.0, 0.0)
-		var knee := Vector3(sign_side * 0.133, 0.63 + _height * 0.10, 0)
+		var knee := Vector3(sign_side * 0.133, (0.53 if contact_gait else 0.63) + _height * 0.10, 0)
 		var ankle := Vector3(sign_side * 0.149, 0.18, 0)
 		var top_pose := top + spine_delta + (_pose[index] - _rest[index] - (_pose[0] - _rest[0])) * BODY_SCALE
 		var thigh_axis := (_pose[index + 1] - _pose[index]).normalized()
 		var shin_axis := (_pose[index + 2] - _pose[index + 1]).normalized()
+		var gait_foot := Basis.IDENTITY
+		if contact_gait:
+			top_pose = top + spine_delta
 		if stride.x >= 0.0:
 			var phase := fposmod(stride.x + side * 0.5, 1.0)
 			var swing := phase >= 0.55
@@ -102,31 +122,50 @@ func _apply(grounded: bool, stride: Vector2) -> void:
 			var lower := knee.distance_to(ankle)
 			var total := upper + lower
 			var target := ankle + Vector3(0, lift, reach) * total * stride.y
-			var axis := top_pose.direction_to(target)
-			var distance := clampf(top_pose.distance_to(target), absf(upper - lower) + 0.002, total - 0.002)
-			var along := (upper * upper - lower * lower + distance * distance) / (2.0 * distance)
-			var bend := (Vector3.BACK - axis * axis.z).normalized()
-			var solved_knee := top_pose + axis * along + bend * sqrt(maxf(0.0, upper * upper - along * along))
-			thigh_axis = top_pose.direction_to(solved_knee)
-			shin_axis = solved_knee.direction_to(top_pose + axis * distance)
+			if contact_gait:
+				var step := _step_cycle(phase, stride.y, ankle)
+				target = step.ankle
+				gait_foot = step.rotation
+			var chain := _leg_chain(top_pose, target, upper, lower)
+			if contact_gait:
+				var maximum := top_pose.y - 0.105
+				var closest := target.y
+				var lowest_target := minf(closest, ankle.y + 0.026)
+				if chain[0].y > maximum and closest > lowest_target:
+					for iteration in 10:
+						target.y = (lowest_target + closest) * 0.5
+						var sample := _leg_chain(top_pose, target, upper, lower)
+						if sample[0].y > maximum:
+							closest = target.y
+						else:
+							lowest_target = target.y
+					target.y = lowest_target
+					chain = _leg_chain(top_pose, target, upper, lower)
+			thigh_axis = top_pose.direction_to(chain[0])
+			shin_axis = chain[0].direction_to(chain[1])
 		var thigh := Basis(Quaternion((knee - top).normalized(), thigh_axis))
 		var shin := Basis(Quaternion((ankle - knee).normalized(), shin_axis))
 		var knee_pose := top_pose + thigh * (knee - top)
 		var ankle_pose := knee_pose + shin * (ankle - knee)
+		if contact_gait:
+			gait_joints.append_array([top_pose, knee_pose, ankle_pose])
 		var foot_rest := (_rest[index + 3] - _rest[index + 2]).normalized()
 		var foot_axis := (_pose[index + 3] - _pose[index + 2]).normalized()
 		thighs.append(_around(top, thigh, top_pose - top))
 		shins.append(_around(knee, shin, knee_pose - knee))
-		var shoe := _around(ankle, Basis(Quaternion(foot_rest, foot_axis)), ankle_pose - ankle)
+		var foot_rotation := gait_foot if contact_gait else Basis(Quaternion(foot_rest, foot_axis))
+		var shoe := _around(ankle, foot_rotation, ankle_pose - ankle)
 		shoes.append(shoe)
 		lowest = minf(lowest, minf((shoe * Vector3(ankle.x, 0.017, 0.22)).y,
 			(shoe * Vector3(ankle.x, 0.017, -0.07)).y))
 	# A dive can put the oversized head below the source athlete's contact plane.
 	var head_bottom := (_body * Vector3(0, 1.65 + _height * 0.21, 0)).y - 0.47
 	lowest = minf(lowest, head_bottom)
-	var correction := clampf(0.017 - lowest, -0.22, 0.72) if grounded else 0.0
+	var correction := clampf(0.017 - lowest, -0.22, 0.72) if grounded and not contact_gait else 0.0
 	_body.origin.y += correction
 	_avatar.set_meta("motion_body", _body)
+	if _gait_mesh != null:
+		_gait_mesh.display(gait_joints)
 	for part in _bind:
 		if not is_instance_valid(part):
 			continue
@@ -142,6 +181,42 @@ func _apply(grounded: bool, stride: Vector2) -> void:
 		if movement != _body:
 			movement.origin.y += correction
 		part.transform = movement * _bind[part]
+
+func _leg_chain(hip: Vector3, target: Vector3, upper: float, lower: float) -> PackedVector3Array:
+	var axis := hip.direction_to(target)
+	var distance := clampf(hip.distance_to(target), absf(upper - lower) + 0.002, upper + lower - 0.002)
+	var along := (upper * upper - lower * lower + distance * distance) / (2.0 * distance)
+	var bend := (Vector3.BACK - axis * axis.z).normalized()
+	var knee := hip + axis * along + bend * sqrt(maxf(0.0, upper * upper - along * along))
+	return PackedVector3Array([knee, hip + axis * distance])
+
+func _step_cycle(phase: float, running: float, ankle: Vector3) -> Dictionary:
+	var support := lerpf(0.62, 0.45, running)
+	var reach := lerpf(0.165, 0.223, running)
+	var heel_angle := deg_to_rad(-13.0)
+	var toe_angle := deg_to_rad(24.0)
+	var travel := 0.0
+	var lift := 0.0
+	var pitch := 0.0
+	if phase < support:
+		var t := phase / support
+		travel = lerpf(reach, -reach, t)
+		pitch = heel_angle * (1.0 - smoothstep(0.0, 0.24, t)) + toe_angle * smoothstep(0.62, 1.0, t)
+	else:
+		var t := (phase - support) / (1.0 - support)
+		# Match the support speed at lift-off and touchdown before reversing the foot.
+		var t2 := t * t
+		var t3 := t2 * t
+		var edge_speed := -2.0 * reach * (1.0 - support) / support
+		travel = (2.0 * t3 - 3.0 * t2 + 1.0) * -reach + (t3 - 2.0 * t2 + t) * edge_speed
+		travel += (-2.0 * t3 + 3.0 * t2) * reach + (t3 - t2) * edge_speed
+		lift = pow(sin(PI * t), 1.65) * lerpf(0.11, 0.21, running)
+		pitch = lerpf(toe_angle, heel_angle, smoothstep(0.05, 0.88, t))
+	var foot_basis := Basis(Vector3.RIGHT, pitch)
+	var heel := Vector3(0, 0.017 - ankle.y, -0.071)
+	var toe := Vector3(0, 0.017 - ankle.y, 0.23)
+	var sole := minf((foot_basis * heel).y, (foot_basis * toe).y)
+	return {"ankle": Vector3(ankle.x, 0.017 - sole + lift, ankle.z + travel), "rotation": foot_basis}
 
 func arm_target(side: float) -> Vector3:
 	var index := 2 if side > 0.0 else 5

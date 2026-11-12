@@ -37,6 +37,7 @@ const CATALOG := {
 
 const MOTION := preload("res://game/avatar/athlete_motion.gd")
 const HEAD_SCALE := Vector3(1.14, 1.08, 1.10)
+const HEAD_CLEARANCE := 0.14
 const HEAD_PIVOT := Vector3(0, 1.62, 0)
 const IVORY := Color("#fff3da")
 const NAVY := Color("#232943")
@@ -110,7 +111,12 @@ static func attach(parent: Node3D, source: Dictionary, match_hands := false) -> 
 	for child in avatar.find_children("*", "Node3D", true, false):
 		if String(child.name).to_lower() in ["cabeça", "cabeca", "cabe_a"]:
 			child.scale *= HEAD_SCALE
+			child.position.y += HEAD_CLEARANCE
 			break
+	var neck := avatar.find_child("Pescoço", true, false) as Node3D
+	if neck != null:
+		neck.scale.y *= 1.19
+		neck.position.y += 0.0195
 	if match_hands:
 		avatar.set_meta("match_hands", true)
 	avatar.set_meta("motion", MOTION.new(avatar))
@@ -201,12 +207,14 @@ static func apply(avatar: Node3D, source: Dictionary) -> void:
 	head_style.name = "RostoECabelo"
 	accessories.add_child(head_style)
 	head_style.scale = HEAD_SCALE
-	head_style.position = HEAD_PIVOT * (Vector3.ONE - HEAD_SCALE)
+	head_style.position = HEAD_PIVOT * (Vector3.ONE - HEAD_SCALE) + Vector3.UP * HEAD_CLEARANCE
 	_add_accessories(accessories, head_style, look)
 	_add_hair(head_style, look)
 	_add_mouth(head_style, look)
 	if not avatar.has_meta("match_hands"):
 		_add_preview_wristwear(avatar, accessories, look)
+	if avatar.has_meta("match_hands"):
+		motion.set_gait_appearance(look.skin, NAVY.lerp(color, 0.18))
 	motion.bind(look.height)
 
 static func _base_scale(mesh: MeshInstance3D) -> Vector3:
