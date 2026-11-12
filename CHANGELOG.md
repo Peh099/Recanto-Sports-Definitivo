@@ -1,5 +1,14 @@
 # Histórico de versões
 
+## 0.2.1
+
+- Corrige a ordem das camadas que bloqueava cliques após entrar no jogo.
+- Centraliza as opções em texto: Jogar, Configurações de sistema, Configurações de controle e Sair.
+- Mantém Inventário, Loja e Perfil nas caixas do topo. Cada opção abre sua própria tela. A escolha de esporte aparece só após **Jogar**.
+- Carrega o Atleta V2 pelo recurso importado do Godot, inclusive no executável Windows.
+- Versão Windows x86-64. Extraia o pacote inteiro antes de abrir `Recanto-Sports.exe`.
+
+
 ## 0.2.0
 
 - Menu principal com Inventário, Loja e Perfil no topo e Jogar, Sistema e Controles na lateral. O seletor de esportes abre pelo botão **Jogar**.

@@ -12,7 +12,7 @@ config_version=5
 
 config/name="Recanto Sports"
 config/description="Recanto Sports"
-config/version="0.2.0"
+config/version="0.2.1"
 run/main_scene="res://game/ui/menu.tscn"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="Recanto-Basquete-e-Tenis"

@@ -96,14 +96,9 @@ static func bot_look(index: int, color: Color) -> Dictionary:
 
 static func attach(parent: Node3D, source: Dictionary, match_hands := false) -> Node3D:
 	if cached_model == null:
-		var document := GLTFDocument.new()
-		var state := GLTFState.new()
-		if document.append_from_file(MODEL, state) != OK:
+		cached_model = load(MODEL) as PackedScene
+		if cached_model == null:
 			return null
-		var scene := document.generate_scene(state)
-		cached_model = PackedScene.new()
-		cached_model.pack(scene)
-		scene.free()
 	var avatar := cached_model.instantiate() as Node3D
 	avatar.name = "SportsAvatar"
 	avatar.scale = Vector3.ONE * 0.82
