@@ -1,6 +1,6 @@
 # Curadoria da loja — Recanto Sports
 
-A vitrine foi separada em **Sports Gear** (18 itens de tênis, basquete, treino, torcida e celebrações) e **Arcade Finds** (7 itens) (referências genéricas a aventuras e jogos retrô). A interface utiliza os componentes UiStyle existentes e as cores coral, menta, amarelo e lavanda.
+A vitrine foi separada em **Sports Gear** (18 itens de tênis, basquete, treino, torcida e celebrações) e **Arcade Finds** (7 itens com referências genéricas a aventuras e jogos retrô). A interface utiliza os componentes UiStyle existentes e as cores coral, menta, amarelo e lavanda.
 
 **Jump Cap:** boné vermelho original feito com malhas primitivas do Godot, aba curva e distintivo esportivo amarelo/menta. Não usa nomes, letras, símbolos ou personagens de franquias.
 
