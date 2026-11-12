@@ -119,7 +119,7 @@ func track(target: Vector3, delta: float, response: float) -> Vector3:
 	return _target
 
 func pose(hand: MeshInstance3D, shoulder_anchor: Vector3, target: Vector3, bend: Vector3,
-		size := 1.0, delta := 0.0, wrist_bias := Vector3.ZERO, forward := Vector3.ZERO, shoulder_glide := Vector3.ZERO) -> void:
+		size := 1.0, delta := 0.0, wrist_bias := Vector3.ZERO, forward := Vector3.ZERO, shoulder_glide := Vector3.ZERO, grip_axis := Vector3.ZERO) -> void:
 	var reach := (UPPER + LOWER) * size
 	var requested := target - shoulder_anchor
 	var direction := requested.normalized()
@@ -131,9 +131,9 @@ func pose(hand: MeshInstance3D, shoulder_anchor: Vector3, target: Vector3, bend:
 	_shoulder_offset = _shoulder_offset.lerp(desired_offset, blend)
 	_wrist_bias = _wrist_bias.lerp(wrist_bias, blend)
 	var start := shoulder_anchor + _shoulder_offset + shoulder_glide
-	var offset := target - start
+	var offset := target - grip_axis * wrist_offset - start
 	var axis := offset.normalized() if offset.length_squared() > 0.00001 else Vector3.DOWN
-	var distance := clampf(offset.length() - wrist_offset, reach * 0.53, reach * 0.97)
+	var distance := clampf(offset.length() - (wrist_offset if grip_axis == Vector3.ZERO else 0.0), reach * (0.53 if grip_axis == Vector3.ZERO else 0.12), reach * 0.97)
 	var end := start + axis * distance
 	var hint := bend
 	if forward != Vector3.ZERO:
@@ -169,7 +169,7 @@ func pose(hand: MeshInstance3D, shoulder_anchor: Vector3, target: Vector3, bend:
 	var flex := _wrist_bias + axis * 0.13
 	flex = (flex - forearm_axis * flex.dot(forearm_axis)).limit_length(0.24)
 	var palm_axis := (forearm_axis + flex).normalized()
-	place_joints(hand, shoulder_anchor, start, elbow, end, palm_axis)
+	place_joints(hand, shoulder_anchor, start, elbow, end, grip_axis if grip_axis != Vector3.ZERO else palm_axis)
 
 func place_joints(hand: MeshInstance3D, shoulder_anchor: Vector3, start: Vector3,
 		elbow: Vector3, end: Vector3, palm_axis: Vector3) -> void:

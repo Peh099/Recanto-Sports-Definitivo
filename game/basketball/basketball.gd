@@ -7,6 +7,7 @@ const AVATAR_LOOK := preload("res://game/avatar/avatar_look.gd")
 
 const HALF := Vector2(7.0, 12.0)
 const HOOP_Y := 3.05
+const GRIP := preload("res://game/avatar/basketball_grip.gd")
 const BALL_RADIUS := 0.23
 const RIM_RADIUS := 0.49
 const BOARD_Z := 11.48
@@ -825,7 +826,7 @@ func _held_position() -> Vector3:
 		var guard_side := _guard_side(local_slot, preferred_hand)
 		var offset := Vector3(preferred_hand * 0.28, 1.10, -0.40)
 		if protecting:
-			offset = Vector3(guard_side * 0.42, 0.78, -0.28)
+			offset = GRIP.center(guard_side, Vector3.FORWARD)
 		elif shot_charge >= 0.0:
 			var lift := smoothstep(0.0, 0.52, shot_charge)
 			offset = Vector3(preferred_hand * 0.30, lerpf(1.04, 1.28, lift), -0.40)
@@ -856,6 +857,7 @@ func _animate_hands(dt: float) -> void:
 		var target := Vector3(side * 0.33, -0.60 + step * pace * 0.045, -0.62 + step * pace * 0.10)
 		var bend := Vector3(side * 0.18, -0.91, -0.12)
 		var wrist := Vector3.ZERO
+		var grip_axis := Vector3.ZERO
 		if _riding_vine(local_slot):
 			target = Vector3(side * 0.18, 0.25, -0.53)
 			bend = Vector3(side * 0.83, -0.18, 0.45)
@@ -870,14 +872,10 @@ func _animate_hands(dt: float) -> void:
 			var held := camera.to_local(ball.position)
 			if protecting:
 				var guard_side := _guard_side(local_slot, preferred_hand)
-				if side == guard_side:
-					# Keep the palm on the lower near quadrant, outside the ball's surface.
-					target = held + Vector3(-side * 0.22, -0.05, -0.20)
-					bend = Vector3(side * 0.40, -0.70, 0.16)
-				else:
-					# Forearm reaches forward/outward like a shield, staying on its side.
-					target = Vector3(side * 0.48, -0.42, -0.43)
-					bend = Vector3(side * 0.62, -0.38, 0.34)
+				var surface_normal := GRIP.normal(side, guard_side, Vector3.FORWARD)
+				target = held + surface_normal * (BALL_RADIUS + 0.11)
+				grip_axis = GRIP.palm_axis(surface_normal)
+				bend = Vector3(side * 0.42, -0.74, 0.12)
 			elif shot_charge >= 0.0 or pass_charge >= 0.0:
 				if shot_charge >= 0.0:
 					var lift := smoothstep(0.0, 0.52, shot_charge)
@@ -923,8 +921,8 @@ func _animate_hands(dt: float) -> void:
 			target += Vector3(0.0, reach * (0.46 if release_style == "shot" else 0.17), -reach * 0.39)
 		var hand := view_hands[i]
 		var response := 42.0 if steal_attempts.has(local_slot) and side == _steal_side(local_slot) else 26.0
-		var goal := view_arms[i].track(target, dt, response)
-		view_arms[i].pose(hand, Vector3(side * 0.29, -0.75, 0.13), goal, bend, 2.02, dt, wrist, Vector3.FORWARD)
+		var goal := view_arms[i].track(target, dt, response if grip_axis == Vector3.ZERO else 1000.0)
+		view_arms[i].pose(hand, Vector3(side * 0.29, -0.75, 0.13), goal, bend, 2.02, dt, wrist, Vector3.FORWARD, Vector3.ZERO, grip_axis)
 
 func _closest_rebound(team: int) -> int:
 	var closest := -1
@@ -1750,6 +1748,7 @@ func _update_court_hands(dt: float) -> void:
 			var target := Vector3(side * 0.29, 0.51, -0.045)
 			var bend := Vector3(side * 0.34, -0.84, 0.10)
 			var wrist := Vector3.ZERO
+			var grip_axis := Vector3.ZERO
 			if boost_support[i] > 0.0:
 				target = Vector3(side * 0.23, 0.80, -0.38)
 			elif steal_attempts.has(i) and side == _steal_side(i):
@@ -1765,18 +1764,13 @@ func _update_court_hands(dt: float) -> void:
 				var charging_pass := pass_charge >= 0.0 if i == local_slot else controls.has("pass_charge")
 				if _is_guarding(i):
 					var guard_side := _guard_side(i, dominant)
-					if side == guard_side:
-						# One hand supports the ball beside the hip, on its near lower surface.
-						target = held + Vector3(-side * 0.22, -0.05, -0.20)
-						bend = Vector3(side * 0.40, -0.70, 0.16)
-					else:
-						# The free arm shields the body's side, without folding across the torso.
-						target = Vector3(side * 0.48, 0.93, -0.31)
-						bend = Vector3(side * 0.62, -0.38, 0.34)
+					var surface_normal := GRIP.normal(side, guard_side, Vector3.FORWARD)
+					target = held + surface_normal * (BALL_RADIUS + 0.068)
+					grip_axis = GRIP.palm_axis(surface_normal)
+					bend = Vector3(side * 0.42, -0.74, 0.12)
 				elif charging_shot or charging_pass:
 					if charging_shot and side == dominant:
-						# Shooting hand stays under and ahead of the ball as it rises.
-					target = held + Vector3(-dominant * 0.25, -0.05, -0.17)
+						target = held + Vector3(-dominant * 0.25, -0.05, -0.17)
 						bend = Vector3(side * 0.30, -0.72, 0.16)
 					elif charging_shot:
 						# Guide hand remains on the side of the ball, away from the face.
@@ -1828,12 +1822,12 @@ func _update_court_hands(dt: float) -> void:
 			if animator != null and animator.stride.x >= 0.0 and target.is_equal_approx(Vector3(side * 0.29, 0.51, -0.045)):
 				arm.walk(hand, shoulder, side, animator.stride, Vector3.FORWARD, look.height)
 				continue
-			var goal := arm.track(target, dt, hand_response)
+			var goal := arm.track(target, dt, hand_response if grip_axis == Vector3.ZERO else 1000.0)
 			var arm_scale := 1.10 + float(look.height) * 0.13
 			if owner_index == i and ball_gathered:
 				arm_scale = 1.26 + float(look.height) * 0.13
 			arm.pose(hand, shoulder, goal, bend, arm_scale, dt, wrist, Vector3.FORWARD,
-				ATHLETE_ARM.sport_glide(shoulder, goal, side, Vector3.FORWARD))
+				ATHLETE_ARM.sport_glide(shoulder, goal, side, Vector3.FORWARD), grip_axis)
 
 
 func _dribble_palm(actor: int, at: Vector3, side: float) -> Vector3:
@@ -2011,7 +2005,7 @@ func _step_ball(dt: float) -> void:
 			offset = Vector3(hand * 0.28, 1.10, -0.40)
 			if guard:
 				var guard_side := _guard_side(owner_index, hand)
-				offset = Vector3(guard_side * 0.42, 0.78, -0.28)
+				offset = GRIP.center(guard_side, Vector3.FORWARD)
 			elif owner_index != local_slot and controls.has("charge"):
 				offset.x = hand * 0.30
 				offset.y = lerpf(1.04, 1.28, smoothstep(0.0, 0.52, float(controls.charge)))

@@ -131,7 +131,7 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 			var lead := sign_side == _basketball_lead_side
 			top_pose = top + spine_delta
 			var foot_forward := 0.155 if lead else -0.085
-			var stance_target := Vector3(ankle.x, ankle.y, foot_forward * stance)
+			var stance_target := Vector3(ankle.x + sign_side * 0.045 * stance, ankle.y, foot_forward * stance)
 			var stance_chain := _leg_chain(top_pose, stance_target, top.distance_to(knee), knee.distance_to(ankle))
 			thigh_axis = top_pose.direction_to(stance_chain[0])
 			shin_axis = stance_chain[0].direction_to(stance_chain[1])
