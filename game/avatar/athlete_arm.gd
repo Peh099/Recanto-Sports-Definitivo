@@ -197,6 +197,13 @@ func place_joints(hand: MeshInstance3D, shoulder_anchor: Vector3, start: Vector3
 		_fit(upper, cuff - arm_axis * 0.014, elbow, 0.012)
 	_fit(forearm, elbow, end, 0.026)
 
+func show_wrist_segment(hand: MeshInstance3D, length: float) -> void:
+	var wrist := hand.position - hand.basis.y * wrist_offset
+	var start := wrist.move_toward(elbow_joint.position, length)
+	_fit(forearm, start, wrist, 0.018)
+	forearm.show()
+
+
 func _limit_elbow(pole: Vector3, axis: Vector3, forward: Vector3, center: Vector3,
 		wrist: Vector3, radius: float, size: float) -> Vector3:
 	# Restrict the fore-aft component without changing the length of either bone.

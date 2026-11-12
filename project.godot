@@ -13,7 +13,7 @@ config_version=5
 config/name="Recanto Sports"
 config/description="Recanto Sports"
 config/version="0.2.1"
-run/main_scene="res://game/ui/menu.tscn"
+run/main_scene="res://game/ui/recanto/sports_intro.tscn"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="Recanto-Basquete-e-Tenis"
 config/features=PackedStringArray("4.7", "Forward Plus")
@@ -24,6 +24,8 @@ config/windows_native_icon="res://game/logo/recanto_app.ico"
 
 [autoload]
 
+BeehaveGlobalMetrics="*res://addons/beehave/metrics/beehave_global_metrics.gd"
+BeehaveGlobalDebugger="*res://addons/beehave/debug/global_debugger.gd"
 GameConfig="*res://game/core/game_config.gd"
 ProfileStore="*res://game/core/profile_store.gd"
 LocalPlayers="*res://game/core/local_players.gd"
@@ -60,7 +62,7 @@ text_editor/behavior/indent/size=4
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/GPUTrail-main/plugin.cfg")
+enabled=PackedStringArray("res://addons/GPUTrail-main/plugin.cfg", "res://addons/beehave/plugin.cfg")
 
 [gui]
 

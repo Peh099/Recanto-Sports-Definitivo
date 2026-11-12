@@ -10,6 +10,7 @@ var inputs: Dictionary = {}
 var local_slot: int = 0
 var hosting := false
 var court: Node
+var _court_loading := false
 var settings: Dictionary
 var status: Label
 var format_picker: OptionButton
@@ -107,14 +108,36 @@ func _ready() -> void:
 		lobby.start_btn.hide()
 		status.text = "Falha na conexão LAN (%d). Esc para voltar." % result
 
-func _start_court() -> void:
-	var scene: PackedScene = load(String(settings.get("scene", "res://game/basketball/basketball.tscn")))
+func _start_court() -> bool:
+	if _court_loading:
+		return false
+	_court_loading = true
+	var cover := preload("res://game/ui/recanto/sports_showcase.gd").new()
+	add_child(cover)
+	var path: String = settings.get("scene", "res://game/basketball/basketball.tscn")
+	var scene: PackedScene = await cover.load_destination(path)
+	if scene == null:
+		status.text = "Falha ao carregar a quadra."
+		await cover.fade_out()
+		cover.queue_free()
+		_court_loading = false
+		return false
 	court = scene.instantiate()
 	court.session = self
 	court.match_settings = settings
 	add_child(court)
 	court.set_lan_names(player_names)
 	lobby_screen.hide()
+	cover.show_progress(1.0)
+	_reveal_court(cover)
+	_court_loading = false
+	return true
+
+
+func _reveal_court(cover: CanvasLayer) -> void:
+	await cover.fade_out()
+	cover.queue_free()
+
 
 func _set_preview(scene: String) -> void:
 	var kind := scene.get_file().get_basename()
@@ -288,10 +311,11 @@ func _return_to_lobby(final_score: Array) -> void:
 		status.text = "Sala LAN de basquete\nAguardando o anfitrião iniciar novamente…"
 
 func _host_start() -> void:
-	if not hosting or court != null:
+	if not hosting or court != null or _court_loading:
 		return
 	generation += 1
-	_start_court()
+	if not await _start_court():
+		return
 	for id in seats:
 		_send_start(id, seats[id])
 
@@ -431,7 +455,7 @@ func _process(dt: float) -> void:
 					_set_preview(data.scene)
 					_rebuild_roster()
 			"start":
-				if not hosting and sender == 1 and court == null:
+				if not hosting and sender == 1 and court == null and not _court_loading:
 					settings = data.config
 					local_slot = data.slot
 					generation = data.get("round", 0)

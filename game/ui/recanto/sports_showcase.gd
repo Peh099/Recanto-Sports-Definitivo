@@ -1,0 +1,433 @@
+extends CanvasLayer
+
+const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+const LOOK := preload("res://game/avatar/avatar_look.gd")
+const MOTION := preload("res://game/avatar/athlete_motion.gd")
+const ARM := preload("res://game/avatar/athlete_arm.gd")
+const HAND := preload("res://game/avatar/athlete_hand.gd")
+const PROPS := preload("res://game/ui/recanto/sports_props.gd")
+const MENU := "res://game/ui/menu.tscn"
+const LOGO_CUE := preload("res://game/ui/boot/recanto_logo_intro.ogg")
+const LOGO_CUE_AT := 1.75
+
+@export var intro := false
+var tennis := false
+var startup_loading := false
+var _surface: Control
+var _art: TextureRect
+var _viewport: SubViewport
+var _sport_label: Label
+var _brand: VBoxContainer
+var _logo_voice: AudioStreamPlayer
+var _progress: ProgressBar
+var _status: Label
+var _actor: Node3D
+var _camera: Camera3D
+var _basket: MeshInstance3D
+var _tennis_ball: MeshInstance3D
+var _racket: Node3D
+var _platform: MeshInstance3D
+var _look: Dictionary
+var _motion: MOTION
+var _hands: Array[HAND] = []
+var _arms: Array[ARM] = []
+var _time := 0.0
+var _leaving := false
+var _cast: Array[Node3D] = []
+var _cast_motion: Array[MOTION] = []
+var _progress_text: Label
+var _progress_target := 0.0
+
+
+func _ready() -> void:
+	layer = 115
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_build_ui()
+	_build_stage()
+	_set_sport(tennis)
+	if intro:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		_brand.modulate.a = 0.0
+		_brand.scale = Vector2.ONE * 0.90
+		_reveal(0.38)
+
+
+func _build_ui() -> void:
+	_surface = Control.new()
+	add_child(_surface)
+	_surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_surface.mouse_filter = Control.MOUSE_FILTER_STOP
+	var base := ColorRect.new()
+	base.color = VISUAL.NIGHT
+	base.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_surface.add_child(base)
+	base.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_art = TextureRect.new()
+	_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_art.modulate = Color(0.52, 0.55, 0.69, 0.25)
+	_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_surface.add_child(_art)
+	_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if intro:
+		_art.anchor_right = 0.50
+		_art.offset_right = 0.0
+		var tennis_art := _art.duplicate() as TextureRect
+		_surface.add_child(tennis_art)
+		tennis_art.anchor_left = 0.50
+		tennis_art.anchor_right = 1.0
+		tennis_art.offset_left = 0.0
+		tennis_art.offset_right = 0.0
+		tennis_art.texture = preload("res://game/ui/recanto/tenis.png")
+		_art.modulate = Color(0.90, 0.60, 0.56, 0.65)
+		tennis_art.modulate = Color(0.59, 0.80, 0.84, 0.65)
+
+	var container := SubViewportContainer.new()
+	container.stretch = true
+	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_surface.add_child(container)
+	container.set_anchor(SIDE_LEFT, 0.0 if intro else 0.26)
+	container.set_anchor(SIDE_RIGHT, 1.0)
+	container.set_anchor(SIDE_TOP, 0.0 if intro else 0.07)
+	container.set_anchor(SIDE_BOTTOM, 0.79 if intro else 0.76)
+	container.offset_left = 0.0
+	container.offset_right = 0.0
+	container.offset_top = 0.0
+	container.offset_bottom = 0.0
+	_viewport = SubViewport.new()
+	_viewport.transparent_bg = true
+	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_viewport.own_world_3d = true
+	_viewport.msaa_3d = Viewport.MSAA_2X
+	container.add_child(_viewport)
+
+	var titles := VBoxContainer.new()
+	_brand = titles
+	titles.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_surface.add_child(titles)
+	if intro:
+		titles.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+		titles.offset_left = -260
+		titles.offset_right = 260
+		titles.offset_top = -171
+		titles.offset_bottom = -17
+		titles.alignment = BoxContainer.ALIGNMENT_CENTER
+	else:
+		titles.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+		titles.offset_left = 48
+		titles.offset_top = -166
+	titles.add_theme_constant_override("separation", 1 if intro else 8)
+	var mark := TextureRect.new()
+	mark.texture = preload("res://game/logo/recanto_icon.svg")
+	mark.custom_minimum_size = Vector2(48, 48) if intro else Vector2(66, 66)
+	mark.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	mark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	mark.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if intro else Control.SIZE_SHRINK_BEGIN
+	titles.add_child(mark)
+	var title := VISUAL.label("RECANTO SPORTS" if intro else "RECANTO\nSPORTS", 62 if intro else 57, VISUAL.CREAM, VISUAL.DISPLAY)
+	if intro:
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		title.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
+		title.add_theme_constant_override("outline_size", 9)
+	titles.add_child(title)
+	_sport_label = VISUAL.label("", 22, VISUAL.CORAL, VISUAL.DISPLAY)
+	titles.add_child(_sport_label)
+
+	if intro:
+		_sport_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_sport_label.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
+		_sport_label.add_theme_constant_override("outline_size", 5)
+		var hint := VISUAL.label("Enter, Espaço ou clique para pular", 15, VISUAL.CREAM)
+		_surface.add_child(hint)
+		hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+		hint.offset_left = 28
+		hint.offset_top = -38
+		hint.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
+		hint.add_theme_constant_override("outline_size", 5)
+	else:
+		_build_loading_progress()
+
+
+func _build_loading_progress() -> void:
+	var panel := VISUAL.hud_panel(VISUAL.YELLOW, 18)
+	_surface.add_child(panel)
+	panel.set_anchor(SIDE_LEFT, 0.16)
+	panel.set_anchor(SIDE_RIGHT, 0.84)
+	panel.set_anchor(SIDE_TOP, 1.0)
+	panel.set_anchor(SIDE_BOTTOM, 1.0)
+	panel.offset_left = 0
+	panel.offset_right = 0
+	panel.offset_top = -145
+	panel.offset_bottom = -38
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 10)
+	panel.add_child(column)
+	var header := HBoxContainer.new()
+	column.add_child(header)
+	_status = VISUAL.label("CARREGANDO", 29, VISUAL.CREAM, VISUAL.DISPLAY)
+	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(_status)
+	_progress_text = VISUAL.label("0%", 23, VISUAL.YELLOW, VISUAL.NUMBERS)
+	header.add_child(_progress_text)
+	_progress = ProgressBar.new()
+	VISUAL.meter(_progress, VISUAL.YELLOW, 25)
+	_progress.add_theme_stylebox_override("background", VISUAL.surface(VISUAL.NIGHT, 9, 0, VISUAL.LINE))
+	column.add_child(_progress)
+
+
+func _build_stage() -> void:
+	var stage := Node3D.new()
+	_viewport.add_child(stage)
+	var world := WorldEnvironment.new()
+	world.environment = Environment.new()
+	world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	world.environment.ambient_light_color = VISUAL.CREAM
+	world.environment.ambient_light_energy = 0.73
+	stage.add_child(world)
+	var key := DirectionalLight3D.new()
+	key.rotation_degrees = Vector3(-48, -37, 0)
+	key.light_color = VISUAL.CREAM
+	key.light_energy = 1.35
+	key.shadow_enabled = true
+	stage.add_child(key)
+	var fill := DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(-18, 150, 0)
+	fill.light_color = VISUAL.LAVENDER
+	fill.light_energy = 0.75
+	stage.add_child(fill)
+
+	var podium := CylinderMesh.new()
+	podium.top_radius = 1.32
+	podium.bottom_radius = 1.45
+	podium.height = 0.17
+	_platform = _mesh(stage, podium, Vector3(0, -0.09, 0), VISUAL.CORAL.darkened(0.33))
+	_platform.visible = not intro
+	if intro:
+		_build_opening_cast(stage)
+	var line := TorusMesh.new()
+	line.inner_radius = 1.14
+	line.outer_radius = 1.16
+	_mesh(stage, line, Vector3(0, 0.01, 0), VISUAL.CREAM).visible = not intro
+	_actor = Node3D.new()
+	stage.add_child(_actor)
+	_look = LOOK.local_look()
+	var avatar := LOOK.attach(_actor, _look, true)
+	if avatar != null:
+		_motion = avatar.get_meta("motion") as MOTION
+		for side in [-1.0, 1.0]:
+			var hand := HAND.new()
+			_actor.add_child(hand)
+			var skin := StandardMaterial3D.new()
+			skin.albedo_color = _look.skin
+			hand.setup(side, 0.068, skin)
+			LOOK.add_wristwear(hand, _look)
+			_hands.append(hand)
+			var arm := ARM.new(_actor, hand, LOOK.shirt_color(_look))
+			arm.wrist_offset = 0.046
+			arm.cover_shoulder(_actor)
+			_arms.append(arm)
+
+	_basket = _sphere(stage, 0.23, VISUAL.CORAL)
+	_basket.material_override = PROPS.basketball_material()
+	_tennis_ball = _sphere(stage, 0.085, Color("#eaff5b"))
+	_racket = PROPS.tennis_racket()
+	_actor.add_child(_racket)
+	_camera = Camera3D.new()
+	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	_camera.size = 3.65
+	stage.add_child(_camera)
+	_camera.position = Vector3(0, 1.08, 7.0) if intro else Vector3(1.45, 2.25, 5.1)
+	_camera.look_at(Vector3(0, 1.08, 0) if intro else Vector3(0.06, 1.03, 0))
+	_camera.make_current()
+
+
+func _build_opening_cast(stage: Node3D) -> void:
+	for i in 4:
+		var player := Node3D.new()
+		stage.add_child(player)
+		var palette := [VISUAL.CORAL, VISUAL.YELLOW, VISUAL.MINT, VISUAL.LAVENDER]
+		var outfit := LOOK.bot_look(i + 1, palette[i])
+		outfit.hair_style = [1, 4, 3, 6][i]
+		var avatar := LOOK.attach(player, outfit)
+		if avatar == null:
+			player.queue_free()
+			continue
+		_cast.append(player)
+		_cast_motion.append(avatar.get_meta("motion") as MOTION)
+		if i == 3:
+			var racket := PROPS.tennis_racket()
+			player.add_child(racket)
+			racket.position = Vector3(0.43, 0.73, 0.18)
+			racket.rotation.z = -0.68
+
+
+func _mesh(parent: Node3D, mesh: Mesh, at: Vector3, tint: Color) -> MeshInstance3D:
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.position = at
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = tint
+	paint.roughness = 0.76
+	instance.material_override = paint
+	parent.add_child(instance)
+	return instance
+
+
+func _sphere(parent: Node3D, radius: float, tint: Color) -> MeshInstance3D:
+	var sphere := SphereMesh.new()
+	sphere.radius = radius
+	sphere.height = radius * 2.0
+	return _mesh(parent, sphere, Vector3.ZERO, tint)
+
+
+func _set_sport(use_tennis: bool) -> void:
+	tennis = use_tennis
+	_sport_label.text = "BASQUETE  /  TÊNIS" if startup_loading or intro else ("TÊNIS" if tennis else "BASQUETE")
+	_sport_label.add_theme_color_override("font_color", VISUAL.MINT if tennis else VISUAL.CORAL)
+	_art.texture = preload("res://game/ui/recanto/tenis.png") if tennis else preload("res://game/ui/recanto/basquete.png")
+	(_platform.material_override as StandardMaterial3D).albedo_color = (VISUAL.MINT if tennis else VISUAL.CORAL).darkened(0.38)
+	_basket.visible = not tennis
+	_tennis_ball.visible = tennis
+	_racket.visible = tennis
+
+
+func _process(delta: float) -> void:
+	_time += minf(delta, 0.05)
+	if intro:
+		_play_opening(delta)
+		return
+	_progress.value = move_toward(_progress.value, _progress_target, 135.0 * minf(delta, 0.05))
+	_progress_text.text = "%d%%" % roundi(_progress.value)
+	_animate_warmup(delta)
+
+
+func _animate_warmup(delta: float) -> void:
+	var phase := fposmod(_time, 1.6)
+	_actor.rotation.y = lerpf(_actor.rotation.y, -0.25 + sin(_time * 1.25) * 0.23, 1.0 - exp(-7.0 * delta))
+	if _motion != null:
+		_motion.animate("serve" if tennis else "idle", delta, 1.0, false, phase / 1.6 if tennis else -1.0, true)
+	var bounce := 1.0 - pow(absf(fposmod(_time / 0.54 + 0.5, 1.0) * 2.0 - 1.0), 2.0)
+	_basket.position = _actor.to_global(Vector3(0.48, lerpf(0.24, 1.07, bounce), 0.36))
+	_basket.rotate_x(delta * 3.1)
+	var swing := smoothstep(0.48, 0.78, phase)
+	var recovery := smoothstep(0.91, 1.55, phase)
+	var serve_hand := Vector3(0.48, 1.03, 0.16).lerp(Vector3(0.43, 1.54, 0.36), swing)
+	serve_hand = serve_hand.lerp(Vector3(0.44, 1.00, 0.21), recovery)
+	_tennis_ball.position = _actor.to_global(Vector3(-0.12 + swing * 0.78, 1.14 + sin(clampf(phase / 1.34, 0, 1) * PI) * 1.18, 0.32 + swing * 1.42))
+	for i in _hands.size():
+		var side := -1.0 if i == 0 else 1.0
+		var target := Vector3(side * 0.29, 0.80, 0.23)
+		if i == 1:
+			target = serve_hand if tennis else Vector3(0.46, maxf(0.77, _basket.position.y + 0.25), 0.32)
+		var shoulder := ARM.shoulder(_actor, _actor, side, _look.height, _look.weight)
+		var palm := Vector3.DOWN if not tennis else Vector3(side, 0, 0)
+		_arms[i].pose(_hands[i], shoulder, target, Vector3(side * 0.64, -0.76, -0.1),
+			1.31, delta, Vector3.ZERO, Vector3.BACK, Vector3.ZERO, Vector3.BACK, palm)
+	if _hands.size() > 1:
+		_racket.position = _hands[1].position
+		_racket.rotation = Vector3(-0.35 + swing * 0.62, 0.14, -0.35 - swing * 0.38 + recovery * 0.32)
+
+
+func _play_opening(delta: float) -> void:
+	if not _leaving:
+		if _logo_voice == null and _time >= LOGO_CUE_AT:
+			_play_logo_cue()
+		if _time >= LOGO_CUE_AT + LOGO_CUE.get_length() + 0.25:
+			_end_intro()
+	var aspect := float(_viewport.size.x) / maxf(1.0, float(_viewport.size.y))
+	_camera.size = maxf(2.8, 7.6 / maxf(0.25, aspect))
+	var offsets := [-2.65, -1.38, 1.38, 2.65]
+	for i in _cast.size():
+		var athlete := _cast[i]
+		var entry := smoothstep(0.12 + i * 0.16, 0.70 + i * 0.16, _time)
+		var x: float = offsets[i]
+		var outward := signf(x)
+		athlete.position = Vector3(x + outward * (1.0 - entry) * 2.3,
+			-0.50 * (1.0 - entry) + sin(_time * 2.6 + i) * 0.055, -0.44 if i in [0, 3] else -0.14)
+		athlete.rotation.y = -outward * 0.32 + sin(_time * 1.65 + i) * 0.09
+		athlete.scale = Vector3.ONE * (0.79 if i in [0, 3] else 0.91)
+		_cast_motion[i].animate("idle_alt" if i % 2 == 0 else "idle", delta, 0.75, true, -1.0, true)
+	var lead := smoothstep(0.44, 1.24, _time)
+	_actor.position.y = lerpf(-1.6, 0.03, lead)
+	_actor.scale = Vector3.ONE * lerpf(0.86, 1.13, lead)
+	_animate_warmup(delta)
+	_basket.visible = true
+	_tennis_ball.visible = true
+	_tennis_ball.position = Vector3(2.05 + sin(_time * 1.84) * 0.24, 1.60 + sin(_time * 3.65) * 0.25, 0.58)
+
+
+func _play_logo_cue() -> void:
+	_logo_voice = AudioStreamPlayer.new()
+	_logo_voice.stream = LOGO_CUE
+	_logo_voice.bus = "sfx"
+	add_child(_logo_voice)
+	_logo_voice.play()
+	var reveal := create_tween().set_parallel(true)
+	reveal.tween_property(_brand, "modulate:a", 1.0, 0.24).set_trans(Tween.TRANS_SINE)
+	reveal.tween_property(_brand, "scale", Vector2.ONE, 0.44).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _input(event: InputEvent) -> void:
+	if not intro:
+		return
+	var skip: bool = (event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_ENTER, KEY_SPACE, KEY_ESCAPE]) 		or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) 		or (event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_A)
+	if skip:
+		get_viewport().set_input_as_handled()
+		_end_intro()
+
+
+func _end_intro() -> void:
+	if _leaving or not is_inside_tree():
+		return
+	_leaving = true
+	await fade_out()
+	GameConfig.goto_scene(MENU)
+
+
+func _reveal(duration: float) -> void:
+	_surface.modulate.a = 0.0
+	create_tween().set_ignore_time_scale(true).tween_property(_surface, "modulate:a", 1.0, duration).set_trans(Tween.TRANS_SINE)
+
+
+func fade_out() -> void:
+	if not intro and _progress_target >= 100.0:
+		while _progress.value < 100.0:
+			await get_tree().process_frame
+		await get_tree().create_timer(0.23, true, false, true).timeout
+	var fade := create_tween().set_ignore_time_scale(true)
+	fade.tween_property(_surface, "modulate:a", 0.0, 0.26).set_trans(Tween.TRANS_SINE)
+	if _logo_voice != null and _logo_voice.playing:
+		fade.parallel().tween_property(_logo_voice, "volume_db", -45.0, 0.24)
+	await fade.finished
+
+
+func show_progress(amount: float) -> void:
+	_progress_target = maxf(_progress_target, clampf(amount, 0.0, 1.0) * 100.0)
+	if _progress_target >= 100.0:
+		_status.text = "PRONTO"
+	else:
+		_status.text = "PREPARANDO O JOGO" if startup_loading else "CARREGANDO"
+
+
+func load_destination(path: String) -> PackedScene:
+	show_progress(0.0)
+	var requested := ResourceLoader.load_threaded_request(path, "PackedScene")
+	_reveal(0.20)
+	var warmup := get_tree().create_timer(1.12, true, false, true)
+	if requested != OK:
+		await warmup.timeout
+		return null
+	var samples: Array = []
+	var status := ResourceLoader.load_threaded_get_status(path, samples)
+	while status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		if not samples.is_empty():
+			show_progress(minf(float(samples[0]), 0.96))
+		await get_tree().process_frame
+		status = ResourceLoader.load_threaded_get_status(path, samples)
+	if status == ResourceLoader.THREAD_LOAD_LOADED:
+		show_progress(0.96)
+	if warmup.time_left > 0.0:
+		await warmup.timeout
+	if status != ResourceLoader.THREAD_LOAD_LOADED:
+		return null
+	return ResourceLoader.load_threaded_get(path) as PackedScene

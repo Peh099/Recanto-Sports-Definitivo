@@ -475,19 +475,9 @@ func _build_players() -> void:
 		palms.append(hands)
 		court_arms.append(arms)
 		gait_phase.append(0.0)
-		var racket := Node3D.new()
+		var racket := preload("res://game/ui/recanto/sports_props.gd").tennis_racket()
 		athlete.add_child(racket)
 		racket.position = Vector3(0.55, 0.9, 0)
-		var hoop := _ring(Vector3(0, 0.48, 0), 0.3, VISUAL.YELLOW)
-		hoop.reparent(racket, false)
-		hoop.rotation_degrees.x = 90
-		for j in range(-2, 3):
-			var line := _box(Vector3(j * 0.085, 0.48, 0), Vector3(0.008, 0.48, 0.008), Color.WHITE)
-			line.reparent(racket, false)
-			line = _box(Vector3(0, 0.48 + j * 0.085, 0), Vector3(0.48, 0.008, 0.008), Color.WHITE)
-			line.reparent(racket, false)
-		var handle := _box(Vector3(0, 0.07, 0), Vector3(0.08, 0.35, 0.08), VISUAL.PANEL)
-		handle.reparent(racket, false)
 		rackets.append(racket)
 		var tag := Label3D.new()
 		tag.text = "VOCÊ" if i == 0 else "CPU / P2"
@@ -1967,7 +1957,7 @@ func _update_racket(i: int, delta := 0.0) -> void:
 			bend = Vector3(lerpf(0.40, 0.28, follow), -0.78, lerpf(-0.18, 0.20, follow))
 			wrist = Vector3(-0.07, 0.04, 0.08) * sin(follow * PI)
 		var hand: MeshInstance3D = palms[i][j]
-		var striking := state == "toss" and server == i or serve_pose[i] > 0.0 or swing_time[i] > 0.0 or trick_left[i] > 0.0
+		var striking: bool = state == "toss" and server == i or serve_pose[i] > 0.0 or swing_time[i] > 0.0 or trick_left[i] > 0.0
 		if animator != null and animator.stride.x >= 0.0 and not charging[i] and not striking:
 			arm.walk(hand, shoulder, side, animator.stride, Vector3.BACK, look.height)
 			continue

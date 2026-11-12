@@ -27,6 +27,7 @@ var _wardrobe: Control
 var _header_back: Button
 var _account_nav: HBoxContainer
 var _pages: Array[Control] = []
+var _page_blocker: Control
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -57,6 +58,11 @@ func _ready() -> void:
 	elif GameConfig.has_meta("tennis_return"):
 		GameConfig.remove_meta("tennis_return")
 		_show(_tennis_modes)
+	_page_blocker = Control.new()
+	add_child(_page_blocker)
+	_page_blocker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_page_blocker.mouse_filter = Control.MOUSE_FILTER_STOP
+	_page_blocker.hide()
 
 func _build_background() -> void:
 	var base := ColorRect.new()
@@ -250,6 +256,50 @@ func _enter_menu() -> void:
 	_show(_main_menu)
 
 func _show(page: Control) -> void:
+	if page == _visible_page or (_page_blocker != null and _page_blocker.visible):
+		return
+	if _page_blocker == null or _visible_page == null:
+		_apply_page(page)
+		return
+	_page_blocker.show()
+	get_viewport().gui_release_focus()
+	var outgoing := _visible_page
+	var old_position := outgoing.position
+	var previous_art := _backdrop.duplicate() as TextureRect
+	add_child(previous_art)
+	move_child(previous_art, _backdrop.get_index() + 1)
+	_apply_page(page, false)
+	outgoing.show()
+	var new_position := page.position
+	var direction := -1.0 if _is_parent_page(outgoing, page) else 1.0
+	page.position.x += 32.0 * direction
+	page.modulate.a = 0.0
+	var transition := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	transition.tween_property(outgoing, "modulate:a", 0.0, 0.21)
+	transition.tween_property(outgoing, "position:x", old_position.x - 24.0 * direction, 0.24)
+	transition.tween_property(page, "modulate:a", 1.0, 0.30).set_delay(0.025)
+	transition.tween_property(page, "position:x", new_position.x, 0.33)
+	transition.tween_property(previous_art, "modulate:a", 0.0, 0.30)
+	await transition.finished
+	outgoing.hide()
+	outgoing.position = old_position
+	outgoing.modulate.a = 1.0
+	previous_art.queue_free()
+	_page_blocker.hide()
+	_focus_page(page)
+
+
+func _is_parent_page(from: Control, to: Control) -> bool:
+	match from:
+		_main_menu: return to == _home
+		_sport_choose, _system, _controls, _wardrobe_page: return to == _main_menu
+		_basketball_modes, _tennis_modes: return to == _sport_choose
+		_basketball_page: return to == _basketball_modes
+		_tennis_setup, _tennis_join: return to == _tennis_modes
+	return false
+
+
+func _apply_page(page: Control, focus := true) -> void:
 	if _visible_page == _wardrobe_page and page != _wardrobe_page and _wardrobe != null:
 		_wardrobe.call("close_section")
 	_visible_page = page
@@ -266,6 +316,11 @@ func _show(page: Control) -> void:
 	]) if page == _home else PackedColorArray([
 		Color("#14172bf0"), Color("#14172ba5"), Color("#14172ba5"), Color("#14172bf0"),
 	]))
+	if focus:
+		_focus_page(page)
+
+
+func _focus_page(page: Control) -> void:
 	var target := page.get_meta("focus") as Control if page.has_meta("focus") else null
 	if target == null and page.has_meta("content"):
 		for button in _box(page).find_children("*", "Button", true, false):

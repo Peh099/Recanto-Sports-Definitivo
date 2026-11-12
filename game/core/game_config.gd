@@ -577,12 +577,41 @@ func goto_scene(path: String) -> void :
 
 	_do_scene_change.call_deferred(path)
 
-func _do_scene_change(path: String) -> void :
-	var tree: = Engine.get_main_loop() as SceneTree
-	if tree != null:
+func _do_scene_change(path: String) -> void:
+	var tree := get_tree()
+	if tree == null:
+		_scene_pending = ""
+		return
+	var current := tree.current_scene.scene_file_path if tree.current_scene != null else ""
+	var to_sport := _recanto_sport_scene(path)
+	var from_sport := _recanto_sport_scene(current)
+	var startup := current == "res://game/ui/recanto/sports_intro.tscn" and path == "res://game/ui/menu.tscn"
+	if not startup and not to_sport and not (from_sport and path == "res://game/ui/menu.tscn"):
 		_before_scene_change(tree, path)
 		tree.change_scene_to_file(path)
+		_scene_pending = ""
+		return
+
+	var cover := preload("res://game/ui/recanto/sports_showcase.gd").new()
+	cover.tennis = (path if to_sport else current).begins_with("res://game/tennis/")
+	cover.startup_loading = startup
+	tree.root.add_child(cover)
+	var destination: PackedScene = await cover.load_destination(path)
+	if destination != null:
+		_before_scene_change(tree, path)
+		if tree.change_scene_to_packed(destination) == OK:
+			await tree.scene_changed
+			cover.show_progress(1.0)
+			await tree.create_timer(0.09, true, false, true).timeout
+	else:
+		push_error("Falha ao carregar a cena: " + path)
+	await cover.fade_out()
+	cover.queue_free()
 	_scene_pending = ""
+
+
+func _recanto_sport_scene(path: String) -> bool:
+	return path.begins_with("res://game/basketball/") or path.begins_with("res://game/tennis/")
 
 
 func goto_packed(ps: PackedScene) -> void :
