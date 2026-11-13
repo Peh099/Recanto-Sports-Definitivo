@@ -227,6 +227,7 @@ func _build_motion_preview(parent: Control, studio: Node3D) -> void:
 
 func _refresh_motion_arms(look: Dictionary) -> void:
 	var active := not motion_clip.is_empty()
+	var drive_arms := active and avatar.get_meta("motion").experimental_skeleton == null
 	for mesh in avatar.find_children("*", "MeshInstance3D", true, false):
 		var name := String(mesh.name).to_lower()
 		if name.begins_with("braço") or name.begins_with("bra_o") or name.begins_with("manga") or name.begins_with("mão") or name.begins_with("m_o") or name.begins_with("polegar"):
@@ -234,9 +235,9 @@ func _refresh_motion_arms(look: Dictionary) -> void:
 	for i in motion_hands.size():
 		var hand := motion_hands[i]
 		var arm := motion_arms[i]
-		hand.visible = active
+		hand.visible = drive_arms
 		for part in [arm.upper, arm.forearm, arm.sleeve, arm.elbow_joint]:
-			part.visible = active
+			part.visible = drive_arms
 		var skin := StandardMaterial3D.new()
 		skin.albedo_color = look.skin
 		skin.roughness = 0.76
@@ -253,6 +254,8 @@ func _process(delta: float) -> void:
 func _pose_preview(delta: float) -> void:
 	var animator: MOTION = avatar.get_meta("motion")
 	animator.animate(motion_clip, delta, 1.0, true, -1.0, not motion_clip.begins_with("jump_") and not motion_clip.ends_with("_air"))
+	if animator.experimental_skeleton != null:
+		return
 	var body: Transform3D = avatar.get_meta("motion_body")
 	var studio := avatar.get_parent() as Node3D
 	for i in motion_hands.size():

@@ -5,11 +5,19 @@ const DATA := preload("res://game/avatar/movimentos_recanto.res")
 const POINTS := 16
 const BODY_SCALE := 0.55
 const LOOPS := ["idle", "idle_alt", "jog", "sprint", "run_back", "strafe_fwd", "strafe_left", "strafe_right", "charge"]
+const PUMP_CLIPS := ["jog", "sprint", "sprint_start", "run_back", "strafe_fwd", "strafe_left", "strafe_right"]
+# Degrees. The source clips fold shins flat against thighs and lock elbows straight.
+const KNEE_LIMIT := Vector2(1.5, 146.0)
+const ELBOW_LIMIT := Vector2(16.0, 150.0)
+const RUN_LEAN_MAX := 0.96 # radians
+const LIMB_BONES := [3, 4, 6, 7, 9, 10, 13, 14]
+
+static var _cleaned := {}
 
 var _avatar: Node3D
 var experimental_skeleton: Skeleton3D
 var _bind := {}
-var _clips: Dictionary = DATA.get_meta("clips")
+var _clips: Dictionary = _cleaned_clips()
 var _rest: PackedVector3Array = DATA.get_meta("rest")
 var _pose: PackedVector3Array
 var _clip := ""
@@ -21,6 +29,40 @@ var _stride_direction := Vector2(0.0, 1.0)
 var _gait_mesh: GAIT_MESH
 var _basketball_stance_weight := 0.0
 var _basketball_lead_side := 1.0
+var _thigh_dirs: Array[Vector3] = [Vector3.DOWN, Vector3.DOWN]
+var _gait_pump := false
+var _gait_run := 0.45
+
+static func _cleaned_clips() -> Dictionary:
+	if _cleaned.is_empty():
+		var source: Dictionary = DATA.get_meta("clips")
+		for name in source:
+			var clip: Dictionary = source[name]
+			_cleaned[name] = {"length": clip.length, "frames": _drop_stray_start(clip.frames)}
+	return _cleaned
+
+# The first keys of many clips are a bind pose that snaps to the real motion within a few frames.
+static func _drop_stray_start(frames: PackedVector3Array) -> PackedVector3Array:
+	var count := frames.size() / POINTS
+	var result := frames.duplicate()
+	var peak := 0.0
+	for last in range(0, mini(6, count - 3)):
+		var jump := _limb_step(result, last)
+		if peak >= 55.0 and jump < 25.0 and jump <= peak * 0.3:
+			for frame in last:
+				for point in POINTS:
+					result[frame * POINTS + point] = result[last * POINTS + point]
+			break
+		peak = maxf(peak, jump)
+	return result
+
+static func _limb_step(frames: PackedVector3Array, frame: int) -> float:
+	var turned := 0.0
+	for bone: int in LIMB_BONES:
+		var before: int = frame * POINTS + bone
+		var after: int = (frame + 1) * POINTS + bone
+		turned = maxf(turned, rad_to_deg((frames[before] - frames[before - 1]).angle_to(frames[after] - frames[after - 1])))
+	return turned
 
 func _init(avatar: Node3D) -> void:
 	_avatar = avatar
@@ -98,9 +140,15 @@ func apply_basketball_stance(weight: float, lead_side := 1.0) -> void:
 	_apply(true, Vector2(-1.0, 0.0), false)
 
 func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
+	_gait_pump = contact_gait or (_clip in PUMP_CLIPS and _basketball_stance_weight <= 0.0)
+	_gait_run = stride.y if contact_gait else (1.0 if _clip.begins_with("sprint") else 0.45)
 	var spine_delta := (_pose[0] - _rest[0]) * BODY_SCALE
 	var hip := Vector3(0, 0.77 + _height * 0.14, 0)
 	var torso_axis := (_pose[1] - _pose[0]).normalized()
+	var lean := torso_axis.angle_to(Vector3.UP)
+	# A runner never folds the trunk flat; the start crouch otherwise drives the head into the floor.
+	if _clip in PUMP_CLIPS and lean > RUN_LEAN_MAX:
+		torso_axis = Vector3.UP.slerp(torso_axis, RUN_LEAN_MAX / lean)
 	var torso := Basis(Quaternion(Vector3.UP, torso_axis))
 	var lateral := smoothstep(0.28, 0.90, absf(_stride_direction.x)) if contact_gait else 0.0
 	if contact_gait:
@@ -190,6 +238,11 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 					chain = _leg_chain(top_pose, target, upper, lower)
 			thigh_axis = top_pose.direction_to(chain[0])
 			shin_axis = chain[0].direction_to(chain[1])
+		var hinge := Vector3.RIGHT
+		if not contact_gait and _basketball_stance_weight <= 0.0 and not (_pose[8] - _pose[12]).is_zero_approx():
+			hinge = (_pose[8] - _pose[12]).normalized()
+		shin_axis = _limit_knee(thigh_axis, shin_axis, hinge)
+		_thigh_dirs[side] = thigh_axis
 		var thigh := Basis(Quaternion((knee - top).normalized(), thigh_axis))
 		var shin := Basis(Quaternion((ankle - knee).normalized(), shin_axis))
 		var knee_pose := top_pose + thigh * (knee - top)
@@ -299,12 +352,51 @@ func _pose_experimental(torso: Basis, thighs: Array[Transform3D], shins: Array[T
 		var index := 2 if side == 0 else 5
 		var upper_rest := Vector3(sign_side * 0.085, -0.06, 0.016).normalized()
 		var lower_rest := Vector3(sign_side * 0.054, -0.04, 0.017).normalized()
-		var upper := Basis(Quaternion(upper_rest, (_pose[index + 1] - _pose[index]).normalized()))
-		var lower := Basis(Quaternion(lower_rest, (_pose[index + 2] - _pose[index + 1]).normalized()))
+		var upper_dir := (_pose[index + 1] - _pose[index]).normalized()
+		var lower_dir := (_pose[index + 2] - _pose[index + 1]).normalized()
+		if _gait_pump:
+			var pump := _pump_arm(sign_side, _thigh_dirs[side])
+			upper_dir = pump[0]
+			lower_dir = pump[1]
+		lower_dir = _limit_elbow(upper_dir, lower_dir)
+		var upper := Basis(Quaternion(upper_rest, upper_dir))
+		var lower := Basis(Quaternion(lower_rest, lower_dir))
 		_set_model_rotation("UpperArm" + suffix, axis, torso.inverse() * upper)
 		_set_model_rotation("Forearm" + suffix, axis, upper.inverse() * lower)
 
 		_update_arm_blends(suffix)
+
+# Positive when the shin folds back behind the thigh about the hip axis.
+func _limit_knee(thigh: Vector3, shin: Vector3, hinge: Vector3) -> Vector3:
+	var bend := atan2(thigh.cross(shin).dot(hinge), thigh.dot(shin))
+	var wanted := clampf(bend, deg_to_rad(KNEE_LIMIT.x), deg_to_rad(KNEE_LIMIT.y))
+	return shin if is_equal_approx(bend, wanted) else shin.rotated(hinge, wanted - bend)
+
+# An elbow only closes; keep it off the straight stop and short of folding the forearm flat.
+func _limit_elbow(upper: Vector3, lower: Vector3) -> Vector3:
+	var bend := upper.angle_to(lower)
+	var wanted := clampf(bend, deg_to_rad(ELBOW_LIMIT.x), deg_to_rad(ELBOW_LIMIT.y))
+	if is_equal_approx(bend, wanted):
+		return lower
+	var plane := upper.cross(lower)
+	if plane.length_squared() < 0.0004:
+		plane = upper.cross(Vector3.BACK)
+		if plane.length_squared() < 0.0004:
+			plane = upper.cross(Vector3.UP)
+	return upper.rotated(plane.normalized(), wanted)
+
+# Arms drive against the same-side leg, elbows bent, so running reads as a human stride.
+func _pump_arm(sign_side: float, thigh: Vector3) -> Array[Vector3]:
+	var swing := clampf(-atan2(thigh.z, -thigh.y) / 0.6, -1.0, 1.0)
+	var run := clampf(_gait_run, 0.0, 1.0)
+	var angle := swing * lerpf(0.55, 0.85, run) + 0.05
+	var flex := lerpf(1.25, 1.6, run) + maxf(swing, 0.0) * 0.2
+	var spread := deg_to_rad(lerpf(8.0, 12.0, run))
+	var outward := Vector3(sign_side, 0.0, 0.0)
+	var upper := (outward * sin(spread) + (Vector3.DOWN * cos(angle) + Vector3.BACK * sin(angle)) * cos(spread)).normalized()
+	var lower_angle := angle + flex
+	var lower := (outward * 0.05 + Vector3.DOWN * cos(lower_angle) + Vector3.BACK * sin(lower_angle)).normalized()
+	return [upper, lower]
 
 
 func _set_model_rotation(bone: String, axis: Basis, rotation: Basis) -> void:
