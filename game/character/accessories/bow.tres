@@ -1,6 +1,6 @@
 [gd_resource type="Resource" script_class="AccessoryItem" load_steps=3 format=3]
 
-[ext_resource type="PackedScene" uid="uid://qiugmjfs4wdn" path="res://game/character/accessories/bow.blend" id="1"]
+[ext_resource type="PackedScene" path="res://game/character/accessories/bow.scn" id="1"]
 [ext_resource type="Script" uid="uid://c1rhe1l732pov" path="res://game/character/accessory_item.gd" id="2"]
 
 [resource]

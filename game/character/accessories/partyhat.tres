@@ -1,6 +1,6 @@
 [gd_resource type="Resource" script_class="AccessoryItem" load_steps=3 format=3]
 
-[ext_resource type="PackedScene" uid="uid://dmn3jj6gad3ux" path="res://game/character/accessories/partyhat.blend" id="1"]
+[ext_resource type="PackedScene" path="res://game/character/accessories/partyhat.scn" id="1"]
 [ext_resource type="Script" uid="uid://c1rhe1l732pov" path="res://game/character/accessory_item.gd" id="2"]
 
 [resource]
