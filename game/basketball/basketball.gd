@@ -910,10 +910,21 @@ const PAUSE_SCENE = preload("res://game/ui/pause_menu.tscn")
 
 const MODEL_HANDS := [preload("res://game/avatar/model_hand_right.res"), preload("res://game/avatar/model_hand_left.res")]
 const MODEL_SHOES := [preload("res://game/avatar/model_shoe_left.res"), preload("res://game/avatar/model_shoe_right.res")]
+# Each sculpted MODEL_HANDS mesh has its own local origin somewhere inside the
+# palm, not at the wrist opening. These offsets were measured directly from
+# the mesh geometry (the centroid of the narrow wrist-cap cross-section closest
+# to the mesh's local -Y extent) so that cap lands exactly on the forearm's
+# wrist joint (ATHLETE_ARM.WRIST ahead of the hand node along local Y) instead
+# of floating away from it and leaving a visible gap/stub.
+const MODEL_HAND_WRIST_OFFSET := [
+	Vector3(0.0096, -0.0049, 0.0068), # model_hand_right.res
+	Vector3(-0.0116, -0.0056, 0.0053), # model_hand_left.res
+]
 
-func _add_view_model_part(parent: Node3D, mesh: Mesh) -> void:
+func _add_view_model_part(parent: Node3D, mesh: Mesh, local_offset := Vector3.ZERO) -> void:
 	var part := MeshInstance3D.new()
 	part.mesh = mesh
+	part.position = local_offset
 	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(part)
 
@@ -927,7 +938,7 @@ func _build_view_hands() -> void:
 		if use_new_model:
 			for part in mesh.find_children("*", "MeshInstance3D", true, false):
 				part.hide()
-			_add_view_model_part(mesh, MODEL_HANDS[i])
+			_add_view_model_part(mesh, MODEL_HANDS[i], MODEL_HAND_WRIST_OFFSET[i])
 		AVATAR_LOOK.add_wristwear(mesh, appearance)
 		view_hands.append(mesh)
 		view_arms.append(ATHLETE_ARM.new(camera, mesh, AVATAR_LOOK.shirt_color(arm_looks[local_slot]), true))
@@ -1245,6 +1256,11 @@ func _animate_hands(dt: float) -> void:
 			arm.show_wrist_segment(hand, downward_look * (0.13 if active_dribble_hand else 0.09))
 		hand.visible = not developer_third_person and (not relaxed or show_relaxed) \
 			and (not dribbling or active_dribble_hand or downward_look > 0.03)
+		# The wrist joint sphere exists purely to bridge the hand to whatever
+		# forearm geometry is on screen (even just a short peeking stub), so it
+		# should always track the hand's own visibility instead of the
+		# forearm/upper-arm toggles above.
+		arm.wrist_joint.visible = hand.visible
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F3 and developer_camera_enabled:
@@ -2331,8 +2347,12 @@ func _update_court_hands(dt: float) -> void:
 func _dribble_elbow(side: float, bounce: float) -> Vector3:
 	var rebound := smoothstep(0.18, 0.86, bounce)
 	var swing := sin(fposmod(elapsed / 0.47 + 0.5, 1.0) * TAU)
-	return Vector3(side * lerpf(0.36, 0.96, rebound), lerpf(-0.90, -0.44, rebound),
-		lerpf(-0.33, 0.42, rebound) + swing * 0.18)
+	# Keep a modest outward/backward lean even when the ball sits low and still
+	# (e.g. holding it before a dribble), so the elbow still bends instead of
+	# looking straight. The lateral/forward floor is kept close to the original
+	# tuning so the forearm does not swing in front of and clip through the ball.
+	return Vector3(side * lerpf(0.46, 0.96, rebound), lerpf(-0.85, -0.44, rebound),
+		lerpf(-0.28, 0.42, rebound) + swing * 0.18)
 
 func _dribble_support(index: int, side: float) -> Vector3:
 	var stride := sin(gait_phase[index] * TAU) * side

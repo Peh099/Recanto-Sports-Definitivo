@@ -12,6 +12,7 @@ var upper: MeshInstance3D
 var forearm: MeshInstance3D
 var sleeve: MeshInstance3D
 var elbow_joint: MeshInstance3D
+var wrist_joint: MeshInstance3D
 var shoulder_cover: MeshInstance3D
 var _elbow_direction := Vector3.ZERO
 var _shoulder_offset := Vector3.ZERO
@@ -32,8 +33,25 @@ func _init(parent: Node3D, hand: MeshInstance3D, shirt: Color, first_person := f
 	sphere.radial_segments = 12
 	sphere.rings = 6
 	elbow_joint = _part(parent, sphere, hand.material_override)
+	# The hand (procedural or the sculpted MODEL_HANDS mesh) is oriented by an
+	# independent grip_axis that represents the wrist's own rotation, while the
+	# forearm cylinder is oriented by the elbow-to-wrist bone direction. Those
+	# two axes routinely diverge (that is what lets the wrist bend on its own,
+	# like a real wrist), so the forearm's end cap and the hand's wrist opening
+	# are not always coplanar. A full sphere here read as a bulging "ball" stuck
+	# onto the wrist, so instead this is a flattened cuff (an oblate spheroid,
+	# squashed along its local Y) sized to match the forearm's own radius. It is
+	# re-oriented every frame in place_joints to straddle the blended bone/palm
+	# axis, so it reads as a soft wrist crease bridging the two parts instead of
+	# a disconnected bead, regardless of the angle between forearm and hand.
+	var wrist_sphere := SphereMesh.new()
+	wrist_sphere.radius = 0.064
+	wrist_sphere.height = 0.086
+	wrist_sphere.radial_segments = 20
+	wrist_sphere.rings = 10
+	wrist_joint = _part(parent, wrist_sphere, hand.material_override)
 	if first_person:
-		for part in [upper, forearm, sleeve, elbow_joint]:
+		for part in [upper, forearm, sleeve, elbow_joint, wrist_joint]:
 			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func cover_shoulder(parent: Node3D) -> void:
@@ -62,7 +80,7 @@ func _part(parent: Node3D, mesh: Mesh, material: Material) -> MeshInstance3D:
 	return part
 
 func recolor(skin: Material, shirt: Color) -> void:
-	for part in [upper, forearm, elbow_joint]:
+	for part in [upper, forearm, elbow_joint, wrist_joint]:
 		part.material_override = skin
 	(sleeve.material_override as StandardMaterial3D).albedo_color = shirt
 
@@ -125,7 +143,7 @@ func pose(hand: MeshInstance3D, shoulder_anchor: Vector3, target: Vector3, bend:
 	if model_motion != null and model_motion.experimental_skeleton != null:
 		var parent := hand.get_parent_node_3d()
 		model_motion.reach_experimental_arm(signf(parent.global_basis.x.dot(model_motion.experimental_skeleton.global_basis.x)) * signf(shoulder_anchor.x), parent.to_global(target - grip_axis * 0.04), parent.global_basis * bend, parent.global_basis * grip_axis, parent.global_basis * palm_normal)
-		for piece in [hand, upper, forearm, sleeve, elbow_joint, shoulder_cover]:
+		for piece in [hand, upper, forearm, sleeve, elbow_joint, wrist_joint, shoulder_cover]:
 			if piece != null:
 				piece.hide()
 		return
@@ -195,11 +213,20 @@ func place_joints(hand: MeshInstance3D, shoulder_anchor: Vector3, start: Vector3
 	if model_motion != null and model_motion.experimental_skeleton != null:
 		var world := hand.get_parent_node_3d().global_basis
 		model_motion.follow_experimental_arm(signf(world.x.dot(model_motion.experimental_skeleton.global_basis.x)) * signf(shoulder_anchor.x), world * (elbow - start), world * (end - elbow))
-		for piece in [hand, upper, forearm, sleeve, elbow_joint, shoulder_cover]:
+		for piece in [hand, upper, forearm, sleeve, elbow_joint, wrist_joint, shoulder_cover]:
 			if piece != null:
 				piece.hide()
 		return
 	elbow_joint.position = elbow
+	# Always keep the wrist cuff centered on the true wrist point, oriented
+	# along the midpoint between the forearm bone direction and the palm's
+	# own axis. Splitting the difference keeps the flattened disc roughly
+	# perpendicular to both parts even when the wrist is twisted, so it reads
+	# as a smooth crease bridging them instead of a bead sitting off-axis.
+	wrist_joint.position = end
+	var bone_axis := elbow.direction_to(end) if not elbow.is_equal_approx(end) else palm_axis
+	var wrist_axis := (bone_axis + palm_axis)
+	wrist_joint.basis = _basis(wrist_axis.normalized() if wrist_axis.length_squared() > 0.0001 else palm_axis)
 	if shoulder_cover == null:
 		_fit(upper, start, elbow, 0.016)
 		_fit(sleeve, shoulder_anchor - start.direction_to(elbow) * 0.025, start.lerp(elbow, 0.42), 0.018)
@@ -210,13 +237,14 @@ func place_joints(hand: MeshInstance3D, shoulder_anchor: Vector3, start: Vector3
 		_fit(sleeve, start - arm_axis * 0.038, cuff, 0.014)
 		# Start the skin inside the cuff, leaving no hidden shoulder mesh to poke through.
 		_fit(upper, cuff - arm_axis * 0.014, elbow, 0.012)
-	_fit(forearm, elbow, end, 0.026)
+	_fit(forearm, elbow, end, 0.040)
 
 func show_wrist_segment(hand: MeshInstance3D, length: float) -> void:
 	var wrist := hand.position - hand.basis.y * wrist_offset
 	var start := wrist.move_toward(elbow_joint.position, length)
 	_fit(forearm, start, wrist, 0.018)
 	forearm.show()
+	wrist_joint.show()
 
 
 func _limit_elbow(pole: Vector3, axis: Vector3, forward: Vector3, center: Vector3,
