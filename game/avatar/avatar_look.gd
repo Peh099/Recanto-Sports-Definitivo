@@ -164,6 +164,7 @@ static func apply(avatar: Node3D, source: Dictionary) -> void:
 	var look := clean(source)
 	if motion.experimental_skeleton != null:
 		avatar.scale = Vector3(1.0 + look.weight * 0.12, 1.0 + look.height * 0.10, 1.0 + look.weight * 0.12) * 0.82
+		_apply_experimental(avatar, motion.experimental_skeleton, look)
 		motion.bind(look.height)
 		return
 	var old := avatar.get_node_or_null("Acessorios")
@@ -237,6 +238,64 @@ static func apply(avatar: Node3D, source: Dictionary) -> void:
 		motion.set_gait_appearance(look.skin, NAVY.lerp(color, 0.18))
 	motion.bind(look.height)
 
+static func _apply_experimental(avatar: Node3D, rig: Skeleton3D, look: Dictionary) -> void:
+	var old := avatar.get_node_or_null("Acessorios")
+	if old != null:
+		old.free()
+	var gear := Node3D.new()
+	gear.name = "Acessorios"
+	avatar.add_child(gear)
+	# Build in avatar coordinates, then bind each piece to the joint it follows.
+	var head_gear := Node3D.new()
+	gear.add_child(head_gear)
+	var fitted := look.duplicate(true)
+	fitted.height = 0.0
+	fitted.weight = 0.0
+	_add_accessories(gear, head_gear, fitted)
+	var head := _equipment_bone(rig, gear, "Head")
+	head_gear.reparent(head)
+	for piece in gear.get_children():
+		if not piece is MeshInstance3D:
+			continue
+		var bone := "Chest"
+		if piece.position.y < 0.60:
+			bone = "Shin.R" if piece.position.x > 0.0 else "Shin.L"
+		piece.reparent(_equipment_bone(rig, gear, bone))
+	if look.equipped.has("pulsos"):
+		for suffix in [".L", ".R"]:
+			var wrist := Node3D.new()
+			_equipment_bone(rig, gear, "Hand" + suffix).add_child(wrist)
+			wrist.rotation.z = -0.98 if suffix == ".L" else 0.98
+			wrist.position = wrist.basis.y * 0.078
+			wrist.scale = Vector3.ONE * 0.52
+			add_wristwear(wrist, look)
+	for part in avatar.find_children("*", "MeshInstance3D", true, false):
+		if gear.is_ancestor_of(part):
+			continue
+		for surface in part.mesh.get_surface_count():
+			var original := part.mesh.surface_get_material(surface) as StandardMaterial3D
+			if original == null:
+				continue
+			var material := ShaderMaterial.new()
+			material.shader = preload("res://game/avatar/athlete_palette.gdshader")
+			material.set_shader_parameter("atlas", original.albedo_texture)
+			material.set_shader_parameter("skin_tone", look.skin)
+			material.set_shader_parameter("uniform_tone", shirt_color(look))
+			material.set_shader_parameter("shoe_tone", shoe_color(look))
+			part.set_surface_override_material(surface, material)
+
+static func _equipment_bone(rig: Skeleton3D, parent: Node3D, bone: String) -> BoneAttachment3D:
+	var attachment := BoneAttachment3D.new()
+	attachment.bone_name = bone
+	attachment.use_external_skeleton = true
+	parent.add_child(attachment)
+	attachment.external_skeleton = attachment.get_path_to(rig)
+	attachment.global_transform = rig.global_transform * rig.get_bone_global_pose(rig.find_bone(bone))
+	return attachment
+
+static func shoe_color(look: Dictionary) -> Color:
+	return {"shoes_gold": Color("#e8a52e"), "shoes_ice": Color("#a7deff")}.get(
+		look.equipped.get("calçados", ""), Color("#d82e28"))
 static func _base_scale(mesh: MeshInstance3D) -> Vector3:
 	if not mesh.has_meta("base_scale"):
 		mesh.set_meta("base_scale", mesh.scale)

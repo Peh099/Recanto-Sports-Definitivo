@@ -938,7 +938,8 @@ func _build_view_hands() -> void:
 		if use_new_model:
 			for part in mesh.find_children("*", "MeshInstance3D", true, false):
 				part.hide()
-			_add_view_model_part(mesh, MODEL_HANDS[i], MODEL_HAND_WRIST_OFFSET[i])
+			_add_view_model_part(mesh, MODEL_HANDS[i], MODEL_HAND_WRIST_OFFSET[i], mesh.material_override)
+			mesh.get_child(-1).name = "ImportedPalm"
 		AVATAR_LOOK.add_wristwear(mesh, appearance)
 		view_hands.append(mesh)
 		view_arms.append(ATHLETE_ARM.new(camera, mesh, AVATAR_LOOK.shirt_color(arm_looks[local_slot]), true))
@@ -951,7 +952,14 @@ func _build_view_hands() -> void:
 		foot.add_child(shoe)
 		view_shoes.append(shoe)
 		if use_new_model:
-			_add_view_model_part(shoe, MODEL_SHOES[i])
+			var shoe_material := ShaderMaterial.new()
+			shoe_material.shader = preload("res://game/avatar/athlete_palette.gdshader")
+			var original_shoe := MODEL_SHOES[i].surface_get_material(0) as StandardMaterial3D
+			if original_shoe != null:
+				shoe_material.set_shader_parameter("atlas", original_shoe.albedo_texture)
+			shoe_material.set_shader_parameter("shoe_tone", AVATAR_LOOK.shoe_color(arm_looks[local_slot]))
+			shoe_material.set_shader_parameter("recolor_shoe_only", true)
+			_add_view_model_part(shoe, MODEL_SHOES[i], Vector3.ZERO, shoe_material)
 			(shoe.get_child(0) as Node3D).rotation.y = PI
 		else:
 			_view_foot_piece(foot, Vector3(0, 0.12, 0.052), Vector3(0.046, 0.155, 0.047), tint)
@@ -1171,7 +1179,8 @@ func _animate_hands(dt: float) -> void:
 				bend_strength = 1.58
 				palm_normal = camera.global_basis.inverse() * Vector3.DOWN
 				var forward := camera.global_basis.inverse() * (-roster[local_slot].global_basis.z)
-				grip_axis = (forward - palm_normal * forward.dot(palm_normal)).normalized()
+				var finger_hint := forward + view_from_body * Vector3.DOWN * push * 0.40
+				grip_axis = finger_hint.slide(palm_normal.normalized()).normalized()
 				fingers = Vector2(lerpf(0.24, 0.08, bounce), 0.74)
 			else:
 				var actor := roster[local_slot]
@@ -1229,9 +1238,9 @@ func _animate_hands(dt: float) -> void:
 		var relaxed := resting_arms and (not steal_attempts.has(local_slot) or side != _steal_side(local_slot))
 		if relaxed:
 			var swing := step * running
-			target = Vector3(side * 0.36, -0.57 + swing * 0.13, -0.70 - swing * 0.11)
+			target = Vector3(side * 0.35, -0.65 + swing * 0.13, -0.60 - swing * 0.11)
 			shoulder = Vector3(side * 0.31, -0.09, -0.13)
-			grip_axis = Vector3(side * 0.08, -0.46 + swing * 0.18, -0.89).normalized()
+			grip_axis = Vector3(-side * 0.11, -0.72 + swing * 0.18, -0.69).normalized()
 			bend = Vector3(side * 0.28, -0.72, 0.16)
 		var tracking := 32.0 if relaxed else (response if grip_axis == Vector3.ZERO else 1000.0)
 		var goal := view_arms[i].track(target, dt, tracking)
@@ -1247,7 +1256,7 @@ func _animate_hands(dt: float) -> void:
 		var show_relaxed := downward_look > 0.10 or running > 0.05
 		var show_arm := not developer_third_person and (holding_vine or (not holding and (not relaxed or show_relaxed)))
 		arm.upper.visible = show_arm and not relaxed
-		arm.sleeve.visible = show_arm and not relaxed
+		arm.sleeve.visible = show_arm and not relaxed and not hand.has_node("ImportedPalm")
 		arm.elbow_joint.visible = show_arm and not relaxed
 		arm.forearm.visible = show_arm and not relaxed
 		if show_arm and relaxed:
@@ -1260,7 +1269,9 @@ func _animate_hands(dt: float) -> void:
 		# forearm geometry is on screen (even just a short peeking stub), so it
 		# should always track the hand's own visibility instead of the
 		# forearm/upper-arm toggles above.
-		arm.wrist_joint.visible = hand.visible
+		arm.wrist_joint.visible = hand.visible and (arm.forearm.visible or not hand.has_node("ImportedPalm"))
+		if hand.has_node("ImportedPalm"):
+			arm.wrist_joint.scale = Vector3(0.76, 0.78, 0.76)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F3 and developer_camera_enabled:
@@ -2307,6 +2318,8 @@ func _update_court_hands(dt: float) -> void:
 					target = roster[i].to_local(_hoop(_team(i))) + Vector3(side * 0.17, -0.09, 0.0)
 				var main_hand := side == signf(visible_hand)
 				palm_normal = Vector3.FORWARD.lerp(Vector3.DOWN, extension if shooting and main_hand else 0.0)
+				var follow_axis := Vector3.FORWARD + Vector3.UP * (0.65 - extension * 0.90)
+				grip_axis = (follow_axis + Vector3.RIGHT * side * 0.24).slide(palm_normal.normalized()).normalized()
 				hand.pose_fingers(0.13, 0.70)
 				bend = bend.lerp(Vector3(side * 0.36, -0.72, 0.20), extension)
 				wrist = Vector3(0, -0.12, -0.08) * extension if main_hand else Vector3.ZERO
@@ -2362,8 +2375,11 @@ func _dribble_support(index: int, side: float) -> Vector3:
 
 
 func _dribble_support_axis(side: float) -> Vector3:
-	return Vector3(-side * 0.43, -0.10, -0.90).normalized()
+	return Vector3(-side * 0.30, -0.36, -0.88).normalized()
 
+
+func _dribble_palm_normal(side: float, bounce: float) -> Vector3:
+	return Vector3(-side * 0.20, -1.0, lerpf(-0.16, 0.05, bounce)).normalized()
 
 func _dribble_palm(actor: int, at: Vector3, side: float) -> Vector3:
 	var body := roster[actor]
@@ -2371,7 +2387,7 @@ func _dribble_palm(actor: int, at: Vector3, side: float) -> Vector3:
 	var bounce := smoothstep(0.45, 0.88, contact.y)
 	# The hand presses the top of the ball, then recovers above the bounce.
 	var palm := Vector3(lerpf(side * 0.28, contact.x + side * 0.015, bounce),
-		maxf(0.58, contact.y + BALL_RADIUS + 0.015), lerpf(contact.z + 0.10, contact.z + 0.015, bounce))
+		maxf(0.65, contact.y + BALL_RADIUS + 0.032), lerpf(contact.z + 0.10, contact.z + 0.015, bounce))
 	return body.to_global(palm)
 
 func _steal_side(index: int) -> float:
