@@ -11,14 +11,14 @@ func setup(side: float, radius: float, skin: Material) -> void:
 	_side = side
 	material_override = skin
 	var unit := radius / 0.068
-	_oval(self, Vector3(0, -0.004, 0) * unit, Vector3(0.052, 0.057, 0.027) * unit)
-	_oval(self, Vector3(0, -0.042, 0) * unit, Vector3(0.034, 0.028, 0.025) * unit)
-	var lengths := [0.044, 0.057, 0.064, 0.055]
+	_oval(self, Vector3(0, -0.004, 0) * unit, Vector3(0.045, 0.052, 0.021) * unit)
+	_oval(self, Vector3(0, -0.042, 0) * unit, Vector3(0.029, 0.034, 0.022) * unit)
+	var lengths := [0.041, 0.053, 0.059, 0.055]
 	for i in 4:
 		var length: float = lengths[i] * unit
-		var width := lerpf(0.010, 0.013, float(i) / 3.0) * unit
+		var width := lerpf(0.0085, 0.0115, float(i) / 3.0) * unit
 		var knuckle := Node3D.new()
-		knuckle.position = Vector3(side * (0.036 - i * 0.024), 0.037 + (0.006 if i in [1, 2] else 0.0), 0) * unit
+		knuckle.position = Vector3(side * (0.0315 - i * 0.021), 0.037 + (0.006 if i in [1, 2] else 0.0), 0) * unit
 		add_child(knuckle)
 		_knuckles.append(knuckle)
 		_segment(knuckle, length * 0.45, width)

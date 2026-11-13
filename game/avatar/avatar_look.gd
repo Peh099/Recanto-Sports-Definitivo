@@ -1,5 +1,6 @@
 extends RefCounted
 
+const EXPERIMENTAL_MODEL := "res://game/avatar/atleta_experimental.glb"
 const MODEL := "res://game/avatar/atleta_base.glb"
 const SAVE := "user://atleta_inventario.cfg"
 const START_CREDITS := 500
@@ -43,6 +44,7 @@ const IVORY := Color("#fff3da")
 const NAVY := Color("#232943")
 
 static var cached_model: PackedScene
+static var experimental_model: PackedScene
 
 static func profile_key() -> String:
 	var profile := ProfileStore.active()
@@ -95,6 +97,25 @@ static func bot_look(index: int, color: Color) -> Dictionary:
 		"height": float(index % 3 - 1) * 0.28, "weight": float(index % 4 - 1) * 0.20}
 
 static func attach(parent: Node3D, source: Dictionary, match_hands := false) -> Node3D:
+	if ProjectSettings.get_setting("recanto/avatar/experimental", true) and ResourceLoader.exists(EXPERIMENTAL_MODEL):
+		if experimental_model == null:
+			experimental_model = load(EXPERIMENTAL_MODEL) as PackedScene
+		if experimental_model != null:
+			var candidate := experimental_model.instantiate() as Node3D
+			var skeletons := candidate.find_children("*", "Skeleton3D", true, false)
+			if not skeletons.is_empty():
+				var avatar := Node3D.new()
+				avatar.name = "SportsAvatar"
+				avatar.scale = Vector3.ONE * 0.82
+				parent.add_child(avatar)
+				avatar.add_child(candidate)
+				candidate.scale = Vector3.ONE * 1.72
+				var motion := MOTION.new(avatar)
+				motion.experimental_skeleton = skeletons[0] as Skeleton3D
+				avatar.set_meta("motion", motion)
+				apply(avatar, source)
+				return avatar
+			candidate.free()
 	if cached_model == null:
 		cached_model = load(MODEL) as PackedScene
 		if cached_model == null:
@@ -141,6 +162,10 @@ static func apply(avatar: Node3D, source: Dictionary) -> void:
 	var motion: MOTION = avatar.get_meta("motion")
 	motion.reset_bind()
 	var look := clean(source)
+	if motion.experimental_skeleton != null:
+		avatar.scale = Vector3(1.0 + look.weight * 0.12, 1.0 + look.height * 0.10, 1.0 + look.weight * 0.12) * 0.82
+		motion.bind(look.height)
+		return
 	var old := avatar.get_node_or_null("Acessorios")
 	if old != null:
 		old.free()

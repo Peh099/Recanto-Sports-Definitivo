@@ -221,7 +221,9 @@ func _build_motion_preview(parent: Control, studio: Node3D) -> void:
 		hand.hide()
 		studio.add_child(hand)
 		motion_hands.append(hand)
-		motion_arms.append(ARM.new(studio, hand, Color.WHITE))
+		var arm := ARM.new(studio, hand, Color.WHITE)
+		arm.model_motion = avatar.get_meta("motion")
+		motion_arms.append(arm)
 
 func _refresh_motion_arms(look: Dictionary) -> void:
 	var active := not motion_clip.is_empty()

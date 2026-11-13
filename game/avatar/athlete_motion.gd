@@ -7,6 +7,7 @@ const BODY_SCALE := 0.55
 const LOOPS := ["idle", "idle_alt", "jog", "sprint", "run_back", "strafe_fwd", "strafe_left", "strafe_right", "charge"]
 
 var _avatar: Node3D
+var experimental_skeleton: Skeleton3D
 var _bind := {}
 var _clips: Dictionary = DATA.get_meta("clips")
 var _rest: PackedVector3Array = DATA.get_meta("rest")
@@ -40,11 +41,15 @@ func reset_bind() -> void:
 		if is_instance_valid(part):
 			part.transform = _bind[part]
 	_bind.clear()
+	if experimental_skeleton != null:
+		experimental_skeleton.reset_bone_poses()
 	_body = Transform3D.IDENTITY
 	_avatar.set_meta("motion_body", _body)
 
 func bind(height: float) -> void:
 	_height = height
+	if experimental_skeleton != null:
+		return
 	# Only move full subtrees. Head features and equipment retain their local fit.
 	var source: Node3D
 	for child in _avatar.get_children():
@@ -206,6 +211,9 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 	var correction := clampf(0.017 - lowest, -0.22, 0.72) if grounded and not contact_gait else 0.0
 	_body.origin.y += correction
 	_avatar.set_meta("motion_body", _body)
+	if experimental_skeleton != null:
+		_pose_experimental(torso, thighs, shins, shoes, spine_delta.y + correction)
+		return
 	if _gait_mesh != null:
 		_gait_mesh.display(gait_joints)
 	for part in _bind:
@@ -274,3 +282,113 @@ static func from_rig(rig: Node3D) -> RefCounted:
 
 static func _around(pivot: Vector3, rotation: Basis, offset: Vector3) -> Transform3D:
 	return Transform3D(rotation, pivot + offset - rotation * pivot)
+
+
+func _pose_experimental(torso: Basis, thighs: Array[Transform3D], shins: Array[Transform3D], shoes: Array[Transform3D], lift: float) -> void:
+	var rig := experimental_skeleton
+	var axis := rig.global_basis.orthonormalized().inverse() * _avatar.global_basis.orthonormalized()
+	var hip := rig.find_bone("Hips")
+	rig.set_bone_pose_position(hip, rig.get_bone_rest(hip).origin + axis * Vector3.UP * lift / 1.72)
+	_set_model_rotation("Spine", axis, torso)
+	for side in 2:
+		var suffix := ".R" if side == 0 else ".L"
+		_set_model_rotation("Thigh" + suffix, axis, thighs[side].basis)
+		_set_model_rotation("Shin" + suffix, axis, thighs[side].basis.inverse() * shins[side].basis)
+		_set_model_rotation("Foot" + suffix, axis, shins[side].basis.inverse() * shoes[side].basis)
+		var sign_side := 1.0 if side == 0 else -1.0
+		var index := 2 if side == 0 else 5
+		var upper_rest := Vector3(sign_side * 0.085, -0.06, 0.016).normalized()
+		var lower_rest := Vector3(sign_side * 0.054, -0.04, 0.017).normalized()
+		var upper := Basis(Quaternion(upper_rest, (_pose[index + 1] - _pose[index]).normalized()))
+		var lower := Basis(Quaternion(lower_rest, (_pose[index + 2] - _pose[index + 1]).normalized()))
+		_set_model_rotation("UpperArm" + suffix, axis, torso.inverse() * upper)
+		_set_model_rotation("Forearm" + suffix, axis, upper.inverse() * lower)
+
+		_update_arm_blends(suffix)
+
+
+func _set_model_rotation(bone: String, axis: Basis, rotation: Basis) -> void:
+	var index := experimental_skeleton.find_bone(bone)
+	if index >= 0:
+		experimental_skeleton.set_bone_pose_rotation(index, (axis * rotation * axis.inverse()).get_rotation_quaternion())
+
+func follow_experimental_arm(side: float, upper_direction: Vector3, lower_direction: Vector3) -> void:
+	var rig := experimental_skeleton
+	var suffix := ".R" if side > 0.0 else ".L"
+	var upper := rig.find_bone("UpperArm" + suffix)
+	var lower := rig.find_bone("Forearm" + suffix)
+	var hand := rig.find_bone("Hand" + suffix)
+	if mini(upper, mini(lower, hand)) < 0 or upper_direction.is_zero_approx() or lower_direction.is_zero_approx():
+		return
+	var world_to_rig := rig.global_basis.orthonormalized().inverse()
+	for segment in [[upper, lower, upper_direction], [lower, hand, lower_direction]]:
+		var index: int = segment[0]
+		var child: int = segment[1]
+		var direction: Vector3 = segment[2]
+		var current := rig.get_bone_global_pose(index)
+		var rest_direction := rig.get_bone_rest(child).origin.normalized()
+		var aim := Quaternion((current.basis * rest_direction).normalized(), (world_to_rig * direction).normalized())
+		current.basis = Basis(aim) * current.basis
+		rig.set_bone_global_pose(index, current)
+	_update_arm_blends(suffix)
+
+# Solve against the imported skeleton's own lengths, not the old avatar's limbs.
+func reach_experimental_arm(side: float, world_target: Vector3, world_pole: Vector3, fingers: Vector3, palm: Vector3) -> void:
+	var rig := experimental_skeleton
+	var suffix := ".R" if side > 0.0 else ".L"
+	var upper := rig.find_bone("UpperArm" + suffix)
+	var lower := rig.find_bone("Forearm" + suffix)
+	var hand := rig.find_bone("Hand" + suffix)
+	if mini(upper, mini(lower, hand)) < 0:
+		return
+	var start := rig.get_bone_global_pose(upper).origin
+	var target := rig.to_local(world_target)
+	var a := rig.get_bone_rest(lower).origin.length()
+	var b := rig.get_bone_rest(hand).origin.length()
+	var axis := start.direction_to(target)
+	if axis.is_zero_approx():
+		return
+	var distance := clampf(start.distance_to(target), absf(a - b) + 0.001, (a + b) * 0.98)
+	var pole := rig.global_basis.inverse() * world_pole
+	pole = pole - axis * pole.dot(axis)
+	if pole.length_squared() < 0.00001:
+		pole = axis.cross(Vector3.RIGHT if absf(axis.x) < 0.9 else Vector3.UP)
+	pole = pole.normalized()
+	var along := (a * a - b * b + distance * distance) / (2.0 * distance)
+	var elbow := start + axis * along + pole * sqrt(maxf(0.0, a * a - along * along))
+	var wrist := start + axis * distance
+	for segment in [[upper, lower, elbow - start], [lower, hand, wrist - elbow]]:
+		var index: int = segment[0]
+		var child: int = segment[1]
+		var direction: Vector3 = segment[2]
+		var pose := rig.get_bone_global_pose(index)
+		var rest := rig.get_bone_rest(child).origin.normalized()
+		pose.basis = Basis(Quaternion((pose.basis * rest).normalized(), direction.normalized())) * pose.basis
+		rig.set_bone_global_pose(index, pose)
+
+	# The imported fingers point out and down in the bind pose.
+	if fingers.length_squared() > 0.001 and palm.length_squared() > 0.001:
+		var rest_fingers := Vector3(side * 0.80, -0.37, 0.48).normalized()
+		var rest_normal := Vector3(0, -1, 0)
+		var rest_side := rest_fingers.cross(rest_normal).normalized()
+		var inverse := rig.global_basis.inverse()
+		var finger_axis := (inverse * fingers).normalized()
+		var palm_side := finger_axis.cross(inverse * palm).normalized()
+		if not palm_side.is_zero_approx():
+			var pose := rig.get_bone_global_pose(hand)
+			var rest_basis := Basis(rest_side, rest_fingers, rest_side.cross(rest_fingers))
+			var desired := Basis(palm_side, finger_axis, palm_side.cross(finger_axis)) * rest_basis.inverse()
+			var neutral := rig.get_bone_global_pose(lower).basis.orthonormalized().get_rotation_quaternion()
+			var goal := desired.get_rotation_quaternion()
+			var angle := neutral.angle_to(goal)
+			pose.basis = Basis(neutral.slerp(goal, minf(1.0, deg_to_rad(45.0) / maxf(angle, 0.001))))
+			rig.set_bone_global_pose(hand, pose)
+	_update_arm_blends(suffix)
+
+func _update_arm_blends(suffix: String) -> void:
+	var rig := experimental_skeleton
+	for names in [["ElbowBlend", "Forearm"], ["WristBlend", "Hand"]]:
+		var helper := rig.find_bone(names[0] + suffix)
+		var joint := rig.find_bone(names[1] + suffix)
+		if helper >= 0 and joint >= 0:
+			rig.set_bone_pose_rotation(helper, Quaternion.IDENTITY.slerp(rig.get_bone_pose_rotation(joint), 0.5))

@@ -6,6 +6,7 @@ const UPPER := 0.236
 const LOWER := 0.251
 
 var wrist_offset := WRIST
+var model_motion: RefCounted
 var shoulder_position := Vector3.ZERO
 var upper: MeshInstance3D
 var forearm: MeshInstance3D
@@ -121,6 +122,13 @@ func track(target: Vector3, delta: float, response: float) -> Vector3:
 func pose(hand: MeshInstance3D, shoulder_anchor: Vector3, target: Vector3, bend: Vector3,
 		size := 1.0, delta := 0.0, wrist_bias := Vector3.ZERO, forward := Vector3.ZERO, shoulder_glide := Vector3.ZERO,
 		grip_axis := Vector3.ZERO, palm_normal := Vector3.ZERO, bend_strength := 0.50) -> void:
+	if model_motion != null and model_motion.experimental_skeleton != null:
+		var parent := hand.get_parent_node_3d()
+		model_motion.reach_experimental_arm(signf(parent.global_basis.x.dot(model_motion.experimental_skeleton.global_basis.x)) * signf(shoulder_anchor.x), parent.to_global(target - grip_axis * 0.04), parent.global_basis * bend, parent.global_basis * grip_axis, parent.global_basis * palm_normal)
+		for piece in [hand, upper, forearm, sleeve, elbow_joint, shoulder_cover]:
+			if piece != null:
+				piece.hide()
+		return
 	var reach := (UPPER + LOWER) * size
 	var requested := target - shoulder_anchor
 	var direction := requested.normalized()
@@ -184,6 +192,13 @@ func place_joints(hand: MeshInstance3D, shoulder_anchor: Vector3, start: Vector3
 	palm_side = palm_side.normalized()
 	hand.basis = Basis(palm_side, palm_axis, palm_side.cross(palm_axis))
 	hand.position = end + hand.basis.y * wrist_offset
+	if model_motion != null and model_motion.experimental_skeleton != null:
+		var world := hand.get_parent_node_3d().global_basis
+		model_motion.follow_experimental_arm(signf(world.x.dot(model_motion.experimental_skeleton.global_basis.x)) * signf(shoulder_anchor.x), world * (elbow - start), world * (end - elbow))
+		for piece in [hand, upper, forearm, sleeve, elbow_joint, shoulder_cover]:
+			if piece != null:
+				piece.hide()
+		return
 	elbow_joint.position = elbow
 	if shoulder_cover == null:
 		_fit(upper, start, elbow, 0.016)

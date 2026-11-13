@@ -469,6 +469,7 @@ func _build_players() -> void:
 			AVATAR_LOOK.add_wristwear(hand, appearance)
 			hands.append(hand)
 			var arm := ATHLETE_ARM.new(athlete, hand, AVATAR_LOOK.shirt_color(look).lightened(0.12))
+			arm.model_motion = preload("res://game/avatar/athlete_motion.gd").from_rig(rig)
 			arm.wrist_offset = 0.046
 			arm.cover_shoulder(athlete)
 			arms.append(arm)
