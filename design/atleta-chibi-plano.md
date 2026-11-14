@@ -1,9 +1,71 @@
 # Plano — Atleta chibi harmonizado
 
 **Data:** 2026-11-13
-**Decisões:** manter proporções chibi · novo modelo base gerado por IA · plano antes do código.
+**Decisões:** manter proporções chibi · plano antes do código.
 **Objetivo:** um atleta chibi em que rosto, cabelo, roupa e acessórios combinam entre si — nada
 flutua, nada fica esticado, sem primitivas soltas. Perfis salvos continuam funcionando.
+
+## Rumo atual (2026-11-14): corpo-base careca e sem roupa
+
+Pedro criou `D:imagensmodelo-sem-roupa.glb` (careca, rosto liso, sem roupa). Ele é a base:
+
+- `tools/blender/rig_atleta_corpo.py -- modelo-sem-roupa.glb game/avatar/atleta_corpo.glb game/avatar/atleta_referencia.glb`
+  reduz para 40 mil triângulos, mede as juntas no próprio corpo e monta os mesmos 20 ossos do
+  jogo (pesos automáticos), corta regata (gola em U, cavas) e short do corpo com planos,
+  traz tênis e afro esculpidos do modelo de referência reduzido e grava a posição de repouso
+  nas UVs. Depois: `tools/normalize_atleta_chibi.gd -- res://game/avatar/atleta_corpo.glb res://game/avatar/atleta_corpo.scn`.
+- Os 19 cortes (1–19) foram refeitos do zero para essa cabeça: `tools/blender/build_cabelos_corpo.py`
+  modela cada corte com formas apoiadas na superfície real da cabeça (raio a partir do centro do
+  crânio, linha do cabelo igual à do shader de pele) e `tools/importar_cabelos_corpo.gd` gera
+  `game/avatar/cabelos/<corte>.res`, presos ao osso Head. O corte 0 é o afro esculpido.
+  Evidência: `production/qa/evidence/cabelos-novos/`.
+- No jogo (`avatar_look.gd`, chave `recanto/avatar/corpo`): pele com rosto e touca de cabelo
+  (`spatial_athlete_face.gdshader`), regata/short/meias com cor do time, faixas e número
+  (`chibi/spatial_chibi_cloth.gdshader`), tênis e afro recoloridos
+  (`spatial_athlete_reference.gdshader`). Evidência: `production/qa/evidence/corpo-base/`.
+- `atleta_referencia.glb` passa a ser só insumo do script (tênis e afro); o jogo não o carrega.
+- Loja refeita (2026-11-14): `tools/blender/itens_atleta.py` constrói todos os itens no corpo
+  (roupas cortadas do próprio corpo com os pesos dele; acessórios presos a um osso), exportados
+  como `Item__<peça>` em `atleta_corpo.glb`. Catálogo em `avatar_look.gd` (47 itens, 14 categorias,
+  ids antigos mantidos; novos tipos: camiseta, compressão, moletom, short curto, calça, meias
+  soquete/meião, tênis cano baixo, boné para trás, bandana, fone, corrente, apito, manguito,
+  relógio). Chapéus escondem o corte de cabelo. Ícones: `tools/render_icones_loja.gd` →
+  `game/avatar/loja/icones/`. Tela: `game/avatar/loja_ui.gd`. Evidência:
+  `production/qa/evidence/loja-nova/`.
+- Pendente: número escolhido pelo jogador (fixo em 23),
+  sliders de nariz/orelha/formato do rosto, empunhadura da bola verificada em imagem.
+
+## Rumo anterior (2026-11-13): partir do modelo de referência
+
+Pedro pediu que o atleta fique muito próximo de `D:\imagens\personagem-basquete.glb`. Esse é o
+mesmo modelo que já estava no jogo (`game/avatar/atleta_experimental.glb`); o visual ruim vinha
+da camada de personalização (primitivas e shader de atlas), não do modelo.
+
+- **Redução (feita):** `tools/blender/reduce_atleta_referencia.py` solda as costuras da malha
+  de IA, reduz de 1,5 mi para 60 mil triângulos, faz um atlas novo e bake de cor, normal e
+  rugosidade 2K; `tools/normalize_atleta_chibi.gd -- <glb> <scn>` reconstrói o esqueleto.
+  Resultado: `game/avatar/atleta_referencia.scn` (~11 MB com texturas, antes 92 MB).
+- **No jogo (feita):** `avatar_look.gd` usa o modelo reduzido (chave de projeto
+  `recanto/avatar/referencia`, padrão ligada; desligada volta o antigo), sem as primitivas de
+  rosto, cabelo e corpo. `spatial_athlete_reference.gdshader` recolore uniforme (cor do time),
+  tênis, pele e cabelo pela cor da textura, preservando o detalhe. `athlete_motion.gd`: a
+  direção de repouso dos dedos passou a ser convertida do espaço do avatar, servindo aos dois
+  esqueletos. Evidência: `production/qa/evidence/etapa-2/`.
+- **Rosto e cabelo (feito):** o script de redução separa o afro esculpido (inclusive os pedaços
+  escuros que estavam em outro material), fecha a cabeça com uma calota de elipsoide e alisa
+  olhos, sobrancelhas e boca numa peça `Recanto_Rosto`, com a posição de repouso na UV2.
+  `spatial_athlete_face.gdshader` desenha olhos (4 estilos), sobrancelhas e boca (7 estilos)
+  com cor da íris, cor da sobrancelha e tamanhos dos sliders. Os 20 cortes: 0 é o afro esculpido;
+  os outros 19 vêm de `game/character/hair/`, encaixados por `tools/fit_cabelos_referencia.gd`
+  (uma transformação medida pelo corte "buzz" + empurrão para fora do crânio) e salvos em
+  `game/avatar/cabelos/`. A cor do cabelo cobre o cabelo inteiro, inclusive o que estava pintado
+  na textura da linha do cabelo. Evidência: `production/qa/evidence/etapa-3-rosto-cabelo/`.
+- **Pendente:** número e padrões dos uniformes, nariz/orelha/formato do rosto (sliders sem efeito
+  no modelo novo), acessórios encaixados (o chapéu ainda flutua), empunhadura da bola não
+  verificada em imagem, cortes da biblioteca são lisos (menos detalhe que o afro esculpido).
+
+O caminho procedural (Etapa 1 abaixo, `build_atleta_chibi.py` e os shaders em
+`game/avatar/chibi/`) fica como alternativa; pode ser removido se não for usado.
 
 ## Diagnóstico do modelo atual
 
@@ -23,8 +85,35 @@ que **não estão no repositório**; o conteúdo vive apenas no cache local `.go
 
 - Ferramenta Godot que salva cada uma como `.res` versionável.
 - **Critério:** o projeto abre sem `.godot/` e todas as peças carregam.
+- **Concluída** (commit `b56f560`): 88 peças em `.scn`, incluindo bolas e ginásio.
 
-## Etapa 1 — Especificação do modelo IA (Pedro gera)
+## Etapa 1 — Modelo base gerado por script (concluída)
+
+O modelo é construído por código, sem escultura manual nem IA:
+
+1. `tools/blender/build_atleta_chibi.py` (Blender 5.3, em segundo plano) monta o corpo com
+   formas suaves fundidas, refaz e reduz a malha, cria camiseta, short e tênis como malhas
+   próprias (bainhas cortadas por plano) e exporta `game/avatar/atleta_chibi.glb`.
+   Todas as proporções ficam no bloco `tuning` do topo do script.
+2. `tools/normalize_atleta_chibi.gd` reconstrói o esqueleto no Godot e salva
+   `game/avatar/atleta_chibi.scn`.
+
+**Por que reaproveitar o esqueleto antigo:** `athlete_motion.gd` gira os ossos por nome, em
+tempo real, e foi calibrado para as posições das juntas do rig atual (20 ossos, repouso com
+rotação neutra). O modelo novo usa as mesmas juntas, os mesmos nomes e a mesma ordem; o corpo
+é construído em volta delas.
+
+**Resultado (v4):** 26,2 mil triângulos (corpo 16,3 mil · camiseta 3,5 mil · short 3 mil ·
+tênis 3,4 mil), GLB de 0,77 MB, altura 0,95 m antes da escala do jogo, cabeça 37% da altura
+(sem cabelo). Materiais: `Recanto_Skin`, `Recanto_Socks`, `Recanto_Uniform`, `Recanto_Shoes`,
+`Recanto_Sole`. As roupas seguem só o tronco (camiseta) e quadril/coxas (short).
+
+**Limites conhecidos:** visual de boneco liso, sem dobras nem costuras. A deformação só foi
+vista em poses de teste; animações reais são verificadas na Etapa 2.
+
+**Evidência:** `production/qa/evidence/etapa-1/`.
+
+### Especificação original para IA (substituída, mantida como referência)
 
 **Prompt sugerido:**
 

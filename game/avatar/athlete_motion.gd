@@ -472,10 +472,15 @@ func reach_experimental_arm(side: float, world_target: Vector3, world_pole: Vect
 		rig.set_bone_global_pose(index, pose)
 
 	rig.set_bone_pose_rotation(hand, Quaternion.IDENTITY)
-	# The imported fingers point out and down in the bind pose.
+	# The imported fingers point out, down and back in the bind pose; the palm
+	# faces back. Both are written in avatar space and turned into the rig's
+	# own space, so this works whatever orientation the imported skeleton has
+	# (atleta_experimental.glb sits under a node turned 90° about X;
+	# atleta_referencia.scn has none).
 	if fingers.length_squared() > 0.001 and palm.length_squared() > 0.001:
-		var rest_fingers := Vector3(side * 0.80, -0.37, 0.48).normalized()
-		var rest_normal := Vector3(0, -1, 0)
+		var rig_from_avatar := rig.global_basis.orthonormalized().inverse() * _avatar.global_basis.orthonormalized()
+		var rest_fingers := (rig_from_avatar * Vector3(side * 0.80, -0.48, -0.37)).normalized()
+		var rest_normal := rig_from_avatar * Vector3(0, 0, -1)
 		var rest_side := rest_fingers.cross(rest_normal).normalized()
 		var inverse := rig.global_basis.inverse()
 		var finger_axis := (inverse * fingers).normalized()

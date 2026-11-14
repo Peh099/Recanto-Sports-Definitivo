@@ -4,6 +4,7 @@ const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const MOTION := preload("res://game/avatar/athlete_motion.gd")
 const ARM := preload("res://game/avatar/athlete_arm.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
+const LOJA := preload("res://game/avatar/loja_ui.gd")
 var data: Dictionary
 var avatar: Node3D
 var camera: Camera3D
@@ -15,11 +16,10 @@ var fields := {}
 var profiles := OptionButton.new()
 var balance := Label.new()
 var status := Label.new()
-var inventory: VBoxContainer
-var shop: VBoxContainer
+var inventory: LOJA
+var shop: LOJA
 var save_timer := Timer.new()
 var preview_item := ""
-var shop_category := ""
 var preview_label := Label.new()
 var motion_clip := ""
 var motion_hands: Array[MeshInstance3D] = []
@@ -55,6 +55,11 @@ func _ready() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_heading = title
 	header.add_child(title)
+	# Credit counter as a gold pill, like a game currency.
+	balance.add_theme_stylebox_override("normal", VISUAL.surface(VISUAL.NIGHT, 22, 10, VISUAL.YELLOW))
+	balance.add_theme_font_override("font", VISUAL.NUMBERS)
+	balance.add_theme_font_size_override("font_size", 19)
+	balance.add_theme_color_override("font_color", VISUAL.YELLOW)
 	header.add_child(balance)
 	var split := HSplitContainer.new()
 	split.size_flags_vertical = SIZE_EXPAND_FILL
@@ -123,8 +128,8 @@ func _ready() -> void:
 	_slider(custom, "Tamanho da orelha", "ears")
 	_slider(custom, "Altura", "height")
 	_slider(custom, "Porte físico", "weight")
-	inventory = _tab(tabs, "Inventário")
-	shop = _tab(tabs, "Loja")
+	inventory = _shop_screen(tabs, "Inventário", "inventario")
+	shop = _shop_screen(tabs, "Loja", "loja")
 	tabs.tab_changed.connect(func(index):
 		if index != 2:
 			_clear_preview())
@@ -317,6 +322,22 @@ func _tab(parent: TabContainer, title: String) -> VBoxContainer:
 	scroll.add_child(list)
 	return list
 
+## Shop or inventory screen as a tab (game/avatar/loja_ui.gd).
+func _shop_screen(parent: TabContainer, title: String, screen_mode: String) -> LOJA:
+	var screen := LOJA.new()
+	screen.name = title
+	screen.mode = screen_mode
+	parent.add_child(screen)
+	screen.selected.connect(_preview)
+	screen.cleared.connect(_clear_preview)
+	screen.action.connect(func(id: String):
+		if id in data.owned:
+			_equip(id)
+		else:
+			_buy(id))
+	screen.open_shop.connect(func(): open_section(2))
+	return screen
+
 func _row(parent: VBoxContainer, title: String, field: Control) -> void:
 	var row := HBoxContainer.new()
 	row.custom_minimum_size.y = 34
@@ -409,45 +430,9 @@ func _save() -> void:
 		status.text = "Não foi possível salvar a personalização."
 
 func _refresh_items() -> void:
-	for list in [inventory, shop]:
-		for child in list.get_children():
-			list.remove_child(child)
-			child.queue_free()
 	balance.text = "%d créditos" % int(data.credits)
-	var categories := {
-		"": "Todos os itens", "asas": "Asas", "roupa": "Roupas", "costas": "Costas",
-		"joelhos": "Joelheiras", "cabeça": "Chapéus e faixas", "rosto": "Óculos",
-		"pulsos": "Pulsos e mãos", "calçados": "Calçados", "orelhas": "Brincos",
-	}
-	var category := OptionButton.new()
-	var keys := categories.keys()
-	for key in keys:
-		category.add_item(categories[key])
-	category.select(keys.find(shop_category))
-	category.item_selected.connect(func(index):
-		shop_category = keys[index]
-		_refresh_items())
-	shop.add_child(category)
-	if not preview_item.is_empty():
-		shop.add_child(_button("Encerrar prévia", _clear_preview))
-	if data.owned.is_empty():
-		inventory.add_child(_label("Compre acessórios na Loja para equipá-los aqui.", 16))
-	for id in LOOK.CATALOG:
-		var item: Dictionary = LOOK.CATALOG[id]
-		var owned: bool = id in data.owned
-		if owned:
-			var equipped: bool = data.look.equipped.get(item.slot) == id
-			_row(inventory, item.name, _button("Remover" if equipped else "Equipar", _equip.bind(id)))
-		if not shop_category.is_empty() and shop_category != item.slot:
-			continue
-		var actions := HBoxContainer.new()
-		var preview := _button("Em prova" if id == preview_item else "Provar", _preview.bind(id))
-		preview.disabled = id == preview_item
-		actions.add_child(preview)
-		var buy := _button("Comprado" if owned else "Comprar · %d" % int(item.price), _buy.bind(id), "primary")
-		buy.disabled = owned or int(data.credits) < int(item.price)
-		actions.add_child(buy)
-		_row(shop, item.name, actions)
+	shop.refresh(data, preview_item)
+	inventory.refresh(data, preview_item)
 
 func _preview(id: String) -> void:
 	preview_item = id
@@ -477,6 +462,7 @@ func _buy(id: String) -> void:
 	if LOOK.save_profile(updated):
 		data = updated
 		_refresh_items()
+		shop.celebrate(id)
 		status.text = "%s adicionado ao inventário." % item.name
 	else:
 		status.text = "Não foi possível salvar a compra."
