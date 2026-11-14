@@ -17,6 +17,7 @@ tools/normalize_atleta_chibi.gd rebuilds the rest pose in Godot afterwards.
 Design record: design/atleta-chibi-plano.md.
 """
 
+import math
 import os
 import sys
 
@@ -457,6 +458,67 @@ def print_skull(body_verts, j):
     print("CORPO_FACE front_forward", round(-min(ys), 4))
 
 
+# ---------------------------------------------------------- face shapes ---
+# Shape keys driven by the wardrobe sliders (game/avatar/avatar_look.gd):
+# Rosto_Largo / Rosto_Fino (face shape), Orelha_Grande / Orelha_Pequena (ears)
+# and Nariz (nose size; the game keeps it half on by default).
+FACE_WIDEN = 0.22          # jaw and cheeks widen by this fraction at full slider
+FACE_CHIN_DROP = 0.03      # the narrow face also gets a longer chin (meters)
+EAR_GROW, EAR_SHRINK = 0.45, -0.35
+NOSE_HEIGHT = 0.755        # nose center height (between the drawn eyes and mouth)
+NOSE_AMPLITUDE = 0.03      # how far the full nose stands out of the face
+NOSE_RADIUS = 0.026
+
+
+def smooth(a, b, x):
+    t = max(0.0, min(1.0, (x - a) / (b - a)))
+    return t * t * (3.0 - 2.0 * t)
+
+
+def add_face_shapes(body, j):
+    from mathutils.bvhtree import BVHTree
+    mesh = body.data
+    verts = [v.co.copy() for v in mesh.vertices]
+    normals = [v.normal.copy() for v in mesh.vertices]
+    neck = j["Head"].z + 0.03
+    head = [p for p in verts if p.z > neck]
+    cy = (min(p.y for p in head) + max(p.y for p in head)) * 0.5
+    ears = {}
+    for side, sign in (("L", -1.0), ("R", 1.0)):
+        pts = [p for p in verts if sign * p.x > 0.212 and neck + 0.03 < p.z]
+        center = sum(pts, Vector()) / len(pts)
+        ears[sign] = (Vector((sign * 0.198, center.y, center.z)), center)
+    tree = BVHTree.FromObject(body, bpy.context.evaluated_depsgraph_get())
+    nose, _n, _i, _d = tree.ray_cast(Vector((0.0, -1.0, NOSE_HEIGHT)), Vector((0, 1, 0)))
+
+    def ear_weight(p):
+        sign = 1.0 if p.x > 0 else -1.0
+        pivot, center = ears[sign]
+        return smooth(0.198, 0.22, sign * p.x) * (1.0 - smooth(0.06, 0.1, abs(p.z - center.z)))
+
+    def jaw_weight(p):
+        # Strongest at the jaw, nothing at the eyes or at the jersey neckline.
+        return smooth(0.84, 0.72, p.z) * smooth(0.655, 0.69, p.z) * (1.0 - ear_weight(p))
+
+    shapes = {
+        "Rosto_Largo": lambda p, n: Vector((p.x * FACE_WIDEN, (p.y - cy) * 0.03, 0.0)) * jaw_weight(p),
+        "Rosto_Fino": lambda p, n: Vector((-p.x * FACE_WIDEN, 0.0, -FACE_CHIN_DROP * smooth(-0.02, -0.12, p.y - cy) * smooth(0.76, 0.68, p.z))) * jaw_weight(p),
+        "Orelha_Grande": lambda p, n: (p - ears[1.0 if p.x > 0 else -1.0][0]) * EAR_GROW * ear_weight(p),
+        "Orelha_Pequena": lambda p, n: (p - ears[1.0 if p.x > 0 else -1.0][0]) * EAR_SHRINK * ear_weight(p),
+        "Nariz": lambda p, n: n * NOSE_AMPLITUDE * math.exp(-((p - nose).length / NOSE_RADIUS) ** 2) if p.y < cy - 0.1 else Vector(),
+    }
+    body.shape_key_add(name="Basis", from_mix=False)
+    for name, offset in shapes.items():
+        key = body.shape_key_add(name=name, from_mix=False)
+        moved = 0
+        for i, p in enumerate(verts):
+            d = offset(p, normals[i])
+            if d.length > 1e-6:
+                key.data[i].co = p + d
+                moved += 1
+        print("CORPO_SHAPE", name, "vertices", moved)
+
+
 def main():
     src, out, reference = sys.argv[sys.argv.index("--") + 1:][:3]
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -521,6 +583,7 @@ def main():
     for obj, _bone in rigid:
         set_uvs(obj, lambda p: 0.0)
 
+    add_face_shapes(body, j)
     arm = build_armature(j)
     bpy.ops.object.select_all(action="DESELECT")
     body.select_set(True)

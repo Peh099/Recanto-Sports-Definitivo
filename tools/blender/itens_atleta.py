@@ -335,6 +335,30 @@ def build_garments(b):
     cuts = norm_cuts([((0, 0, knee - 0.035), (0, 0, 1)), ((0, 0, knee + 0.035), (0, 0, -1))])
     obj, trim = garment(b, "kneepads", lambda p: abs(p.x) < 0.2, cuts, 0.011, 0.012, faces=2500)
     out.append((obj, trim, "Item_A", "cloth"))
+    # Tennis polo: the t-shirt with a folded collar around the neck.
+    obj, trim = garment(b, "top_polo", lambda p: torso(p) and not_hands(p), top_cuts(b, 0.06, 0.005), 0.012, 0.004)
+    collar = Blob("Gola")
+    ring = neck_ring(b, j["Head"].z - 0.004, 0.035, 0.014)
+    collar.polyline(ring, 0.011, 3.0)
+    front = ring[0]
+    for sign in (-1.0, 1.0):
+        tip = front + Vector((sign * 0.04, -0.012, -0.045))
+        collar.capsule(front + Vector((sign * 0.012, -0.004, 0.0)), tip, 0.012, 3.0)
+    collar_obj = collar.to_mesh("Gola")
+    decimate(collar_obj, 1500)
+    merge_into(obj, collar_obj)
+    out.append((obj, trim, "Recanto_Uniform", "cloth"))
+
+    # Baggy shorts: loose and down past the knee.
+    cuts = norm_cuts([((0, 0, waist), (0, 0, -1)), ((0, 0, j["Shin.L"].z - 0.01), (0, 0, 1))])
+    obj, trim = garment(b, "bottom_baggy", legs, cuts, 0.024, 0.004)
+    out.append((obj, trim, "Recanto_Uniform", "cloth"))
+
+    # Compression leg sleeve on the left leg, from mid-thigh to the ankle.
+    region = lambda p: p.x < -0.005 and p.z < j["Hips"].z
+    cuts = [((0, 0, j["Shin.L"].z + 0.07), (0, 0, -1), region), ((0, 0, 0.115), (0, 0, 1), region)]
+    obj, trim = garment(b, "leg_sleeve", region, norm_cuts(cuts), 0.006, 0.003, faces=3000)
+    out.append((obj, trim, "Item_A", "cloth"))
     return out
 
 
@@ -359,6 +383,77 @@ def head_plane(b, front_z, back_z):
     if n.z < 0:
         n = -n
     return f, n
+
+
+SKULL_RADII = Vector((0.2313, 0.1944, 0.2298))   # tools/blender/rig_atleta_corpo.py, CORPO_SKULL
+DOME_AZIMUTHS = 72
+DOME_ROWS = 22
+
+
+def skull_point(b, d):
+    """Head surface along direction d from the skull center, ignoring the ears:
+    a hit farther than the skull ellipsoid (an ear) falls back to the ellipsoid."""
+    d = d.normalized()
+    reach = 1.0 / math.sqrt((d.x / SKULL_RADII.x) ** 2 + (d.y / SKULL_RADII.y) ** 2 + (d.z / SKULL_RADII.z) ** 2)
+    hit, _n = b.cast(b.skull, d)
+    if hit is None or (hit - b.skull).length > reach * 1.04:
+        return b.skull + d * reach
+    return hit
+
+
+def direction(az, el):
+    return Vector((-math.sin(az) * math.cos(el), -math.cos(az) * math.cos(el), math.sin(el)))
+
+
+def rim_elevation(b, az, point, normal):
+    """Elevation where the head surface crosses the plane, at this azimuth."""
+    lo, hi = -1.2, 1.5
+    for _ in range(30):
+        mid = (lo + hi) * 0.5
+        if (skull_point(b, direction(az, mid)) - point).dot(normal) < 0.0:
+            lo = mid
+        else:
+            hi = mid
+    return hi
+
+
+def dome(b, name, front_z, back_z, gap, below=None):
+    """Smooth shell over the head above a plane (and under `below` for bands):
+    a grid of rings following the skull, pushed out by gap. Clean round rim."""
+    point, normal = head_plane(b, front_z, back_z)
+    bm = bmesh.new()
+    rows = []
+    for r in range(DOME_ROWS + 1):
+        ring = []
+        for k in range(DOME_AZIMUTHS):
+            az = 2 * math.pi * k / DOME_AZIMUTHS
+            low = rim_elevation(b, az, point, normal)
+            high = math.pi / 2 if below is None else rim_elevation(b, az, below[0], -below[1])
+            t = r / DOME_ROWS
+            # Rows bunch toward the rim, where the shape changes fastest.
+            el = low + (high - low) * (1.0 - (1.0 - t) ** 1.6) if below is None else low + (high - low) * t
+            d = direction(az, el)
+            p = skull_point(b, d)
+            ring.append(bm.verts.new(p + (p - b.skull).normalized() * gap))
+        rows.append(ring)
+    for a, c in zip(rows, rows[1:]):
+        for k in range(DOME_AZIMUTHS):
+            bm.faces.new((a[k], a[(k + 1) % DOME_AZIMUTHS], c[(k + 1) % DOME_AZIMUTHS], c[k]))
+    if below is None:
+        top = bm.verts.new(skull_point(b, Vector((0, 0, 1))) + Vector((0, 0, gap)))
+        last = rows[-1]
+        bmesh.ops.remove_doubles(bm, verts=last + [top], dist=0.004)
+        bm.verts.ensure_lookup_table()
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = link(name, mesh)
+    # Faces point outward (away from the skull).
+    poly = obj.data.polygons[0]
+    if poly.normal.dot(poly.center - b.skull) < 0:
+        obj.data.flip_normals()
+    return obj, point, normal
 
 
 def crown(b, name, front_z, back_z, gap, below=None):
@@ -451,7 +546,7 @@ def build_headwear(b):
     j = b.j
 
     # Cap: crown + brim in front. Material 0 crown, 1 brim + button.
-    cap, point, normal = crown(b, "Item__cap", 0.975, 0.86, 0.012)
+    cap, point, normal = dome(b, "Item__cap", 0.975, 0.86, 0.022)
     thicken(cap, 0.006)
     front, _ = b.front_point(0.0, 0.975)
     br = brim(b, "Aba", front + Vector((0, 0.01, 0.004)), Vector((0, -1, 0)), 0.16, 0.13)
@@ -466,7 +561,7 @@ def build_headwear(b):
     out.append(cap)
 
     # Backwards cap: same crown, brim over the nape.
-    capb, _p, _n = crown(b, "Item__cap_back", 0.975, 0.86, 0.012)
+    capb, _p, _n = dome(b, "Item__cap_back", 0.975, 0.86, 0.022)
     thicken(capb, 0.006)
     back, _ = b.back_point(0.0, 0.86)
     brb = brim(b, "AbaTras", back + Vector((0, -0.01, 0.006)), Vector((0, 1, 0)), 0.15, 0.11, tilt_down=-0.12)
@@ -476,7 +571,7 @@ def build_headwear(b):
     out.append(capb)
 
     # Beanie: thick knit crown, cuff band in the second color, pompom.
-    beanie, point, normal = crown(b, "Item__beanie", 0.965, 0.84, 0.026)
+    beanie, point, normal = dome(b, "Item__beanie", 0.965, 0.84, 0.032)
     thicken(beanie, 0.008)
     pom = Blob("Pompom")
     pom.ball(Vector((0.0, b.skull.y + 0.01, b.head_top + 0.05)), 0.042, 3.0)
@@ -487,7 +582,7 @@ def build_headwear(b):
     out.append(beanie)
 
     # Bucket hat: crown and a sloped brim all around.
-    hat, point, normal = crown(b, "Item__bucket_hat", 0.985, 0.885, 0.022)
+    hat, point, normal = dome(b, "Item__bucket_hat", 0.985, 0.885, 0.028)
     bucket_brim(hat, b.skull, 0.075, 0.035)
     thicken(hat, 0.007)
     materials_for(hat, ["Item_A", "Item_B"], lambda p: 1 if (p - point).dot(normal) < 0.0 else 0)
@@ -496,7 +591,7 @@ def build_headwear(b):
     # Visor: a band around the head and a brim; no crown.
     # A band is the head surface above a low plane and below a high one.
     high = head_plane(b, 0.975, 0.885)
-    visor, point, normal = crown(b, "Item__visor", 0.94, 0.85, 0.013, below=(high[0], -high[1]))
+    visor, point, normal = dome(b, "Item__visor", 0.94, 0.85, 0.03, below=(high[0], -high[1]))
     thicken(visor, 0.006)
     front, _ = b.front_point(0.0, 0.962)
     br = brim(b, "AbaViseira", front + Vector((0, 0.01, 0.0)), Vector((0, -1, 0)), 0.15, 0.12, tilt_down=0.22)
@@ -507,13 +602,13 @@ def build_headwear(b):
 
     # Headband: a narrow band at the forehead.
     high = head_plane(b, 0.968, 0.89)
-    band, point, normal = crown(b, "Item__headband", 0.935, 0.855, 0.014, below=(high[0], -high[1]))
+    band, point, normal = dome(b, "Item__headband", 0.935, 0.855, 0.03, below=(high[0], -high[1]))
     thicken(band, 0.008)
     materials_for(band, ["Item_A"])
     out.append(band)
 
     # Bandana: tight crown and a knot with two tails at the back.
-    bandana, point, normal = crown(b, "Item__bandana", 0.985, 0.86, 0.01)
+    bandana, point, normal = dome(b, "Item__bandana", 0.985, 0.86, 0.018)
     thicken(bandana, 0.004)
     knot = Blob("No")
     back, n = b.back_point(0.0, 0.875)
@@ -913,6 +1008,110 @@ def build_watch(b):
     return obj
 
 
+# ----------------------------------------------------------- extra items ---
+def build_extra_items(b):
+    """Champion crown, aviator glasses, hoop earrings and a tennis racket on the back."""
+    out = []
+    j = b.j
+
+    # Crown: a gold band around the top of the head with points and gems.
+    crown_obj = Blob("crown_gold")
+    gems = Blob("Gemas")
+    ring = []
+    for k in range(37):
+        az = 2 * math.pi * k / 36
+        p = skull_point(b, direction(az, math.radians(52)))
+        ring.append(p + (p - b.skull).normalized() * 0.012)
+    crown_obj.polyline(ring, 0.012, 3.0)
+    for k in range(8):
+        base = ring[k * 36 // 8]
+        out_dir = (base - b.skull).normalized()
+        tip = base + (Vector((0, 0, 1)) * 0.8 + out_dir * 0.35).normalized() * 0.055
+        crown_obj.capsule(base, tip, 0.011, 3.0)
+        gems.ball(tip + Vector((0, 0, 0.008)), 0.011, 3.0)
+    obj = crown_obj.to_mesh("Item__crown_gold")
+    gem_obj = gems.to_mesh("Gemas")
+    decimate(obj, 3000)
+    decimate(gem_obj, 800)
+    materials_for(obj, ["Item_A"])
+    materials_for(gem_obj, ["Item_B"])
+    merge_keep_materials(obj, gem_obj)
+    out.append(obj)
+
+    # Aviators: teardrop rims, dark glossy lenses, double bridge.
+    face_n = Vector((0, -1, 0))
+    rims = Blob("glasses_aviator")
+    lenses = Blob("Lentes")
+    centers = {}
+    for side in ("L", "R"):
+        hit, _n = eye_frame(b, side)
+        c = hit + face_n * 0.032 + Vector((0, 0, -0.008))
+        centers[side] = c
+        pts = []
+        for i in range(33):
+            a = 2 * math.pi * i / 32
+            s, co = math.sin(a), math.cos(a)
+            ry = 0.062 if s > 0 else 0.082          # deeper at the bottom: teardrop
+            x = co * 0.084 * (1.0 - 0.18 * max(0.0, -s) * (1.0 if b.side[side] * co < 0 else 0.4))
+            pts.append(c + Vector((x, 0, s * ry)))
+        rims.polyline(pts, 0.0045, 3.0)
+        lenses.ellipsoid(c + Vector((0, 0.002, -0.006)), (0.08, 0.004, 0.068))
+        outer = c + Vector((b.side[side] * 0.084, 0, 0.03))
+        temple = b.push_out(Vector((b.side[side] * 0.21, b.skull.y - 0.02, 0.86)), 0.008)
+        rims.polyline([outer, b.push_out(outer + Vector((b.side[side] * 0.03, 0.06, 0.0)), 0.008), temple], 0.004, 3.0)
+    for dz in (0.035, 0.012):
+        rims.polyline([centers["L"] + Vector((0.07, 0, dz)), (centers["L"] + centers["R"]) * 0.5 + Vector((0, -0.004, dz + 0.004)),
+                       centers["R"] + Vector((-0.07, 0, dz))], 0.0038, 3.0)
+    obj = rims.to_mesh("Item__glasses_aviator")
+    lens_obj = lenses.to_mesh("Lentes")
+    decimate(obj, 3000)
+    decimate(lens_obj, 1200)
+    materials_for(obj, ["Item_A"])
+    materials_for(lens_obj, ["Item_C"])
+    merge_keep_materials(obj, lens_obj)
+    out.append(obj)
+
+    # Hoop earrings hanging from each lobe.
+    hoops = Blob("earrings_hoop")
+    for side, sign in (("L", -1.0), ("R", 1.0)):
+        lobe, _center, _tip = ears(b)[side]
+        c = lobe + Vector((sign * 0.008, -0.002, -0.026))
+        pts = [c + Vector((0, math.cos(a) * 0.022, math.sin(a) * 0.022)) for a in (2 * math.pi * i / 24 for i in range(25))]
+        hoops.polyline(pts, 0.0035, 3.0)
+    obj = hoops.to_mesh("Item__earrings_hoop")
+    decimate(obj, 1500)
+    materials_for(obj, ["Item_A"])
+    out.append(obj)
+
+    # Tennis racket strapped diagonally to the back.
+    back, _ = b.back_point(0.0, j["Chest"].z - 0.03)
+    centre = back + Vector((0.03, 0.045, 0.06))
+    along = Vector((math.sin(-0.45), 0, math.cos(-0.45)))
+    across = Vector((math.cos(-0.45), 0, -math.sin(-0.45)))
+    frame = Blob("racket_back")
+    head_pts = [centre + across * (math.cos(a) * 0.085) + along * (math.sin(a) * 0.11)
+                for a in (2 * math.pi * i / 32 for i in range(33))]
+    frame.polyline(head_pts, 0.008, 3.0)
+    throat = centre - along * 0.11
+    frame.polyline([throat + across * 0.03, throat - along * 0.05, throat - across * 0.03], 0.007, 3.0)
+    handle = Blob("Cabo")
+    handle.capsule(throat - along * 0.05, throat - along * 0.19, 0.013, 3.0)
+    strings = Blob("Cordas")
+    strings.ellipsoid(centre, (0.08, 0.0025, 0.105), rotation=basis_quat(across, Vector((0, 1, 0)), along))
+    obj = frame.to_mesh("Item__racket_back")
+    handle_obj = handle.to_mesh("Cabo")
+    strings_obj = strings.to_mesh("Cordas")
+    for part, faces in ((obj, 2000), (handle_obj, 800), (strings_obj, 600)):
+        decimate(part, faces)
+    materials_for(obj, ["Item_A"])
+    materials_for(handle_obj, ["Item_B"])
+    materials_for(strings_obj, ["Item_C"])
+    merge_keep_materials(obj, handle_obj)
+    merge_keep_materials(obj, strings_obj)
+    out.append(obj)
+    return out
+
+
 # ----------------------------------------------------------------- shoes ---
 def low_shoes(shoes, top_z):
     """Copy of the sculpted high-tops cut at top_z, with the opening capped."""
@@ -936,6 +1135,7 @@ RIGID_BONES = {
     "glasses_sport": "Head", "earrings": "Head", "headphones": "Head",
     "chain": "Chest", "whistle": "Chest", "backpack": "Chest", "duffel": "Chest",
     "skateboard": "Chest", "wings_feather": "Chest", "wings_bat": "Chest", "watch": "Forearm.L",
+    "crown_gold": "Head", "glasses_aviator": "Head", "earrings_hoop": "Head", "racket_back": "Chest",
 }
 
 
@@ -945,7 +1145,7 @@ def build_items(body, j):
     b = Body(body, j)
     cloth = [(o, t, m) for o, t, m, _k in build_garments(b)]
     rigid = []
-    for obj in build_headwear(b) + build_glasses(b) + build_ear_items(b) + build_neck_items(b) + build_back_items(b) + [build_watch(b)]:
+    for obj in build_headwear(b) + build_glasses(b) + build_ear_items(b) + build_neck_items(b) + build_back_items(b) + [build_watch(b)] + build_extra_items(b):
         part = obj.name.split("__", 1)[1].split(".")[0]
         obj.name = "Item__" + part
         rigid.append((obj, RIGID_BONES[part]))

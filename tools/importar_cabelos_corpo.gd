@@ -37,6 +37,17 @@ func _initialize() -> void:
 			clean[Mesh.ARRAY_VERTEX] = verts
 			clean[Mesh.ARRAY_NORMAL] = normals
 			clean[Mesh.ARRAY_INDEX] = arrays[Mesh.ARRAY_INDEX]
+			# Root-to-tip shading baked by build_cabelos_corpo.py (multiplied by the hair color).
+			clean[Mesh.ARRAY_COLOR] = arrays[Mesh.ARRAY_COLOR]
+			# Rest position for the hair shader (game/avatar/spatial_athlete_hair.gdshader):
+			# UV = (x, height), UV2 = (forward, 0). Headwear cuts the hair above its brim line.
+			var rest_uv := PackedVector2Array()
+			var rest_uv2 := PackedVector2Array()
+			for vertex in verts:
+				rest_uv.append(Vector2(vertex.x, vertex.y))
+				rest_uv2.append(Vector2(vertex.z, 0.0))
+			clean[Mesh.ARRAY_TEX_UV] = rest_uv
+			clean[Mesh.ARRAY_TEX_UV2] = rest_uv2
 			clean[Mesh.ARRAY_BONES] = bones
 			clean[Mesh.ARRAY_WEIGHTS] = weights
 			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, clean)

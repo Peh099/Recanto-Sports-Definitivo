@@ -52,6 +52,21 @@ const TRACKS: = {
 	"match_l2": {"node": "MatchLayer2", "loop": true}, 
 
 	"win": {"node": "WinJingle", "loop": false}, 
+	"recanto_menu": {"node": "recanto_menu", "loop": true},
+	"basquete": {"node": "basquete", "loop": true},
+	"tenis": {"node": "tenis", "loop": true},
+	"vestiario": {"node": "vestiario", "loop": true},
+	"vitoria": {"node": "vitoria", "loop": false},
+}
+
+## CC0 tracks from OpenGameArt (credits: game/audio/musica/CREDITOS.md).
+## Players are built in code; volume_db evens out their loudness.
+const RECANTO_MUSIC := {
+	"recanto_menu": ["res://game/audio/musica/menu_house_groove.ogg", 1.5],
+	"basquete": ["res://game/audio/musica/basquete_160bpm.ogg", -6.5],
+	"tenis": ["res://game/audio/musica/tenis_action_loop.ogg", 2.0],
+	"vestiario": ["res://game/audio/musica/vestiario_beat.ogg", -1.5],
+	"vitoria": ["res://game/audio/musica/vitoria_happy.ogg", 0.5],
 }
 
 const BUS: = "music"
@@ -125,6 +140,8 @@ func _ready() -> void :
 
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_ensure_bus()
+	_build_recanto_players()
+	get_tree().scene_changed.connect(_on_scene_changed)
 	for key in TRACKS:
 		var p: = _player(key)
 		if p == null:
@@ -402,3 +419,29 @@ func _process(delta: float) -> void :
 				p.stop()
 		else:
 			p.volume_db = linear_to_db(clampf(g, 0.0009, 4.0))
+
+
+func _build_recanto_players() -> void:
+	for key in RECANTO_MUSIC:
+		var stream := load(RECANTO_MUSIC[key][0]) as AudioStreamOggVorbis
+		if stream == null:
+			continue
+		stream.loop = bool(TRACKS[key].loop)
+		var p := AudioStreamPlayer.new()
+		p.name = key
+		p.stream = stream
+		p.volume_db = float(RECANTO_MUSIC[key][1])
+		add_child(p)
+
+
+## Picks the Recanto track for the scene that just opened.
+func _on_scene_changed() -> void:
+	var scene := get_tree().current_scene
+	var path := scene.scene_file_path if scene != null else ""
+	if path.begins_with("res://game/basketball/"):
+		play("basquete")
+	elif path.begins_with("res://game/tennis/"):
+		play("tenis")
+	elif path in ["res://game/ui/menu.tscn", "res://game/ui/recanto/sports_intro.tscn"]:
+		if _primary != "recanto_menu":
+			play("recanto_menu")

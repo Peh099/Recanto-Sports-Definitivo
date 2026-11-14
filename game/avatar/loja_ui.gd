@@ -17,10 +17,9 @@ const LOOK := preload("res://game/avatar/avatar_look.gd")
 const ICONS := "res://game/avatar/loja/icones/%s.png"
 const CARD_SIZE := Vector2(152, 206)
 const ICON_SIZE := 112
-## Item types added with the new base athlete, flagged "NOVO" in the shop.
-const NEW_ITEMS := ["top_tshirt", "top_long", "top_hoodie", "bottom_short_short", "bottom_pants", "socks_low",
-	"socks_knee", "shoes_low", "shoes_low_black", "cap_back", "bandana", "headphones", "chain", "whistle",
-	"sleeve_arm", "watch"]
+## Latest additions, flagged "NOVO" in the shop.
+const NEW_ITEMS := ["top_polo", "bottom_baggy", "crown_gold", "cap_black", "beanie_mint", "glasses_aviator",
+	"earrings_hoop", "leg_sleeve", "leg_sleeve_white", "racket_back"]
 const CARD_BG := Color("#1b2038")
 
 var mode := "loja"                 ## "loja" or "inventario"

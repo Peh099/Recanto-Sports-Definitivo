@@ -117,9 +117,12 @@ func _ready() -> void:
 	_color(custom, "Cor da pele", "skin")
 	_color(custom, "Cor dos olhos", "eyes")
 	_color(custom, "Cor das sobrancelhas", "brow_color")
+	_choice(custom, "Estilo das sobrancelhas", "brow_style", LOOK.BROW_STYLES)
 	_choice(custom, "Estilo dos olhos", "eye_style", LOOK.EYE_STYLES)
 	_color(custom, "Cor do cabelo", "hair")
 	_choice(custom, "Corte de cabelo", "hair_style", LOOK.HAIR_STYLES)
+	_choice(custom, "Barba", "beard", LOOK.BEARD_STYLES)
+	_color(custom, "Cor da barba", "beard_color")
 	_choice(custom, "Estilo da boca", "mouth", LOOK.MOUTH_STYLES)
 	_slider(custom, "Tamanho dos olhos", "eye_size")
 	_slider(custom, "Tamanho do nariz", "nose_size")
@@ -142,6 +145,9 @@ func _ready() -> void:
 	_load_profile()
 
 func open_section(index: int) -> void:
+	# Credits can change outside the wardrobe (daily reward, match rewards).
+	data.credits = int(LOOK.read_profile().credits)
+	_refresh_items()
 	_tabs.current_tab = index
 	_heading.text = ["PERFIL DO ATLETA", "INVENTÁRIO", "LOJA"][index]
 	for control in _profile_controls:
@@ -401,7 +407,7 @@ func _switch_profile(index: int) -> void:
 	_load_profile()
 
 func _change(key: String, value: Variant) -> void:
-	if key in ["hair", "hair_style", "eyes", "eye_style", "brow_color"]:
+	if key in ["hair", "hair_style", "eyes", "eye_style", "brow_color", "brow_style", "beard", "beard_color", "mouth"]:
 		angle = 0.18
 		_update_camera()
 	data.look[key] = value

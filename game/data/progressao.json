@@ -1,0 +1,14 @@
+{
+	"_comentario": "Valores da progressão do atleta. Lidos por game/core/progresso_atleta.gd. Fórmulas em design/progressao-atleta.md.",
+	"xp_vitoria": 120,
+	"xp_derrota": 50,
+	"creditos_vitoria": 60,
+	"creditos_derrota": 20,
+	"xp_nivel_base": 200,
+	"xp_nivel_passo": 100,
+	"creditos_por_nivel": 100,
+	"nivel_maximo": 99,
+	"diaria_base": 50,
+	"diaria_passo": 25,
+	"diaria_dias_max": 7
+}

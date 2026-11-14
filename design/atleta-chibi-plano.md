@@ -32,6 +32,13 @@ Pedro criou `D:imagensmodelo-sem-roupa.glb` (careca, rosto liso, sem roupa). Ele
   relógio). Chapéus escondem o corte de cabelo. Ícones: `tools/render_icones_loja.gd` →
   `game/avatar/loja/icones/`. Tela: `game/avatar/loja_ui.gd`. Evidência:
   `production/qa/evidence/loja-nova/`.
+- Rosto e itens (2026-11-14, tarde): formas de deformação no corpo (Rosto_Largo/Fino, Orelha_Grande/Pequena,
+  Nariz) ligadas aos controles; cabelos refeitos em mechas (`build_cabelos_corpo.py`), afro alto em
+  bloco de cachos com degradê; chapéus em calota lisa (`itens_atleta.py`, `dome`) que cortam o cabelo
+  acima da aba (`spatial_athlete_hair.gdshader`, campo `hair_clip` do catálogo); meias não
+  desenhadas dentro do tênis; 10 itens novos (57 no total); rosto com 10 estilos de olho, 13 de
+  boca, 6 de sobrancelha e 8 de barba pintada (com cor própria). Evidência:
+  `production/qa/evidence/rosto-barba-loja2/`.
 - Pendente: número escolhido pelo jogador (fixo em 23),
   sliders de nariz/orelha/formato do rosto, empunhadura da bola verificada em imagem.
 

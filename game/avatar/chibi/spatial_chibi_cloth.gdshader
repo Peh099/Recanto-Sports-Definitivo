@@ -27,6 +27,9 @@ uniform vec3 hip_joint = vec3(0.069, -0.047, 0.385);
 uniform vec3 knee_joint = vec3(0.095, -0.052, 0.235);
 // Sock stripes, measured down from the sock top.
 uniform float sock_top = 0.150;
+// Socks: everything below this height is inside the shoe and is not drawn,
+// so the sock never pokes through the shoe's sides (set from the worn shoe).
+uniform float sock_hidden_below = 0.0;
 
 group_uniforms number;
 uniform sampler2D number_texture : source_color, filter_linear_mipmap, repeat_disable;
@@ -73,6 +76,9 @@ void fragment() {
 		col = mix(col, trim_color, max(trim, stripe));
 		col = mix(col, edge_color, max(edge, stripe_edge * (1.0 - trim)));
 	} else {
+		if (rest.z < sock_hidden_below) {
+			discard;
+		}
 		// Socks: two team stripes near the top.
 		float below = sock_top - rest.z;
 		float stripes = band(abs(below - 0.020), 0.0045) + band(abs(below - 0.034), 0.0045);
