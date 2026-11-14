@@ -4,6 +4,7 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cxkck0rbyv1sp"
 path.s3tc="res://.godot/imported/purple_texture.png-98399fd5f2792595b5894339556c1d09.s3tc.ctex"
+path.etc2="res://.godot/imported/purple_texture.png-98399fd5f2792595b5894339556c1d09.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -12,7 +13,7 @@ metadata={
 [deps]
 
 source_file="res://addons/prototype_textures/textures/purple_texture.png"
-dest_files=["res://.godot/imported/purple_texture.png-98399fd5f2792595b5894339556c1d09.s3tc.ctex"]
+dest_files=["res://.godot/imported/purple_texture.png-98399fd5f2792595b5894339556c1d09.s3tc.ctex", "res://.godot/imported/purple_texture.png-98399fd5f2792595b5894339556c1d09.etc2.ctex"]
 
 [params]
 

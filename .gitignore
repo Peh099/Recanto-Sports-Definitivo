@@ -6,3 +6,13 @@
 *.p12
 .env
 .env.*
+
+# === Claude Code Game Studios (local) ===
+.claude/settings.local.json
+CLAUDE.local.md
+project.local.yaml
+production/session-logs/
+production/session-state/
+.scratch/
+.claude/agent-memory/
+.claude/worktrees/

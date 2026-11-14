@@ -4,6 +4,7 @@ const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const MOTION := preload("res://game/avatar/athlete_motion.gd")
 const ARM := preload("res://game/avatar/athlete_arm.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
+const LOJA := preload("res://game/avatar/loja_ui.gd")
 var data: Dictionary
 var avatar: Node3D
 var camera: Camera3D
@@ -15,11 +16,10 @@ var fields := {}
 var profiles := OptionButton.new()
 var balance := Label.new()
 var status := Label.new()
-var inventory: VBoxContainer
-var shop: VBoxContainer
+var inventory: LOJA
+var shop: LOJA
 var save_timer := Timer.new()
 var preview_item := ""
-var shop_category := ""
 var preview_label := Label.new()
 var motion_clip := ""
 var motion_hands: Array[MeshInstance3D] = []
@@ -55,6 +55,11 @@ func _ready() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_heading = title
 	header.add_child(title)
+	# Credit counter as a gold pill, like a game currency.
+	balance.add_theme_stylebox_override("normal", VISUAL.surface(VISUAL.NIGHT, 22, 10, VISUAL.YELLOW))
+	balance.add_theme_font_override("font", VISUAL.NUMBERS)
+	balance.add_theme_font_size_override("font_size", 19)
+	balance.add_theme_color_override("font_color", VISUAL.YELLOW)
 	header.add_child(balance)
 	var split := HSplitContainer.new()
 	split.size_flags_vertical = SIZE_EXPAND_FILL
@@ -111,8 +116,9 @@ func _ready() -> void:
 	var custom := _tab(tabs, "Aparência")
 	_color(custom, "Cor da pele", "skin")
 	_color(custom, "Cor dos olhos", "eyes")
+	_color(custom, "Cor das sobrancelhas", "brow_color")
+	_choice(custom, "Estilo dos olhos", "eye_style", LOOK.EYE_STYLES)
 	_color(custom, "Cor do cabelo", "hair")
-	_color(custom, "Cor da camiseta", "shirt")
 	_choice(custom, "Corte de cabelo", "hair_style", LOOK.HAIR_STYLES)
 	_choice(custom, "Estilo da boca", "mouth", LOOK.MOUTH_STYLES)
 	_slider(custom, "Tamanho dos olhos", "eye_size")
@@ -122,8 +128,8 @@ func _ready() -> void:
 	_slider(custom, "Tamanho da orelha", "ears")
 	_slider(custom, "Altura", "height")
 	_slider(custom, "Porte físico", "weight")
-	inventory = _tab(tabs, "Inventário")
-	shop = _tab(tabs, "Loja")
+	inventory = _shop_screen(tabs, "Inventário", "inventario")
+	shop = _shop_screen(tabs, "Loja", "loja")
 	tabs.tab_changed.connect(func(index):
 		if index != 2:
 			_clear_preview())
@@ -221,10 +227,13 @@ func _build_motion_preview(parent: Control, studio: Node3D) -> void:
 		hand.hide()
 		studio.add_child(hand)
 		motion_hands.append(hand)
-		motion_arms.append(ARM.new(studio, hand, Color.WHITE))
+		var arm := ARM.new(studio, hand, Color.WHITE)
+		arm.model_motion = avatar.get_meta("motion")
+		motion_arms.append(arm)
 
 func _refresh_motion_arms(look: Dictionary) -> void:
 	var active := not motion_clip.is_empty()
+	var drive_arms := active and avatar.get_meta("motion").experimental_skeleton == null
 	for mesh in avatar.find_children("*", "MeshInstance3D", true, false):
 		var name := String(mesh.name).to_lower()
 		if name.begins_with("braço") or name.begins_with("bra_o") or name.begins_with("manga") or name.begins_with("mão") or name.begins_with("m_o") or name.begins_with("polegar"):
@@ -232,9 +241,9 @@ func _refresh_motion_arms(look: Dictionary) -> void:
 	for i in motion_hands.size():
 		var hand := motion_hands[i]
 		var arm := motion_arms[i]
-		hand.visible = active
+		hand.visible = drive_arms
 		for part in [arm.upper, arm.forearm, arm.sleeve, arm.elbow_joint]:
-			part.visible = active
+			part.visible = drive_arms
 		var skin := StandardMaterial3D.new()
 		skin.albedo_color = look.skin
 		skin.roughness = 0.76
@@ -251,6 +260,8 @@ func _process(delta: float) -> void:
 func _pose_preview(delta: float) -> void:
 	var animator: MOTION = avatar.get_meta("motion")
 	animator.animate(motion_clip, delta, 1.0, true, -1.0, not motion_clip.begins_with("jump_") and not motion_clip.ends_with("_air"))
+	if animator.experimental_skeleton != null:
+		return
 	var body: Transform3D = avatar.get_meta("motion_body")
 	var studio := avatar.get_parent() as Node3D
 	for i in motion_hands.size():
@@ -310,6 +321,22 @@ func _tab(parent: TabContainer, title: String) -> VBoxContainer:
 	list.add_theme_constant_override("separation", 10)
 	scroll.add_child(list)
 	return list
+
+## Shop or inventory screen as a tab (game/avatar/loja_ui.gd).
+func _shop_screen(parent: TabContainer, title: String, screen_mode: String) -> LOJA:
+	var screen := LOJA.new()
+	screen.name = title
+	screen.mode = screen_mode
+	parent.add_child(screen)
+	screen.selected.connect(_preview)
+	screen.cleared.connect(_clear_preview)
+	screen.action.connect(func(id: String):
+		if id in data.owned:
+			_equip(id)
+		else:
+			_buy(id))
+	screen.open_shop.connect(func(): open_section(2))
+	return screen
 
 func _row(parent: VBoxContainer, title: String, field: Control) -> void:
 	var row := HBoxContainer.new()
@@ -374,6 +401,9 @@ func _switch_profile(index: int) -> void:
 	_load_profile()
 
 func _change(key: String, value: Variant) -> void:
+	if key in ["hair", "hair_style", "eyes", "eye_style", "brow_color"]:
+		angle = 0.18
+		_update_camera()
 	data.look[key] = value
 	_apply_look()
 	save_timer.start()
@@ -400,45 +430,9 @@ func _save() -> void:
 		status.text = "Não foi possível salvar a personalização."
 
 func _refresh_items() -> void:
-	for list in [inventory, shop]:
-		for child in list.get_children():
-			list.remove_child(child)
-			child.queue_free()
 	balance.text = "%d créditos" % int(data.credits)
-	var categories := {
-		"": "Todos os itens", "asas": "Asas", "roupa": "Roupas", "costas": "Costas",
-		"joelhos": "Joelheiras", "cabeça": "Chapéus e faixas", "rosto": "Óculos",
-		"pulsos": "Pulsos e mãos", "calçados": "Calçados", "orelhas": "Brincos",
-	}
-	var category := OptionButton.new()
-	var keys := categories.keys()
-	for key in keys:
-		category.add_item(categories[key])
-	category.select(keys.find(shop_category))
-	category.item_selected.connect(func(index):
-		shop_category = keys[index]
-		_refresh_items())
-	shop.add_child(category)
-	if not preview_item.is_empty():
-		shop.add_child(_button("Encerrar prévia", _clear_preview))
-	if data.owned.is_empty():
-		inventory.add_child(_label("Compre acessórios na Loja para equipá-los aqui.", 16))
-	for id in LOOK.CATALOG:
-		var item: Dictionary = LOOK.CATALOG[id]
-		var owned: bool = id in data.owned
-		if owned:
-			var equipped: bool = data.look.equipped.get(item.slot) == id
-			_row(inventory, item.name, _button("Remover" if equipped else "Equipar", _equip.bind(id)))
-		if not shop_category.is_empty() and shop_category != item.slot:
-			continue
-		var actions := HBoxContainer.new()
-		var preview := _button("Em prova" if id == preview_item else "Provar", _preview.bind(id))
-		preview.disabled = id == preview_item
-		actions.add_child(preview)
-		var buy := _button("Comprado" if owned else "Comprar · %d" % int(item.price), _buy.bind(id), "primary")
-		buy.disabled = owned or int(data.credits) < int(item.price)
-		actions.add_child(buy)
-		_row(shop, item.name, actions)
+	shop.refresh(data, preview_item)
+	inventory.refresh(data, preview_item)
 
 func _preview(id: String) -> void:
 	preview_item = id
@@ -468,6 +462,7 @@ func _buy(id: String) -> void:
 	if LOOK.save_profile(updated):
 		data = updated
 		_refresh_items()
+		shop.celebrate(id)
 		status.text = "%s adicionado ao inventário." % item.name
 	else:
 		status.text = "Não foi possível salvar a compra."

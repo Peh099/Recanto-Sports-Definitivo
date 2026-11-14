@@ -1,0 +1,84 @@
+// spatial_chibi_cloth — jersey, shorts and socks of the chibi athlete.
+// Author: Recanto Sports (generated with Claude Code). Design: design/atleta-chibi-plano.md, Etapa 5.
+//
+// Target: Forward+ desktop (Windows). Budget: 1 texture sample (number), ~40 ALU ops.
+//
+// Rest position comes from the UVs (tools/blender/build_atleta_chibi.py):
+// UV = rest (x, z), UV2.x = rest y (-y = front), UV2.y = distance to the
+// nearest opening (hem, neck, armhole, waist) in meters. Trims are bands on
+// that distance, so they follow the real cut edge. piece selects the layout;
+// it is a uniform, so every pixel of a draw takes the same branch.
+shader_type spatial;
+
+group_uniforms kit;
+uniform int piece : hint_range(0, 2) = 0;   // 0 jersey, 1 shorts, 2 socks
+uniform vec3 base_color : source_color = vec3(0.80, 0.10, 0.12);
+uniform vec3 trim_color : source_color = vec3(0.96, 0.96, 0.94);
+uniform vec3 edge_color : source_color = vec3(0.08, 0.08, 0.09);
+uniform float roughness_value : hint_range(0.0, 1.0) = 0.78;
+
+group_uniforms trims;
+uniform float trim_width : hint_range(0.0, 0.03) = 0.011;
+uniform float edge_width : hint_range(0.0, 0.01) = 0.0028;
+// Side stripe of the shorts, as an angle around the leg (radians).
+uniform float stripe_half_angle : hint_range(0.0, 0.8) = 0.32;
+// Leg axis at the hip and the knee, rest (x, y, z) of the right leg; mirrored for the left.
+uniform vec3 hip_joint = vec3(0.069, -0.047, 0.385);
+uniform vec3 knee_joint = vec3(0.095, -0.052, 0.235);
+// Sock stripes, measured down from the sock top.
+uniform float sock_top = 0.150;
+
+group_uniforms number;
+uniform sampler2D number_texture : source_color, filter_linear_mipmap, repeat_disable;
+uniform float number_enabled : hint_range(0.0, 1.0) = 1.0;
+uniform vec2 number_center = vec2(0.0, 0.488);
+uniform vec2 number_size = vec2(0.13, 0.11);
+uniform float number_front_y = -0.03;
+group_uniforms;
+
+// Anti-aliased coverage of a band [0, width] on a distance value.
+float band(float d, float width) {
+	float w = max(fwidth(d), 1e-5);
+	return 1.0 - smoothstep(width - w, width + w, d);
+}
+
+void fragment() {
+	vec3 rest = vec3(UV.x, UV2.x, UV.y);   // (x, y, z)
+	float to_edge = UV2.y;
+	vec3 col = base_color;
+
+	if (piece == 0) {
+		// Jersey: trim band at every opening, thin dark line on its inner side.
+		float trim = band(to_edge, trim_width);
+		float edge = band(abs(to_edge - trim_width), edge_width) * step(0.0005, trim_width);
+		col = mix(col, trim_color, trim);
+		col = mix(col, edge_color, edge);
+		// Number on the chest (front) and on the back, read from the rest position.
+		float front = step(rest.y, number_front_y);
+		float back = step(-rest.y, number_front_y);
+		vec2 nuv = vec2(rest.x * mix(-1.0, 1.0, front), rest.z) - number_center;
+		nuv = vec2(nuv.x / number_size.x + 0.5, 0.5 - nuv.y / number_size.y);
+		float inside = step(0.0, nuv.x) * step(nuv.x, 1.0) * step(0.0, nuv.y) * step(nuv.y, 1.0);
+		vec4 n = texture(number_texture, clamp(nuv, 0.0, 1.0));
+		col = mix(col, n.rgb, n.a * inside * max(front, back) * number_enabled);
+	} else if (piece == 1) {
+		// Shorts: hem and waist bands, plus a two-tone stripe down the outer side.
+		float trim = band(to_edge, trim_width * 1.2);
+		float edge = band(abs(to_edge - trim_width * 1.2), edge_width);
+		float t = clamp((rest.z - knee_joint.z) / (hip_joint.z - knee_joint.z), 0.0, 1.0);
+		vec2 axis = mix(knee_joint.xy, hip_joint.xy, t);
+		float angle = atan(rest.y - axis.y, abs(rest.x) - axis.x);   // 0 = straight outward
+		float stripe = band(abs(angle), stripe_half_angle);
+		float stripe_edge = band(abs(abs(angle) - stripe_half_angle), 0.05);
+		col = mix(col, trim_color, max(trim, stripe));
+		col = mix(col, edge_color, max(edge, stripe_edge * (1.0 - trim)));
+	} else {
+		// Socks: two team stripes near the top.
+		float below = sock_top - rest.z;
+		float stripes = band(abs(below - 0.020), 0.0045) + band(abs(below - 0.034), 0.0045);
+		col = mix(trim_color, base_color, clamp(stripes, 0.0, 1.0));
+	}
+	ALBEDO = col;
+	ROUGHNESS = roughness_value;
+	SPECULAR = 0.3;
+}

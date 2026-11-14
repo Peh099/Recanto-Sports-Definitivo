@@ -4,6 +4,7 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://drhf6qfwsuum8"
 path.s3tc="res://.godot/imported/school_floor_ao.png-755a553f06606d01e19208c0419266b0.s3tc.ctex"
+path.etc2="res://.godot/imported/school_floor_ao.png-755a553f06606d01e19208c0419266b0.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -12,7 +13,7 @@ metadata={
 [deps]
 
 source_file="res://game/stage/school_floor_ao.png"
-dest_files=["res://.godot/imported/school_floor_ao.png-755a553f06606d01e19208c0419266b0.s3tc.ctex"]
+dest_files=["res://.godot/imported/school_floor_ao.png-755a553f06606d01e19208c0419266b0.s3tc.ctex", "res://.godot/imported/school_floor_ao.png-755a553f06606d01e19208c0419266b0.etc2.ctex"]
 
 [params]
 

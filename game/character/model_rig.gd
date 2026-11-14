@@ -44,7 +44,7 @@ const TARGET_HEIGHT: = 1.8
 const HEIGHT_RANGE: = 0.06
 const BLUSH_COLOR: = Color(0.96, 0.52, 0.52, 1.0)
 const NUMBER_FONT: = "res://game/fonts/VarsityTeam-Bold.otf"
-const HAIR_DIR: = "res://game/character/hair/%s.blend"
+const HAIR_DIR: = "res://game/character/hair/%s.scn"
 
 
 
@@ -1918,7 +1918,7 @@ func set_facial_hair(cfg: CharacterConfig) -> void :
 		_facial_meshes = []
 		var list: = CharacterConfig.facial_hair_meshes()
 		var name: = list[style] if style > 0 and style < list.size() else ""
-		var path: = "%s/%s.blend" % [CharacterConfig.FACIAL_HAIR_DIR, name]
+		var path: = "%s/%s.scn" % [CharacterConfig.FACIAL_HAIR_DIR, name]
 		if name != "" and ResourceLoader.exists(path):
 			var scene: = load(path) as PackedScene
 			if scene != null:

@@ -223,6 +223,7 @@ func _build_stage() -> void:
 			LOOK.add_wristwear(hand, _look)
 			_hands.append(hand)
 			var arm := ARM.new(_actor, hand, LOOK.shirt_color(_look))
+			arm.model_motion = _motion
 			arm.wrist_offset = 0.046
 			arm.cover_shoulder(_actor)
 			_arms.append(arm)

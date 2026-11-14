@@ -4,6 +4,7 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://ddmt21804a4bb"
 path.s3tc="res://.godot/imported/yellow_texture.png-e4122a1a1e03c22109ffa39f4dd54ba2.s3tc.ctex"
+path.etc2="res://.godot/imported/yellow_texture.png-e4122a1a1e03c22109ffa39f4dd54ba2.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -12,7 +13,7 @@ metadata={
 [deps]
 
 source_file="res://addons/prototype_textures/textures/yellow_texture.png"
-dest_files=["res://.godot/imported/yellow_texture.png-e4122a1a1e03c22109ffa39f4dd54ba2.s3tc.ctex"]
+dest_files=["res://.godot/imported/yellow_texture.png-e4122a1a1e03c22109ffa39f4dd54ba2.s3tc.ctex", "res://.godot/imported/yellow_texture.png-e4122a1a1e03c22109ffa39f4dd54ba2.etc2.ctex"]
 
 [params]
 

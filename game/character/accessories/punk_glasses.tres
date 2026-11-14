@@ -1,6 +1,6 @@
 [gd_resource type="Resource" script_class="AccessoryItem" load_steps=3 format=3 uid="uid://b46s7cd77fv1b"]
 
-[ext_resource type="PackedScene" uid="uid://cgjqmit6c057q" path="res://game/character/accessories/punk_glasses.blend" id="1"]
+[ext_resource type="PackedScene" path="res://game/character/accessories/punk_glasses.scn" id="1"]
 [ext_resource type="Script" uid="uid://c1rhe1l732pov" path="res://game/character/accessory_item.gd" id="2"]
 
 [resource]

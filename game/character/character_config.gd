@@ -56,9 +56,10 @@ static func hair_style_from_file(file_name: String) -> String:
 		if base.ends_with(wrapper):
 			base = base.trim_suffix(wrapper)
 			break
-	if not base.ends_with(".blend"):
-		return ""
-	return base.trim_suffix(".blend")
+	for ext in [".scn", ".blend"]:
+		if base.ends_with(ext):
+			return base.trim_suffix(ext)
+	return ""
 
 static func hair_meshes() -> Array[String]:
 
@@ -141,7 +142,7 @@ static func facial_hair_slot_defaults(style: int) -> Array:
 	var out: Array = []
 	var list: = facial_hair_meshes()
 	if style > 0 and style < list.size():
-		var path: = "%s/%s.blend" % [FACIAL_HAIR_DIR, list[style]]
+		var path: = "%s/%s.scn" % [FACIAL_HAIR_DIR, list[style]]
 		if ResourceLoader.exists(path):
 			var root: Node = (load(path) as PackedScene).instantiate()
 			for g in AccessoryItem.build_groups(root):
@@ -719,7 +720,7 @@ static func hair_slot_defaults(style: int) -> Array:
 	var out: Array = []
 	var list: = hair_meshes()
 	if style > 0 and style < list.size():
-		var path: = "%s/%s.blend" % [HAIR_DIR, list[style]]
+		var path: = "%s/%s.scn" % [HAIR_DIR, list[style]]
 		if ResourceLoader.exists(path):
 			var root: Node = (load(path) as PackedScene).instantiate()
 			for g in AccessoryItem.build_groups(root):

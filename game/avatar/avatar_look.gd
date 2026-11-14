@@ -1,39 +1,108 @@
 extends RefCounted
 
+const EXPERIMENTAL_MODEL := "res://game/avatar/atleta_experimental.glb"
+## The bald, blank-faced base athlete with separate jersey, shorts, shoes and
+## sculpted afro (tools/blender/rig_atleta_corpo.py, tools/normalize_atleta_chibi.gd).
+## The face is drawn by spatial_athlete_face.gdshader; no primitive layers on top.
+## Turn off with the project setting recanto/avatar/corpo to get the old model back.
+const BODY_MODEL := "res://game/avatar/atleta_corpo.scn"
 const MODEL := "res://game/avatar/atleta_base.glb"
 const SAVE := "user://atleta_inventario.cfg"
 const START_CREDITS := 500
+const EYE_STYLES := ["Clássico", "Redondo", "Amendoado", "Estreito"]
 const MOUTH_STYLES := ["Sorriso clássico", "Neutra", "Cara fechada", "Brava", "Sorriso de lado", "Surpresa", "Sorriso discreto"]
 const HAIR_STYLES := ["Volumoso clássico","Curto clássico","Raspado","Afro arredondado","Afro alto","Moicano","Topete lateral","Franja reta","Chanel","Coque alto","Rabo de cavalo","Tranças duplas","Tranças rentes","Cachos curtos","Cachos compridos","Penteado espetado","Coque duplo","Franja diagonal","Undercut","Dreads curtos"]
-const CATALOG := {
-	"wings_dusk": {"name": "Asas de morcego", "slot": "asas", "price": 150},
-	"wings_sun": {"name": "Asas douradas", "slot": "asas", "price": 160},
-	"uniform_ocean": {"name": "Uniforme oceano", "slot": "roupa", "price": 90},
-	"uniform_plum": {"name": "Uniforme ameixa", "slot": "roupa", "price": 90},
-	"uniform_racer": {"name": "Regata velocista", "slot": "roupa", "price": 105},
-	"pack_court": {"name": "Bolsa de quadra", "slot": "costas", "price": 85},
-	"pack_board": {"name": "Skate nas costas", "slot": "costas", "price": 120},
-	"pads_red": {"name": "Joelheiras rubi", "slot": "joelhos", "price": 70},
-	"pads_white": {"name": "Joelheiras gelo", "slot": "joelhos", "price": 70},
-	"beanie": {"name": "Gorro de lã", "slot": "cabeça", "price": 75},
-	"visor": {"name": "Viseira esportiva", "slot": "cabeça", "price": 80},
-	"headband": {"name": "Faixa de cabeça", "slot": "cabeça", "price": 55},
-	"glasses_square": {"name": "Óculos quadrados", "slot": "rosto", "price": 75},
-	"glasses_sport": {"name": "Óculos esportivos", "slot": "rosto", "price": 95},
-	"wristbands": {"name": "Munhequeiras turquesa", "slot": "pulsos", "price": 55},
-	"wristbands_coral": {"name": "Munhequeiras coral", "slot": "pulsos", "price": 55},
-	"gloves": {"name": "Luvas sem dedos", "slot": "pulsos", "price": 90},
-	"shoes_gold": {"name": "Tênis dourados", "slot": "calçados", "price": 85},
-	"shoes_ice": {"name": "Tênis de gelo", "slot": "calçados", "price": 85},
-	"earrings": {"name": "Brincos de estrela", "slot": "orelhas", "price": 70},
-	"wings": {"name": "Asas de nuvem", "slot": "asas", "price": 140},
-	"uniform": {"name": "Uniforme coral", "slot": "roupa", "price": 90},
-	"pack": {"name": "Mochila esportiva", "slot": "costas", "price": 95},
-	"pads": {"name": "Joelheiras", "slot": "joelhos", "price": 65},
-	"hat": {"name": "Chapéu pescador", "slot": "cabeça", "price": 85},
-	"cap": {"name": "Boné de quadra", "slot": "cabeça", "price": 75},
-	"glasses": {"name": "Óculos redondos", "slot": "rosto", "price": 65},
+const SPORTS_UNIFORMS := {
+	"uniform_basket_street": {"name": "Basquete · Rua", "slot": "roupa", "price": 105, "base": Color("#252a3d"), "accent": Color("#ff913c"), "pattern": 1},
+	"uniform_basket_sunset": {"name": "Basquete · Pôr do sol", "slot": "roupa", "price": 110, "base": Color("#79304f"), "accent": Color("#ffbf58"), "pattern": 2},
+	"uniform_tennis_club": {"name": "Tênis · Clube clássico", "slot": "roupa", "price": 105, "base": Color("#f3efe2"), "accent": Color("#268660"), "pattern": 3},
+	"uniform_tennis_court": {"name": "Tênis · Quadra azul", "slot": "roupa", "price": 110, "base": Color("#2362a4"), "accent": Color("#b5e9d8"), "pattern": 4},
 }
+
+## Shop catalog. Every item: display name, slot, price, the mesh part of the
+## base body it shows ("Item__<part>" in atleta_corpo.scn; "" = color kit),
+## colors for the part's materials Item_A / Item_B / Item_C, and a line of
+## description. Ids of earlier versions are kept, so saved purchases stay valid.
+## Parts are built by tools/blender/itens_atleta.py.
+const LEGACY_CATALOG := {
+	# Uniforms (color kits for the whole outfit).
+	"uniform": {"name": "Uniforme coral", "slot": "roupa", "price": 90, "base": Color("#dc624e"), "accent": Color("#fff3da"), "desc": "Kit completo em coral com detalhes creme."},
+	"uniform_ocean": {"name": "Uniforme oceano", "slot": "roupa", "price": 90, "base": Color("#2479ba"), "accent": Color("#e8f6ff"), "desc": "Azul profundo para quem joga com calma."},
+	"uniform_plum": {"name": "Uniforme ameixa", "slot": "roupa", "price": 90, "base": Color("#913c8e"), "accent": Color("#ffd45d"), "desc": "Roxo com detalhes dourados."},
+	"uniform_racer": {"name": "Uniforme velocista", "slot": "roupa", "price": 105, "base": Color("#e3a31d"), "accent": Color("#1d1f2b"), "desc": "Amarelo e preto, feito para correr."},
+	# Tops.
+	"top_tshirt": {"name": "Camiseta de aquecimento", "slot": "camisa", "price": 80, "part": "top_tshirt", "desc": "Manga curta e gola redonda para o aquecimento."},
+	"top_long": {"name": "Camisa de compressão", "slot": "camisa", "price": 110, "part": "top_long", "desc": "Manga longa justa, do ombro ao punho."},
+	"top_hoodie": {"name": "Moletom com capuz", "slot": "camisa", "price": 160, "part": "top_hoodie", "desc": "Folgado, com capuz caído nas costas."},
+	# Bottoms.
+	"bottom_short_short": {"name": "Short curto de tênis", "slot": "calça", "price": 70, "part": "bottom_short_short", "desc": "Mais curto e leve, acima do joelho."},
+	"bottom_pants": {"name": "Calça de agasalho", "slot": "calça", "price": 120, "part": "bottom_pants", "desc": "Calça comprida até o tornozelo."},
+	# Socks.
+	"socks_low": {"name": "Meia soquete", "slot": "meias", "price": 40, "part": "socks_low", "desc": "Cano curto, quase escondida no tênis."},
+	"socks_knee": {"name": "Meião", "slot": "meias", "price": 60, "part": "socks_knee", "desc": "Sobe até logo abaixo do joelho."},
+	# Shoes.
+	"shoes_gold": {"name": "Tênis dourados", "slot": "calçados", "price": 140, "part": "shoes_high", "colors": [Color("#e8a52e")], "desc": "Cano alto em ouro para brilhar na quadra."},
+	"shoes_ice": {"name": "Tênis de gelo", "slot": "calçados", "price": 95, "part": "shoes_high", "colors": [Color("#a7deff")], "desc": "Cano alto azul gelo."},
+	"shoes_low": {"name": "Tênis cano baixo", "slot": "calçados", "price": 110, "part": "shoes_low", "colors": [Color("#2a55b8")], "desc": "Cano baixo e leve, deixa a meia à mostra."},
+	"shoes_low_black": {"name": "Tênis cano baixo noturno", "slot": "calçados", "price": 120, "part": "shoes_low", "colors": [Color("#26283a")], "desc": "Cano baixo todo escuro."},
+	# Head.
+	"cap": {"name": "Boné de quadra", "slot": "cabeça", "price": 75, "part": "cap", "colors": [Color("#385fba"), Color("#263e87")], "desc": "Aba curva para frente."},
+	"cap_back": {"name": "Boné para trás", "slot": "cabeça", "price": 85, "part": "cap_back", "colors": [Color("#e0453a"), Color("#26283a")], "desc": "O mesmo boné, aba virada para trás."},
+	"beanie": {"name": "Gorro de lã", "slot": "cabeça", "price": 75, "part": "beanie", "colors": [Color("#9e3a6a"), Color("#ed859d")], "desc": "Tricô com barra dobrada e pompom."},
+	"hat": {"name": "Chapéu pescador", "slot": "cabeça", "price": 85, "part": "bucket_hat", "colors": [Color("#d18c43"), Color("#f5ca73")], "desc": "Aba larga caída em volta da cabeça."},
+	"visor": {"name": "Viseira esportiva", "slot": "cabeça", "price": 80, "part": "visor", "colors": [Color("#f08236"), Color("#c45f1f")], "desc": "Só a faixa e a aba, cabeça livre."},
+	"headband": {"name": "Faixa de cabeça", "slot": "cabeça", "price": 55, "part": "headband", "colors": [Color("#39c6aa")], "desc": "Faixa elástica na testa."},
+	"bandana": {"name": "Bandana", "slot": "cabeça", "price": 65, "part": "bandana", "colors": [Color("#c8273b")], "desc": "Amarrada atrás, com as pontas soltas."},
+	# Face.
+	"glasses": {"name": "Óculos redondos", "slot": "rosto", "price": 65, "part": "glasses_round", "colors": [Color("#232c45")], "desc": "Armação fina e redonda."},
+	"glasses_square": {"name": "Óculos quadrados", "slot": "rosto", "price": 75, "part": "glasses_square", "colors": [Color("#483469")], "desc": "Armação grossa e quadrada."},
+	"glasses_sport": {"name": "Óculos esportivos", "slot": "rosto", "price": 115, "part": "glasses_sport", "colors": [Color("#1d1f2b"), Color("#1d1f2b"), Color("#53d3df")], "desc": "Lente única espelhada e alça."},
+	# Ears.
+	"earrings": {"name": "Brincos de estrela", "slot": "orelhas", "price": 70, "part": "earrings", "colors": [Color("#f5b544")], "desc": "Estrelinhas douradas nas orelhas."},
+	"headphones": {"name": "Fone de ouvido", "slot": "orelhas", "price": 130, "part": "headphones", "colors": [Color("#26283a"), Color("#ff806d")], "desc": "Para entrar na quadra concentrado."},
+	# Neck.
+	"chain": {"name": "Corrente dourada", "slot": "pescoço", "price": 150, "part": "chain", "colors": [Color("#f5b544")], "desc": "Corrente com pingente na frente."},
+	"whistle": {"name": "Apito de treinador", "slot": "pescoço", "price": 60, "part": "whistle", "colors": [Color("#d9dde8"), Color("#26283a")], "desc": "Cordão preto e apito prateado."},
+	# Arms and wrists.
+	"sleeve_arm": {"name": "Manguito de compressão", "slot": "braços", "price": 70, "part": "sleeve_arm", "colors": [Color("#26283a")], "desc": "Manga justa no braço direito."},
+	"wristbands": {"name": "Munhequeiras turquesa", "slot": "pulsos", "price": 55, "part": "wristbands", "colors": [Color("#24bbbc")], "desc": "Uma em cada pulso."},
+	"wristbands_coral": {"name": "Munhequeiras coral", "slot": "pulsos", "price": 55, "part": "wristbands", "colors": [Color("#f47564")], "desc": "Uma em cada pulso."},
+	"gloves": {"name": "Luvas sem dedos", "slot": "pulsos", "price": 90, "part": "gloves", "colors": [Color("#30354b")], "desc": "Palma protegida, dedos livres."},
+	"watch": {"name": "Relógio esportivo", "slot": "pulsos", "price": 100, "part": "watch", "colors": [Color("#26283a"), Color("#26283a"), Color("#60e3bb")], "desc": "No pulso esquerdo, visor digital."},
+	# Knees.
+	"pads": {"name": "Joelheiras", "slot": "joelhos", "price": 65, "part": "kneepads", "colors": [Color("#35405f")], "desc": "Proteção acolchoada nos joelhos."},
+	"pads_red": {"name": "Joelheiras rubi", "slot": "joelhos", "price": 70, "part": "kneepads", "colors": [Color("#b53255")], "desc": "Proteção acolchoada nos joelhos."},
+	"pads_white": {"name": "Joelheiras gelo", "slot": "joelhos", "price": 70, "part": "kneepads", "colors": [Color("#d7eefa")], "desc": "Proteção acolchoada nos joelhos."},
+	# Back.
+	"pack": {"name": "Mochila esportiva", "slot": "costas", "price": 95, "part": "backpack", "colors": [Color("#6549aa"), Color("#ffbb66")], "desc": "Alças nos ombros e bolso frontal."},
+	"pack_court": {"name": "Bolsa de quadra", "slot": "costas", "price": 85, "part": "duffel", "colors": [Color("#23646b"), Color("#dfbb6e")], "desc": "Bolsa atravessada nas costas."},
+	"pack_board": {"name": "Skate nas costas", "slot": "costas", "price": 120, "part": "skateboard", "colors": [Color("#eb5b55"), Color("#252742")], "desc": "Shape preso na diagonal, rodas para fora."},
+	# Wings.
+	"wings": {"name": "Asas de nuvem", "slot": "asas", "price": 180, "part": "wings_feather", "colors": [Color("#e6edf9")], "desc": "Penas brancas abertas."},
+	"wings_sun": {"name": "Asas douradas", "slot": "asas", "price": 220, "part": "wings_feather", "colors": [Color("#f9bb40")], "desc": "Penas douradas para os campeões."},
+	"wings_dusk": {"name": "Asas de morcego", "slot": "asas", "price": 190, "part": "wings_bat", "colors": [Color("#60478f")], "desc": "Membranas escuras e pontudas."},
+}
+
+## Shop slots in display order, with their labels.
+const SHOP_SLOTS := [["roupa", "Uniformes"], ["camisa", "Camisas"], ["calça", "Shorts e calças"], ["meias", "Meias"],
+	["calçados", "Calçados"], ["cabeça", "Cabeça"], ["rosto", "Óculos"], ["orelhas", "Orelhas"],
+	["pescoço", "Pescoço"], ["braços", "Braços"], ["pulsos", "Pulsos e mãos"], ["joelhos", "Joelheiras"],
+	["costas", "Costas"], ["asas", "Asas"]]
+## Parts worn when the slot is empty (free basics).
+const DEFAULT_PARTS := {"camisa": "top_tank", "calça": "bottom_shorts", "meias": "socks_high", "calçados": "shoes_high"}
+const SOCK_TOPS := {"socks_low": 0.105, "socks_high": 0.165, "socks_knee": 0.215}
+const DEFAULT_SHOE := Color("#d82e28")
+## Rarity tiers by price: name and color.
+const RARITIES := [[80, "Comum", Color("#9aa4c4")], [120, "Raro", Color("#4fa3ff")], [170, "Épico", Color("#b77bff")], [100000, "Lendário", Color("#ffc533")]]
+
+static func rarity(id: String) -> Array:
+	var price := int(CATALOG.get(id, {}).get("price", 0))
+	for tier in RARITIES:
+		if price <= tier[0]:
+			return [tier[1], tier[2]]
+	return [RARITIES[-1][1], RARITIES[-1][2]]
+
+static var CATALOG: Dictionary = _build_catalog()
 
 const MOTION := preload("res://game/avatar/athlete_motion.gd")
 const HEAD_SCALE := Vector3(1.14, 1.08, 1.10)
@@ -43,6 +112,8 @@ const IVORY := Color("#fff3da")
 const NAVY := Color("#232943")
 
 static var cached_model: PackedScene
+static var experimental_model: PackedScene
+static var clothing_meshes: Dictionary = {}
 
 static func profile_key() -> String:
 	var profile := ProfileStore.active()
@@ -52,15 +123,22 @@ static func read_profile() -> Dictionary:
 	var file := ConfigFile.new()
 	file.load(SAVE)
 	var key := profile_key()
+	var look := clean(file.get_value(key, "look", {}))
+	look.shirt = Color("#d82e28")
 	return {"credits": int(file.get_value(key, "credits", START_CREDITS)),
-		"owned": file.get_value(key, "owned", []), "look": clean(file.get_value(key, "look", {}))}
+		"owned": file.get_value(key, "owned", []), "look": look}
 
 static func save_profile(data: Dictionary) -> bool:
 	var file := ConfigFile.new()
 	file.load(SAVE)
 	var key := profile_key()
 	for field in ["credits", "owned", "look"]:
-		file.set_value(key, field, data[field])
+		var value: Variant = data[field]
+		if field == "look":
+			var profile_look := clean(value)
+			profile_look.erase("shirt")
+			value = profile_look
+		file.set_value(key, field, value)
 	return file.save(SAVE) == OK
 
 static func local_look() -> Dictionary:
@@ -75,8 +153,12 @@ static func clean(source: Variant) -> Dictionary:
 	for key in ["height", "weight", "face", "ears", "eye_size", "nose_size", "brow_size"]:
 		var value: Variant = raw.get(key, 0.0)
 		look[key] = clampf(float(value), -1.0, 1.0) if (value is float or value is int) and is_finite(float(value)) else 0.0
+	var brow: Variant = raw.get("brow_color", look.hair)
+	look["brow_color"] = Color(brow.r, brow.g, brow.b) if brow is Color else look.hair
 	var hair_style: Variant = raw.get("hair_style", 0)
 	look["hair_style"] = clampi(int(hair_style), 0, HAIR_STYLES.size() - 1) if hair_style is int else 0
+	var eye_style: Variant = raw.get("eye_style", 0)
+	look["eye_style"] = clampi(int(eye_style), 0, EYE_STYLES.size() - 1) if eye_style is int else 0
 	var mouth: Variant = raw.get("mouth", 0)
 	look["mouth"] = clampi(int(mouth), 0, MOUTH_STYLES.size() - 1) if mouth is int else 0
 	var equipped := {}
@@ -95,6 +177,31 @@ static func bot_look(index: int, color: Color) -> Dictionary:
 		"height": float(index % 3 - 1) * 0.28, "weight": float(index % 4 - 1) * 0.20}
 
 static func attach(parent: Node3D, source: Dictionary, match_hands := false) -> Node3D:
+	if ProjectSettings.get_setting("recanto/avatar/experimental", true):
+		var use_reference: bool = ProjectSettings.get_setting("recanto/avatar/corpo", true) and ResourceLoader.exists(BODY_MODEL)
+		if experimental_model == null or experimental_model.resource_path != (BODY_MODEL if use_reference else EXPERIMENTAL_MODEL):
+			experimental_model = load(BODY_MODEL if use_reference else EXPERIMENTAL_MODEL) as PackedScene
+		if experimental_model != null:
+			var candidate := experimental_model.instantiate() as Node3D
+			var skeletons := candidate.find_children("*", "Skeleton3D", true, false)
+			if not skeletons.is_empty():
+				var avatar := Node3D.new()
+				avatar.name = "SportsAvatar"
+				avatar.scale = Vector3.ONE * 0.82
+				parent.add_child(avatar)
+				avatar.add_child(candidate)
+				candidate.scale = Vector3.ONE * 1.72
+				if use_reference:
+					avatar.set_meta("reference_model", true)
+				var motion := MOTION.new(avatar)
+				motion.experimental_skeleton = skeletons[0] as Skeleton3D
+				avatar.set_meta("motion", motion)
+				apply(avatar, source)
+				return avatar
+			candidate.free()
+	return attach_classic(parent, source, match_hands)
+
+static func attach_classic(parent: Node3D, source: Dictionary, match_hands := false) -> Node3D:
 	if cached_model == null:
 		cached_model = load(MODEL) as PackedScene
 		if cached_model == null:
@@ -130,17 +237,25 @@ static func replace(parent: Node3D, look: Dictionary) -> void:
 	else:
 		attach(parent, look, true)
 
+static func _build_catalog() -> Dictionary:
+	var catalog := LEGACY_CATALOG.duplicate()
+	catalog.merge(SPORTS_UNIFORMS)
+	return catalog
+
 static func shirt_color(look: Dictionary) -> Color:
 	var equipped: Dictionary = look.equipped
-	return {
-		"uniform": Color("#dc624e"), "uniform_ocean": Color("#2479ba"),
-		"uniform_plum": Color("#913c8e"), "uniform_racer": Color("#e3a31d"),
-	}.get(equipped.get("roupa", ""), look.shirt)
+	var kit: Dictionary = CATALOG.get(equipped.get("roupa", ""), {})
+	return kit.get("base", look.shirt)
 
 static func apply(avatar: Node3D, source: Dictionary) -> void:
 	var motion: MOTION = avatar.get_meta("motion")
 	motion.reset_bind()
 	var look := clean(source)
+	if motion.experimental_skeleton != null:
+		avatar.scale = Vector3(1.0 + look.weight * 0.12, 1.0 + look.height * 0.10, 1.0 + look.weight * 0.12) * 0.82
+		_apply_experimental(avatar, motion.experimental_skeleton, look)
+		motion.bind(look.height)
+		return
 	var old := avatar.get_node_or_null("Acessorios")
 	if old != null:
 		old.free()
@@ -192,7 +307,7 @@ static func apply(avatar: Node3D, source: Dictionary) -> void:
 		elif name.begins_with("perna_short"):
 			_tint(mesh, NAVY.lerp(color, 0.18))
 		elif name.begins_with("sobrancelha"):
-			_tint(mesh, look.hair.darkened(0.15))
+			_tint(mesh, look.brow_color)
 		elif name.begins_with("rosto") or name.begins_with("orelha") or name.begins_with("nariz") or name.begins_with("braço") or name.begins_with("bra_o") or name.begins_with("perna") or name.begins_with("mão") or name.begins_with("m_o") or name.begins_with("polegar") or name.begins_with("pesco") or name.begins_with("bochecha") or name == "gola_interna":
 			_tint(mesh, look.skin.lightened(0.09) if "interna" in name or "bochecha" in name else look.skin)
 	var accessories := Node3D.new()
@@ -212,6 +327,413 @@ static func apply(avatar: Node3D, source: Dictionary) -> void:
 		motion.set_gait_appearance(look.skin, NAVY.lerp(color, 0.18))
 	motion.bind(look.height)
 
+static func _apply_experimental(avatar: Node3D, rig: Skeleton3D, look: Dictionary) -> void:
+	var old := avatar.get_node_or_null("Acessorios")
+	if old != null:
+		old.free()
+	var gear := Node3D.new()
+	gear.name = "Acessorios"
+	avatar.add_child(gear)
+	# The base body carries its own fitted items: no primitive pieces on top.
+	if avatar.has_meta("reference_model"):
+		_tint_reference(avatar, gear, look)
+		return
+	# Build in avatar coordinates, then bind each piece to the joint it follows.
+	var head_gear := Node3D.new()
+	gear.add_child(head_gear)
+	var fitted := look.duplicate(true)
+	fitted.height = 0.0
+	fitted.weight = 0.0
+	_add_accessories(gear, head_gear, fitted)
+	# Fit each catalog group in the new athlete's rest coordinates before binding.
+	var headwear: String = fitted.equipped.get("cabeça", "")
+	for accessory in head_gear.get_children():
+		if accessory.position.y >= 1.80:
+			var low_band := headwear in ["headband", "visor"]
+			var crown_drop := 0.42 if fitted.hair_style in [1, 2] else 0.30
+			accessory.position.y -= 0.29 if low_band else crown_drop
+			accessory.scale *= Vector3(1.06, 1.0, 1.08)
+		else:
+			accessory.position.y -= 0.20
+			accessory.position.z *= 0.76
+			accessory.position.x *= 0.88
+	# The reduced reference model keeps its sculpted face and hair: no
+	# primitive mouth, scalp, hair cuts, body fillers or atlas shader on top.
+	var reference: bool = avatar.has_meta("reference_model")
+	if look.mouth != 0 and not reference:
+		var mouth := Node3D.new()
+		head_gear.add_child(mouth)
+		mouth.scale = Vector3(0.70, 0.80, 0.68)
+		mouth.position = Vector3(0, 0.076, 0.062)
+		_add_mouth(mouth, fitted)
+	# The sculpted hair covers the original crown. Fill it with a closed scalp
+	# that also serves as the fitting surface for every removable cut.
+	var skin: Color = look.skin
+	if not reference:
+		_oval(head_gear, Vector3(0, 1.34, 0.006), Vector3(0.65, 0.52, 0.65), skin)
+	var cut := Node3D.new()
+	cut.name = "Penteado"
+	head_gear.add_child(cut)
+	cut.scale = Vector3(0.90, 0.70, 0.92)
+	cut.position = Vector3(0, 0.075, -0.026)
+	if fitted.hair_style != 2 and not reference:
+		# Seat sparse cuts such as buns and braids on a continuous hair cap.
+		var cap_height := 0.34 if fitted.hair_style in [1, 5, 12, 18] else 0.39
+		_oval(head_gear, Vector3(0, 1.46, 0.002), Vector3(0.668, cap_height, 0.667), look.hair)
+		if fitted.hair_style != 1:
+			_add_hair(cut, fitted, false)
+	var head := _equipment_bone(rig, gear, "Head")
+	head_gear.reparent(head)
+	var chest := _equipment_bone(rig, gear, "Chest")
+	for piece in gear.get_children():
+		if not piece is MeshInstance3D:
+			continue
+		if piece.position.y < 0.60:
+			var knee := "Shin.R" if piece.position.x > 0.0 else "Shin.L"
+			piece.position = Vector3(signf(piece.position.x) * 0.165, 0.37, 0.092)
+			piece.scale *= Vector3(0.88, 0.85, 0.90)
+			piece.reparent(_equipment_bone(rig, gear, knee))
+		else:
+			piece.position.y = 0.91 + (piece.position.y - 1.05) * 0.85
+			piece.position.z *= 0.78
+			piece.scale *= 0.88
+			piece.reparent(chest)
+	if look.equipped.has("pulsos"):
+		for suffix in [".L", ".R"]:
+			var wrist := Node3D.new()
+			_equipment_bone(rig, gear, "Hand" + suffix).add_child(wrist)
+			wrist.rotation.z = -0.98 if suffix == ".L" else 0.98
+			wrist.position = wrist.basis.y * 0.078
+			wrist.scale = Vector3.ONE * 0.52
+			add_wristwear(wrist, look)
+	var body := Node3D.new()
+	body.name = "CorpoBase"
+	var inspect_base: bool = avatar.get_meta("inspect_skin_base", false)
+	gear.add_child(body)
+	var torso := _oval(body, Vector3(0, 0.705, 0), Vector3(0.286, 0.43, 0.207), skin)
+	torso.reparent(chest)
+	torso.visible = inspect_base
+	var hips := _equipment_bone(rig, body, "Hips")
+	var pelvis := _oval(body, Vector3(0, 0.493, -0.009), Vector3(0.31, 0.25, 0.213), skin)
+	pelvis.reparent(hips)
+	pelvis.visible = inspect_base
+	for side in [-1.0, 1.0]:
+		var suffix := ".R" if side > 0.0 else ".L"
+		var thigh := _oval(body, Vector3(side * 0.108, 0.397, -0.014), Vector3(0.137, 0.25, 0.148), skin)
+		thigh.reparent(_equipment_bone(rig, body, "Thigh" + suffix))
+		thigh.visible = inspect_base
+	for part in avatar.find_children("*", "MeshInstance3D", true, false):
+		if not is_instance_valid(part) or gear.is_ancestor_of(part) or part.name == "Uniforme" or part.mesh == null:
+			continue
+		var previous := part.get_node_or_null("Uniforme")
+		if previous != null:
+			previous.free()
+		var uniform := MeshInstance3D.new()
+		uniform.name = "Uniforme"
+		var clothing := _sculpted_clothing(part.mesh)
+		uniform.mesh = clothing.mesh
+		uniform.skin = part.skin
+		part.add_child(uniform)
+		var skeleton := part.get_node_or_null(part.skeleton)
+		if skeleton != null:
+			uniform.skeleton = uniform.get_path_to(skeleton)
+		uniform.visible = not inspect_base
+		for surface in part.mesh.get_surface_count():
+			var original := part.mesh.surface_get_material(surface) as StandardMaterial3D
+			if original == null:
+				continue
+			var name := original.resource_name
+			var tint := Color.WHITE
+			if name.begins_with("Recanto_Skin"):
+				tint = skin
+			elif name.begins_with("Recanto_Hair"):
+				tint = look.hair
+			elif name.begins_with("Recanto_Eyes"):
+				tint = look.eyes
+			elif name.begins_with("Recanto_Uniform"):
+				tint = _texture_tint(shirt_color(look), Color("#d82e28"))
+			elif name.begins_with("Recanto_Shoes"):
+				tint = _texture_tint(shoe_color(look), Color("#d82e28"))
+			var material := original.duplicate() as StandardMaterial3D
+			material.albedo_color *= tint
+			if name.begins_with("Recanto_Skin"):
+				material.albedo_texture = null
+				material.albedo_color = skin
+				material.normal_enabled = false
+			if original.albedo_texture != null and (name.begins_with("Recanto_Skin") or name.begins_with("Recanto_Hair") or name.begins_with("Recanto_Eyes") or name.begins_with("Material.001") or name.begins_with("Recanto_Uniform") or name.begins_with("Recanto_Mouth")):
+				var feature := ShaderMaterial.new()
+				feature.shader = preload("res://game/avatar/athlete_face.gdshader")
+				feature.set_shader_parameter("atlas", original.albedo_texture)
+				feature.set_shader_parameter("skin_surface", name.begins_with("Recanto_Skin"))
+				var hair_surface := name.begins_with("Recanto_Hair")
+				feature.set_shader_parameter("hair_surface", hair_surface)
+				feature.set_shader_parameter("cleanup_crown", name.begins_with("Material.001") or (name.begins_with("Recanto_Mouth") and look.mouth == 0))
+				feature.set_shader_parameter("uniform_surface", name.begins_with("Recanto_Uniform"))
+				feature.set_shader_parameter("uniform_tint", tint)
+				feature.set_shader_parameter("shaved", int(look.hair_style) == 2)
+				feature.set_shader_parameter("mouth_surface", name.begins_with("Recanto_Mouth"))
+				feature.set_shader_parameter("skin_color", skin)
+				feature.set_shader_parameter("eye_tone", look.eyes)
+				feature.set_shader_parameter("brow_tone", look.brow_color)
+				feature.set_shader_parameter("eye_scale", 1.0 + float(look.eye_size) * 0.16)
+				feature.set_shader_parameter("brow_size", float(look.brow_size))
+				feature.set_shader_parameter("eye_style", look.eye_style)
+				feature.set_shader_parameter("feature_color", look.hair if hair_surface else look.eyes)
+
+				if name.begins_with("Recanto_Uniform") or name.begins_with("Material.001"):
+					feature.set_shader_parameter("split_uniform", true)
+					feature.set_shader_parameter("inspect_body", inspect_base)
+					feature.set_shader_parameter("uniform_tint", _texture_tint(shirt_color(look), Color("#d82e28")))
+					var fabric := feature.duplicate() as ShaderMaterial
+					fabric.set_shader_parameter("clothing_piece", true)
+					var kit: Dictionary = SPORTS_UNIFORMS.get(look.equipped.get("roupa", ""), {})
+					if not kit.is_empty():
+						fabric.set_shader_parameter("kit_pattern", kit.pattern)
+						fabric.set_shader_parameter("kit_base", kit.base)
+						fabric.set_shader_parameter("kit_accent", kit.accent)
+					fabric.set_shader_parameter("inspect_body", false)
+					if clothing.indices.has(surface):
+						uniform.set_surface_override_material(clothing.indices[surface], fabric)
+				part.set_surface_override_material(surface, feature)
+				continue
+			material.metallic = 0.0
+			material.metallic_texture = null
+			material.metallic_specular = 0.24
+			part.set_surface_override_material(surface, material)
+
+## HAIR_STYLES index -> cut in game/avatar/cabelos/, modelled on the base body
+## (tools/blender/build_cabelos_corpo.py, tools/importar_cabelos_corpo.gd).
+## "" is the sculpted afro that ships with the base body (part CabeloAfro).
+const REFERENCE_HAIR := ["", "curto_classico", "raspado", "afro_arredondado", "afro_alto", "moicano",
+	"topete_lateral", "franja_reta", "chanel", "coque_alto", "rabo_de_cavalo", "trancas_duplas",
+	"trancas_rentes", "cachos_curtos", "cachos_compridos", "espetado", "coque_duplo", "franja_diagonal",
+	"undercut", "dreads_curtos"]
+static var reference_hair_meshes: Dictionary = {}
+const CLOTH_SHADER := preload("res://game/avatar/chibi/spatial_chibi_cloth.gdshader")
+const SCULPT_SHADER := preload("res://game/avatar/spatial_athlete_reference.gdshader")
+## Rest positions measured by tools/blender/rig_atleta_corpo.py (Blender axes:
+## x, y = back, z = up), used by the cloth shader for the shorts stripe and number.
+const BODY_HIP := Vector3(0.0554, -0.0418, 0.365)
+const BODY_KNEE := Vector3(0.0826, -0.028, 0.225)
+const BODY_SOCK_TOP := 0.165
+const JERSEY_NUMBER := "23"
+const JERSEY_INK := Color("#141416")
+const JERSEY_TRIM := Color("#f4f2ec")
+static var jersey_numbers: Dictionary = {}
+
+## Dresses the base body: drawn face and skin, team jersey/shorts/socks, shoes,
+## and the chosen hair cut. Every material reads the profile, so each control
+## of the wardrobe changes what is shown.
+static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> void:
+	var shown := worn_parts(look)
+	var covered: bool = not str(look.equipped.get("cabeça", "")).is_empty()
+	_reference_hair(avatar, look, covered)
+	var team := shirt_color(look)
+	var kit: Dictionary = CATALOG.get(look.equipped.get("roupa", ""), {})
+	var trim: Color = kit.get("accent", JERSEY_TRIM)
+	var item_colors := _item_colors(look)
+	for node in avatar.find_children("*", "MeshInstance3D", true, false):
+		var part := node as MeshInstance3D
+		if gear.is_ancestor_of(part) or part.mesh == null or part.name == "CabeloCorte":
+			continue
+		var part_name := String(part.name)
+		var piece := ""
+		if part_name.begins_with("Item__"):
+			piece = part_name.substr(6)
+			part.visible = shown.has(piece)
+			if not part.visible:
+				continue
+		for surface in part.mesh.get_surface_count():
+			var source := part.mesh.surface_get_material(surface) as BaseMaterial3D
+			var material: Material = null
+			# Blender adds ".001" to repeated material names; only the base name matters.
+			var kind := source.resource_name.get_slice(".", 0) if source != null else ""
+			match kind:
+				"Recanto_Skin":
+					material = _reference_face(look)
+				"Recanto_Socks":
+					material = _cloth(2, team, trim)
+					material.set_shader_parameter("sock_top", SOCK_TOPS.get(piece, BODY_SOCK_TOP))
+				"Recanto_Uniform":
+					material = _cloth(0 if piece.begins_with("top_") else 1, team, trim)
+					material.set_shader_parameter("hip_joint", BODY_HIP)
+					material.set_shader_parameter("knee_joint", BODY_KNEE)
+					material.set_shader_parameter("number_texture", _jersey_number(JERSEY_NUMBER))
+					material.set_shader_parameter("number_center", Vector2(0.0, 0.49))
+					material.set_shader_parameter("number_size", Vector2(0.11, 0.09))
+					material.set_shader_parameter("number_front_y", -0.05)
+				"Recanto_Shoes", "Recanto_Hair":
+					material = ShaderMaterial.new()
+					material.shader = SCULPT_SHADER
+					material.set_shader_parameter("albedo_texture", source.albedo_texture)
+					material.set_shader_parameter("normal_texture", source.normal_texture)
+					material.set_shader_parameter("roughness_texture", source.roughness_texture)
+					material.set_shader_parameter("part", 2 if kind == "Recanto_Shoes" else 1)
+					material.set_shader_parameter("shoe_tone", shoe_color(look))
+					material.set_shader_parameter("hair_tone", look.hair)
+				"Item_A", "Item_B", "Item_C":
+					var colors: Array = item_colors.get(piece, [])
+					var index := "ABC".find(kind.right(1))
+					material = _item_material(colors[mini(index, colors.size() - 1)] if not colors.is_empty() else Color("#8890aa"), index == 2)
+			if material != null:
+				part.set_surface_override_material(surface, material)
+
+## Mesh parts worn for a look: each equipped item's part, plus the free basics
+## for empty clothing slots.
+static func worn_parts(look: Dictionary) -> Dictionary:
+	var parts := {}
+	for slot in DEFAULT_PARTS:
+		parts[DEFAULT_PARTS[slot]] = true
+	for slot in look.equipped:
+		var item: Dictionary = CATALOG.get(look.equipped[slot], {})
+		var part: String = item.get("part", "")
+		if part.is_empty():
+			continue
+		if DEFAULT_PARTS.has(slot):
+			parts.erase(DEFAULT_PARTS[slot])
+		parts[part] = true
+	return parts
+
+## Colors of each worn accessory part, from its catalog entry.
+static func _item_colors(look: Dictionary) -> Dictionary:
+	var out := {}
+	for slot in look.equipped:
+		var item: Dictionary = CATALOG.get(look.equipped[slot], {})
+		if item.has("part") and item.has("colors"):
+			out[item.part] = item.colors
+	return out
+
+static func _item_material(color: Color, glossy := false) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.roughness = 0.18 if glossy else 0.6
+	material.metallic = 0.35 if glossy else 0.0
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return material
+
+static func _cloth(piece: int, base: Color, trim: Color) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = CLOTH_SHADER
+	material.set_shader_parameter("piece", piece)
+	material.set_shader_parameter("base_color", base)
+	material.set_shader_parameter("trim_color", trim)
+	return material
+
+## The jersey number as a texture: a label rendered once in its own viewport.
+static func _jersey_number(text: String) -> Texture2D:
+	if jersey_numbers.has(text):
+		return jersey_numbers[text]
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null:
+		return null
+	var viewport := SubViewport.new()
+	viewport.name = "NumeroCamiseta"
+	viewport.size = Vector2i(256, 220)
+	viewport.transparent_bg = true
+	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var label := Label.new()
+	label.text = text
+	label.size = Vector2(256, 220)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_font_override("font", load("res://game/fonts/VarsityTeam-Bold.otf"))
+	label.add_theme_font_size_override("font_size", 170)
+	label.add_theme_color_override("font_color", JERSEY_INK)
+	label.add_theme_color_override("font_outline_color", JERSEY_TRIM)
+	label.add_theme_constant_override("outline_size", 12)
+	viewport.add_child(label)
+	tree.root.add_child.call_deferred(viewport)
+	jersey_numbers[text] = viewport.get_texture()
+	return jersey_numbers[text]
+
+## Skin with the eyes, brows, mouth and hair cap drawn on it (spatial_athlete_face.gdshader).
+static func _reference_face(look: Dictionary) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://game/avatar/spatial_athlete_face.gdshader")
+	material.set_shader_parameter("skin_tone", look.skin)
+	material.set_shader_parameter("eye_color", look.eyes)
+	material.set_shader_parameter("brow_color", look.brow_color)
+	material.set_shader_parameter("eye_style", look.eye_style)
+	material.set_shader_parameter("mouth_style", look.mouth)
+	material.set_shader_parameter("eye_size", 1.0 + float(look.eye_size) * 0.25)
+	material.set_shader_parameter("brow_size", 1.0 + float(look.brow_size) * 0.35)
+	material.set_shader_parameter("hair_cap", 1.0)
+	material.set_shader_parameter("hair_color", look.hair)
+	return material
+
+## Shows the chosen cut: the sculpted afro, or a fitted cut skinned to the Head bone.
+static func _reference_hair(avatar: Node3D, look: Dictionary, covered := false) -> void:
+	var rig: Skeleton3D = avatar.get_meta("motion").experimental_skeleton
+	var previous := rig.get_node_or_null("CabeloCorte")
+	if previous != null:
+		# Detach now, free at frame end: the renderer may still reference it.
+		rig.remove_child(previous)
+		previous.queue_free()
+	var cut: String = REFERENCE_HAIR[clampi(int(look.hair_style), 0, REFERENCE_HAIR.size() - 1)]
+	# Headwear hides the hair; the scalp keeps the hair color (face shader).
+	for part in avatar.find_children("CabeloAfro", "MeshInstance3D", true, false):
+		part.visible = cut.is_empty() and not covered
+	if cut.is_empty() or covered:
+		return
+	if not reference_hair_meshes.has(cut):
+		reference_hair_meshes[cut] = load("res://game/avatar/cabelos/%s.res" % cut)
+	var mesh := reference_hair_meshes[cut] as Mesh
+	if mesh == null:
+		return
+	var hair := MeshInstance3D.new()
+	hair.name = "CabeloCorte"
+	hair.mesh = mesh
+	rig.add_child(hair)
+	hair.skeleton = hair.get_path_to(rig)
+	# The fitted vertices are in skeleton space and weighted to bone 0 = Head.
+	var skin := Skin.new()
+	skin.add_named_bind("Head", rig.get_bone_global_rest(rig.find_bone("Head")).affine_inverse())
+	hair.skin = skin
+	var material := StandardMaterial3D.new()
+	material.albedo_color = look.hair
+	material.roughness = 0.55
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for surface in mesh.get_surface_count():
+		hair.set_surface_override_material(surface, material)
+
+# Reuse the sculpt's original vertices, UVs and skin weights for the garment.
+static func _sculpted_clothing(source: Mesh) -> Dictionary:
+	if clothing_meshes.has(source):
+		return clothing_meshes[source]
+	var cloth := ArrayMesh.new()
+	cloth.resource_name = "Uniforme do atleta esculpido"
+	var indices := {}
+	for surface in source.get_surface_count():
+		var material := source.surface_get_material(surface)
+		if material == null:
+			continue
+		var label := material.resource_name
+		if not label.begins_with("Recanto_Uniform") and not label.begins_with("Material.001"):
+			continue
+		var arrays := source.surface_get_arrays(surface)
+		indices[surface] = cloth.get_surface_count()
+		cloth.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var result := {"mesh": cloth, "indices": indices}
+	clothing_meshes[source] = result
+	return result
+
+static func _texture_tint(selected: Color, reference: Color) -> Color:
+	return Color(clampf(selected.r / reference.r, 0.35, 1.3),
+		clampf(selected.g / reference.g, 0.35, 1.3),
+		clampf(selected.b / reference.b, 0.35, 1.3))
+
+static func _equipment_bone(rig: Skeleton3D, parent: Node3D, bone: String) -> BoneAttachment3D:
+	var attachment := BoneAttachment3D.new()
+	attachment.bone_name = bone
+	attachment.use_external_skeleton = true
+	parent.add_child(attachment)
+	attachment.external_skeleton = attachment.get_path_to(rig)
+	attachment.global_transform = rig.global_transform * rig.get_bone_global_pose(rig.find_bone(bone))
+	return attachment
+
+static func shoe_color(look: Dictionary) -> Color:
+	var colors: Array = CATALOG.get(look.equipped.get("calçados", ""), {}).get("colors", [])
+	return colors[0] if not colors.is_empty() else DEFAULT_SHOE
 static func _base_scale(mesh: MeshInstance3D) -> Vector3:
 	if not mesh.has_meta("base_scale"):
 		mesh.set_meta("base_scale", mesh.scale)
@@ -347,7 +869,8 @@ static func add_wristwear(hand: Node3D, source: Dictionary) -> void:
 	var parent := Node3D.new()
 	parent.name = "AcessorioPulso"
 	hand.add_child(parent)
-	var color: Color = {"wristbands": Color("#24bbbc"), "wristbands_coral": Color("#f47564"), "gloves": Color("#30354b")}[item]
+	var colors: Array = CATALOG.get(item, {}).get("colors", [Color("#30354b")])
+	var color: Color = colors[0]
 	_oval(parent, Vector3(0, -0.086, 0), Vector3(0.169, 0.077, 0.163), color)
 	if item == "gloves":
 		_oval(parent, Vector3(0, -0.016, 0), Vector3(0.223, 0.142, 0.226), color)
@@ -368,7 +891,7 @@ static func _add_preview_wristwear(avatar: Node3D, parent: Node3D, look: Diction
 static func _lock(parent: Node3D, at: Vector3, size: Vector3, color: Color, tilt := 0.0) -> void:
 	_oval(parent, at, size, color).rotation.z = tilt
 
-static func _add_hair(parent: Node3D, look: Dictionary) -> void:
+static func _add_hair(parent: Node3D, look: Dictionary, include_base := true) -> void:
 	var style: int = look.hair_style
 	if style in [1, 2]:
 		return
@@ -376,7 +899,8 @@ static func _add_hair(parent: Node3D, look: Dictionary) -> void:
 	parent.add_child(hair)
 	hair.position.y = _head_offset(look)
 	var color: Color = look.hair
-	_lock(hair, Vector3(0, 1.89, -0.04), Vector3(0.87, 0.44, 0.76), color)
+	if include_base:
+		_lock(hair, Vector3(0, 1.89, -0.04), Vector3(0.87, 0.44, 0.76), color)
 	match style:
 		0:
 			for i in range(6):
@@ -399,7 +923,8 @@ static func _add_hair(parent: Node3D, look: Dictionary) -> void:
 					for i in range(4):
 						_lock(hair, Vector3(side * (0.36 + i * 0.025), 1.88 - i * 0.14, -0.14), Vector3(0.25, 0.27, 0.27), color.lightened(i * 0.022))
 		5:
-			hair.get_child(0).scale = Vector3(0.79, 0.28, 0.69)
+			if include_base:
+				hair.get_child(0).scale = Vector3(0.79, 0.28, 0.69)
 			for i in range(5):
 				_lock(hair, Vector3(0, 2.02 + sin(i * PI / 4.0) * 0.13, 0.31 - i * 0.155), Vector3(0.22, 0.42, 0.25), color.lightened(i * 0.022))
 		6, 17, 18:
@@ -407,7 +932,8 @@ static func _add_hair(parent: Node3D, look: Dictionary) -> void:
 				var direction := -1.0 if style == 17 else 1.0
 				_lock(hair, Vector3((i - 1.5) * 0.15 * direction, 2.10 - i * (0.064 if style == 17 else 0.023), 0.20 + i * 0.03), Vector3(0.32, 0.34 if style == 6 else 0.25, 0.39), color.lightened(i * 0.029), direction * (0.76 if style == 17 else 0.43))
 			if style == 18:
-				hair.get_child(0).scale = Vector3(0.77, 0.26, 0.70)
+				if include_base:
+					hair.get_child(0).scale = Vector3(0.77, 0.26, 0.70)
 		7, 8:
 			for i in range(5):
 				_lock(hair, Vector3((i - 2) * 0.143, 1.93, 0.32), Vector3(0.22, 0.24, 0.20), color.lightened(i * 0.018))
