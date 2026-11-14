@@ -111,8 +111,9 @@ func _ready() -> void:
 	var custom := _tab(tabs, "Aparência")
 	_color(custom, "Cor da pele", "skin")
 	_color(custom, "Cor dos olhos", "eyes")
+	_color(custom, "Cor das sobrancelhas", "brow_color")
+	_choice(custom, "Estilo dos olhos", "eye_style", LOOK.EYE_STYLES)
 	_color(custom, "Cor do cabelo", "hair")
-	_color(custom, "Cor da camiseta", "shirt")
 	_choice(custom, "Corte de cabelo", "hair_style", LOOK.HAIR_STYLES)
 	_choice(custom, "Estilo da boca", "mouth", LOOK.MOUTH_STYLES)
 	_slider(custom, "Tamanho dos olhos", "eye_size")
@@ -379,6 +380,9 @@ func _switch_profile(index: int) -> void:
 	_load_profile()
 
 func _change(key: String, value: Variant) -> void:
+	if key in ["hair", "hair_style", "eyes", "eye_style", "brow_color"]:
+		angle = 0.18
+		_update_camera()
 	data.look[key] = value
 	_apply_look()
 	save_timer.start()

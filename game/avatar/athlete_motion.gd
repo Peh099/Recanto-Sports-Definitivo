@@ -413,16 +413,25 @@ func follow_experimental_arm(side: float, upper_direction: Vector3, lower_direct
 	if mini(upper, mini(lower, hand)) < 0 or upper_direction.is_zero_approx() or lower_direction.is_zero_approx():
 		return
 	var world_to_rig := rig.global_basis.orthonormalized().inverse()
-	for segment in [[upper, lower, upper_direction], [lower, hand, lower_direction]]:
-		var index: int = segment[0]
-		var child: int = segment[1]
-		var direction: Vector3 = segment[2]
-		var current := rig.get_bone_global_pose(index)
-		var rest_direction := rig.get_bone_rest(child).origin.normalized()
-		var aim := Quaternion((current.basis * rest_direction).normalized(), (world_to_rig * direction).normalized())
-		current.basis = Basis(aim) * current.basis
-		rig.set_bone_global_pose(index, current)
+	var upper_rest := rig.get_bone_rest(lower).origin.normalized()
+	var lower_rest := rig.get_bone_rest(hand).origin.normalized()
+	var upper_axis := (world_to_rig * upper_direction).normalized()
+	var lower_axis := (world_to_rig * lower_direction).normalized()
+	# Start from the chest each frame, then bend the forearm relative to the upper arm.
+	# This keeps the rig from carrying wrist roll over from a shot or dribble.
+	var chest := rig.get_bone_parent(upper)
+	var bind_basis := rig.get_bone_global_pose(chest).basis.orthonormalized() * rig.get_bone_rest(upper).basis
+	var upper_basis := Basis(Quaternion((bind_basis * upper_rest).normalized(), upper_axis)) * bind_basis
+	var upper_pose := rig.get_bone_global_pose(upper)
+	upper_pose.basis = upper_basis
+	rig.set_bone_global_pose(upper, upper_pose)
+	var forearm_basis := upper_basis * rig.get_bone_rest(lower).basis
+	var lower_pose := rig.get_bone_global_pose(lower)
+	lower_pose.basis = Basis(Quaternion((forearm_basis * lower_rest).normalized(), lower_axis)) * forearm_basis
+	rig.set_bone_global_pose(lower, lower_pose)
+	rig.set_bone_pose_rotation(hand, Quaternion.IDENTITY)
 	_update_arm_blends(suffix)
+
 
 # Solve against the imported skeleton's own lengths, not the old avatar's limbs.
 func reach_experimental_arm(side: float, world_target: Vector3, world_pole: Vector3, fingers: Vector3, palm: Vector3) -> void:
@@ -440,7 +449,9 @@ func reach_experimental_arm(side: float, world_target: Vector3, world_pole: Vect
 	var axis := start.direction_to(target)
 	if axis.is_zero_approx():
 		return
-	var distance := clampf(start.distance_to(target), absf(a - b) + 0.001, (a + b) * 0.98)
+	# Bound the elbow flexion so a wrist target close to the shoulder cannot fold the mesh back on itself.
+	var minimum_reach := sqrt(a * a + b * b + 2.0 * a * b * cos(deg_to_rad(115.0)))
+	var distance := clampf(start.distance_to(target), minimum_reach, (a + b) * 0.98)
 	var pole := rig.global_basis.inverse() * world_pole
 	pole = pole - axis * pole.dot(axis)
 	if pole.length_squared() < 0.00001:
@@ -455,9 +466,12 @@ func reach_experimental_arm(side: float, world_target: Vector3, world_pole: Vect
 		var direction: Vector3 = segment[2]
 		var pose := rig.get_bone_global_pose(index)
 		var rest := rig.get_bone_rest(child).origin.normalized()
-		pose.basis = Basis(Quaternion((pose.basis * rest).normalized(), direction.normalized())) * pose.basis
+		var parent_basis := rig.get_bone_global_pose(rig.get_bone_parent(index)).basis.orthonormalized()
+		var bind := parent_basis * rig.get_bone_rest(index).basis
+		pose.basis = Basis(Quaternion((bind * rest).normalized(), direction.normalized())) * bind
 		rig.set_bone_global_pose(index, pose)
 
+	rig.set_bone_pose_rotation(hand, Quaternion.IDENTITY)
 	# The imported fingers point out and down in the bind pose.
 	if fingers.length_squared() > 0.001 and palm.length_squared() > 0.001:
 		var rest_fingers := Vector3(side * 0.80, -0.37, 0.48).normalized()
@@ -473,7 +487,7 @@ func reach_experimental_arm(side: float, world_target: Vector3, world_pole: Vect
 			var neutral := rig.get_bone_global_pose(lower).basis.orthonormalized().get_rotation_quaternion()
 			var goal := desired.get_rotation_quaternion()
 			var angle := neutral.angle_to(goal)
-			pose.basis = Basis(neutral.slerp(goal, minf(1.0, deg_to_rad(45.0) / maxf(angle, 0.001))))
+			pose.basis = Basis(neutral.slerp(goal, minf(1.0, deg_to_rad(32.0) / maxf(angle, 0.001))))
 			rig.set_bone_global_pose(hand, pose)
 	_update_arm_blends(suffix)
 

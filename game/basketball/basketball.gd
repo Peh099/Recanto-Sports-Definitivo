@@ -921,12 +921,14 @@ const MODEL_HAND_WRIST_OFFSET := [
 	Vector3(-0.0116, -0.0056, 0.0053), # model_hand_left.res
 ]
 
-func _add_view_model_part(parent: Node3D, mesh: Mesh, local_offset := Vector3.ZERO) -> void:
+func _add_view_model_part(parent: Node3D, mesh: Mesh, local_offset := Vector3.ZERO, material: Material = null) -> MeshInstance3D:
 	var part := MeshInstance3D.new()
 	part.mesh = mesh
+	part.material_override = material
 	part.position = local_offset
 	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(part)
+	return part
 
 func _build_view_hands() -> void:
 	var appearance: Dictionary = lan_looks[local_slot].avatar
@@ -938,8 +940,8 @@ func _build_view_hands() -> void:
 		if use_new_model:
 			for part in mesh.find_children("*", "MeshInstance3D", true, false):
 				part.hide()
-			_add_view_model_part(mesh, MODEL_HANDS[i], MODEL_HAND_WRIST_OFFSET[i], mesh.material_override)
-			mesh.get_child(-1).name = "ImportedPalm"
+			var palm := _add_view_model_part(mesh, MODEL_HANDS[i], MODEL_HAND_WRIST_OFFSET[i], mesh.material_override)
+			palm.name = "ImportedPalm"
 		AVATAR_LOOK.add_wristwear(mesh, appearance)
 		view_hands.append(mesh)
 		view_arms.append(ATHLETE_ARM.new(camera, mesh, AVATAR_LOOK.shirt_color(arm_looks[local_slot]), true))
@@ -2342,7 +2344,7 @@ func _update_court_hands(dt: float) -> void:
 			var shoulder := ATHLETE_ARM.shoulder(roster[i], rigs[i], side, look.height, look.weight)
 			var animator := MOTION.from_rig(rigs[i]) as MOTION
 			var arm: ATHLETE_ARM = court_arms[i][j]
-			if animator != null and animator.stride.x >= 0.0 and target.is_equal_approx(Vector3(side * 0.29, 0.51, -0.045)):
+			if animator != null and (animator.stride.x >= 0.0 or animator.experimental_skeleton != null) and target.is_equal_approx(Vector3(side * 0.29, 0.51, -0.045)):
 				arm.walk(hand, shoulder, side, animator.stride, Vector3.FORWARD, look.height, palm_normal)
 				continue
 			var goal := arm.track(target, dt, hand_response if grip_axis == Vector3.ZERO else 1000.0)

@@ -10,6 +10,7 @@ varying float height;
 
 void vertex() {
 	height = -VERTEX.z;
+
 }
 
 void fragment() {

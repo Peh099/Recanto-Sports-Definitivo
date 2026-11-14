@@ -98,22 +98,23 @@ static func shoulder(actor: Node3D, rig: Node3D, side: float, height: float, wei
 func walk(hand: MeshInstance3D, shoulder_anchor: Vector3, side: float, cycle: Vector2,
 		forward: Vector3, height: float, palm_normal := Vector3.ZERO) -> void:
 	var model_side := side * signf(forward.z)
+	var resting := cycle.x < 0.0
 	var angle := cycle.x * TAU + (PI if model_side < 0.0 else 0.0)
 	var run := clampf(cycle.y, 0.0, 1.0)
 	var effort := lerpf(0.58, 1.0, run)
-	var swing := -cos(angle) * effort
+	var swing := 0.0 if resting else -cos(angle) * effort
 	# Running form: shoulders drive the elbows forward and back, with a bent arm
 	# and a small outward track so the hands do not swing across the chest.
-	var upper_angle := swing * lerpf(0.43, 0.66, run) + 0.025
-	var flex := lerpf(0.42, 0.68, run) + maxf(swing, 0.0) * 0.22
-	var spread := deg_to_rad(lerpf(11.0, 15.0, effort) - maxf(swing, 0.0) * 1.2)
+	var upper_angle := swing * lerpf(0.34, 0.49, run) + 0.025
+	var flex := 0.16 if resting else lerpf(0.43, 0.93, run) + maxf(swing, 0.0) * 0.09
+	var spread := deg_to_rad(lerpf(8.0, 11.0, effort) - maxf(swing, 0.0) * 1.2)
 	var upper_dir := Vector3.RIGHT * side * sin(spread) + (
 		Vector3.DOWN * cos(upper_angle) + forward * sin(upper_angle)) * cos(spread)
 	var lower_angle := upper_angle + flex
-	var forearm := (Vector3.RIGHT * side * lerpf(0.075, -0.035, maxf(swing, 0.0)) +
+	var forearm := (Vector3.RIGHT * side * lerpf(0.045, 0.015, maxf(swing, 0.0)) +
 		Vector3.DOWN * cos(lower_angle) + forward * sin(lower_angle)).normalized()
 	var glide := Vector3(side * (0.014 + absf(swing) * 0.012),
-		sin(angle) * effort * 0.020 + maxf(swing, 0.0) * 0.014, 0) + forward * swing * lerpf(0.065, 0.090, run)
+		(0.0 if resting else sin(angle) * effort * 0.020) + maxf(swing, 0.0) * 0.014, 0) + forward * swing * lerpf(0.065, 0.090, run)
 	var shoulder := shoulder_anchor + glide
 	var size := 0.84 + height * 0.09
 	var elbow := shoulder + upper_dir * UPPER * size
