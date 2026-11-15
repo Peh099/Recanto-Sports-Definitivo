@@ -30,6 +30,23 @@ var _gait_mesh: GAIT_MESH
 var _basketball_stance_weight := 0.0
 var _basketball_lead_side := 1.0
 var _stance_depth := 1.0
+## Cartoon arm stretch for moves the chibi arm cannot reach (basketball shot):
+## the most an arm may lengthen (1 = never) and how bent the elbow stays while
+## stretched (reach as a fraction of the stretched arm length).
+var stretch_limit := 1.0
+var stretch_fold := 0.97
+## Easing per pose call toward the wanted stretch, so it grows and relaxes smoothly.
+const STRETCH_EASE := 0.3
+## Most the hand may turn away from the forearm (degrees); the jump shot opens
+## it so the guide hand can face the ball and the shooting wrist can snap.
+var wrist_limit := 32.0
+## Twist the forearm so the palm faces where the pose asks (jump shot only;
+## other moves keep the solver's untwisted forearm).
+var forearm_roll := false
+const FOREARM_ROLL_MAX := 70.0
+## Last forearm roll applied per bone, in degrees (diagnostics).
+var last_roll := {}
+var _stretch := {}
 var _thigh_dirs: Array[Vector3] = [Vector3.DOWN, Vector3.DOWN]
 var _gait_pump := false
 var _gait_run := 0.45
@@ -419,6 +436,7 @@ func follow_experimental_arm(side: float, upper_direction: Vector3, lower_direct
 	var hand := rig.find_bone("Hand" + suffix)
 	if mini(upper, mini(lower, hand)) < 0 or upper_direction.is_zero_approx() or lower_direction.is_zero_approx():
 		return
+	_set_arm_stretch(suffix, lerpf(float(_stretch.get(suffix, 1.0)), 1.0, STRETCH_EASE))
 	var world_to_rig := rig.global_basis.orthonormalized().inverse()
 	var upper_rest := rig.get_bone_rest(lower).origin.normalized()
 	var lower_rest := rig.get_bone_rest(hand).origin.normalized()
@@ -456,6 +474,14 @@ func reach_experimental_arm(side: float, world_target: Vector3, world_pole: Vect
 	var axis := start.direction_to(target)
 	if axis.is_zero_approx():
 		return
+	# Rubber-hose stretch (only when stretch_limit > 1): the arm lengthens just
+	# enough to reach the target with the elbow bent by stretch_fold.
+	var wanted := 1.0
+	if stretch_limit > 1.0:
+		wanted = clampf(start.distance_to(target) / ((a + b) * stretch_fold), 1.0, stretch_limit)
+	var stretch := _set_arm_stretch(suffix, lerpf(float(_stretch.get(suffix, 1.0)), wanted, STRETCH_EASE))
+	a *= stretch
+	b *= stretch
 	# Bound the elbow flexion so a wrist target close to the shoulder cannot fold the mesh back on itself.
 	var minimum_reach := sqrt(a * a + b * b + 2.0 * a * b * cos(deg_to_rad(115.0)))
 	var distance := clampf(start.distance_to(target), minimum_reach, (a + b) * 0.98)
@@ -479,6 +505,8 @@ func reach_experimental_arm(side: float, world_target: Vector3, world_pole: Vect
 		rig.set_bone_global_pose(index, pose)
 
 	rig.set_bone_pose_rotation(hand, Quaternion.IDENTITY)
+	if forearm_roll and palm.length_squared() > 0.001:
+		_roll_forearm(lower, wrist - elbow, rig.global_basis.inverse() * palm)
 	# The imported fingers point out, down and back in the bind pose; the palm
 	# faces back. Both are written in avatar space and turned into the rig's
 	# own space, so this works whatever orientation the imported skeleton has
@@ -499,7 +527,7 @@ func reach_experimental_arm(side: float, world_target: Vector3, world_pole: Vect
 			var neutral := rig.get_bone_global_pose(lower).basis.orthonormalized().get_rotation_quaternion()
 			var goal := desired.get_rotation_quaternion()
 			var angle := neutral.angle_to(goal)
-			pose.basis = Basis(neutral.slerp(goal, minf(1.0, deg_to_rad(32.0) / maxf(angle, 0.001))))
+			pose.basis = Basis(neutral.slerp(goal, minf(1.0, deg_to_rad(wrist_limit) / maxf(angle, 0.001))))
 			rig.set_bone_global_pose(hand, pose)
 	_update_arm_blends(suffix)
 
@@ -539,6 +567,50 @@ func experimental_palm(side: float) -> Transform3D:
 	side_axis = side_axis.normalized()
 	var scale := rig.global_basis.get_scale().x
 	return Transform3D(Basis(side_axis, along, side_axis.cross(along)), wrist + along * 0.062 * scale)
+
+## Turns the forearm about its own axis (pronation/supination, up to
+## FOREARM_ROLL_MAX) so the palm faces [param desired] (rig space). The arm
+## solver aims the bones but never twists them, so on its own a raised hand
+## keeps its palm facing back.
+func _roll_forearm(lower: int, along: Vector3, desired: Vector3) -> void:
+	var rig := experimental_skeleton
+	var axis := along.normalized()
+	if axis.is_zero_approx():
+		return
+	var pose := rig.get_bone_global_pose(lower)
+	var rig_from_avatar := rig.global_basis.orthonormalized().inverse() * _avatar.global_basis.orthonormalized()
+	# With rest rotations at identity the hand's basis equals the forearm's.
+	var current := pose.basis.orthonormalized() * (rig_from_avatar * Vector3(0, 0, -1))
+	var from := current - axis * current.dot(axis)
+	var to := desired - axis * desired.dot(axis)
+	if from.length_squared() < 0.0001 or to.length_squared() < 0.0001:
+		return
+	var angle := from.signed_angle_to(to, axis)
+	angle = clampf(angle, -deg_to_rad(FOREARM_ROLL_MAX), deg_to_rad(FOREARM_ROLL_MAX))
+	last_roll[lower] = rad_to_deg(angle)
+	pose.basis = Basis(axis, angle) * pose.basis
+	rig.set_bone_global_pose(lower, pose)
+
+## Moves the elbow and wrist joints (and their blend helpers) out along the
+## arm by [param factor]: the skinned arm stretches like a rubber hose, keeping
+## its thickness and the hand's size. Returns the factor applied.
+func _set_arm_stretch(suffix: String, factor: float) -> float:
+	var rig := experimental_skeleton
+	factor = maxf(factor, 1.0)
+	if absf(factor - 1.0) < 0.002:
+		factor = 1.0
+	if is_equal_approx(float(_stretch.get(suffix, 1.0)), factor) and factor == 1.0:
+		return 1.0
+	_stretch[suffix] = factor
+	for name in ["Forearm", "ElbowBlend", "Hand", "WristBlend"]:
+		var bone := rig.find_bone(name + suffix)
+		if bone >= 0:
+			rig.set_bone_pose_position(bone, rig.get_bone_rest(bone).origin * factor)
+	return factor
+
+## Current stretch of one arm (1 = normal length).
+func arm_stretch(side: float) -> float:
+	return float(_stretch.get(".R" if side > 0.0 else ".L", 1.0))
 
 func _update_arm_blends(suffix: String) -> void:
 	var rig := experimental_skeleton

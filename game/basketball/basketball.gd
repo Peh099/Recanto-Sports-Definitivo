@@ -149,12 +149,43 @@ var movement_velocity := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO
 var dribble_contact: int = -1
 var preferred_hand := 1.0
 const DRIBBLE_WIDTH := 0.30
-## Ball held at the chest (triple threat), the shooting pocket rising from the
-## chin to above the forehead while charging, and the chest pass height.
+## Ball held at the chest (triple threat) and the chest pass height.
 const BALL_HOLD := Vector3(0.0, 0.74, -0.34)
-const BALL_SHOT_LOW := 0.88
-const BALL_SHOT_HIGH := 1.16
 const BALL_PASS_Y := 0.74
+## Jump shot, as a real shooter does it (athlete space, x mirrored to the
+## shooting hand): the ball starts at the chest in the dip and rises to the set
+## point above the forehead, in front of the face (the chibi face reaches
+## z = -0.21, the ball radius is 0.23). The short chibi arms stretch up to
+## SHOT_STRETCH times to reach it (athlete_motion.gd rubber-hose stretch), and
+## the athlete hops SHOT_HOP meters on the release.
+const SHOT_DIP := Vector3(0.05, 0.70, -0.42)
+const SHOT_SET := Vector3(0.12, 1.32, -0.48)
+const SHOT_STRETCH := 1.9
+const SHOT_HOP := 0.22
+const SHOT_RELEASE_TIME := 0.38
+
+## Ball position while charging a shot: [param lift] 0 = dip, 1 = set point.
+func _shot_ball(hand: float, lift: float) -> Vector3:
+	var at := SHOT_DIP.lerp(SHOT_SET, smoothstep(0.0, 1.0, lift))
+	at.x *= signf(hand) if hand != 0.0 else 1.0
+	return at
+
+## True while athlete [param index] holds the ball and charges a shot.
+func _charging_shot(index: int) -> bool:
+	if owner_index != index or not ball_gathered:
+		return false
+	return shot_charge >= 0.0 if index == local_slot else remote_controls.get(index, {}).has("charge")
+
+## Rise of the ball during the charge (0 = dip, 1 = set point).
+func _shot_lift(index: int) -> float:
+	var charge: float = shot_charge if index == local_slot else float(remote_controls.get(index, {}).get("charge", 0.0))
+	return smoothstep(0.0, 0.52, maxf(charge, 0.0))
+
+## Release progress of a jump shot by [param index] (0..1), or -1 if none.
+func _shot_release(index: int) -> float:
+	if release_actor != index or court_release_left <= 0.0 or court_release_kind != "shot":
+		return -1.0
+	return clampf(1.0 - court_release_left / SHOT_RELEASE_TIME, 0.0, 1.0)
 var visible_hand := DRIBBLE_WIDTH
 var ball_gathered := false
 const SHOT_FULL_CHARGE := 0.9
@@ -1017,7 +1048,7 @@ func _held_position() -> Vector3:
 			offset = GRIP.center(guard_side, Vector3.FORWARD)
 		elif shot_charge >= 0.0:
 			var lift := smoothstep(0.0, 0.52, shot_charge)
-			offset = Vector3(preferred_hand * 0.26, lerpf(BALL_SHOT_LOW, BALL_SHOT_HIGH, lift), BALL_HOLD.z)
+			offset = _shot_ball(preferred_hand, lift)
 		elif pass_charge >= 0.0:
 			offset = Vector3(0.04, BALL_PASS_Y, lerpf(-0.36, -0.44, clampf(pass_charge / 0.35, 0.0, 1.0)))
 		elif _air_carry(local_slot):
@@ -1239,7 +1270,8 @@ func _animate_hands(dt: float) -> void:
 		if show_arm and relaxed:
 			arm.show_wrist_segment(hand, lerpf(0.12, 0.20, running))
 		if not developer_third_person and dribbling and downward_look > 0.03:
-			arm.show_wrist_segment(hand, downward_look * (0.13 if active_dribble_hand else 0.09))
+			# A short stub tucked under the wrist, so its cut end stays hidden.
+			arm.show_wrist_segment(hand, downward_look * 0.045)
 		hand.visible = not developer_third_person and (not relaxed or show_relaxed) \
 			and (not dribbling or active_dribble_hand or downward_look > 0.03)
 		# The wrist joint sphere exists purely to bridge the hand to whatever
@@ -1968,6 +2000,11 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		if court_release_kind == "dunk":
 			clip = "spike"
 			phase = clampf(1.0 - court_release_left / 0.64, 0.0, 1.0)
+		elif court_release_kind == "shot" and grounded:
+			# Jump shot: straight legs, toes down, in a small hop (lift below).
+			# The jump_rise clip tucks the knees back, unlike a real shooter.
+			clip = "idle"
+			phase = 0.0
 		else:
 			# Volleyball set/receive clips fold the shoulders into the head during
 			# a basketball release. The procedural basketball hands carry the action.
@@ -1980,7 +2017,7 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		phase = 0.0
 	elif not grounded:
 		clip = "jump_rise" if velocity.y >= 0.0 else "jump_fall"
-	elif _is_guarding(index):
+	elif _is_guarding(index) or _charging_shot(index):
 		# Keep the torso composed; apply the triple-threat body pose procedurally.
 		clip = "idle"
 		phase = 0.0
@@ -1993,8 +2030,14 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	var animation_pace := lerpf(0.86, 1.18, run_intensity) if moving else 1.0
 	var avatar_motion := rig.global_basis.inverse() * Vector3(velocity.x, 0.0, velocity.z)
 	var stride_direction := Vector2(avatar_motion.x, avatar_motion.z).normalized()
-	animator.animate(clip, dt, animation_pace, false, phase, grounded, stride, moving, stride_direction)
-	if grounded and _is_guarding(index):
+	var hop := _shot_release(index)
+	animator.animate(clip, dt, animation_pace, false, phase, grounded and hop < 0.0, stride, moving, stride_direction)
+	if grounded and _charging_shot(index):
+		# Shot dip: knees bend at the start, then extend as the ball rises to
+		# the set point; the shooting-side foot slightly ahead.
+		var shooting_hand := preferred_hand if index == local_slot else float(remote_controls.get(index, {}).get("hand", 1.0))
+		animator.apply_basketball_stance(1.0, signf(shooting_hand) if shooting_hand != 0.0 else 1.0, lerpf(2.2, 0.8, _shot_lift(index)))
+	elif grounded and _is_guarding(index):
 		var controls: Dictionary = remote_controls.get(index, {})
 		var dominant := preferred_hand if index == local_slot else float(controls.get("hand", 1.0))
 		animator.apply_basketball_stance(1.0, _guard_side(index, dominant))
@@ -2004,7 +2047,11 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	elif grounded and not moving and _defending(index):
 		# Defensive stance: wide, square and low.
 		animator.apply_basketball_stance(1.0, 0.0, 1.8)
-	rig.position.y = lerpf(rig.position.y, 0.0, weight)
+	if hop >= 0.0 and grounded:
+		# Visual hop of the jump shot; the gameplay body stays on the floor.
+		rig.position.y = SHOT_HOP * sin(hop * PI)
+	else:
+		rig.position.y = lerpf(rig.position.y, 0.0, weight)
 
 ## On the ground, not on the ball and the other team has it: the athlete
 ## takes a defensive stance (body) and spreads the arms (hands).
@@ -2214,6 +2261,15 @@ func _pass(index: int, mate: int, duration: float, force_lob := false) -> void:
 func _update_court_hands(dt: float) -> void:
 	court_release_left = maxf(0.0, court_release_left - dt)
 	for i in roster.size():
+		var shot_animator := MOTION.from_rig(rigs[i]) as MOTION
+		if shot_animator != null:
+			# Only the jump shot stretches the chibi arms; elbow bent at the set
+			# point, straight on the follow-through.
+			var charging_shot := _charging_shot(i)
+			var releasing := _shot_release(i) >= 0.0
+			shot_animator.stretch_limit = SHOT_STRETCH if charging_shot or releasing else 1.0
+			shot_animator.stretch_fold = 0.80 if charging_shot else 0.98
+			shot_animator.forearm_roll = false
 		for j in range(2):
 			var hand := court_hands[i][j] as ATHLETE_HAND
 			var side := -1.0 if j == 0 else 1.0
@@ -2268,17 +2324,27 @@ func _update_court_hands(dt: float) -> void:
 					palm_normal = -surface_normal
 					hand.pose_fingers(0.46, 0.68)
 					bend = Vector3(side * 0.42, -0.74, 0.12)
-				elif charging_shot or charging_pass:
-					if charging_shot and side == dominant:
-						target = held + Vector3(-dominant * 0.25, -0.05, -0.17)
-						bend = Vector3(side * 0.30, -0.72, 0.16)
-					elif charging_shot:
-						# Guide hand remains on the side of the ball, away from the face.
-						target = held + Vector3(-dominant * 0.30, -0.08, -0.14)
-						bend = Vector3(side * 0.46, -0.78, 0.10)
+				elif charging_shot:
+					var lift := _shot_lift(i)
+					if side == dominant:
+						# Shooting hand: behind the ball at the chest in the dip, then
+						# under it at the set point with the wrist cocked back (palm up,
+						# fingers toward the shooter) and the elbow under the ball,
+						# pointing at the basket.
+						target = held + Vector3(0.0, -0.05, BALL_RADIUS + 0.04).lerp(Vector3(0.0, -(BALL_RADIUS + 0.035), 0.06), lift)
+						palm_normal = Vector3.FORWARD.lerp(Vector3.UP, lift).normalized()
+						grip_axis = Vector3.UP.lerp(Vector3(0.0, 0.35, 0.94), lift).normalized()
+						bend = Vector3(side * 0.25, -0.80, -0.20).lerp(Vector3(side * 0.10, -0.80, -0.55), lift)
 					else:
-						target = held + Vector3(side * 0.25, -0.08, 0.18).normalized() * 0.37
-						bend = Vector3(side * 0.38, -0.78, 0.10)
+						# Guide hand flat on the side of the ball, fingers up.
+						target = held + Vector3(-dominant * (BALL_RADIUS + 0.045), 0.0, 0.02)
+						palm_normal = Vector3(dominant, 0.0, 0.0)
+						grip_axis = Vector3.UP
+						bend = Vector3(side * 0.55, -0.75, 0.05)
+					hand.pose_fingers(0.30, 0.80)
+				elif charging_pass:
+					target = held + Vector3(side * 0.25, -0.08, 0.18).normalized() * 0.37
+					bend = Vector3(side * 0.38, -0.78, 0.10)
 					palm_normal = target.direction_to(held)
 					hand.pose_fingers(0.38, 0.72)
 				else:
@@ -2328,6 +2394,23 @@ func _update_court_hands(dt: float) -> void:
 					target = target.lerp(follow, extension)
 				else:
 					target = Vector3(side * 0.34, 0.63, -0.10).lerp(target, clampf(court_release_left / 0.64, 0.0, 1.0))
+				if court_release_kind == "shot":
+					# Follow-through: both arms reach up and forward, the shooting
+					# wrist snaps down ("goose neck"), the guide hand stays up with
+					# its fingers to the sky; then the arms come back down.
+					contact = true
+					# Up and toward the basket (about 55°), so the hands finish in
+					# front of the face rather than on it.
+					var up := Vector3(side * 0.12, 1.90, -0.78) if main_hand else Vector3(side * 0.22, 1.82, -0.70)
+					target = Vector3(side * 0.29, 0.51, -0.045).lerp(up, extension)
+					if main_hand:
+						palm_normal = Vector3(0.0, -0.8, -0.6).normalized()
+						grip_axis = Vector3(0.0, -0.55, -0.83).normalized()
+					else:
+						palm_normal = Vector3(-side, 0.0, 0.0)
+						grip_axis = Vector3.UP
+					bend = Vector3(side * 0.30, -0.60, -0.30)
+					wrist = Vector3.ZERO
 			elif opening_tip and roster[i].position.y > 0.12:
 				contact = true
 				var shoulder := Vector3(side * 0.29, 1.36, 0.0)
@@ -2361,6 +2444,12 @@ func _update_court_hands(dt: float) -> void:
 				arm_scale = 1.38 + float(look.height) * 0.13
 			elif owner_index == i and ball_gathered:
 				arm_scale = 1.26 + float(look.height) * 0.13
+			if animator != null:
+				# Only the guide hand turns its forearm (palm onto the side of the
+				# ball); twisting the shooting forearm too wrings the skinned arm.
+				var shot_hand := signf(preferred_hand) if i == local_slot else signf(float(remote_controls.get(i, {}).get("hand", 1.0)))
+				animator.forearm_roll = (_charging_shot(i) or _shot_release(i) >= 0.0) and side != shot_hand
+				animator.wrist_limit = 40.0 if animator.forearm_roll else 32.0
 			arm.pose(hand, shoulder, goal, bend, arm_scale, dt, wrist, Vector3.FORWARD,
 				ATHLETE_ARM.sport_glide(shoulder, goal, side, Vector3.FORWARD), grip_axis, palm_normal, 0.50, contact)
 
@@ -2573,9 +2662,7 @@ func _step_ball(dt: float, wait_for_bounce := false) -> void:
 				var guard_side := _guard_side(owner_index, hand)
 				offset = GRIP.center(guard_side, Vector3.FORWARD)
 			elif owner_index != local_slot and controls.has("charge"):
-				offset.x = hand * 0.26
-				offset.y = lerpf(BALL_SHOT_LOW, BALL_SHOT_HIGH, smoothstep(0.0, 0.52, float(controls.charge)))
-				offset.z = BALL_HOLD.z
+				offset = _shot_ball(hand, smoothstep(0.0, 0.52, float(controls.charge)))
 			elif owner_index != local_slot and controls.has("pass_charge"):
 				offset = Vector3(0.04, BALL_PASS_Y, -0.38)
 			if _riding_vine(owner_index) or (last_vine.has(owner_index) and _air_carry(owner_index) and not charging):
