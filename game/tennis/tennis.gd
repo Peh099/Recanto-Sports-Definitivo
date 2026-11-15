@@ -29,6 +29,9 @@ const ZONE_SPEED_SCALE := 0.28
 const ZONE_COST := 33.0
 const ZONE_AREA_RADIUS := 1.5
 const TOSS_HEIGHT := 1.55
+## Toss slightly to the right of the server (right-handed racket), the same
+## for both teams: positive world X is the right hand for team 0 (facing -Z).
+const TOSS_LATERAL := 0.06
 const TOSS_SPEED := 5.2
 const TOSS_GRAVITY := TOSS_SPEED / TOSS_PEAK
 @export_category("Movimentação")
@@ -1079,7 +1082,7 @@ func _serve(kind: int) -> void:
 	var quality := clampf(1.0 - timing / 0.53, 0.12, 1.0)
 	serve_grade = "NICE!" if timing <= 0.065 else "GOOD!" if timing <= 0.17 else "SAQUE"
 	serve_pose[server] = 0.38
-	ball.position = athletes[server].position + Vector3(0.25, TOSS_HEIGHT + TOSS_SPEED*toss - 0.5*TOSS_GRAVITY*toss*toss, -side*0.3)
+	ball.position = athletes[server].position + Vector3(TOSS_LATERAL * side, TOSS_HEIGHT + TOSS_SPEED*toss - 0.5*TOSS_GRAVITY*toss*toss, -side*0.3)
 	_launch(server, mini(kind, 2), target, quality, true)
 	serve_speed = roundi(Vector2(velocity.x, velocity.z).length() * 3.6)
 	_message(serve_grade)
@@ -1358,7 +1361,7 @@ func _physics_process(delta: float) -> void:
 		_ball_to_server()
 	elif state == "toss":
 		toss += dt
-		ball.position = athletes[server].position + Vector3(0.25, TOSS_HEIGHT + TOSS_SPEED*toss - 0.5*TOSS_GRAVITY*toss*toss, -_side(server)*0.3)
+		ball.position = athletes[server].position + Vector3(TOSS_LATERAL * _side(server), TOSS_HEIGHT + TOSS_SPEED*toss - 0.5*TOSS_GRAVITY*toss*toss, -_side(server)*0.3)
 		if serve_pending and toss >= serve_hit_at:
 			_serve(serve_kind)
 		elif toss > 1.35:
@@ -1888,14 +1891,16 @@ func _update_racket(i: int, delta := 0.0) -> void:
 		var load := clampf(toss / TOSS_PEAK, 0, 1)
 		right = Vector3(0.42, lerpf(1.1, 1.85, load), 0.28)
 		left = Vector3(-0.24, lerpf(1.15, 2.25, load), -0.16)
-		twist = -0.22 * load
+		twist = 0.22 * load
 		racket_pose = Vector3(0.55 * load, 0.0, -0.55 * load)
 	elif serve_pose[i] > 0:
 		var follow: float = 1.0 - serve_pose[i] / 0.38
+		# Racket arm: up to contact above the hitting shoulder, then down and
+		# across to the opposite hip, in front of the body.
 		right = _stroke_arc(Vector3(0.34, 1.62, 0.12), Vector3(0.24, 1.76, -0.38),
-			Vector3(-0.28, 1.00, -0.27), follow, 0.31)
+			Vector3(-0.22, 0.86, -0.42), follow, 0.31)
 		left = Vector3(-0.31, lerpf(1.37, 0.68, smoothstep(0.0, 0.68, follow)), -0.10)
-		twist = lerpf(-0.1, 0.3, follow)
+		twist = lerpf(0.1, -0.3, follow)
 		racket_pose = Vector3(follow * 2.4, 0.0, -0.3)
 	elif swing_time[i] > 0:
 		var phase: float = 1.0 - swing_time[i] / 0.3
@@ -1944,10 +1949,17 @@ func _update_racket(i: int, delta := 0.0) -> void:
 				animator.apply_basketball_stance(0.9, 0.0, 1.6)
 	var look := arm_looks[i]
 	var blend := 1.0 - exp(-30.0 * delta) if delta > 0.0 else 1.0
+	# Groundstroke arcs follow the ball's side (stroke_side); every other goal
+	# was written for a racket in the +X hand and is mirrored to the right hand.
+	var ball_side_stroke: bool = not (state == "toss" and server == i) and serve_pose[i] <= 0.0 \
+		and (swing_time[i] > 0.0 or (charging[i] and held[i]))
 	for j in range(2):
 		var side := -1.0 if j == 0 else 1.0
+		var racket_arm := j == RACKET_HAND
 		var shoulder := ATHLETE_ARM.shoulder(athletes[i], rigs[i], side, look.height, look.weight)
-		var goal := left if j == 0 else right
+		var goal := right if racket_arm else left
+		if not (racket_arm and ball_side_stroke):
+			goal.x *= -1.0
 		goal.z *= -1.0
 		if animator != null and trick_left[i] > 0.0:
 			var gesture := animator.arm_target(side).rotated(Vector3.UP, rigs[i].rotation.y)
@@ -1960,21 +1972,21 @@ func _update_racket(i: int, delta := 0.0) -> void:
 		var wrist := Vector3.ZERO
 		if state == "toss" and server == i:
 			var load := clampf(toss / TOSS_PEAK, 0.0, 1.0)
-			if j == 1:
-				goal = Vector3(0.32, lerpf(1.38, 1.60, load), 0.02)
-				bend = Vector3(0.34, -0.78, 0.10)
+			if racket_arm:
+				goal = Vector3(side * 0.32, lerpf(1.38, 1.60, load), -0.08)
+				bend = Vector3(side * 0.34, -0.78, 0.10)
 				wrist = Vector3.UP * load * 0.08
 			else:
-				goal = Vector3(-0.29, lerpf(0.82, 1.02, load), -0.12)
-				bend = Vector3(-0.38, -0.88, 0.12)
-		elif serve_pose[i] > 0.0 and j == 1:
+				goal = Vector3(side * -0.04, lerpf(0.82, 1.02, load), 0.22)
+				bend = Vector3(side * 0.38, -0.88, 0.12)
+		elif serve_pose[i] > 0.0 and racket_arm:
 			var follow := clampf(1.0 - serve_pose[i] / 0.38, 0.0, 1.0)
-			bend = Vector3(lerpf(0.38, 0.28, follow), -0.84, lerpf(-0.12, 0.20, follow))
+			bend = Vector3(side * lerpf(0.38, 0.28, follow), -0.84, lerpf(-0.12, 0.20, follow))
 			wrist = Vector3(0, -0.10, 0.10) * follow
-		elif swing_time[i] > 0.0 and j == 1:
+		elif swing_time[i] > 0.0 and racket_arm:
 			var follow := clampf(1.0 - swing_time[i] / 0.3, 0.0, 1.0)
-			bend = Vector3(lerpf(0.40, 0.28, follow), -0.78, lerpf(-0.18, 0.20, follow))
-			wrist = Vector3(-0.07, 0.04, 0.08) * sin(follow * PI)
+			bend = Vector3(side * lerpf(0.40, 0.28, follow), -0.78, lerpf(-0.18, 0.20, follow))
+			wrist = Vector3(-0.07 * side, 0.04, 0.08) * sin(follow * PI)
 		var hand: MeshInstance3D = palms[i][j]
 		var striking: bool = state == "toss" and server == i or serve_pose[i] > 0.0 or swing_time[i] > 0.0 or trick_left[i] > 0.0
 		if animator != null and animator.stride.x >= 0.0 and not charging[i] and not striking:
@@ -1988,16 +2000,19 @@ func _update_racket(i: int, delta := 0.0) -> void:
 ## Racket length is scaled to the athlete's short chibi arm (the prop is
 ## 0.8 m long, close to three arms); hitting does not use the prop.
 const RACKET_SCALE := 0.7
+## Index in palms/court_arms of the racket hand: 0 is the arm at local -X,
+## the athlete's right hand (athletes face +Z). The other hand is free.
+const RACKET_HAND := 0
 
 ## Puts the racket in the real hand and aims it from the forearm, phase by
-## phase (athlete space: +Z faces the net, +X is the racket side). In the
+## phase (athlete space: +Z faces the net, -X is the right, racket side). In the
 ## ready position the free hand supports the racket's throat.
 func _hold_racket(i: int, animator: MOTION, blend: float) -> void:
 	var racket: Node3D = rackets[i]
-	var palm: MeshInstance3D = palms[i][1]
+	var palm: MeshInstance3D = palms[i][RACKET_HAND]
 	var fore := palm.basis.y.normalized()
 	var forward := Vector3.BACK
-	var racket_side := Vector3.RIGHT
+	var racket_side := Vector3.LEFT
 	var handle := Vector3.UP
 	var face := racket_side
 	var ready := false
@@ -2022,8 +2037,9 @@ func _hold_racket(i: int, animator: MOTION, blend: float) -> void:
 	elif charging[i] and held[i]:
 		# Take-back: racket head up and back on the hitting side.
 		var side: float = stroke_side[i]
-		handle = (Vector3.UP * 0.65 - forward * 0.55 + racket_side * side * 0.4).normalized()
-		face = racket_side * side
+		# stroke_side is the ball's side (+1 = local +X), so the take-back goes there.
+		handle = (Vector3.UP * 0.65 - forward * 0.55 + Vector3.RIGHT * side * 0.4).normalized()
+		face = Vector3.RIGHT * side
 	elif walking:
 		handle = (fore * 0.4 + Vector3.UP * 0.75 + forward * 0.35).normalized()
 		face = racket_side
@@ -2044,9 +2060,11 @@ func _hold_racket(i: int, animator: MOTION, blend: float) -> void:
 		# Free hand on the throat of the racket.
 		var throat := racket.position + Basis(turned).y * 0.25 * RACKET_SCALE
 		var look := arm_looks[i]
-		var shoulder := ATHLETE_ARM.shoulder(athletes[i], rigs[i], -1.0, look.height, look.weight)
-		var arm: ATHLETE_ARM = court_arms[i][0]
-		arm.pose(palms[i][0], shoulder, throat, Vector3(-0.38, -0.88, 0.12), 1.14 + float(look.height) * 0.13, 0.0,
+		var free := 1 - RACKET_HAND
+		var free_side := -1.0 if free == 0 else 1.0
+		var shoulder := ATHLETE_ARM.shoulder(athletes[i], rigs[i], free_side, look.height, look.weight)
+		var arm: ATHLETE_ARM = court_arms[i][free]
+		arm.pose(palms[i][free], shoulder, throat, Vector3(free_side * 0.38, -0.88, 0.12), 1.14 + float(look.height) * 0.13, 0.0,
 			Vector3.ZERO, Vector3.BACK, Vector3.ZERO, Vector3.ZERO, -racket_side, 0.50, true)
 
 func _stroke_arc(preparation: Vector3, contact: Vector3, finish: Vector3, phase: float, contact_phase: float) -> Vector3:

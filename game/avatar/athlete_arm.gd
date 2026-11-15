@@ -146,7 +146,7 @@ func pose(hand: MeshInstance3D, shoulder_anchor: Vector3, target: Vector3, bend:
 		var rig_side := _rig_side(parent, shoulder_anchor)
 		var goal := target
 		if not contact:
-			goal = body_target(parent, shoulder_anchor, target, size)
+			goal = outside_body(parent, body_target(parent, shoulder_anchor, target, size), forward)
 		model_motion.reach_experimental_arm(rig_side, parent.to_global(goal - grip_axis * 0.04), parent.global_basis * bend, parent.global_basis * grip_axis, parent.global_basis * palm_normal)
 		_follow_real_palm(hand, rig_side)
 		for piece in [hand, upper, forearm, sleeve, elbow_joint, wrist_joint, shoulder_cover]:
@@ -267,6 +267,40 @@ func body_target(parent: Node3D, shoulder_anchor: Vector3, target: Vector3, size
 	# not around the anchor the classic code computes for the current model.
 	var authored := Vector3(signf(shoulder_anchor.x) * SHOULDER.x, SHOULDER.y, SHOULDER.z)
 	return real_shoulder + (target - authored) * ratio
+
+## Torso and head clearance for free hand poses (meters, athlete body).
+const TORSO_DROP := 0.42
+const TORSO_TOP := 0.08
+const TORSO_FRONT := 0.24
+const HEAD_RISE := 0.33
+const HEAD_CLEAR := 0.38
+
+## Moves a hand target that would sit inside the torso or the head out in
+## front of the body ([param forward] = facing, parent space). Cross-body
+## finishes (serve, backhand) then pass in front of the chest instead of
+## through it. The body is measured from the skeleton's two shoulders.
+func outside_body(parent: Node3D, goal: Vector3, forward: Vector3) -> Vector3:
+	if model_motion == null or model_motion.experimental_skeleton == null or forward == Vector3.ZERO:
+		return goal
+	var a: Vector3 = parent.to_local(model_motion.experimental_shoulder(1.0))
+	var b: Vector3 = parent.to_local(model_motion.experimental_shoulder(-1.0))
+	var chest := (a + b) * 0.5
+	var across := Vector3(a.x - b.x, 0.0, a.z - b.z)
+	var front := Vector3(forward.x, 0.0, forward.z).normalized()
+	var half_width := across.length() * 0.5 + 0.05
+	var right := across.normalized() if across.length_squared() > 0.0001 else front.cross(Vector3.UP)
+	var offset := goal - chest
+	var ahead := offset.dot(front)
+	if offset.y > -TORSO_DROP and offset.y < TORSO_TOP and absf(offset.dot(right)) < half_width and ahead < TORSO_FRONT:
+		goal += front * (TORSO_FRONT - ahead)
+	var head := chest + Vector3.UP * HEAD_RISE
+	var from_head := goal - head
+	if from_head.length() < HEAD_CLEAR:
+		var out := from_head.normalized() if from_head.length_squared() > 0.0001 else front
+		if out.dot(front) < 0.0 and absf(out.dot(right)) < 0.5:
+			out = (out + front).normalized()
+		goal = head + out * HEAD_CLEAR
+	return goal
 
 ## Keeps the hidden classic hand on the real palm, so props attached to it
 ## (racket) and code reading its position follow the visible hand.

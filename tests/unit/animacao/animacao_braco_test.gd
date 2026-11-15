@@ -16,6 +16,8 @@ class FakeMotion extends RefCounted:
 		return Vector3(0.16 * signf(side), 0.80, 0.0)
 	func experimental_arm_length(_side: float) -> float:
 		return 0.31
+	func experimental_palm(side: float) -> Transform3D:
+		return Transform3D(Basis(), experimental_shoulder(side) + Vector3.DOWN * 0.3)
 
 var _failures := 0
 var _ran := 0
@@ -84,4 +86,27 @@ func test_left_and_right_mirror() -> bool:
 	var right: Vector3 = arm.body_target(_body, Vector3(0.17, 0.89, 0.0), Vector3(0.30, 0.70, -0.20), 1.1)
 	var left: Vector3 = arm.body_target(_body, Vector3(-0.17, 0.89, 0.0), Vector3(-0.30, 0.70, -0.20), 1.1)
 	_expect(absf(right.x + left.x) < 0.001 and absf(right.y - left.y) < 0.001, "lados não espelhados: %s / %s" % [right, left])
+	return true
+
+func test_hand_target_inside_chest_moves_in_front() -> bool:
+	# Arrange: a cross-body finish aimed at the middle of the chest.
+	var arm := _arm()
+	var chest := Vector3(0, 0.75, 0)
+	# Act (athlete faces +Z, like the tennis athletes)
+	var goal: Vector3 = arm.outside_body(_body, chest, Vector3.BACK)
+	# Assert: pushed forward clear of the torso, height kept.
+	_expect(goal.z >= 0.23, "mão ficou a %.2f m à frente do peito" % goal.z)
+	_expect(absf(goal.y - chest.y) < 0.001, "altura mudou para %.2f" % goal.y)
+	return true
+
+func test_hand_beside_body_is_untouched() -> bool:
+	var arm := _arm()
+	var beside := Vector3(0.40, 0.60, 0.0)
+	_expect(arm.outside_body(_body, beside, Vector3.BACK) == beside, "mão ao lado do corpo foi movida")
+	return true
+
+func test_hand_inside_head_moves_out() -> bool:
+	var arm := _arm()
+	var goal: Vector3 = arm.outside_body(_body, Vector3(0, 1.10, 0.02), Vector3.BACK)
+	_expect(goal.distance_to(Vector3(0, 1.13, 0)) >= 0.37, "mão continua dentro da cabeça")
 	return true

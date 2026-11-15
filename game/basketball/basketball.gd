@@ -881,7 +881,10 @@ const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const PAUSE_SCENE = preload("res://game/ui/pause_menu.tscn")
 
 const MODEL_HANDS := [preload("res://game/avatar/model_hand_right.res"), preload("res://game/avatar/model_hand_left.res")]
-const MODEL_SHOES := [preload("res://game/avatar/model_shoe_left.res"), preload("res://game/avatar/model_shoe_right.res")]
+## First-person shoes, index 0 = screen left. The meshes are named in the
+## model's mirrored convention (like MODEL_HANDS and the skeleton's bones), so
+## the "right" mesh is the athlete's left shoe; swapped, both toes pointed in.
+const MODEL_SHOES := [preload("res://game/avatar/model_shoe_right.res"), preload("res://game/avatar/model_shoe_left.res")]
 # Each sculpted MODEL_HANDS mesh has its own local origin somewhere inside the
 # palm, not at the wrist opening. These offsets were measured directly from
 # the mesh geometry (the centroid of the narrow wrist-cap cross-section closest
