@@ -5,6 +5,8 @@ const BASKET_ART := preload("res://game/ui/recanto/basquete.png")
 const TENNIS_ART := preload("res://game/ui/recanto/tenis.png")
 const WARDROBE := preload("res://game/avatar/wardrobe.tscn")
 const HUB_SETTINGS := preload("res://game/ui/recanto/hub_settings.gd")
+const FX := preload("res://game/ui/recanto/menu_fx.gd")
+const WIDGETS := preload("res://game/ui/recanto/progress_widgets.gd")
 const BASKETBALL_ARENAS := ["basketball_2v2", "basketball_jungle", "basketball_space"]
 
 var _home: Control
@@ -25,9 +27,11 @@ var _controls: Control
 var _wardrobe_page: MarginContainer
 var _wardrobe: Control
 var _header_back: Button
-var _account_nav: HBoxContainer
+var _player_chip: WIDGETS.PlayerChip
+var _daily: WIDGETS.DailyCard
 var _pages: Array[Control] = []
 var _page_blocker: Control
+var _curtain: FX.Curtain
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -63,6 +67,34 @@ func _ready() -> void:
 	_page_blocker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_page_blocker.mouse_filter = Control.MOUSE_FILTER_STOP
 	_page_blocker.hide()
+	_curtain = FX.Curtain.new()
+	add_child(_curtain)
+	_player_chip.refresh()
+	_daily.refresh()
+	for button in find_children("*", "BaseButton", true, false):
+		FX.juice(button, 1.03)
+	FX.stagger_in(_box(_visible_page))
+	if MusicManager.current() == "":
+		MusicManager.play("recanto_menu", 0.6)
+	if GameConfig.has_meta("recanto_reward"):
+		_celebrate_reward.call_deferred(GameConfig.get_meta("recanto_reward"))
+		GameConfig.remove_meta("recanto_reward")
+
+## Banner and animated XP/credits for the match that just ended.
+func _celebrate_reward(reward: Dictionary) -> void:
+	_player_chip.show_before(reward)
+	WIDGETS.reward_banner(self, reward)
+	FX.play(self, FX.SFX_SUCCESS if reward.get("won", false) else FX.SFX_REWARD, -4.0)
+	if reward.get("won", false):
+		FX.confetti(self, Vector2(size.x * 0.5, 150.0), 110, 700.0)
+	await get_tree().create_timer(0.7).timeout
+	_player_chip.play_reward(reward)
+
+func _on_daily_claimed(state: Dictionary) -> void:
+	var from := _daily.button.global_position + _daily.button.size * 0.5 - Vector2(40, 20)
+	FX.float_text(self, "+%d" % int(state.credits), from, _player_chip.coin_point() - Vector2(20, 18))
+	await get_tree().create_timer(0.85).timeout
+	_player_chip.roll_credits()
 
 func _build_background() -> void:
 	var base := ColorRect.new()
@@ -94,7 +126,12 @@ func _gradient(colors: PackedColorArray) -> GradientTexture2D:
 func _build_header() -> void:
 	var top := PanelContainer.new()
 	_header = top
-	top.add_theme_stylebox_override("panel", VISUAL.surface(Color("#14172bf5"), 0, 16, Color.TRANSPARENT))
+	var bar := VISUAL.surface(Color("#14172bf5"), 0, 10, VISUAL.YELLOW)
+	bar.set_border_width_all(0)
+	bar.border_width_bottom = 3
+	bar.content_margin_left = 18
+	bar.content_margin_right = 18
+	top.add_theme_stylebox_override("panel", bar)
 	add_child(top)
 	top.set_anchors_and_offsets_preset(PRESET_TOP_WIDE)
 	var row := HBoxContainer.new()
@@ -105,29 +142,69 @@ func _build_header() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
 	row.add_child(spacer)
-	_account_nav = HBoxContainer.new()
-	row.add_child(_account_nav)
-	for entry in [["Inventário", 1], ["Loja", 2], ["Perfil", 0]]:
-		var link := _menu_btn(entry[0], "secondary", _open_wardrobe.bind(entry[1]))
-		link.custom_minimum_size.x = 112
-		_account_nav.add_child(link)
-	var trailing_space := Control.new()
-	trailing_space.size_flags_horizontal = SIZE_EXPAND_FILL
-	row.add_child(trailing_space)
+	_player_chip = WIDGETS.PlayerChip.new()
+	row.add_child(_player_chip)
 	_header_back = _text_option("‹ Voltar", _navigate_back, 22)
+	_header_back.custom_minimum_size.x = 120
 	row.add_child(_header_back)
 
+## Main menu: a big PLAY button, sporty tiles for the other screens and the
+## daily reward card on the right.
 func _build_main_menu() -> void:
 	var content := _box(_main_menu)
-	content.add_theme_constant_override("separation", 3)
-	var play := _text_option("Jogar", func(): _show(_sport_choose), 59, VISUAL.YELLOW)
-	content.add_child(play)
+	content.size_flags_horizontal = SIZE_EXPAND_FILL
+	(_main_menu as MarginContainer).add_theme_constant_override("margin_left", 72)
+	(_main_menu as MarginContainer).add_theme_constant_override("margin_right", 72)
+	var layout := HBoxContainer.new()
+	layout.add_theme_constant_override("separation", 40)
+	content.add_child(layout)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 14)
+	column.size_flags_horizontal = SIZE_EXPAND_FILL
+	layout.add_child(column)
+	var kicker := VISUAL.label("TEMPORADA 1  ·  QUADRA DO RECANTO", 16, VISUAL.MINT, VISUAL.NUMBERS)
+	column.add_child(kicker)
+	var play := Button.new()
+	play.text = "JOGAR  ▶"
+	FX.sport_button(play, VISUAL.YELLOW, 66)
+	play.custom_minimum_size = Vector2(430, 104)
+	play.size_flags_horizontal = SIZE_SHRINK_BEGIN
+	play.pressed.connect(func(): _show(_sport_choose))
+	column.add_child(play)
+	_pulse(play)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	column.add_child(grid)
 	for entry in [
-		["Configurações de sistema", func(): _show(_system)],
-		["Configurações de controle", func(): _show(_controls)], ["Sair", get_tree().quit],
+		["LOJA", VISUAL.CORAL, true, _open_wardrobe.bind(2)],
+		["INVENTÁRIO", VISUAL.MINT, true, _open_wardrobe.bind(1)],
+		["PERFIL", VISUAL.LAVENDER, true, _open_wardrobe.bind(0)],
+		["SISTEMA", VISUAL.MUTED, false, func(): _show(_system)],
+		["CONTROLES", VISUAL.MUTED, false, func(): _show(_controls)],
+		["SAIR", VISUAL.CORAL, false, get_tree().quit],
 	]:
-		content.add_child(_text_option(entry[0], entry[1], 30))
+		var tile := Button.new()
+		tile.text = entry[0]
+		FX.sport_button(tile, entry[1], 28, entry[2])
+		tile.custom_minimum_size = Vector2(200, 58)
+		tile.pressed.connect(entry[3])
+		grid.add_child(tile)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
+	layout.add_child(spacer)
+	_daily = WIDGETS.DailyCard.new()
+	_daily.size_flags_vertical = SIZE_SHRINK_CENTER
+	_daily.claimed.connect(_on_daily_claimed)
+	layout.add_child(_daily)
 	_main_menu.set_meta("focus", play)
+
+## Slow glow pulse that keeps the main call to action alive.
+func _pulse(button: Button) -> void:
+	var glow := button.create_tween().set_loops()
+	glow.tween_property(button, "self_modulate", Color(1.12, 1.08, 0.95), 0.7).set_trans(Tween.TRANS_SINE)
+	glow.tween_property(button, "self_modulate", Color.WHITE, 0.7).set_trans(Tween.TRANS_SINE)
 
 func _text_option(title: String, action: Callable, pixels: int, tint := VISUAL.CREAM) -> Button:
 	var button := Button.new()
@@ -263,28 +340,20 @@ func _show(page: Control) -> void:
 		return
 	_page_blocker.show()
 	get_viewport().gui_release_focus()
-	var outgoing := _visible_page
-	var old_position := outgoing.position
-	var previous_art := _backdrop.duplicate() as TextureRect
-	add_child(previous_art)
-	move_child(previous_art, _backdrop.get_index() + 1)
+	var back := _is_parent_page(_visible_page, page)
+	# Diagonal curtain: sweep in, swap the screen under it, sweep out.
+	move_child(_curtain, get_child_count() - 1)
+	FX.play(self, FX.SFX_BACK if back else FX.SFX_WHOOSH, -9.0, 1.12 if back else 1.0)
+	var cover := create_tween()
+	cover.tween_property(_curtain, "progress", 1.0, 0.26).from(0.0)
+	await cover.finished
 	_apply_page(page, false)
-	outgoing.show()
-	var new_position := page.position
-	var direction := -1.0 if _is_parent_page(outgoing, page) else 1.0
-	page.position.x += 32.0 * direction
-	page.modulate.a = 0.0
-	var transition := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	transition.tween_property(outgoing, "modulate:a", 0.0, 0.21)
-	transition.tween_property(outgoing, "position:x", old_position.x - 24.0 * direction, 0.24)
-	transition.tween_property(page, "modulate:a", 1.0, 0.30).set_delay(0.025)
-	transition.tween_property(page, "position:x", new_position.x, 0.33)
-	transition.tween_property(previous_art, "modulate:a", 0.0, 0.30)
-	await transition.finished
-	outgoing.hide()
-	outgoing.position = old_position
-	outgoing.modulate.a = 1.0
-	previous_art.queue_free()
+	var reveal := create_tween()
+	reveal.tween_property(_curtain, "progress", 2.0, 0.34)
+	if page.has_meta("content"):
+		FX.stagger_in(_box(page), 0.04)
+	await reveal.finished
+	_curtain.progress = 0.0
 	_page_blocker.hide()
 	_focus_page(page)
 
@@ -307,8 +376,16 @@ func _apply_page(page: Control, focus := true) -> void:
 		candidate.visible = candidate == page
 	var tennis := page in [_tennis_modes, _tennis_setup, _tennis_join]
 	var basketball := page in [_basketball_page, _basketball_modes]
-	_header_back.visible = page != _home
-	_account_nav.visible = page == _main_menu
+	_header_back.visible = page not in [_home, _main_menu]
+	_player_chip.visible = page != _home
+	if _visible_page != null and is_inside_tree():
+		_player_chip.refresh()
+		if page == _main_menu:
+			_daily.refresh()
+	if page == _wardrobe_page:
+		MusicManager.play("vestiario", 0.8)
+	elif MusicManager.current() == "vestiario":
+		MusicManager.play("recanto_menu", 0.8)
 	_backdrop.texture = _basketball_map_art if page == _basketball_page else (TENNIS_ART if tennis else BASKET_ART)
 	_backdrop.modulate = Color.WHITE if page == _home else Color("#69718c")
 	_shade.texture = _gradient(PackedColorArray([

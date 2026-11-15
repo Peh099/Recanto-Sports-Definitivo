@@ -445,3 +445,8 @@ func _on_scene_changed() -> void:
 	elif path in ["res://game/ui/menu.tscn", "res://game/ui/recanto/sports_intro.tscn"]:
 		if _primary != "recanto_menu":
 			play("recanto_menu")
+
+
+## Key of the track currently playing as the main one ("" when silent).
+func current() -> String:
+	return _primary

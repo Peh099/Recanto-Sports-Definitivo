@@ -181,6 +181,10 @@ var result_detail: Label
 var result_setup: Array[Control] = []
 var winner_team := -1
 var finish_reason := ""
+const PROGRESS := preload("res://game/core/progresso_atleta.gd")
+## Reward of the finished match ({} until it ends, see PROGRESS.finish_match).
+var match_reward := {}
+var match_rewarded := false
 var notice: Label
 var hint: Label
 var hint_card: PanelContainer
@@ -696,6 +700,8 @@ func _start_match() -> void:
 	time = 0.0
 	winner_team = -1
 	finish_reason = ""
+	match_reward = {}
+	match_rewarded = false
 	menu_title.text = "PARTIDA PAUSADA"
 	tiebreak = false
 	pause = false
@@ -1746,6 +1752,9 @@ func _update_scoreboard(own_team: int, own_name: String, other_name: String) -> 
 	else:
 		score_status.text = "Saque: %s · 0, 15, 30, 40" % _team_name(_team(server))
 
+	if finished and not match_rewarded and not smoke:
+		match_rewarded = true
+		match_reward = PROGRESS.finish_match(winner_team == own_team)
 	result_panel.visible = finished
 	for widget in result_setup:
 		widget.visible = not finished
@@ -1758,6 +1767,8 @@ func _update_scoreboard(own_team: int, own_name: String, other_name: String) -> 
 			result_detail.text = "Vitória por nocaute · sem raquetes"
 		else:
 			result_detail.text = final_score + "\nÚltimo set: %d × %d em games" % [games[own_team], games[1 - own_team]]
+		if not match_reward.is_empty():
+			result_detail.text += "\n" + PROGRESS.reward_text(match_reward)
 
 func _action_label(action: int, keyboard_label: String) -> String:
 	if not use_gamepad or active_pad not in Input.get_connected_joypads():

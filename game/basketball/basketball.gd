@@ -81,6 +81,10 @@ const TIP_RISE := 2.7
 var possession_marker: MeshInstance3D
 var finished: bool = false
 var result_left := 3.5
+const PROGRESS := preload("res://game/core/progresso_atleta.gd")
+## Reward of the finished match ({} until it ends, see PROGRESS.finish_match).
+var match_reward := {}
+var match_rewarded := false
 var result_overlay: Label
 var shooting_practice := false
 var practice_lob_queued := false
@@ -3192,7 +3196,7 @@ func _build_match_overlays(layer: CanvasLayer) -> void:
 	result_overlay = VISUAL.label("", 46, VISUAL.YELLOW, VISUAL.DISPLAY)
 	result_overlay.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	result.add_child(result_overlay)
-	result_score = VISUAL.label("", 30, VISUAL.CREAM, VISUAL.NUMBERS)
+	result_score = VISUAL.label("", 26, VISUAL.CREAM, VISUAL.NUMBERS)
 	result_score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	result.add_child(result_score)
 	result_card.hide()
@@ -3209,11 +3213,17 @@ func _corner_meter(layer: CanvasLayer, right: float) -> RADIAL_METER:
 
 func _update_hud() -> void:
 	result_card.visible = finished
+	if finished and not match_rewarded and not shooting_practice:
+		match_rewarded = true
+		var mine := _team(local_slot)
+		match_reward = PROGRESS.finish_match(score[mine] > score[1 - mine])
 	if finished:
 		var winner := "CASA" if score[0] > score[1] else "VISITANTE"
 		result_overlay.text = "%s VENCEU!" % winner
 		result_overlay.add_theme_color_override("font_color", VISUAL.CORAL if score[0] > score[1] else VISUAL.MINT)
 		result_score.text = "%02d  ×  %02d" % [score[0], score[1]]
+		if not match_reward.is_empty():
+			result_score.text += "\n" + PROGRESS.reward_text(match_reward)
 	possession_marker.visible = owner_index >= 0 and not finished
 	if possession_marker.visible:
 		var at := roster[owner_index].position

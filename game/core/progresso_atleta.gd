@@ -120,3 +120,30 @@ static func claim_daily() -> Dictionary:
 	file.set_value(key, "daily_streak", state.streak)
 	file.set_value(key, "credits", int(file.get_value(key, "credits", _look().START_CREDITS)) + int(state.credits))
 	return state if file.save(_look().SAVE) == OK else {}
+
+## Called once when a match ends: grants the reward, plays the result music
+## and leaves the reward for the menu (GameConfig meta "recanto_reward").
+## Headless runs (tests, smoke checks) never touch the saved profile.
+static func finish_match(won: bool) -> Dictionary:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree != null and tree.root.has_node("MusicManager"):
+		var music := tree.root.get_node("MusicManager")
+		if won:
+			music.call("stinger", "vitoria")
+		else:
+			music.call("stop", 1.5)
+	if DisplayServer.get_name() == "headless":
+		return {}
+	var reward := award_match(won)
+	if not reward.is_empty() and tree != null and tree.root.has_node("GameConfig"):
+		tree.root.get_node("GameConfig").set_meta("recanto_reward", reward)
+	return reward
+
+## One line for result screens, e.g. "+120 XP  ·  +60 créditos  ·  NÍVEL 3!".
+static func reward_text(reward: Dictionary) -> String:
+	if reward.is_empty():
+		return ""
+	var text := "+%d XP  ·  +%d créditos" % [int(reward.xp), int(reward.credits)]
+	if int(reward.levels) > 0:
+		text += "  ·  NÍVEL %d!" % int(reward.level_after)
+	return text
