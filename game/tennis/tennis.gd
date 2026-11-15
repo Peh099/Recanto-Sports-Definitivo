@@ -1935,6 +1935,13 @@ func _update_racket(i: int, delta := 0.0) -> void:
 		var forward_gait := grounded and clip == "jog"
 		var cycle := Vector2(gait_phase[i], smoothstep(1.4, 4.0, speed))
 		animator.animate(clip, delta, 1.0, false, phase, grounded, cycle if forward_gait else Vector2(-1.0, 0.0), forward_gait)
+		if grounded and not forward_gait and clip == "idle":
+			if charging[i] and held[i]:
+				# Loading a groundstroke: low, front foot opposite the racket side.
+				animator.apply_basketball_stance(0.85, -stroke_side[i], 1.3)
+			elif swing_time[i] <= 0.0 and serve_pose[i] <= 0.0 and not (state == "toss" and server == i):
+				# Ready position: feet level and wide, knees bent, weight forward.
+				animator.apply_basketball_stance(0.9, 0.0, 1.6)
 	var look := arm_looks[i]
 	var blend := 1.0 - exp(-30.0 * delta) if delta > 0.0 else 1.0
 	for j in range(2):
@@ -1976,8 +1983,71 @@ func _update_racket(i: int, delta := 0.0) -> void:
 		var target := arm.track(goal, delta, 30.0)
 		arm.pose(hand, shoulder, target, bend, 1.14 + float(look.height) * 0.13, delta, wrist, Vector3.BACK,
 			ATHLETE_ARM.sport_glide(shoulder, target, side, Vector3.BACK))
-	racket.position = palms[i][1].position
-	racket.rotation = racket.rotation.lerp(racket_pose, blend)
+	_hold_racket(i, animator, blend)
+
+## Racket length is scaled to the athlete's short chibi arm (the prop is
+## 0.8 m long, close to three arms); hitting does not use the prop.
+const RACKET_SCALE := 0.7
+
+## Puts the racket in the real hand and aims it from the forearm, phase by
+## phase (athlete space: +Z faces the net, +X is the racket side). In the
+## ready position the free hand supports the racket's throat.
+func _hold_racket(i: int, animator: MOTION, blend: float) -> void:
+	var racket: Node3D = rackets[i]
+	var palm: MeshInstance3D = palms[i][1]
+	var fore := palm.basis.y.normalized()
+	var forward := Vector3.BACK
+	var racket_side := Vector3.RIGHT
+	var handle := Vector3.UP
+	var face := racket_side
+	var ready := false
+	var walking: bool = animator != null and animator.stride.x >= 0.0 and not charging[i]
+	if state == "toss" and server == i:
+		# Trophy position: racket up behind the head.
+		var load := clampf(toss / TOSS_PEAK, 0.0, 1.0)
+		handle = (Vector3.UP * 0.8 - forward * lerpf(0.2, 0.6, load) + racket_side * 0.25).normalized()
+		face = racket_side
+	elif serve_pose[i] > 0.0:
+		# Serve: the racket extends the arm up to contact, then whips down.
+		var follow := clampf(1.0 - serve_pose[i] / 0.38, 0.0, 1.0)
+		handle = (fore * 0.8 + Vector3.UP * 0.4 * (1.0 - follow) + forward * 0.25).normalized()
+		face = forward
+	elif swing_time[i] > 0.0:
+		# Groundstroke: racket in line with the forearm, wrist laid back
+		# before contact; the face closes over the ball after it.
+		var phase := clampf(1.0 - swing_time[i] / 0.3, 0.0, 1.0)
+		var side: float = stroke_side[i]
+		handle = (fore + Vector3.UP * lerpf(0.05, 0.45, phase)).normalized()
+		face = forward.rotated(Vector3.UP, -side * (phase - 0.43) * 1.6)
+	elif charging[i] and held[i]:
+		# Take-back: racket head up and back on the hitting side.
+		var side: float = stroke_side[i]
+		handle = (Vector3.UP * 0.65 - forward * 0.55 + racket_side * side * 0.4).normalized()
+		face = racket_side * side
+	elif walking:
+		handle = (fore * 0.4 + Vector3.UP * 0.75 + forward * 0.35).normalized()
+		face = racket_side
+	else:
+		# Ready: head forward and up toward the middle, strings facing sideways.
+		handle = (forward * 0.8 + Vector3.UP * 0.55 - racket_side * 0.3).normalized()
+		face = racket_side
+		ready = true
+	face = face - handle * face.dot(handle)
+	if face.length_squared() < 0.0001:
+		face = forward - handle * forward.dot(handle)
+	face = face.normalized()
+	var aim := Basis(handle.cross(face), handle, face).get_rotation_quaternion()
+	var turned := racket.quaternion.slerp(aim, blend) if racket.scale.x > RACKET_SCALE * 0.99 else aim
+	racket.basis = Basis(turned).scaled_local(Vector3.ONE * RACKET_SCALE)
+	racket.position = palm.position - Basis(turned).y * 0.03
+	if ready and court_arms[i].size() > 0:
+		# Free hand on the throat of the racket.
+		var throat := racket.position + Basis(turned).y * 0.25 * RACKET_SCALE
+		var look := arm_looks[i]
+		var shoulder := ATHLETE_ARM.shoulder(athletes[i], rigs[i], -1.0, look.height, look.weight)
+		var arm: ATHLETE_ARM = court_arms[i][0]
+		arm.pose(palms[i][0], shoulder, throat, Vector3(-0.38, -0.88, 0.12), 1.14 + float(look.height) * 0.13, 0.0,
+			Vector3.ZERO, Vector3.BACK, Vector3.ZERO, Vector3.ZERO, -racket_side, 0.50, true)
 
 func _stroke_arc(preparation: Vector3, contact: Vector3, finish: Vector3, phase: float, contact_phase: float) -> Vector3:
 	var progress := clampf(phase, 0.0, 1.0)

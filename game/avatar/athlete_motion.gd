@@ -29,6 +29,7 @@ var _stride_direction := Vector2(0.0, 1.0)
 var _gait_mesh: GAIT_MESH
 var _basketball_stance_weight := 0.0
 var _basketball_lead_side := 1.0
+var _stance_depth := 1.0
 var _thigh_dirs: Array[Vector3] = [Vector3.DOWN, Vector3.DOWN]
 var _gait_pump := false
 var _gait_run := 0.45
@@ -134,9 +135,13 @@ func animate(clip: String, delta: float, pace := 1.0, repeat := false, phase := 
 	stride = cycle if contact_gait else Vector2(-1.0, 0.0)
 	_apply(grounded, cycle, contact_gait)
 
-func apply_basketball_stance(weight: float, lead_side := 1.0) -> void:
+## Athletic ready stance: knees bent, hips back, weight forward.
+## [param lead_side] picks the foot in front (±1); 0 keeps both feet level
+## (tennis ready position). [param depth] scales how low the athlete sits.
+func apply_basketball_stance(weight: float, lead_side := 1.0, depth := 1.0) -> void:
 	_basketball_stance_weight = clampf(weight, 0.0, 1.0)
-	_basketball_lead_side = -1.0 if lead_side < 0.0 else 1.0
+	_basketball_lead_side = 0.0 if lead_side == 0.0 else (-1.0 if lead_side < 0.0 else 1.0)
+	_stance_depth = clampf(depth, 0.5, 2.5)
 	_apply(true, Vector2(-1.0, 0.0), false)
 
 func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
@@ -164,9 +169,9 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 		torso = Basis(Vector3.BACK, -_stride_direction.x * lateral * 0.065) * torso
 	elif _basketball_stance_weight > 0.0:
 		var stance := _basketball_stance_weight
-		spine_delta = Vector3(0.0, -0.045 * stance, 0.0)
+		spine_delta = Vector3(0.0, -0.045 * stance * _stance_depth, 0.0)
 		# Triple-threat posture: soft hip hinge, upright spine, relaxed shoulders.
-		torso = Basis(Vector3.UP, 0.025 * stance) * Basis(Vector3.RIGHT, 0.12 * stance)
+		torso = Basis(Vector3.UP, 0.025 * stance) * Basis(Vector3.RIGHT, 0.12 * stance * minf(_stance_depth, 1.6))
 	_body = _around(hip, torso, spine_delta)
 	var thighs: Array[Transform3D] = []
 	var shins: Array[Transform3D] = []
@@ -190,7 +195,9 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 			var lead := sign_side == _basketball_lead_side
 			top_pose = top + spine_delta
 			var foot_forward := 0.155 if lead else -0.085
-			var stance_target := Vector3(ankle.x + sign_side * 0.045 * stance, ankle.y, foot_forward * stance)
+			if _basketball_lead_side == 0.0:
+				foot_forward = 0.03
+			var stance_target := Vector3(ankle.x + sign_side * 0.045 * stance * _stance_depth, ankle.y, foot_forward * stance)
 			var stance_chain := _leg_chain(top_pose, stance_target, top.distance_to(knee), knee.distance_to(ankle))
 			thigh_axis = top_pose.direction_to(stance_chain[0])
 			shin_axis = stance_chain[0].direction_to(stance_chain[1])
@@ -495,6 +502,43 @@ func reach_experimental_arm(side: float, world_target: Vector3, world_pole: Vect
 			pose.basis = Basis(neutral.slerp(goal, minf(1.0, deg_to_rad(32.0) / maxf(angle, 0.001))))
 			rig.set_bone_global_pose(hand, pose)
 	_update_arm_blends(suffix)
+
+## Shoulder joint of the imported skeleton, in world space. [param side] uses
+## the same convention as reach_experimental_arm (> 0 = ".R" bones).
+func experimental_shoulder(side: float) -> Vector3:
+	var rig := experimental_skeleton
+	var bone := rig.find_bone("UpperArm" + (".R" if side > 0.0 else ".L"))
+	return rig.to_global(rig.get_bone_global_pose(bone).origin) if bone >= 0 else rig.global_position
+
+## Shoulder-to-wrist length of the imported skeleton, in world units.
+func experimental_arm_length(side: float) -> float:
+	var rig := experimental_skeleton
+	var suffix := ".R" if side > 0.0 else ".L"
+	var lower := rig.find_bone("Forearm" + suffix)
+	var hand := rig.find_bone("Hand" + suffix)
+	if lower < 0 or hand < 0:
+		return 0.3
+	var scale := rig.global_basis.get_scale().x
+	return (rig.get_bone_rest(lower).origin.length() + rig.get_bone_rest(hand).origin.length()) * scale
+
+## Middle of the palm and the forearm direction (wrist → fingers), world space.
+## Props held in the hand (racket) attach here.
+func experimental_palm(side: float) -> Transform3D:
+	var rig := experimental_skeleton
+	var suffix := ".R" if side > 0.0 else ".L"
+	var lower := rig.find_bone("Forearm" + suffix)
+	var hand := rig.find_bone("Hand" + suffix)
+	if lower < 0 or hand < 0:
+		return Transform3D(Basis(), rig.global_position)
+	var elbow := rig.to_global(rig.get_bone_global_pose(lower).origin)
+	var wrist := rig.to_global(rig.get_bone_global_pose(hand).origin)
+	var along := elbow.direction_to(wrist)
+	var side_axis := along.cross(Vector3.UP)
+	if side_axis.length_squared() < 0.0001:
+		side_axis = Vector3.RIGHT
+	side_axis = side_axis.normalized()
+	var scale := rig.global_basis.get_scale().x
+	return Transform3D(Basis(side_axis, along, side_axis.cross(along)), wrist + along * 0.062 * scale)
 
 func _update_arm_blends(suffix: String) -> void:
 	var rig := experimental_skeleton

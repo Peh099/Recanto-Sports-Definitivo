@@ -140,10 +140,15 @@ func track(target: Vector3, delta: float, response: float) -> Vector3:
 
 func pose(hand: MeshInstance3D, shoulder_anchor: Vector3, target: Vector3, bend: Vector3,
 		size := 1.0, delta := 0.0, wrist_bias := Vector3.ZERO, forward := Vector3.ZERO, shoulder_glide := Vector3.ZERO,
-		grip_axis := Vector3.ZERO, palm_normal := Vector3.ZERO, bend_strength := 0.50) -> void:
+		grip_axis := Vector3.ZERO, palm_normal := Vector3.ZERO, bend_strength := 0.50, contact := false) -> void:
 	if model_motion != null and model_motion.experimental_skeleton != null:
 		var parent := hand.get_parent_node_3d()
-		model_motion.reach_experimental_arm(signf(parent.global_basis.x.dot(model_motion.experimental_skeleton.global_basis.x)) * signf(shoulder_anchor.x), parent.to_global(target - grip_axis * 0.04), parent.global_basis * bend, parent.global_basis * grip_axis, parent.global_basis * palm_normal)
+		var rig_side := _rig_side(parent, shoulder_anchor)
+		var goal := target
+		if not contact:
+			goal = body_target(parent, shoulder_anchor, target, size)
+		model_motion.reach_experimental_arm(rig_side, parent.to_global(goal - grip_axis * 0.04), parent.global_basis * bend, parent.global_basis * grip_axis, parent.global_basis * palm_normal)
+		_follow_real_palm(hand, rig_side)
 		for piece in [hand, upper, forearm, sleeve, elbow_joint, wrist_joint, shoulder_cover]:
 			if piece != null:
 				piece.hide()
@@ -213,7 +218,9 @@ func place_joints(hand: MeshInstance3D, shoulder_anchor: Vector3, start: Vector3
 	hand.position = end + hand.basis.y * wrist_offset
 	if model_motion != null and model_motion.experimental_skeleton != null:
 		var world := hand.get_parent_node_3d().global_basis
-		model_motion.follow_experimental_arm(signf(world.x.dot(model_motion.experimental_skeleton.global_basis.x)) * signf(shoulder_anchor.x), world * (elbow - start), world * (end - elbow))
+		var rig_side := _rig_side(hand.get_parent_node_3d(), shoulder_anchor)
+		model_motion.follow_experimental_arm(rig_side, world * (elbow - start), world * (end - elbow))
+		_follow_real_palm(hand, rig_side)
 		for piece in [hand, upper, forearm, sleeve, elbow_joint, wrist_joint, shoulder_cover]:
 			if piece != null:
 				piece.hide()
@@ -239,6 +246,33 @@ func place_joints(hand: MeshInstance3D, shoulder_anchor: Vector3, start: Vector3
 		# Start the skin inside the cuff, leaving no hidden shoulder mesh to poke through.
 		_fit(upper, cuff - arm_axis * 0.014, elbow, 0.012)
 	_fit(forearm, elbow, end, 0.040)
+
+## Which skeleton arm (".R" > 0) serves the arm whose shoulder anchor is given.
+func _rig_side(parent: Node3D, shoulder_anchor: Vector3) -> float:
+	return signf(parent.global_basis.x.dot(model_motion.experimental_skeleton.global_basis.x)) * signf(shoulder_anchor.x)
+
+## Hand poses in the sports code are written for the classic avatar, whose
+## arm is about twice as long as the imported athlete's (≈0.55 m against
+## ≈0.31 m). Taken literally, a "bent elbow in front of the waist" becomes
+## an arm stretched straight ahead at shoulder height. This keeps the pose:
+## the same offset from the shoulder, scaled to the real arm, starting at the
+## real shoulder. Targets that must touch an object (ball, vine, rim) skip it.
+func body_target(parent: Node3D, shoulder_anchor: Vector3, target: Vector3, size: float) -> Vector3:
+	if model_motion == null or model_motion.experimental_skeleton == null:
+		return target
+	var rig_side := _rig_side(parent, shoulder_anchor)
+	var real_shoulder := parent.to_local(model_motion.experimental_shoulder(rig_side))
+	var ratio: float = model_motion.experimental_arm_length(rig_side) / maxf((UPPER + LOWER) * size, 0.01)
+	# Poses were authored around the classic shoulder (SHOULDER, 1.13 m high),
+	# not around the anchor the classic code computes for the current model.
+	var authored := Vector3(signf(shoulder_anchor.x) * SHOULDER.x, SHOULDER.y, SHOULDER.z)
+	return real_shoulder + (target - authored) * ratio
+
+## Keeps the hidden classic hand on the real palm, so props attached to it
+## (racket) and code reading its position follow the visible hand.
+func _follow_real_palm(hand: MeshInstance3D, rig_side: float) -> void:
+	var palm: Transform3D = model_motion.experimental_palm(rig_side)
+	hand.global_transform = Transform3D(palm.basis.orthonormalized(), palm.origin)
 
 func show_wrist_segment(hand: MeshInstance3D, length: float) -> void:
 	var wrist := hand.position - hand.basis.y * wrist_offset

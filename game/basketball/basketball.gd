@@ -11,7 +11,9 @@ const GRIP := preload("res://game/avatar/basketball_grip.gd")
 const BALL_RADIUS := 0.23
 const BALL_GROUND_CONTACT := BALL_RADIUS + 0.001
 const DRIBBLE_DEPTH := -0.21
-const DRIBBLE_APEX := 0.73
+## Dribble height and lane, tuned for the athlete body (shoulder ≈ 0.80 m,
+## hip ≈ 0.48 m): the ball peaks at the waist, at the side of the hip.
+const DRIBBLE_APEX := 0.52
 const RIM_RADIUS := 0.36
 const NET_DEPTH := 0.43
 const NET_SHADER := preload("res://game/basketball/hoop_net.gdshader")
@@ -113,7 +115,7 @@ const VINE_LENGTH := 4.15
 const VINE_JUMP_SPEED := 8.9
 const VINE_JUMP_DRIVE := 8.2
 const VINE_GRIP := Vector3(0.30, 1.42, -0.48)
-const VINE_CARRY := Vector3(-0.44, 0.98, -0.31)
+const VINE_CARRY := Vector3(-0.30, 0.70, -0.26)
 const ATHLETE_MOTION := preload("res://game/avatar/athlete_motion.gd")
 const ATHLETE_HAND := preload("res://game/avatar/athlete_hand.gd")
 var last_vine: Dictionary = {}
@@ -146,7 +148,13 @@ var possession_guard: float = 0.0
 var movement_velocity := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 var dribble_contact: int = -1
 var preferred_hand := 1.0
-const DRIBBLE_WIDTH := 0.35
+const DRIBBLE_WIDTH := 0.30
+## Ball held at the chest (triple threat), the shooting pocket rising from the
+## chin to above the forehead while charging, and the chest pass height.
+const BALL_HOLD := Vector3(0.0, 0.74, -0.34)
+const BALL_SHOT_LOW := 0.88
+const BALL_SHOT_HIGH := 1.16
+const BALL_PASS_Y := 0.74
 var visible_hand := DRIBBLE_WIDTH
 var ball_gathered := false
 const SHOT_FULL_CHARGE := 0.9
@@ -192,6 +200,9 @@ var court_hands: Array[Array] = []
 var court_arms: Array[Array] = []
 var arm_looks: Array[Dictionary] = []
 var vine_meshes: Array[MeshInstance3D] = []
+const VINE_ROPE := preload("res://game/basketball/vine_rope.gd")
+## Visible bending vines (vine_rope.gd), one per entry of vine_meshes.
+var vine_ropes: Array = []
 const VINE_MAX_ANGLE := 0.52
 const VINE_RESTORE := 4.4
 const VINE_THRUST := 4.8
@@ -608,7 +619,15 @@ func _build_jungle(rng: RandomNumberGenerator) -> void:
 		vine.top_radius = 0.065
 		vine.bottom_radius = 0.045
 		vine.height = VINE_LENGTH
-		vine_meshes.append(_mesh(vine, anchor - Vector3.UP * VINE_LENGTH * 0.5, Color("#86a756")))
+		var pendulum := _mesh(vine, anchor - Vector3.UP * VINE_LENGTH * 0.5, Color("#86a756"))
+		# The rigid pendulum stays as the gameplay reference (grip point, LAN
+		# sync); what players see is the bending rope that follows it.
+		pendulum.visible = false
+		vine_meshes.append(pendulum)
+		var rope := VINE_ROPE.new()
+		add_child(rope)
+		rope.setup(anchor, VINE_LENGTH)
+		vine_ropes.append(rope)
 
 	for side in [-1.0, 1.0]:
 		for i in range(8):
@@ -990,16 +1009,16 @@ func _held_position() -> Vector3:
 		return roster[local_slot].to_global(VINE_CARRY)
 	if developer_third_person:
 		var guard_side := _guard_side(local_slot, preferred_hand)
-		var offset := Vector3(preferred_hand * 0.28, 1.10, -0.40)
+		var offset := Vector3(preferred_hand * 0.24, BALL_HOLD.y, BALL_HOLD.z)
 		if protecting:
 			offset = GRIP.center(guard_side, Vector3.FORWARD)
 		elif shot_charge >= 0.0:
 			var lift := smoothstep(0.0, 0.52, shot_charge)
-			offset = Vector3(preferred_hand * 0.30, lerpf(1.04, 1.28, lift), -0.40)
+			offset = Vector3(preferred_hand * 0.26, lerpf(BALL_SHOT_LOW, BALL_SHOT_HIGH, lift), BALL_HOLD.z)
 		elif pass_charge >= 0.0:
-			offset = Vector3(0.04, 0.98, lerpf(-0.42, -0.52, clampf(pass_charge / 0.35, 0.0, 1.0)))
+			offset = Vector3(0.04, BALL_PASS_Y, lerpf(-0.36, -0.44, clampf(pass_charge / 0.35, 0.0, 1.0)))
 		elif _air_carry(local_slot):
-			offset = Vector3(preferred_hand * 0.28, 1.10, -0.40)
+			offset = Vector3(preferred_hand * 0.24, BALL_HOLD.y, BALL_HOLD.z)
 		elif owner_index == local_slot:
 			offset = _dribble_offset(local_slot)
 		return roster[local_slot].position + offset.rotated(Vector3.UP, roster[local_slot].rotation.y)
@@ -1539,7 +1558,9 @@ func _render_lan(dt: float) -> void:
 	_update_court_hands(dt)
 	_update_hud()
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	for vine in vine_ropes.size():
+		vine_ropes[vine].step(delta, _vine_tip(vine), vine_riders[vine] >= 0)
 	if ball == null:
 		return
 	var reacting := basket_display_left > 0.0
@@ -1974,7 +1995,20 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		var controls: Dictionary = remote_controls.get(index, {})
 		var dominant := preferred_hand if index == local_slot else float(controls.get("hand", 1.0))
 		animator.apply_basketball_stance(1.0, _guard_side(index, dominant))
+	elif grounded and not moving and owner_index == index and not ball_gathered:
+		# Dribbling in place: low, with the foot opposite the ball forward.
+		animator.apply_basketball_stance(0.9, -signf(visible_hand) if visible_hand != 0.0 else -1.0, 1.4)
+	elif grounded and not moving and _defending(index):
+		# Defensive stance: wide, square and low.
+		animator.apply_basketball_stance(1.0, 0.0, 1.8)
 	rig.position.y = lerpf(rig.position.y, 0.0, weight)
+
+## On the ground, not on the ball and the other team has it: the athlete
+## takes a defensive stance (body) and spreads the arms (hands).
+func _defending(index: int) -> bool:
+	return owner_index >= 0 and _team(owner_index) != _team(index) and roster[index].position.y < 0.1 \
+		and Vector2(movement_velocity[index].x, movement_velocity[index].z).length() < 3.0 \
+		and not steal_attempts.has(index) and not _riding_vine(index)
 
 func _is_guarding(index: int) -> bool:
 	if index == local_slot:
@@ -2186,15 +2220,19 @@ func _update_court_hands(dt: float) -> void:
 			var grip_axis := Vector3.ZERO
 			var palm_normal := Vector3(-side, 0, 0)
 			var hanging := _riding_vine(i)
+			# True when the hand must land on an object (ball, vine, rim): no body remap.
+			var contact := false
 			var gripping := hanging and (side > 0.0 or owner_index != i)
 			var vine_carry := owner_index == i and (hanging or (last_vine.has(i) and _air_carry(i)))
 			hand.pose_fingers(0.95 if gripping else (0.42 if owner_index == i else 0.24), 0.16 if gripping else 0.55)
 			if gripping:
 				target = roster[i].to_local(_vine_hand_target(i)) + Vector3(side * 0.045, 0, 0)
+				contact = true
 				grip_axis = Vector3.UP
 				palm_normal = Vector3(-side, 0, 0)
 				bend = Vector3(side * 0.82, -0.20, -0.55)
 			elif vine_carry and side < 0.0:
+				contact = true
 				target = roster[i].to_local(ball.global_position) + Vector3(0.09, -0.26, -0.06)
 				palm_normal = target.direction_to(roster[i].to_local(ball.global_position))
 			elif vine_carry:
@@ -2213,6 +2251,7 @@ func _update_court_hands(dt: float) -> void:
 				bend = Vector3(side * lerpf(0.48, 0.34, smoothstep(0.18, 0.72, phase)), -0.76, 0.12)
 				wrist = Vector3(0.0, -0.10, -0.04) * smoothstep(0.36, 0.68, phase)
 			elif owner_index == i and ball_gathered:
+				contact = true
 				var held := roster[i].to_local(ball.position)
 				var controls: Dictionary = remote_controls.get(i, {})
 				var dominant := signf(preferred_hand) if i == local_slot else signf(float(controls.get("hand", 1.0)))
@@ -2244,6 +2283,7 @@ func _update_court_hands(dt: float) -> void:
 					palm_normal = target.direction_to(held)
 					hand.pose_fingers(0.44, 0.65)
 			elif owner_index == i and (j == 1) == (_dribble_side() > 0.0):
+				contact = true
 				target = roster[i].to_local(_dribble_palm(i, ball.position, side))
 				bend = _dribble_elbow(side, _dribble())
 				var phase := fposmod(elapsed / 0.47, 1.0)
@@ -2260,6 +2300,7 @@ func _update_court_hands(dt: float) -> void:
 			elif dunk_actor == i and dunk_left > 0.0:
 				if side < 0.0:
 					var push := smoothstep(0.55, 1.0, 1.0 - dunk_left / DUNK_REACH_TIME)
+					contact = true
 					target = roster[i].to_local(ball.global_position) + Vector3(0.08, lerpf(-0.17, 0.12, push), 0.21)
 					palm_normal = target.direction_to(roster[i].to_local(ball.global_position))
 					wrist = Vector3.DOWN * push * 0.23
@@ -2271,6 +2312,7 @@ func _update_court_hands(dt: float) -> void:
 				var shooting := court_release_kind in ["shot", "dunk"]
 				if court_release_kind == "dunk":
 					target = roster[i].to_local(_hoop(_team(i))) + Vector3(side * 0.17, -0.09, 0.0)
+					contact = true
 				var main_hand := side == signf(visible_hand)
 				palm_normal = Vector3.FORWARD.lerp(Vector3.DOWN, extension if shooting and main_hand else 0.0)
 				var follow_axis := Vector3.FORWARD + Vector3.UP * (0.65 - extension * 0.90)
@@ -2284,6 +2326,7 @@ func _update_court_hands(dt: float) -> void:
 				else:
 					target = Vector3(side * 0.34, 0.63, -0.10).lerp(target, clampf(court_release_left / 0.64, 0.0, 1.0))
 			elif opening_tip and roster[i].position.y > 0.12:
+				contact = true
 				var shoulder := Vector3(side * 0.29, 1.36, 0.0)
 				var grip := roster[i].to_local(ball.position) + Vector3(side * 0.16, -0.08, 0.0)
 				target = shoulder.move_toward(grip, 0.63)
@@ -2292,6 +2335,13 @@ func _update_court_hands(dt: float) -> void:
 			elif roster[i].position.y > 0.35:
 				target.y = 1.48
 				target.z = -0.35
+			elif _defending(i):
+				# Defensive stance: one hand high to contest the shot, the other
+				# low and wide in the passing lane, palms toward the ball.
+				var high := side == (1.0 if i % 2 == 0 else -1.0)
+				target = Vector3(side * 0.56, 1.62, -0.22) if high else Vector3(side * 0.66, 0.52, -0.22)
+				palm_normal = Vector3(0, 0, 1)
+				hand.pose_fingers(0.12, 0.85)
 			var hand_response := 38.0 if steal_attempts.has(i) else 15.0
 			var look := arm_looks[i]
 			var shoulder := ATHLETE_ARM.shoulder(roster[i], rigs[i], side, look.height, look.weight)
@@ -2309,7 +2359,7 @@ func _update_court_hands(dt: float) -> void:
 			elif owner_index == i and ball_gathered:
 				arm_scale = 1.26 + float(look.height) * 0.13
 			arm.pose(hand, shoulder, goal, bend, arm_scale, dt, wrist, Vector3.FORWARD,
-				ATHLETE_ARM.sport_glide(shoulder, goal, side, Vector3.FORWARD), grip_axis, palm_normal)
+				ATHLETE_ARM.sport_glide(shoulder, goal, side, Vector3.FORWARD), grip_axis, palm_normal, 0.50, contact)
 
 
 func _dribble_elbow(side: float, bounce: float) -> Vector3:
@@ -2515,16 +2565,16 @@ func _step_ball(dt: float, wait_for_bounce := false) -> void:
 			dribble_contact = contact
 		var offset := _dribble_offset(owner_index)
 		if ball_gathered:
-			offset = Vector3(hand * 0.28, 1.10, -0.40)
+			offset = Vector3(hand * 0.24, BALL_HOLD.y, BALL_HOLD.z)
 			if guard:
 				var guard_side := _guard_side(owner_index, hand)
 				offset = GRIP.center(guard_side, Vector3.FORWARD)
 			elif owner_index != local_slot and controls.has("charge"):
-				offset.x = hand * 0.30
-				offset.y = lerpf(1.04, 1.28, smoothstep(0.0, 0.52, float(controls.charge)))
-				offset.z = -0.40
+				offset.x = hand * 0.26
+				offset.y = lerpf(BALL_SHOT_LOW, BALL_SHOT_HIGH, smoothstep(0.0, 0.52, float(controls.charge)))
+				offset.z = BALL_HOLD.z
 			elif owner_index != local_slot and controls.has("pass_charge"):
-				offset = Vector3(0.04, 0.98, -0.44)
+				offset = Vector3(0.04, BALL_PASS_Y, -0.38)
 			if _riding_vine(owner_index) or (last_vine.has(owner_index) and _air_carry(owner_index) and not charging):
 				offset = VINE_CARRY
 		ball.position = _held_position() if owner_index == local_slot else actor.to_global(offset)
@@ -3286,7 +3336,7 @@ func _dribble_offset(index: int, lateral: float = INF) -> Vector3:
 	var height := lerpf(BALL_RADIUS, DRIBBLE_APEX, _dribble())
 	var width := float(arm_looks[index].get("weight", 0.0))
 	# Allow for the planted shoes near the floor and the torso above them.
-	var body_radius := lerpf(0.25, 0.20, smoothstep(0.25, 0.61, height))
+	var body_radius := lerpf(0.17, 0.14, smoothstep(0.25, 0.61, height))
 	var clearance := BALL_RADIUS + body_radius + maxf(width, 0.0) * 0.045 + 0.015
 	var side := visible_hand if is_inf(lateral) else lateral
 	# Carry the crossover in front of the player instead of through the body.

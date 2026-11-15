@@ -1,7 +1,7 @@
 extends RefCounted
 
 static func center(side: float, forward: Vector3) -> Vector3:
-	return Vector3(side * 0.23, 0.85, 0.0) + forward * 0.43
+	return Vector3(side * 0.20, 0.64, 0.0) + forward * 0.34
 
 static func normal(side: float, ball_side: float, forward: Vector3) -> Vector3:
 	var height := -0.48 if side == ball_side else 0.46

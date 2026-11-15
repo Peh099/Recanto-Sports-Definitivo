@@ -368,7 +368,8 @@ func _animate_warmup(delta: float) -> void:
 	if _motion != null:
 		_motion.animate("serve" if tennis else "idle", delta, 1.0, false, phase / 1.6 if tennis else -1.0, true)
 	var bounce := 1.0 - pow(absf(fposmod(_time / 0.54 + 0.5, 1.0) * 2.0 - 1.0), 2.0)
-	_basket.position = _actor.to_global(Vector3(0.48, lerpf(0.24, 1.07, bounce), 0.36))
+	# Dribble at the side of the hip, peaking at the waist of the athlete body.
+	_basket.position = _actor.to_global(Vector3(0.34, lerpf(0.24, 0.58, bounce), 0.30))
 	_basket.rotate_x(delta * 3.1)
 	var swing := smoothstep(0.48, 0.78, phase)
 	var recovery := smoothstep(0.91, 1.55, phase)
@@ -378,12 +379,15 @@ func _animate_warmup(delta: float) -> void:
 	for i in _hands.size():
 		var side := -1.0 if i == 0 else 1.0
 		var target := Vector3(side * 0.29, 0.80, 0.23)
+		var dribbling := i == 1 and not tennis
 		if i == 1:
-			target = serve_hand if tennis else Vector3(0.46, maxf(0.77, _basket.position.y + 0.25), 0.32)
+			# The dribbling hand rides the top of the ball (an object contact).
+			var ball_top := _actor.to_local(_basket.global_position) + Vector3(0, 0.25, 0)
+			target = serve_hand if tennis else ball_top
 		var shoulder := ARM.shoulder(_actor, _actor, side, _look.height, _look.weight)
 		var palm := Vector3.DOWN if not tennis else Vector3(side, 0, 0)
 		_arms[i].pose(_hands[i], shoulder, target, Vector3(side * 0.64, -0.76, -0.1),
-			1.31, delta, Vector3.ZERO, Vector3.BACK, Vector3.ZERO, Vector3.BACK, palm)
+			1.31, delta, Vector3.ZERO, Vector3.BACK, Vector3.ZERO, Vector3.BACK, palm, 0.50, dribbling)
 	if _hands.size() > 1:
 		_racket.position = _hands[1].position
 		_racket.rotation = Vector3(-0.35 + swing * 0.62, 0.14, -0.35 - swing * 0.38 + recovery * 0.32)
