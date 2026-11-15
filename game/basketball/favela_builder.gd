@@ -34,27 +34,39 @@ var parent: Node3D
 var houses := 0
 ## Spots kept free of hill houses (landmarks): [Vector2 center, radius].
 var clearings: Array = []
+## Every mound drawn, as [center, radii]; terrain() is built from them.
+var mounds: Array = []
+## Every placed house, as [floor position, basis, width, depth].
+var seated: Array = []
 
 
-## Builds everything under [param target]. Returns the number of houses.
-static func build(target: Node3D, seed_value := 4519) -> int:
+## Builds everything under [param target]. Returns the builder, which keeps
+## the terrain and the placed houses (for checks such as cut_houses()).
+static func build(target: Node3D, seed_value := 4519) -> RefCounted:
 	var builder := new()
 	builder.parent = target
 	builder.rng = RandomNumberGenerator.new()
 	builder.rng.seed = seed_value
 	builder._build()
-	return builder.houses
+	return builder
 
 
 func _build() -> void:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# Hills first (they are separate meshes), then houses on top of them.
-	_hill(Vector3(0, 0, -48), Vector3(50, 12, 20), 0.0)
-	_hill(Vector3(0, 0, 52), Vector3(48, 12, 22), PI)
-	_hill(Vector3(-46, 0, 0), Vector3(22, 11, 40), PI * 0.5)
-	_hill(Vector3(46, 0, 0), Vector3(22, 11, 40), -PI * 0.5)
+	# Every mound first, so houses are seated on the full terrain (where two
+	# hills overlap, the higher one counts).
+	var hills := [
+		[Vector3(0, 0, -48), Vector3(50, 12, 20), 0.0],
+		[Vector3(0, 0, 52), Vector3(48, 12, 22), PI],
+		[Vector3(-52, 0, 0), Vector3(22, 11, 40), PI * 0.5],
+		[Vector3(52, 0, 0), Vector3(22, 11, 40), -PI * 0.5],
+	]
+	for hill in hills:
+		_mound(hill[0], hill[1], HILL)
 	_corcovado(Vector3(-14, 0, -80))
 	_sugarloaf(Vector3(-20, 0, 78))
+	for hill in hills:
+		_hill_houses(hill[0], hill[1], hill[2])
 	# Rows of houses right behind the court fences, facing the court.
 	for side in [-1.0, 1.0]:
 		_row(Vector3(side * 17.5, 0, 0), Vector3.FORWARD, 40.0, -side * PI * 0.5, 2, 4)
@@ -196,6 +208,33 @@ func _house(base: Transform3D, width: float, depth: float, floors: int, detail :
 		var extra: Color = PAINTS[rng.randi() % PAINTS.size()]
 		_box(roof * Transform3D(Basis(), Vector3(w * 0.25, FLOOR * 0.4, -d * 0.2)), Vector3(w * 0.45, FLOOR * 0.8, d * 0.5), extra)
 
+## Footprint sample points (unit square): corners, edge middles and center.
+## The hills are convex, so the highest ground can be inside the footprint.
+const FOOT_SAMPLES := [Vector3(-1, 0, -1), Vector3(0, 0, -1), Vector3(1, 0, -1), Vector3(-1, 0, 0), Vector3.ZERO,
+	Vector3(1, 0, 0), Vector3(-1, 0, 1), Vector3(0, 0, 1), Vector3(1, 0, 1)]
+
+## Lowest and highest terrain under a footprint centered at [param at].
+func _footprint_ground(at: Vector3, turn: Basis, width: float, depth: float) -> Vector2:
+	var low := INF
+	var high := -INF
+	for sample in FOOT_SAMPLES:
+		var h := terrain(at + turn * ((sample as Vector3) * Vector3(width, 0, depth) * 0.5))
+		low = minf(low, h)
+		high = maxf(high, h)
+	return Vector2(low, high)
+
+## Places a house whose floor sits just under the highest ground of its
+## footprint, with a brick base down to the lowest. Returns false if the
+## ground is too steep for it.
+func _seat_house(at: Vector3, turn: Basis, width: float, depth: float, floors: int, detail: bool, sink := 0.5) -> bool:
+	var ground := _footprint_ground(at, turn, width, depth)
+	if ground.y - ground.x > 3.6:
+		return false
+	var floor_y := maxf(ground.y - sink, 0.0)
+	_house(Transform3D(turn, Vector3(at.x, floor_y, at.z)), width, depth, floors, detail, floor_y - ground.x + 0.9)
+	seated.append([Vector3(at.x, floor_y, at.z), turn, width, depth])
+	return true
+
 ## A packed row of houses along [param along], centered on [param center].
 func _row(center: Vector3, along: Vector3, length: float, yaw: float, min_floors: int, max_floors: int) -> void:
 	var t := -length * 0.5
@@ -208,54 +247,53 @@ func _row(center: Vector3, along: Vector3, length: float, yaw: float, min_floors
 		var at := center + along * (t + width * 0.5)
 		# Push houses back by half their depth so all fronts line up on the alley.
 		var back := Vector3(0, 0, -depth * 0.5).rotated(Vector3.UP, yaw)
-		var xf := Transform3D(Basis(Vector3.UP, yaw + rng.randf_range(-0.04, 0.04)), at + back)
-		_house(xf, width, depth, rng.randi_range(min_floors, max_floors))
+		var turn := Basis(Vector3.UP, yaw + rng.randf_range(-0.04, 0.04))
+		_seat_house(at + back, turn, width, depth, rng.randi_range(min_floors, max_floors), true, 0.0)
 		t += width + rng.randf_range(0.05, 0.5)
 
-## Height of a hill (half ellipsoid) at a world point, or -1 outside.
-func _hill_height(center: Vector3, radii: Vector3, yaw: float, at: Vector3) -> float:
-	var local := (at - center).rotated(Vector3.UP, -yaw)
-	var k := 1.0 - pow(local.x / radii.x, 2.0) - pow(local.z / radii.z, 2.0)
+## Terrain height at a world point: the highest of all mounds (axis-aligned
+## half ellipsoids, exactly as _mound draws them), or 0 on flat ground.
+func terrain(at: Vector3) -> float:
+	var best := 0.0
+	for mound in mounds:
+		best = maxf(best, _mound_height(mound[0], mound[1], at))
+	return best
+
+func _mound_height(center: Vector3, radii: Vector3, at: Vector3) -> float:
+	var k := 1.0 - pow((at.x - center.x) / radii.x, 2.0) - pow((at.z - center.z) / radii.z, 2.0)
 	return radii.y * sqrt(k) if k > 0.0 else -1.0
 
-## Green hill covered with houses on the side facing the court (local +z).
-func _hill(center: Vector3, radii: Vector3, yaw: float) -> void:
-	_mound(center, radii, HILL)
-	var step_x := 4.4
-	var step_z := 3.1
-	var x := -radii.x * 0.9
-	while x < radii.x * 0.9:
-		var z := radii.z * 0.95
-		while z > -radii.z * 0.1:
-			var local := Vector3(x + rng.randf_range(-0.8, 0.8), 0, z + rng.randf_range(-0.5, 0.5))
-			var at := center + local.rotated(Vector3.UP, yaw)
-			var ground := _hill_height(center, radii, yaw, at)
-			if ground >= 0.0 and rng.randf() > 0.12 and not _cleared(at):
-				var width := rng.randf_range(3.0, 4.4)
-				var depth := rng.randf_range(2.8, 3.6)
+## Houses on the side of a hill mound facing the court ([param yaw] turns
+## local +z toward it). The mound must already be registered.
+func _hill_houses(center: Vector3, radii: Vector3, yaw: float) -> void:
+	var right := Vector3.RIGHT.rotated(Vector3.UP, yaw)
+	var front := Vector3.BACK.rotated(Vector3.UP, yaw)
+	# Half extents of the mound along the house rows and toward the court.
+	var span_right := radii.x if absf(right.x) > 0.5 else radii.z
+	var span_front := radii.x if absf(front.x) > 0.5 else radii.z
+	var a := -span_right * 0.9
+	while a < span_right * 0.9:
+		var b := span_front * 0.95
+		while b > -span_front * 0.1:
+			var at := center + right * (a + rng.randf_range(-0.8, 0.8)) + front * (b + rng.randf_range(-0.5, 0.5))
+			if _mound_height(center, radii, at) >= 0.0 and rng.randf() > 0.12 and not _cleared(at):
 				var turn := Basis(Vector3.UP, yaw + rng.randf_range(-0.12, 0.12))
-				# Ground under the whole footprint: the house floor sits a little
-				# below the highest point and its base reaches below the lowest,
-				# so it never hangs over the slope (the hill mesh is faceted and
-				# lies slightly under the ideal ellipsoid, hence the margins).
-				var high := ground
-				var low := ground
-				for corner in [Vector3(-1, 0, -1), Vector3(1, 0, -1), Vector3(-1, 0, 1), Vector3(1, 0, 1)]:
-					var spot: Vector3 = at + turn * (corner * Vector3(width, 0, depth) * 0.5)
-					var h := maxf(_hill_height(center, radii, yaw, spot), 0.0)
-					high = maxf(high, h)
-					low = minf(low, h)
-				if high - low > 3.6:
-					# Too steep (the hill's edge): no house rather than one on tall stilts.
-					z -= step_z
-					continue
-				var floor_y := high - 0.5
-				_house(Transform3D(turn, Vector3(at.x, floor_y, at.z)), width, depth, rng.randi_range(1, 3), false,
-					floor_y - low + 0.9)
-			z -= step_z
-		x += step_x
+				_seat_house(at, turn, rng.randf_range(3.0, 4.4), rng.randf_range(2.8, 3.6), rng.randi_range(1, 3), false)
+			b -= 3.1
+		a += 4.4
+
+## Count of houses the terrain cuts into: ground more than [param tolerance]
+## above the floor anywhere under the house. Used by tests; 0 is the goal.
+func cut_houses(tolerance := 0.6) -> int:
+	var count := 0
+	for house in seated:
+		var ground := _footprint_ground(house[0], house[1], house[2], house[3])
+		if ground.y > (house[0] as Vector3).y + tolerance:
+			count += 1
+	return count
 
 func _mound(center: Vector3, radii: Vector3, color: Color) -> void:
+	mounds.append([center, radii])
 	var sphere := SphereMesh.new()
 	sphere.radius = 1.0
 	sphere.height = 2.0
