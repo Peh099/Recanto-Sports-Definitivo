@@ -126,9 +126,19 @@ func _cylinder(xf: Transform3D, radius: float, height: float, color: Color, side
 
 # --- Houses -----------------------------------------------------------------
 
-## One house: [param size] = width (x) and depth (z), front faces local +z.
-func _house(base: Transform3D, width: float, depth: float, floors: int, detail := true) -> void:
+## Height steps between neighbors, so the slabs and floors of houses that
+## touch never sit on the same plane (coplanar faces flicker).
+const LIFTS := [0.0, 0.07, 0.14, 0.035, 0.105]
+
+## One house: [param width] (x) and [param depth] (z), front faces local +z.
+## [param footing] is how far a concrete base reaches below the ground floor,
+## so houses on slopes stand on it instead of floating.
+func _house(base: Transform3D, width: float, depth: float, floors: int, detail := true, footing := 0.3) -> void:
 	houses += 1
+	var lift: float = LIFTS[houses % LIFTS.size()]
+	base = base * Transform3D(Basis(), Vector3(0, lift, 0))
+	var reach := footing + lift
+	_box(base * Transform3D(Basis(), Vector3(0, -reach * 0.5, 0)), Vector3(width - 0.04, reach, depth - 0.04), BRICK.darkened(0.12))
 	var paint: Color = PAINTS[rng.randi() % PAINTS.size()]
 	var brick_from := floors if rng.randf() < 0.6 else rng.randi_range(0, floors - 1)
 	var w := width
@@ -190,7 +200,10 @@ func _house(base: Transform3D, width: float, depth: float, floors: int, detail :
 func _row(center: Vector3, along: Vector3, length: float, yaw: float, min_floors: int, max_floors: int) -> void:
 	var t := -length * 0.5
 	while t < length * 0.5:
-		var width := rng.randf_range(3.8, 6.2)
+		# The last house is cut to fit, so rows never run into the next row.
+		var width := minf(rng.randf_range(3.8, 6.2), length * 0.5 - t)
+		if width < 2.6:
+			break
 		var depth := rng.randf_range(5.0, 7.0)
 		var at := center + along * (t + width * 0.5)
 		# Push houses back by half their depth so all fronts line up on the alley.
@@ -218,8 +231,27 @@ func _hill(center: Vector3, radii: Vector3, yaw: float) -> void:
 			var at := center + local.rotated(Vector3.UP, yaw)
 			var ground := _hill_height(center, radii, yaw, at)
 			if ground >= 0.0 and rng.randf() > 0.12 and not _cleared(at):
-				var xf := Transform3D(Basis(Vector3.UP, yaw + rng.randf_range(-0.12, 0.12)), at + Vector3.UP * (ground - 1.6))
-				_house(xf, rng.randf_range(3.0, 4.4), rng.randf_range(2.8, 3.6), rng.randi_range(1, 3), false)
+				var width := rng.randf_range(3.0, 4.4)
+				var depth := rng.randf_range(2.8, 3.6)
+				var turn := Basis(Vector3.UP, yaw + rng.randf_range(-0.12, 0.12))
+				# Ground under the whole footprint: the house floor sits a little
+				# below the highest point and its base reaches below the lowest,
+				# so it never hangs over the slope (the hill mesh is faceted and
+				# lies slightly under the ideal ellipsoid, hence the margins).
+				var high := ground
+				var low := ground
+				for corner in [Vector3(-1, 0, -1), Vector3(1, 0, -1), Vector3(-1, 0, 1), Vector3(1, 0, 1)]:
+					var spot: Vector3 = at + turn * (corner * Vector3(width, 0, depth) * 0.5)
+					var h := maxf(_hill_height(center, radii, yaw, spot), 0.0)
+					high = maxf(high, h)
+					low = minf(low, h)
+				if high - low > 3.6:
+					# Too steep (the hill's edge): no house rather than one on tall stilts.
+					z -= step_z
+					continue
+				var floor_y := high - 0.5
+				_house(Transform3D(turn, Vector3(at.x, floor_y, at.z)), width, depth, rng.randi_range(1, 3), false,
+					floor_y - low + 0.9)
 			z -= step_z
 		x += step_x
 
