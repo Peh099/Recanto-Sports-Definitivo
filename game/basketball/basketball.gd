@@ -82,6 +82,7 @@ var possession_marker: MeshInstance3D
 var finished: bool = false
 var result_left := 3.5
 const PROGRESS := preload("res://game/core/progresso_atleta.gd")
+const FAVELA := preload("res://game/basketball/favela_builder.gd")
 ## Reward of the finished match ({} until it ends, see PROGRESS.finish_match).
 var match_reward := {}
 var match_rewarded := false
@@ -578,72 +579,20 @@ func _fence_span(at: Vector3, width: float, height: float, yaw: float, wire: Sha
 		_place_model("station/wall-pillar", post, Vector3(0.13, height + 0.12, 0.13), yaw)
 
 func _build_city(rng: RandomNumberGenerator) -> void:
-	_box(Vector3(0, -0.24, 0), Vector3(94, 0.24, 94), Color("#8b7289"))
-	var blocks := ["city/building-a", "city/building-d", "city/building-skyscraper-a", "city/building-skyscraper-c"]
+	# Street court inside a Rio favela, after the key art (basquete.png):
+	# stacked colorful houses, hills, wires and Christ the Redeemer on top.
+	_box(Vector3(0, -0.24, 0), Vector3(150, 0.24, 150), Color("#6f6066"))
 	for side in [-1.0, 1.0]:
+		# Concrete alleys between the court fences and the houses. Their top sits
+		# at y = 0, 3 cm above the dark court base (top at -0.03), and the end
+		# alleys stop where the side alleys begin: no coplanar faces, no flicker.
+		_box(Vector3(side * 12.6, -0.05, 0), Vector3(9.6, 0.1, 44), Color("#9c8f8a"))
+		_box(Vector3(0, -0.05, side * 16.0), Vector3(15.6, 0.1, 6.5), Color("#9c8f8a"))
 		for i in range(5):
-			var z := -15.0 + i * 7.5
-			_place_model("roads/road-straight", Vector3(side * 12, -0.11, z), Vector3(6, 0.12, 7.55))
-			_place_model(blocks[i % blocks.size()], Vector3(side * 21, 0, z), Vector3(6.7, 6.5 + i % 3 * 2.2, 6.8), -side * PI * 0.5)
-			_place_model("roads/light-curved", Vector3(side * 10, 0, z), Vector3(0.85, 3.6, 0.50), side * PI * 0.5)
-	for side in [-1.0, 1.0]:
-		for i in range(5):
-			var z := -29.0 + i * 14.0
-			_place_model(blocks[(i + 2) % blocks.size()], Vector3(side * 34, 0, z), Vector3(10, 9 + i % 3 * 3, 12), side * PI * 0.5)
-			_tree(Vector3(side * 16.0, 0, z), rng)
-	_place_model("city/building-g", Vector3(0, 0, -27), Vector3(17, 7.4, 8), 0.0)
-	for row in range(2):
-		for i in range(7):
-			var x := (i - 3) * 7.9
-			var z := (-39.0 if row == 0 else 39.0) - float(i % 2) * 3.4
-			_place_model(blocks[(i + row) % blocks.size()], Vector3(x, 0, z),
-				Vector3(7.2, 8.0 + float((i + 2 * row) % 4) * 2.4, 7.4), PI if row == 1 else 0.0)
-	var sign_label := Label3D.new()
-	sign_label.text = "✚  HOSPITAL"
-	sign_label.font_size = 78
-	sign_label.pixel_size = 0.014
-	sign_label.outline_size = 10
-	sign_label.position = Vector3(0, 7.8, -23.0)
-	add_child(sign_label)
-	_place_model("nature/platform_grass", Vector3(0, -0.55, 26), Vector3(27, 0.55, 14))
-	for x in [-10.0, -5.0, 0.0, 5.0, 10.0]:
-		_place_model("nature/path_stone", Vector3(x, 0.02, 24), Vector3(5, 0.12, 2))
-		_place_model("nature/flower_redA", Vector3(x, 0.02, 22.6), Vector3(0.7, 0.8, 0.7))
-		if x != 0.0:
-			_tree(Vector3(x, 0, 28.5), rng)
-			_place_model("nature/plant_bushDetailed", Vector3(x, 0, 26), Vector3(2, 1, 1.4))
-	_build_christ_background()
-
-func _build_christ_background() -> void:
-	# A distant, toy-like Corcovado silhouette ties the street court to Recanto's
-	# Rio inspired visual identity without competing with the playable court.
-	for entry in [
-		[Vector3(-15.0, 5.0, -51.0), Vector3(18.0, 7.0, 8.0), Color("#756a94")],
-		[Vector3(13.0, 5.5, -53.0), Vector3(21.0, 8.5, 9.0), Color("#625d85")],
-		[Vector3(0.0, 7.5, -55.0), Vector3(24.0, 11.0, 10.0), Color("#514e78")],
-	]:
-		var slope := SphereMesh.new()
-		slope.radius = 1.0
-		slope.height = 2.0
-		slope.radial_segments = 18
-		slope.rings = 9
-		var mound := _mesh(slope, entry[0], entry[2])
-		mound.scale = entry[1]
-		mound.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var stone := Color("#eadfcf")
-	_box(Vector3(0, 14.2, -53.5), Vector3(2.2, 2.2, 1.5), Color("#bdb0a7"))
-	var robe := CapsuleMesh.new()
-	robe.radius = 0.48
-	robe.height = 5.0
-	var figure := _mesh(robe, Vector3(0, 17.25, -53.5), stone)
-	figure.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_branch(Vector3(-0.25, 18.45, -53.5), Vector3(-3.2, 18.05, -53.5), 0.34, stone)
-	_branch(Vector3(0.25, 18.45, -53.5), Vector3(3.2, 18.05, -53.5), 0.34, stone)
-	var head := SphereMesh.new()
-	head.radius = 0.57
-	head.height = 1.14
-	var face := _mesh(head, Vector3(0, 20.0, -53.5), stone)
-	face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_place_model("roads/light-curved", Vector3(side * 10, 0, -15.0 + i * 7.5), Vector3(0.85, 3.6, 0.50), side * PI * 0.5)
+	for at in [Vector3(-15.0, 0, -16.5), Vector3(15.0, 0, 16.5), Vector3(-15.5, 0, 15.0), Vector3(15.5, 0, -15.0)]:
+		_tree(at, rng)
+	FAVELA.build(self)
 
 func _build_jungle(rng: RandomNumberGenerator) -> void:
 	_box(Vector3(0, -0.35, 0), Vector3(92, 0.40, 92), Color("#355e60"))
