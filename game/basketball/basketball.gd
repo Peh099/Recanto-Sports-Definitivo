@@ -187,6 +187,8 @@ const PALM_GAP := 0.005
 const SHOT_FINGER_WRAP := 0.30
 const SHOT_THUMB_WRAP := 0.25
 const SHOT_WRIST_LIMIT := 90.0
+## Finger curl on the ball while dribbling (the fingers spread over its top).
+const DRIBBLE_FINGER_WRAP := 0.28
 
 ## Skeleton hand of an athlete-space [param side] (> 0 = +x): the imported
 ## rig is turned half a turn under the athlete, so its ".R" hand (rig side > 0)
@@ -2332,6 +2334,8 @@ func _update_court_hands(dt: float) -> void:
 			var contact := false
 			# True when the palm wraps the held ball (measured hand frame, curled fingers).
 			var wrap_ball := false
+			# Finger and thumb curl while wrap_ball (radians, see athlete_motion.hand_wrap).
+			var wrap_curl := Vector2(SHOT_FINGER_WRAP, SHOT_THUMB_WRAP)
 			var gripping := hanging and (side > 0.0 or owner_index != i)
 			var vine_carry := owner_index == i and (hanging or (last_vine.has(i) and _air_carry(i)))
 			hand.pose_fingers(0.95 if gripping else (0.42 if owner_index == i else 0.24), 0.16 if gripping else 0.55)
@@ -2419,12 +2423,25 @@ func _update_court_hands(dt: float) -> void:
 					hand.pose_fingers(0.44, 0.65)
 			elif owner_index == i and (j == 1) == (_dribble_side() > 0.0):
 				contact = true
-				target = roster[i].to_local(_dribble_palm(i, ball.position, side))
 				bend = _dribble_elbow(side, _dribble())
-				var phase := fposmod(elapsed / 0.47, 1.0)
-				var push := smoothstep(0.02, 0.25, phase) * (1.0 - smoothstep(0.25, 0.52, phase))
-				grip_axis = (Vector3.FORWARD + Vector3.DOWN * push * 0.30).normalized()
-				palm_normal = Vector3.DOWN
+				# The palm, not the fingertips, rides the top of the ball: it faces the
+				# ball's center from the top, a little toward the player, the fingers
+				# lie forward along the ball and curl with its curve. Off the ball
+				# (low in the bounce) the palm stays turned down, waiting for it.
+				var center := roster[i].to_local(ball.position)
+				var surface := Vector3(side * 0.10, 1.0, 0.30).normalized()
+				palm_normal = -surface
+				grip_axis = (Vector3.FORWARD - surface * Vector3.FORWARD.dot(surface)).normalized()
+				var touch := smoothstep(0.30, 0.42, center.y)
+				var on_ball := center + surface * (BALL_RADIUS + PALM_GAP)
+				var above := roster[i].to_local(_dribble_palm(i, ball.position, side))
+				var palm_at := above.lerp(on_ball, touch)
+				var mover := MOTION.from_rig(rigs[i]) as MOTION
+				var to_palm := mover.palm_offset(_rig_hand_side(side), grip_axis, palm_normal) if mover != null else Vector3.ZERO
+				# arm.pose aims the wrist at target - grip_axis * 0.04.
+				target = palm_at - to_palm + grip_axis * 0.04
+				wrap_ball = true
+				wrap_curl = Vector2(lerpf(DRIBBLE_FINGER_WRAP * 0.5, DRIBBLE_FINGER_WRAP, touch), 0.12)
 				hand.pose_fingers(lerpf(0.24, 0.08, _dribble()), 0.74)
 			elif owner_index == i:
 				target = _dribble_support(i, side)
@@ -2530,7 +2547,7 @@ func _update_court_hands(dt: float) -> void:
 					animator.forearm_roll = true
 					# The palm needs a freer wrist to lie on the ball.
 					animator.wrist_limit = SHOT_WRIST_LIMIT
-					animator.hand_wrap[_rig_hand_side(side)] = Vector2(SHOT_FINGER_WRAP, SHOT_THUMB_WRAP)
+					animator.hand_wrap[_rig_hand_side(side)] = wrap_curl
 			arm.pose(hand, shoulder, goal, bend, arm_scale, dt, wrist, Vector3.FORWARD,
 				ATHLETE_ARM.sport_glide(shoulder, goal, side, Vector3.FORWARD), grip_axis, palm_normal, 0.50, contact)
 
