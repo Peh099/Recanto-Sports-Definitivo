@@ -301,7 +301,7 @@ func _build_ui() -> void:
 	title.add_theme_constant_override("shadow_offset_x", 7)
 	title.add_theme_constant_override("shadow_offset_y", 8)
 	_brand.add_child(title)
-	_tagline = _big_label("BASQUETE  ·  TÊNIS  ·  COM OS AMIGOS", 32, VISUAL.YELLOW)
+	_tagline = _big_label("BASQUETE  ·  VÔLEI  ·  TÊNIS", 32, VISUAL.YELLOW)
 	_tagline.add_theme_constant_override("outline_size", 8)
 	_brand.add_child(_tagline)
 	_brand.modulate.a = 0.0

@@ -1,0 +1,898 @@
+extends Node3D
+## Volleyball match: phases (serve prep, rally, dead ball, set break),
+## human input, bots, touches, blocks, landings and scoring, on top of the
+## simulation in game/volleyball/sim/ and the venues in venues/.
+## Rules: design/gdd/volei-mecanicas.md · Chaos: design/gdd/volei-caos.md.
+
+const CATALOG := preload("res://game/volleyball/catalog.gd")
+const ARENA := preload("res://game/volleyball/venues/arena.gd")
+const TABLE := preload("res://game/volleyball/venues/venue_table.gd")
+const OUT_FX := preload("res://game/volleyball/venues/out_ball_fx.gd")
+const FLIGHT := preload("res://game/volleyball/sim/flight.gd")
+const REFEREE := preload("res://game/volleyball/sim/referee.gd")
+const BODY := preload("res://game/volleyball/sim/athlete_body.gd")
+const CONTACT := preload("res://game/volleyball/sim/contact.gd")
+const BOT := preload("res://game/volleyball/sim/volley_bot.gd")
+const CHAOS := preload("res://game/volleyball/sim/chaos_rules.gd")
+const TUNING := preload("res://game/volleyball/sim/tuning.gd")
+const FX := preload("res://game/volleyball/volley_fx.gd")
+const VIEW := preload("res://game/volleyball/match_view.gd")
+const LOOK := preload("res://game/avatar/avatar_look.gd")
+const PROPS := preload("res://game/ui/recanto/sports_props.gd")
+const KIND := preload("res://game/volleyball/sim/flight.gd").Kind
+const COLORS := [Color("#37cda8"), Color("#fa715e")]
+const DT := 1.0 / 120.0
+
+enum Phase { SERVE_PREP, TOSSED, LIVE, DEAD, SET_BREAK, FINISHED }
+
+## One athlete on court.
+class Seat:
+	var id := 0
+	var team := 0
+	var name := ""
+	var traits: Dictionary = {}
+	var body: RefCounted            ## athlete_body.gd
+	var node: Node3D
+	var motion: RefCounted
+	var controller := "bot"         ## "human" | "bot" | "remote"
+	var home := Vector3.ZERO
+	var intent: RefCounted          ## athlete_body.gd Intent
+	## Pending human/remote touch: kind hint, power, aim, expires at (clock).
+	var pending := {}
+	var hold := 0.0
+	var hold_set := 0.0
+	var holding_hit := false
+	var holding_set := false
+	var energy := 0.0
+	var action := ""                ## last animation action
+	var action_time := 0.0
+	var callouts: Array = []
+
+var seats: Array[Seat] = []
+var ball := FLIGHT.new()
+var referee := REFEREE.new()
+var bots: Array = []
+var arena: ARENA
+var fx: FX
+var view: VIEW
+var chaos: CHAOS
+var camera: Camera3D
+var ball_node: MeshInstance3D
+var phase := Phase.SERVE_PREP
+var phase_time := 0.0
+var map_index := 0
+var team_size := 3
+var difficulty := "normal"
+var paused := false
+var local_id := 0
+var rng := RandomNumberGenerator.new()
+var _accum := 0.0
+var _landed := false
+var _server_ready := 0.0
+var _bot_serve: Dictionary = {}
+var _block_follow_until := 0.0
+var _last_set_time := -10.0
+var _last_setter := -1
+var _pending_attacker := -1
+var _aim := Vector3.ZERO
+var half_width := 4.5
+var half_length := 9.0
+var net_height := 2.2
+## Lan session (Phase 5) — null for local matches.
+var lan: Node = null
+
+func _ready() -> void:
+	rng.seed = Time.get_ticks_usec()
+	var settings: Dictionary = GameConfig.get_meta("recanto_volleyball", {}) if Engine.get_main_loop().root.has_node("GameConfig") else {}
+	if Engine.get_main_loop().root.has_node("GameConfig"):
+		GameConfig.remove_meta("recanto_volleyball")
+	map_index = clampi(int(settings.get("map", 0)), 0, TABLE.VENUES.size() - 1)
+	team_size = clampi(int(settings.get("team_size", 3)), 1, 3)
+	difficulty = String(settings.get("difficulty", "normal"))
+	var court: Dictionary = TUNING.get_section("quadra")
+	half_width = float(court.meia_largura)
+	half_length = float(court.meia_profundidade)
+	net_height = float(TUNING.get_section("rede").altura)
+	referee.points_to_win = clampi(int(settings.get("points", 7)), 5, 25)
+	referee.sets_to_win = clampi(int(settings.get("sets", 2)), 1, 3)
+	referee.team_size = team_size
+	arena = ARENA.new()
+	add_child(arena)
+	arena.build(map_index)
+	fx = FX.new()
+	add_child(fx)
+	ball.beach_wind = TABLE.venue(map_index).get("beach_wind", false)
+	_build_seats(String(settings.get("partner", "Hian")))
+	_build_ball()
+	for team in 2:
+		bots.append(BOT.new(team, difficulty, rng.randi()))
+	camera = Camera3D.new()
+	add_child(camera)
+	camera.fov = 58.0
+	camera.make_current()
+	fx.camera = camera
+	view = VIEW.new()
+	add_child(view)
+	view.setup(self)
+	if TABLE.venue(map_index).get("chaos", false):
+		chaos = CHAOS.new()
+		add_child(chaos)
+		chaos.setup(self)
+	referee.point_scored.connect(_on_point)
+	referee.set_won.connect(func(winner): view.banner("SET " + ("CASA" if winner == 0 else "VISITANTE"), COLORS[winner]))
+	referee.match_won.connect(_on_match_won)
+	referee.serving_team = rng.randi() % 2
+	_start_rally(false)
+
+# --- Setup -------------------------------------------------------------------
+
+func _build_seats(partner_name: String) -> void:
+	var names: Array = CATALOG.BOTS.keys()
+	names.shuffle()
+	if names.has(partner_name):
+		names.erase(partner_name)
+		names.push_front(partner_name)
+	var cursor := 0
+	for team in 2:
+		var ring: Array = []
+		for slot in team_size:
+			var seat := Seat.new()
+			seat.id = seats.size()
+			seat.team = team
+			seat.body = BODY.new()
+			seat.body.id = seat.id
+			seat.body.team = team
+			seat.intent = BODY.Intent.new()
+			var look: Dictionary
+			if team == 0 and slot == 0:
+				seat.controller = "human"
+				seat.name = "Você"
+				look = LOOK.local_look().duplicate(true)
+				look.shirt = COLORS[team]
+				local_id = seat.id
+			else:
+				seat.name = String(names[cursor % names.size()])
+				cursor += 1
+				seat.traits = CATALOG.BOTS[seat.name]
+				look = CATALOG.bot_look(seat.name, COLORS[team])
+				seat.body.is_bot = true
+				seat.body.move_scale = float(seat.traits.get("speed", 1.0))
+				seat.body.reach_scale = float(seat.traits.get("reach", 1.0))
+				seat.body.endless_stamina = seat.traits.get("endurance", false)
+			seat.node = Node3D.new()
+			seat.node.name = "Atleta%d" % seat.id
+			add_child(seat.node)
+			var avatar := LOOK.attach(seat.node, look)
+			if avatar != null:
+				seat.motion = avatar.get_meta("motion")
+			seats.append(seat)
+			ring.append(seat.id)
+		referee.rotation[team] = ring
+
+func _build_ball() -> void:
+	var sphere := SphereMesh.new()
+	sphere.radius = ball.radius()
+	sphere.height = ball.radius() * 2.0
+	ball_node = MeshInstance3D.new()
+	ball_node.mesh = sphere
+	ball_node.material_override = PROPS.volleyball_material()
+	add_child(ball_node)
+
+func side(team: int) -> float:
+	return REFEREE.side_of(team)
+
+func seat_by_id(id: int) -> Seat:
+	return seats[id] if id >= 0 and id < seats.size() else null
+
+func team_seats(team: int) -> Array[Seat]:
+	var list: Array[Seat] = []
+	for s in seats:
+		if s.team == team:
+			list.append(s)
+	return list
+
+## Home spot from the rotation (front row at the net, back row deep).
+func _formation() -> void:
+	for team in 2:
+		var ring: Array = referee.rotation[team]
+		var n := ring.size()
+		var front := maxi(1, n / 2)
+		for i in n:
+			var seat := seat_by_id(int(ring[i]))
+			var is_front := i < front
+			var row_count := front if is_front else n - front
+			var row_index := i if is_front else i - front
+			var spread := half_width - 1.6
+			var x := 0.0 if row_count <= 1 else lerpf(-spread, spread, float(row_index) / float(row_count - 1))
+			var z := 1.8 if is_front else 0.65 * half_length
+			if n == 1:
+				z = 0.45 * half_length
+			seat.home = Vector3(x, 0.0, side(team) * z)
+
+# --- Rally flow --------------------------------------------------------------
+
+func _start_rally(rotate: bool) -> void:
+	referee.new_rally(rotate)
+	_formation()
+	for s in seats:
+		s.body.position = s.home
+		s.body.velocity = Vector3.ZERO
+		s.body.facing = Vector3(0, 0, -side(s.team))
+		s.body.down = 0.0
+		s.body.diving = 0.0
+		s.body.blocking = false
+		s.body.airborne = false
+		s.pending.clear()
+		s.holding_hit = false
+		s.holding_set = false
+		s.node.visible = true
+	var server := seat_by_id(referee.server_of(referee.serving_team))
+	server.body.position = Vector3(0.35 * half_width * side(server.team), 0.0, side(server.team) * (half_length + 0.8))
+	ball.hold(_hands(server))
+	ball_node.visible = true
+	_landed = false
+	_block_follow_until = 0.0
+	_pending_attacker = -1
+	_bot_serve = {}
+	_server_ready = rng.randf_range(1.0, 2.2) if server.controller != "human" else 0.0
+	phase = Phase.SERVE_PREP
+	phase_time = 0.0
+	if chaos != null:
+		chaos.on_new_rally()
+	view.whistle()
+
+func _hands(seat: Seat) -> Vector3:
+	return seat.body.position + Vector3(0.0, 1.05, 0.0) + seat.body.facing * 0.35
+
+func _physics_process(delta: float) -> void:
+	if paused or phase == Phase.FINISHED:
+		view.refresh()
+		return
+	if lan != null and not lan.is_host():
+		view.refresh()
+		return
+	_accum += delta
+	while _accum >= DT:
+		_accum -= DT
+		_tick(DT)
+	view.refresh()
+
+func _tick(dt: float) -> void:
+	phase_time += dt
+	referee.clock += dt
+	_read_human(dt)
+	if chaos != null and chaos.blocks_rally():
+		chaos.tick(dt)
+		_move_bodies(dt)
+		return
+	match phase:
+		Phase.SERVE_PREP: _serve_prep(dt)
+		Phase.TOSSED, Phase.LIVE: _rally(dt)
+		Phase.DEAD:
+			_move_bodies(dt)
+			if phase_time >= float(TUNING.get_section("regras").pausa_ponto):
+				_start_rally(referee.take_rotation())
+		Phase.SET_BREAK:
+			if phase_time >= float(TUNING.get_section("regras").pausa_set):
+				_switch_sides()
+				_start_rally(false)
+	if chaos != null:
+		chaos.tick(dt)
+
+func _serve_prep(dt: float) -> void:
+	var server := seat_by_id(referee.server_of(referee.serving_team))
+	var s: Dictionary = TUNING.get_section("saque")
+	_move_bodies(dt, server.id)
+	ball.hold(_hands(server))
+	if phase_time >= float(s.relogio):
+		referee.fault(server.team, "falta de saque (tempo)")
+		return
+	if server.controller == "bot":
+		if phase_time >= _server_ready:
+			_bot_serve = bots[server.team].serve_choice({"id": server.id, "traits": server.traits, "body": server.body}, _world(server.team))
+			var toss := float(_bot_serve.toss)
+			_toss(server, toss, Vector3.ZERO)
+	# Humans toss from input (_read_human).
+
+## Tosses the ball up at [param up] with drift toward [param drift_to].
+func _toss(server: Seat, up: float, drift: Vector3) -> void:
+	ball.release(Vector3(drift.x, up, drift.z))
+	phase = Phase.TOSSED
+	phase_time = 0.0
+	server.action = "serve"
+	server.action_time = 0.0
+
+func _rally(dt: float) -> void:
+	_bot_brains(dt)
+	_move_bodies(dt)
+	var before := ball.position
+	ball.step(dt)
+	_ball_events(before)
+	if phase == Phase.TOSSED:
+		_serve_hit_window()
+	_try_pending_touches()
+	_bot_touches()
+	_blocks()
+	_caroms()
+	_line_faults()
+
+func _ball_events(before: Vector3) -> void:
+	if ball.net_event != "":
+		arena.net_hit(ball.net_event_x, ball.net_event_y, ball.net_event_speed)
+		if ball.net_event == "antenna":
+			view.call_text(Vector3(ball.net_event_x, net_height + 0.6, 0), "antena", Color("#ffd77d"))
+			referee.fault(referee.last_team if referee.last_team >= 0 else referee.serving_team, "antena")
+			return
+	if signf(before.z) != signf(ball.position.z) and before.z != 0.0 and not ball.frozen:
+		if ball.crossed_outside:
+			referee.fault(referee.last_team if referee.last_team >= 0 else referee.serving_team, "fora da antena")
+			return
+		referee.on_cross(REFEREE.team_of_side(ball.position.z))
+		if chaos != null:
+			chaos.on_cross()
+	if referee.is_lost(ball.position):
+		_out_effect()
+		referee.fault(referee.last_team if referee.last_team >= 0 else referee.serving_team, "bola fora")
+		return
+	if ball.grounded and not _landed:
+		_landed = true
+		if phase == Phase.TOSSED:
+			referee.fault(referee.serving_team, "falta de saque (quicou)")
+			return
+		var landed_in := referee.is_in(ball.position, ball.radius())
+		view.land_marker(ball.position, landed_in, referee.last_kind == KIND.BLOCK)
+		if not landed_in:
+			_out_effect()
+		referee.on_land(ball.position, ball.radius())
+
+func _out_effect() -> void:
+	var style := String(TABLE.venue(map_index).out_style)
+	var effect := OUT_FX.new()
+	add_child(effect)
+	effect.play(ball_node, ball.position, ball.velocity, style, TABLE.venue(map_index).floor.lightened(0.35))
+
+func _on_point(winner: int, reason: String) -> void:
+	phase = Phase.DEAD
+	phase_time = 0.0
+	ball.frozen = true
+	view.point(winner, reason)
+	if chaos != null:
+		chaos.on_point(winner, reason)
+	if referee.finished:
+		return
+	if referee.score[0] == 0 and referee.score[1] == 0 and (referee.sets[0] + referee.sets[1]) > 0:
+		phase = Phase.SET_BREAK
+
+func _on_match_won(winner: int) -> void:
+	phase = Phase.FINISHED
+	view.finish(winner)
+	if Engine.get_main_loop().root.has_node("GameConfig"):
+		var progress := load("res://game/core/progresso_atleta.gd")
+		if progress != null:
+			progress.finish_match(winner == seat_by_id(local_id).team)
+
+func _switch_sides() -> void:
+	for s in seats:
+		s.team = 1 - s.team
+		s.body.team = s.team
+	var rot: Array = referee.rotation
+	referee.rotation = [rot[1], rot[0]]
+	referee.score = [0, 0]
+	var swap: Array = referee.sets
+	referee.sets = [swap[1], swap[0]]
+	referee.serving_team = 1 - referee.serving_team
+	bots = [bots[1], bots[0]]
+	for t in 2:
+		bots[t].team = t
+
+# --- Bodies ------------------------------------------------------------------
+
+func _move_bodies(dt: float, frozen_id := -1) -> void:
+	var gravity := float(TUNING.get_section("atleta").gravidade)
+	for s in seats:
+		if s.id == frozen_id:
+			s.body.velocity = Vector3.ZERO
+			continue
+		if s.controller == "bot":
+			_bot_intent(s)
+		var was_air: bool = s.body.airborne
+		if chaos != null:
+			chaos.apply_slow(s)
+		if map_index == 4:
+			_beach_slow(s)
+		s.body.step(dt, s.intent, gravity)
+		if s.body.launched_full:
+			fx.ring(s.body.position, 1.1, Color(1, 1, 1, 0.7), 0.4)
+			if s.body.bam:
+				fx.ring(s.body.position, 1.8, Color("#ffd77d"), 0.5)
+				fx.speed_lines(s.body.position + Vector3.UP * 0.4, Color("#ffd77d"))
+		if was_air and not s.body.airborne:
+			s.action = "land"
+			s.action_time = 0.0
+		# Keep each team on its side of the net.
+		# Bots never cross the centre line; humans can (and commit the fault).
+		var limit := 0.0 if (s.body.airborne or s.controller == "bot") else -float(TUNING.get_section("quadra").invasao) - 0.4
+		if side(s.team) * s.body.position.z < limit:
+			s.body.position.z = side(s.team) * limit
+		s.action_time += dt
+
+func _beach_slow(s: Seat) -> void:
+	var near_line := absf(s.body.position.x) > half_width * 0.78
+	s.body.slow_accel = 0.93 if near_line else 0.83
+	s.body.slow_speed = 0.98 if near_line else 0.94
+
+# --- Human input -------------------------------------------------------------
+
+func _read_human(dt: float) -> void:
+	var me := seat_by_id(local_id)
+	if me == null or me.controller != "human":
+		return
+	var cam_basis := camera.global_basis
+	var forward := Vector3(-cam_basis.z.x, 0, -cam_basis.z.z).normalized()
+	var right := Vector3(cam_basis.x.x, 0, cam_basis.x.z).normalized()
+	var raw := Vector2(
+		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
+		float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S)))
+	var world := right * raw.x + forward * raw.y
+	me.intent.move = Vector2(world.x, world.z).limit_length(1.0)
+	me.intent.stick = raw
+	me.intent.sprint = Input.is_physical_key_pressed(KEY_CTRL)
+	me.intent.strafe = Input.is_physical_key_pressed(KEY_SHIFT)
+	me.intent.jump_held = Input.is_physical_key_pressed(KEY_SPACE)
+	_aim = _mouse_ground()
+	me.intent.aim = _aim
+	me.intent.lane = clampf((_aim.x - me.body.position.x) * -side(me.team), -1.0, 1.0)
+	_human_hold(me, dt)
+
+func _mouse_ground() -> Vector3:
+	var at := get_viewport().get_mouse_position()
+	var origin := camera.project_ray_origin(at)
+	var dir := camera.project_ray_normal(at)
+	var hit: Variant = Plane(Vector3.UP, 0.0).intersects_ray(origin, dir)
+	return hit if hit is Vector3 else Vector3.ZERO
+
+func _human_hold(me: Seat, dt: float) -> void:
+	var t: Dictionary = TUNING.get_section("toque")
+	var hit_down := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var set_down := Input.is_physical_key_pressed(KEY_E)
+	var rate := float(t.carga_ar) if me.body.airborne else 1.0
+	if hit_down:
+		if not me.holding_hit:
+			me.holding_hit = true
+			me.hold = 0.0
+		me.hold += dt * rate
+	elif me.holding_hit:
+		me.holding_hit = false
+		_human_release(me, false, me.hold / float(t.carga_max))
+	if set_down:
+		if not me.holding_set:
+			me.holding_set = true
+			me.hold_set = 0.0
+		me.hold_set += dt * rate
+	elif me.holding_set:
+		me.holding_set = false
+		_human_release(me, true, me.hold_set / float(t.carga_max))
+
+func _human_release(me: Seat, setting: bool, charge: float) -> void:
+	charge = clampf(charge, 0.0, 1.0)
+	var t: Dictionary = TUNING.get_section("toque")
+	var finesse := charge * float(t.carga_max) < float(t.leve)
+	if phase == Phase.SERVE_PREP and referee.server_of(referee.serving_team) == me.id and not setting:
+		if _in_serve_zone(me):
+			var s: Dictionary = TUNING.get_section("saque")
+			var drift := Vector3(_aim.x - me.body.position.x, 0, 0).limit_length(float(s.deriva) * clampf((charge - 0.2) / 0.8, 0.0, 1.0))
+			_toss(me, TUNING.pick(s.lancamento, charge), drift)
+		return
+	var window := float(t.fila_ar) if me.body.airborne else float(t.fila_chao)
+	if setting:
+		window = 0.9
+	me.pending = {"set": setting, "charge": charge, "finesse": finesse, "until": referee.clock + window}
+	if not _try_seat_touch(me):
+		pass
+
+func _in_serve_zone(s: Seat) -> bool:
+	var sv: Dictionary = TUNING.get_section("saque")
+	var depth: float = side(s.team) * s.body.position.z
+	return depth >= half_length - float(sv.zona_tolerancia) and depth <= half_length + float(sv.zona_fundo) \
+		and absf(s.body.position.x) <= half_width + float(sv.zona_lado)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		paused = not paused
+		view.set_paused(paused)
+		get_viewport().set_input_as_handled()
+		return
+	if paused:
+		return
+	var me := seat_by_id(local_id)
+	if me == null:
+		return
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		me.intent.dive = true
+		call_deferred("_clear_dive", me)
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.physical_keycode:
+			KEY_R:
+				if phase == Phase.SERVE_PREP and referee.server_of(referee.serving_team) == me.id and _in_serve_zone(me):
+					_toss(me, float(TUNING.get_section("saque").lancamento_rapido), Vector3.ZERO)
+			KEY_Z, KEY_X:
+				if chaos != null:
+					chaos.request_power(me, 1 if event.physical_keycode == KEY_Z else 2, _aim)
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7:
+				view.callout(me, int(event.physical_keycode - KEY_1))
+
+func _clear_dive(me: Seat) -> void:
+	await get_tree().physics_frame
+	me.intent.dive = false
+
+# --- Touches -----------------------------------------------------------------
+
+func _try_pending_touches() -> void:
+	for s in seats:
+		if s.pending.is_empty():
+			continue
+		if referee.clock > float(s.pending.until):
+			s.pending.clear()
+			continue
+		_try_seat_touch(s)
+
+## Tries the pending touch of a human/remote seat. True when it happened.
+func _try_seat_touch(s: Seat) -> bool:
+	if s.pending.is_empty() or ball.frozen and phase != Phase.TOSSED:
+		return false
+	var setting: bool = s.pending.get("set", false)
+	var my_side := REFEREE.team_of_side(ball.position.z) == s.team
+	var kind := CONTACT.auto_kind(my_side, s.body.airborne, ball.position.y, s.body.position.y, setting)
+	if kind < 0 or kind == KIND.BLOCK:
+		return false
+	if not s.body.can_reach(ball.position, kind == KIND.SPIKE or kind == KIND.DUMP, kind == KIND.SET):
+		return false
+	var charge := float(s.pending.charge)
+	var finesse: bool = s.pending.finesse
+	s.pending.clear()
+	var target := _aim
+	return _do_touch(s, kind, charge, target, {"finesse": finesse, "stick": s.intent.stick})
+
+## Applies a touch. Returns true when the ball was played.
+func _do_touch(s: Seat, kind: int, charge: float, target: Vector3, options := {}) -> bool:
+	var is_serve := phase == Phase.TOSSED and referee.server_of(referee.serving_team) == s.id
+	# Spike lock: airborne players cannot touch; grounded ones only bump.
+	if ball.spike_lock > 0.0 and not is_serve and REFEREE.team_of_side(ball.position.z) == s.team:
+		if s.body.airborne:
+			return false
+		kind = KIND.BUMP
+	if referee.team_locked(s.id, s.team) and not is_serve:
+		return false
+	var above_net: bool = s.body.airborne and ball.position.y > net_height
+	var fault := "" if is_serve else referee.check_touch(s.id, s.team, kind, above_net, team_size == 1)
+	if fault != "":
+		referee.fault(s.team, fault)
+		return true
+	var t: Dictionary = TUNING.get_section("toque")
+	var touch_number := (referee.touches + 1) if referee.touch_team == s.team else 1
+	var from := ball.position
+	var power := charge
+	var launch := {}
+	var stick: Vector2 = options.get("stick", Vector2.ZERO)
+	launch.stick_y = stick.y * -side(s.team) if stick != Vector2.ZERO else 0.0
+	if s.body.airborne and stick.x != 0.0:
+		launch.curve = -stick.x * float(TUNING.get_section("bola").curva) * -side(s.team)
+	if is_serve:
+		_serve_touch(s, charge, target, stick)
+		return true
+	match kind:
+		KIND.BUMP:
+			power = CONTACT.receive_quality(Vector2(s.body.velocity.x, s.body.velocity.z).length(), s.body.max_speed(),
+				ball.velocity.length(), s.intent.strafe, s.body.diving > 0.0 or s.body.down > 0.0)
+			if ball.position.y - s.body.position.y < float(t.chute) and s.body.airborne:
+				power = 0.2
+			s.body.velocity *= 1.0 - float(t.planta) * clampf(ball.velocity.length() / 18.0, 0.0, 1.0)
+			s.action = "recieve"
+		KIND.SET:
+			var quick := charge >= 0.99 and target.distance_to(s.body.position) >= 1.0
+			var tower := charge >= 0.99 and target.distance_to(s.body.position) < 1.0
+			launch.quick = quick
+			launch.tower = tower
+			launch.finesse = options.get("finesse", false)
+			target = _own_side(s.team, target)
+			# Setter dump: airborne in the front third pushing at the net.
+			if s.body.airborne and side(s.team) * s.body.position.z <= half_length / 3.0 + float(t.segunda_terco) \
+					and stick.y * 1.0 > float(t.segunda_empurra):
+				kind = KIND.DUMP
+				target = _opp_side(s.team, target)
+			else:
+				_last_set_time = referee.clock
+				_last_setter = s.id
+			s.action = "set_air" if s.body.airborne else "set"
+		KIND.SPIKE:
+			var result := CONTACT.spike_power(charge, s.body.approach_speed, s.body.velocity.y, stick.y > 0.45, touch_number == 3)
+			power = float(result[0])
+			if bool(result[1]):
+				fx.ring(from, 1.2, Color("#fff3ad"), 0.35, -1.0)
+				fx.text(from + Vector3.UP * 0.4, "perfeito", Color("#fff3ad"), 40)
+			launch.finesse = options.get("finesse", false)
+			target = _opp_side(s.team, target)
+			s.action = "spike"
+			if power > 0.65:
+				fx.big_spike(from, (target - from), Color("#fff1ca"))
+		KIND.DUMP:
+			target = _opp_side(s.team, target)
+			s.action = "spike_light"
+	if referee.clock - _last_set_time <= float(t.rapido_janela) and _last_setter != s.id \
+			and (kind == KIND.SPIKE or kind == KIND.DUMP):
+		fx.text(from + Vector3.UP * 0.6, "rápido!", Color("#87f6ee"), 40)
+	# Bot personality errors.
+	if s.traits.has("set_miss") and (kind == KIND.SET or (kind == KIND.BUMP and touch_number == 2)) \
+			and rng.randf() < float(s.traits.set_miss) and not options.get("chaos", false):
+		ball.shank(rng)
+		fx.text(from + Vector3.UP * 0.5, "espirrou!", Color("#ffc768"), 38)
+	elif options.get("net_miss", false):
+		ball.launch(KIND.SPIKE, from, Vector3(target.x, 0, -side(s.team) * 0.3), 1.0)
+		ball.velocity = (Vector3(target.x, net_height - 0.4, 0) - from).normalized() * 28.0
+	else:
+		ball.launch(kind, from, target, power, launch)
+	referee.on_touch(s.id, s.team, kind)
+	s.body.touch_lock = float(t.trava_propria)
+	s.body.used_touch_this_jump = s.body.airborne
+	s.action_time = 0.0
+	view.contact_sound(kind, power)
+	view.combo(s.team, referee.touches, kind)
+	if chaos != null:
+		chaos.on_touch(s, kind, touch_number, options.get("chaos", false))
+	if phase == Phase.TOSSED:
+		phase = Phase.LIVE
+	return true
+
+func _serve_touch(s: Seat, charge: float, target: Vector3, stick: Vector2) -> void:
+	var sv: Dictionary = TUNING.get_section("saque")
+	if referee.foot_fault(s.body.last_ground_z) and not s.body.airborne:
+		referee.fault(s.team, "pé na linha")
+		return
+	if s.body.airborne and referee.foot_fault(s.body.last_ground_z):
+		referee.fault(s.team, "pé na linha")
+		return
+	target = _opp_side(s.team, target)
+	var from := ball.position
+	if s.body.airborne:
+		var floater := stick.y < -0.45
+		var power := CONTACT.serve_power(maxf(charge, 0.35), s.body.approach_speed)
+		if floater:
+			ball.launch(KIND.SPIKE, from, target, minf(power, float(sv.flutuante_max)), {"floater": true})
+		else:
+			ball.launch(KIND.SPIKE, from, target, clampf(power, 0.35, 1.35), {"driven": true})
+			if power > 0.9:
+				fx.big_spike(from, target - from, Color("#ffd77d"))
+		s.action = "spike"
+	else:
+		ball.launch(KIND.BUMP, from, target, clampf(charge, 0.3, 1.0), {"serve": true})
+		s.action = "serve"
+	ball.touched_once = true
+	referee.on_serve(s.id)
+	s.body.touch_lock = 0.12
+	s.action_time = 0.0
+	view.contact_sound(KIND.SPIKE if s.body.airborne else KIND.BUMP, charge)
+	phase = Phase.LIVE
+
+## Server reaching the tossed ball: humans hit with their pending touch;
+## bots strike at the right moment.
+func _serve_hit_window() -> void:
+	var server := seat_by_id(referee.server_of(referee.serving_team))
+	if server.controller != "bot" or _bot_serve.is_empty():
+		if server.controller == "human":
+			server.intent.jump_held = server.intent.jump_held
+		return
+	var jump: bool = _bot_serve.jump
+	# Take off so the body peaks as the ball falls to about 2.9 m.
+	if jump and not server.body.airborne and ball.velocity.y < 0.0 and ball.time_to_height(2.9) <= 0.45:
+		server.body.velocity.y = TUNING.pick(TUNING.get_section("atleta").pulo, 1.0) * float(_bot_serve.get("jump_scale", 1.0)) * 0.85
+		server.body.airborne = true
+		server.body.velocity.z = -side(server.team) * 2.4
+	var reach_ok: bool = server.body.can_reach(ball.position, true, false)
+	var ready: bool = (jump and server.body.airborne and ball.velocity.y < 0.0) or (not jump and ball.velocity.y < 0.0 and ball.position.y < 1.6)
+	if reach_ok and ready:
+		var stick := Vector2(0, -1.0 if _bot_serve.floater else 0.0)
+		if not server.body.airborne and jump:
+			return
+		_serve_touch(server, float(_bot_serve.power), _bot_serve.target, stick)
+
+func _own_side(team: int, target: Vector3) -> Vector3:
+	target.z = side(team) * clampf(side(team) * target.z, 0.35, half_length + 1.0)
+	target.x = clampf(target.x, -half_width - 1.0, half_width + 1.0)
+	return target
+
+func _opp_side(team: int, target: Vector3) -> Vector3:
+	if side(team) * target.z > 0.0:
+		target.z = -side(team) * 5.0
+	return target
+
+# --- Bots --------------------------------------------------------------------
+
+func _world(team: int) -> Dictionary:
+	var members: Array = []
+	var opponents: Array = []
+	var attackers: Array = []
+	for s in seats:
+		var entry := {"id": s.id, "body": s.body, "traits": s.traits, "home": s.home, "human": s.controller != "bot"}
+		if s.team == team:
+			members.append(entry)
+		else:
+			opponents.append(entry)
+			if s.body.airborne and absf(s.body.position.z) < 4.0:
+				attackers.append(s.body.position)
+	return {"members": members, "opponents": opponents, "ball": ball, "touches": referee.touches,
+		"touch_team": referee.touch_team, "last_toucher": referee.last_toucher, "half_width": half_width,
+		"half_length": half_length, "net_height": net_height, "clock": referee.clock, "attackers": attackers}
+
+func _bot_brains(dt: float) -> void:
+	for team in 2:
+		bots[team].tick(dt, _world(team))
+
+func _bot_intent(s: Seat) -> void:
+	if phase == Phase.TOSSED and s.id == referee.server_of(referee.serving_team):
+		s.intent.move = Vector2.ZERO
+		s.intent.jump_held = false
+		s.intent.dive = false
+		return
+	var brain = bots[s.team]
+	var plan = brain.plans.get(s.id)
+	var target: Vector3 = s.home if plan == null else plan.spot
+	var to := Vector3(target.x - s.body.position.x, 0, target.z - s.body.position.z)
+	s.intent.move = Vector2(to.x, to.z).limit_length(1.0) if to.length() > 0.15 else Vector2.ZERO
+	s.intent.sprint = plan != null and plan.sprint
+	s.intent.aim = ball.position
+	s.intent.jump_held = false
+	s.intent.dive = false
+	if plan == null:
+		return
+	if plan.dive and s.body.is_free() and not s.body.airborne and to.length() > 1.2:
+		s.intent.dive = true
+	if plan.block and absf(ball.position.z) < 3.5 and ball.velocity.z * side(s.team) > 0.0 and ball.position.y > net_height:
+		_bot_jump(s, 0.62)
+		s.intent.dive = s.body.airborne
+
+func _bot_jump(s: Seat, charge: float) -> void:
+	if s.body.airborne or not s.body.is_free():
+		return
+	var jump: Array = TUNING.get_section("atleta").pulo
+	s.body.velocity.y = TUNING.pick(jump, charge * float(bots[s.team]._diff.pulo))
+	s.body.airborne = true
+	s.body.used_touch_this_jump = false
+
+func _bot_touches() -> void:
+	if phase != Phase.LIVE:
+		return
+	for s in seats:
+		if s.controller != "bot" or not s.body.is_free():
+			continue
+		var brain = bots[s.team]
+		var my_side := REFEREE.team_of_side(ball.position.z) == s.team
+		if not my_side:
+			continue
+		var touch_number := (referee.touches + 1) if referee.touch_team == s.team else 1
+		if s.id == brain.attacker and touch_number == 3 and not s.body.airborne:
+			# Time the jump so contact happens near 2.45 m.
+			var t_reach: float = ball.time_to_height(float(TUNING.get_section("bots").carga_altura))
+			var hit: Vector3 = ball.predict_at_height(float(TUNING.get_section("bots").carga_altura))
+			var near: bool = Vector2(hit.x - s.body.position.x, hit.z - s.body.position.z).length() < 1.6
+			if near and t_reach < 0.42 and ball.velocity.y < 0.0:
+				_bot_jump(s, 1.0)
+		if s.id != brain.receiver and s.id != brain.attacker:
+			continue
+		if referee.last_toucher == s.id and referee.touch_team == s.team:
+			continue
+		var attacking: bool = s.body.airborne
+		if not s.body.can_reach(ball.position, attacking, true):
+			continue
+		var choice: Dictionary = brain.touch_choice(touch_number, {"id": s.id, "traits": s.traits, "body": s.body}, _world(s.team))
+		var kind := int(choice.kind)
+		if kind == KIND.SPIKE and not s.body.airborne:
+			kind = KIND.BUMP
+			choice.target = _opp_side(s.team, choice.target)
+		var opts: Dictionary = choice.get("options", {})
+		_do_touch(s, kind, float(choice.power), choice.target, opts)
+		return
+
+# --- Blocks and deflections ----------------------------------------------------
+
+func _blocks() -> void:
+	if phase != Phase.LIVE or ball.frozen:
+		return
+	var b: Dictionary = TUNING.get_section("bloqueio")
+	for s in seats:
+		if not s.body.block_live() or s.body.block_cooldown > 0.0:
+			continue
+		var toward := ball.velocity.z * side(s.team) > 0.0
+		var on_side := REFEREE.team_of_side(ball.position.z) == s.team or (absf(ball.position.z) <= float(b.disputa) and ball.position.y > net_height)
+		if not toward or not on_side or ball.position.y - ball.radius() < net_height - 0.05:
+			continue
+		var center: Vector3 = s.body.block_center(-side(s.team))
+		var offset := ball.position - center
+		if offset.length() > float(b.raio) + ball.radius():
+			continue
+		if referee.last_team == s.team:
+			continue
+		_block_contact(s, offset)
+		return
+
+func _block_contact(s: Seat, offset: Vector3) -> void:
+	var b: Dictionary = TUNING.get_section("bloqueio")
+	var incoming := ball.velocity
+	var speed := incoming.length()
+	var attacker := seat_by_id(referee.last_toucher)
+	var was_spike := referee.last_kind == KIND.SPIKE
+	var facing := Vector3(0, 0, -side(s.team))
+	var flat_dir := Vector3(incoming.x, 0, incoming.z).normalized()
+	var alignment := (-flat_dir).dot(facing)
+	var power := clampf(speed / 30.0, 0.0, 1.45)
+	var live: float = s.body.block_time - float(b.ativa)
+	s.body.block_cooldown = float(b.intervalo)
+	if was_spike and CONTACT.block_breaks(power, alignment, live, attacker.body.approach_speed if attacker != null else 0.0):
+		var flat := Vector3(incoming.x, 0, incoming.z) * float(b.quebra_mantem)
+		ball.velocity = Vector3(flat.x, float(b.quebra_desce), flat.z)
+		s.body.knock(Vector3(0, 2.0, side(s.team) * 3.0), 0.55, true)
+		fx.text(ball.position + Vector3.UP * 0.5, "bloqueio quebrado!", Color("#ff8755"), 44)
+		fx.burst(ball.position, Color("#9fd8ff"), 18, 1.4)
+		fx.shake(0.4)
+		view.crowd("gasp")
+		return
+	var style := CONTACT.block_style(offset, referee.last_kind, power)
+	var aim := Vector3(s.intent.aim.x, 0, -side(s.team) * rng.randf_range(2.0, half_length - 1.0))
+	var late := clampf(live / 0.35, 0.0, 1.0)
+	aim.x += rng.randf_range(-1.0, 1.0) * float(b.atraso_espalha) * late
+	match style:
+		"tool":
+			var tool: Array = b.explorado
+			var keep := maxf(float(tool[3]), float(tool[2]) * (1.0 - absf(offset.x)))
+			ball.velocity = Vector3(incoming.x * keep + signf(offset.x) * 2.0, float(tool[4]) + 0.5, incoming.z * keep)
+		"soft":
+			var soft: Array = b.morta
+			ball.velocity = Vector3(incoming.x * 0.2, lerpf(-1.0, 3.5, late), -side(s.team) * minf(float(soft[2]), 2.0))
+		_:
+			var toco: Array = b.toco_v
+			var fly := maxf(float(toco[0]) * speed, float(toco[1]))
+			var distance := Vector2(aim.x - ball.position.x, aim.z - ball.position.z).length()
+			var time := clampf(distance / fly, float(b.toco_t[0]), float(b.toco_t[1]))
+			ball.velocity = ball.ballistic(ball.position, aim, time)
+			fx.text(ball.position + Vector3.UP * 0.4, "toco", Color("#ffd77d"), 42)
+			fx.ring(ball.position, 1.0, Color("#ffd77d"), 0.35, -1.0)
+	ball.gravity_scale = 1.0
+	ball.curve = 0.0
+	ball.float_amount = 0.0
+	ball.spike_lock = 0.0
+	referee.on_touch(s.id, s.team, KIND.BLOCK)
+	s.action = "block_hit"
+	s.action_time = 0.0
+	view.contact_sound(KIND.BLOCK, power)
+	_block_follow_until = referee.clock + float(b.segue)
+
+## Ball dropping onto an idle grounded player's feet deflects (carom).
+func _caroms() -> void:
+	if phase != Phase.LIVE or ball.velocity.y >= 0.0 or ball.position.y > 0.55:
+		return
+	for s in seats:
+		if s.body.airborne or not s.body.is_free() or s.body.velocity.length() > 0.5:
+			continue
+		var feet: Vector3 = s.body.position
+		if Vector2(ball.position.x - feet.x, ball.position.z - feet.z).length() > 0.6:
+			continue
+		if referee.last_toucher == s.id:
+			continue
+		var speed := ball.velocity.length()
+		var keep := minf(speed * 0.45, 6.5)
+		var angle := rng.randf_range(-0.6, 0.6)
+		var dir := Vector3(ball.velocity.x, 0, ball.velocity.z).normalized().rotated(Vector3.UP, angle)
+		ball.velocity = dir * keep + Vector3.UP * minf(3.0 + 0.25 * speed, 7.0)
+		if referee.check_touch(s.id, s.team, KIND.CAROM, false, team_size == 1) == "":
+			referee.on_touch(s.id, s.team, KIND.CAROM)
+		if speed >= 11.0:
+			s.body.knock(Vector3.ZERO, 0.55)
+		fx.shake(0.3)
+		return
+
+func _line_faults() -> void:
+	if phase != Phase.LIVE:
+		return
+	for s in seats:
+		if not s.body.airborne and s.body.down <= 0.0 and referee.line_fault(s.team, s.body.position):
+			referee.fault(s.team, "invasão")
+			return

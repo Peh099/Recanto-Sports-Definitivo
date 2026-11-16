@@ -67,3 +67,56 @@ void fragment() {
 	var material := ShaderMaterial.new()
 	material.shader = shader
 	return material
+
+
+static func volleyball_material() -> ShaderMaterial:
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+varying vec3 ball_direction;
+void vertex() {
+	ball_direction = normalize(VERTEX);
+}
+void fragment() {
+	float phase = atan(ball_direction.z, ball_direction.x) + ball_direction.y * 1.8;
+	float panel = sin(phase * 3.0);
+	ALBEDO = mix(vec3(0.96, 0.88, 0.67), vec3(0.10, 0.40, 0.64), smoothstep(-0.08, 0.08, panel));
+	ROUGHNESS = 0.72;
+}
+"""
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	return material
+
+
+static func volleyball_art() -> GradientTexture2D:
+	var texture := GradientTexture2D.new()
+	var gradient := Gradient.new()
+	gradient.colors = PackedColorArray([Color("#765ea7"), Color("#443f77"), Color("#242842")])
+	gradient.offsets = PackedFloat32Array([0.0, 0.42, 1.0])
+	texture.gradient = gradient
+	texture.width = 640
+	texture.height = 360
+	texture.fill_from = Vector2.ZERO
+	texture.fill_to = Vector2.ONE
+	return texture
+
+
+class VolleyballMark extends Control:
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var center := size * 0.5
+		var radius := minf(size.x, size.y) * 0.30
+		draw_circle(center + Vector2(0, radius * 0.12), radius * 1.05, Color("#292444"), true, -1.0, true)
+		draw_circle(center, radius, Color("#f6ecc9"), true, -1.0, true)
+		var ink := Color("#406b9f")
+		for sector in 3:
+			var rotation := float(sector) * TAU / 3.0 - 0.4
+			var curve := PackedVector2Array()
+			for sample in range(22):
+				var t := float(sample) / 21.0
+				var point := Vector2(t * radius, sin(t * PI) * radius * 0.36).rotated(rotation)
+				curve.append(center + point)
+			draw_polyline(curve, ink, maxf(2.0, radius * 0.08), true)

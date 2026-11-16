@@ -26,3 +26,9 @@ static func controls(box: VBoxContainer) -> void:
 	var tennis := TENNIS_SETTINGS.new()
 	tennis.pads_config = PAD.new()
 	box.add_child(tennis)
+	volleyball_hints(box)
+
+static func volleyball_hints(box: VBoxContainer) -> void:
+	box.add_child(VISUAL.label("VÔLEI", 23, VISUAL.LAVENDER, VISUAL.DISPLAY))
+	box.add_child(VISUAL.label("WASD mover · mouse mirar · Espaço pular (segure) · botão esq. tocar (segure para carregar) · E levantar · botão dir. mergulhar ou bloquear · R saque rápido · Shift de lado · Ctrl correr · 1–7 chamadas", 15, VISUAL.MUTED))
+	box.add_child(VISUAL.label("Modo Caos · Z superataque (no ar) · X superdefesa · segure Shift no alvo para defender", 15, VISUAL.MUTED))

@@ -1,0 +1,399 @@
+extends Node3D
+## Modo Caos rules (design/gdd/volei-caos.md): energy, the Z/X powers with
+## the super attack flight, target catch, impact and counter, the event deck
+## (plane, hole, ice, wave, rain, wind, tornado, spikes) and their effects on
+## players and the ball. Visuals come from the user's venue files
+## (venues/chaos_hazards.gd, chaos_weather.gd, chaos_super_impact.gd).
+
+const TUNING := preload("res://game/volleyball/sim/tuning.gd")
+const HAZARDS := preload("res://game/volleyball/venues/chaos_hazards.gd")
+const IMPACT := preload("res://game/volleyball/venues/chaos_super_impact.gd")
+const KIND := preload("res://game/volleyball/sim/flight.gd").Kind
+const EVENTS := ["plane", "hole", "ice", "wave", "rain", "wind", "tornado", "spikes"]
+
+var m: Node3D                     ## the match
+var hazards: Node3D
+var _c: Dictionary
+var _deck: Array = []
+var _wait := 3.0
+var _hit_this_event: Dictionary = {}
+var _carrying := false
+## Super attack flight.
+var flight_left := 0.0
+var _flight_from := Vector3.ZERO
+var _flight_to := Vector3.ZERO
+var _flight_team := 0
+var _flight_owner := -1
+var _trail_next := 0.0
+var _markers: Array = []
+## Pending super attack requested on the ground (waits for the jump).
+var _pending_super := {}
+var _labels: Dictionary = {}
+var rng := RandomNumberGenerator.new()
+
+func setup(owner_match: Node3D) -> void:
+	m = owner_match
+	_c = TUNING.get_section("caos")
+	rng.seed = Time.get_ticks_usec()
+	hazards = HAZARDS.new()
+	add_child(hazards)
+	_wait = float(_c.espera_inicial)
+	var canvas := CanvasLayer.new()
+	canvas.layer = 4
+	add_child(canvas)
+	for s in m.seats:
+		var label := Label.new()
+		label.add_theme_font_size_override("font_size", 14)
+		label.add_theme_constant_override("outline_size", 5)
+		label.add_theme_color_override("font_outline_color", Color("#101827"))
+		canvas.add_child(label)
+		_labels[s.id] = label
+
+func blocks_rally() -> bool:
+	return flight_left > 0.0
+
+func on_new_rally() -> void:
+	flight_left = 0.0
+	_pending_super.clear()
+	_clear_markers()
+	_carrying = false
+	m.ball_node.visible = true
+
+# --- Energy ------------------------------------------------------------------
+
+func _gain(seat, amount: float) -> void:
+	var deficit := maxi(0, int(m.referee.score[1 - seat.team]) - int(m.referee.score[seat.team]))
+	var virada: Array = _c.virada
+	amount *= 1.0 + minf(deficit * float(virada[0]), float(virada[1]))
+	seat.energy = minf(1.0, seat.energy + amount)
+
+## Clean touches charge energy (spec "Energia").
+func on_touch(seat, kind: int, touch_number: int, from_power: bool) -> void:
+	if from_power or not m.referee.served:
+		return
+	if _pending_attack_owner() >= 0 and m.seat_by_id(_pending_attack_owner()).team != seat.team:
+		_gain(m.seat_by_id(_pending_attack_owner()), float(_c.ataque))
+		_pending_attacker_id = -1
+	match kind:
+		KIND.BUMP:
+			if touch_number == 1:
+				_gain(seat, float(_c.recepcao))
+		KIND.SET:
+			_gain(seat, float(_c.levantamento))
+		KIND.SPIKE, KIND.DUMP:
+			_pending_attacker_id = seat.id
+
+var _pending_attacker_id := -1
+func _pending_attack_owner() -> int:
+	return _pending_attacker_id
+
+func on_cross() -> void:
+	pass
+
+func on_point(winner: int, reason: String) -> void:
+	if _pending_attacker_id >= 0:
+		var owner = m.seat_by_id(_pending_attacker_id)
+		if owner.team == winner and reason in ["bola dentro", "bola fora"]:
+			_gain(owner, float(_c.ataque))
+	_pending_attacker_id = -1
+	flight_left = 0.0
+	_clear_markers()
+
+# --- Powers ------------------------------------------------------------------
+
+## Z (1) or X (2) pressed by [param seat], aiming at [param aim].
+func request_power(seat, key: int, aim: Vector3) -> void:
+	if m.phase != m.Phase.LIVE or not m.referee.served:
+		return
+	if key == 2 and flight_left > 0.0 and _flight_team != seat.team:
+		_counter(seat)
+		return
+	if seat.energy < 1.0 or not seat.body.is_free():
+		return
+	if m.ball.frozen and flight_left <= 0.0:
+		return
+	if key == 1:
+		if not seat.body.airborne:
+			_pending_super = {"seat": seat.id, "aim": aim, "until": m.referee.clock + float(_c.espera_pulo)}
+			return
+		_super_attack(seat, aim)
+	else:
+		_super_defense(seat)
+
+func _super_attack(seat, aim: Vector3) -> bool:
+	var chest: Vector3 = seat.body.chest() + Vector3.UP * 0.45
+	if seat.body.position.y <= 0.08 or m.ball.position.distance_to(chest) > 2.0:
+		return false
+	seat.energy = 0.0
+	var side: float = m.side(seat.team)
+	var hl: float = m.half_length
+	var hw: float = m.half_width
+	m.ball.frozen = true
+	m.ball.velocity = Vector3.ZERO
+	if side * m.ball.position.z < 0.2:
+		m.ball.position.z = side * 0.2
+	var depth := clampf(-side * aim.z, 0.9, hl - 0.55) if aim != Vector3.ZERO else 0.66 * hl
+	_flight_from = m.ball.position
+	_flight_to = Vector3(clampf(aim.x, -hw + 0.55, hw - 0.55), m.ball.radius(), -side * depth)
+	_flight_team = seat.team
+	_flight_owner = seat.id
+	flight_left = float(_c.voo)
+	_trail_next = 0.0
+	m.referee.on_touch(seat.id, seat.team, KIND.SPIKE)
+	_markers.append(m.fx.marker(_flight_to, 1.35, Color("#ff8c55"), flight_left))
+	_markers.append(m.fx.marker(_flight_to, 1.04, Color("#fff3ad"), flight_left))
+	m.fx.text(seat.body.position + Vector3.UP * 2.4, "SUPERATAQUE", Color("#ff8755"), 52)
+	for k in 3:
+		m.fx.ring(seat.body.position + Vector3.UP * (0.3 + k * 0.5), 1.0 + k * 0.4, Color("#ff9b40"), 0.45, -1.0)
+	m.fx.big_spike(_flight_from, _flight_to - _flight_from, Color("#ff9b40"))
+	seat.action = "spike"
+	seat.action_time = 0.0
+	return true
+
+func _super_defense(seat) -> void:
+	if hazards.plane_flying() and _carrying:
+		return
+	var ref = m.referee
+	if ref.touch_team == seat.team and (ref.last_toucher == seat.id or ref.touches >= 3):
+		return
+	seat.energy = 0.0
+	var side: float = m.side(seat.team)
+	var mate = _defense_mate(seat)
+	var from: Vector3 = m.ball.position
+	if absf(from.z) < 1.5 and from.y < m.net_height:
+		from.y = m.net_height + 0.5
+	m.ball.frozen = false
+	if mate != null:
+		m.ball.launch(KIND.SET, from, Vector3(mate.body.position.x, 0, mate.body.position.z), float(_c.defesa_set))
+		ref.on_touch(seat.id, seat.team, KIND.SET)
+	else:
+		var pair: Array = _c.defesa_manchete
+		m.ball.launch(KIND.BUMP, from, Vector3(0, 0, -side * float(pair[1]) * m.half_length), float(pair[0]))
+		ref.on_touch(seat.id, seat.team, KIND.BUMP)
+	m.fx.text(seat.body.position + Vector3.UP * 2.4, "SUPERDEFESA", Color("#57e7ff"), 52)
+	m.fx.ring(from, 1.8, Color("#57e7ff"), 0.45, -1.0)
+	m.fx.speed_lines(seat.body.position + Vector3.UP * 0.6, Color("#57e7ff"))
+	seat.action = "recieve"
+	seat.action_time = 0.0
+
+func _defense_mate(seat):
+	var ref = m.referee
+	if ref.touch_team == seat.team and ref.touches >= 2:
+		return null
+	if m.REFEREE.team_of_side(m.ball.position.z) != seat.team:
+		return null
+	var best = null
+	var nearest := INF
+	for s in m.team_seats(seat.team):
+		if s.id == seat.id or not s.body.is_free():
+			continue
+		var d := absf(s.body.position.z)
+		if d < nearest:
+			nearest = d
+			best = s
+	return best
+
+func _counter(seat) -> void:
+	flight_left = 0.0
+	_clear_markers()
+	m.ball.frozen = false
+	m.ball.launch(KIND.BUMP, m.ball.position, Vector3(0, 0, -m.side(seat.team) * 0.56 * m.half_length), 0.3)
+	m.referee.on_touch(seat.id, seat.team, KIND.BUMP)
+	m.fx.text(seat.body.position + Vector3.UP * 2.4, "CONTRA!", Color("#57e7ff"), 50)
+
+func _tick_flight(dt: float) -> void:
+	flight_left -= dt
+	var total := float(_c.voo)
+	var t := clampf(1.0 - flight_left / total, 0.0, 1.0)
+	var flat := _flight_from.lerp(_flight_to, t)
+	var apex := maxf(_flight_from.y, m.net_height + float(_c.apice))
+	var apex_t := float(_c.apice_t)
+	var y: float
+	if t <= apex_t:
+		y = lerpf(_flight_from.y, apex, sin(t / apex_t * PI * 0.5))
+	else:
+		var d := (t - apex_t) / (1.0 - apex_t)
+		y = lerpf(apex, _flight_to.y, pow(d, float(_c.queda)))
+	m.ball.position = Vector3(flat.x, y, flat.z)
+	if t >= _trail_next:
+		_trail_next += 0.11
+		m.fx.ring(m.ball.position, 0.52, Color("#ffaf52"), 0.2, -1.0)
+	# Catch on the target: a human holding Shift in the last 0.22 s.
+	if flight_left <= float(_c.defesa_janela):
+		var radius: Array = _c.defesa_raio
+		for s in m.seats:
+			if s.team == _flight_team or s.controller == "bot" or not s.body.is_free() or not s.intent.strafe:
+				continue
+			var off: Vector3 = s.body.position - _flight_to
+			if Vector2(off.x, off.z).length() <= float(radius[0]) and absf(off.y) <= float(radius[1]):
+				flight_left = 0.0
+				_clear_markers()
+				m.ball.frozen = false
+				m.ball.launch(KIND.BUMP, m.ball.position, Vector3(0, 0, m.side(s.team) * 2.0), 0.5)
+				m.referee.on_touch(s.id, s.team, KIND.BUMP)
+				m.fx.text(s.body.position + Vector3.UP * 2.3, "DEFESA NO ALVO", Color("#57e7ff"), 46)
+				m.fx.ring(s.body.position, 1.0, Color("#57e7ff"), 0.4)
+				return
+	if flight_left <= 0.0:
+		_impact()
+
+func _impact() -> void:
+	_clear_markers()
+	var at := _flight_to
+	m.ball_node.visible = false
+	var crater := IMPACT.new()
+	add_child(crater)
+	crater.position = Vector3(at.x, 0.02, at.z)
+	m.fx.big_spike(at + Vector3.UP * 0.3, Vector3.DOWN, Color("#ff9b40"))
+	m.fx.burst(at, Color("#ff9b40"), 24, 2.4)
+	m.fx.floor_gust(at)
+	m.fx.ring(at, 3.6, Color("#ff9b40"), 0.6)
+	m.fx.ring(at, 2.65, Color("#fff1ca"), 0.5)
+	m.fx.shake(0.95)
+	m.view._play(m.view.SOUND_HARD, 0.0, 0.61)
+	m.referee.award(_flight_team, "superataque")
+
+func _clear_markers() -> void:
+	for marker in _markers:
+		if is_instance_valid(marker):
+			marker.queue_free()
+	_markers.clear()
+
+# --- Per tick ------------------------------------------------------------------
+
+func tick(dt: float) -> void:
+	_update_labels()
+	if m.phase != m.Phase.LIVE:
+		return
+	if flight_left > 0.0:
+		_tick_flight(dt)
+		return
+	if not _pending_super.is_empty():
+		var seat = m.seat_by_id(int(_pending_super.seat))
+		if seat.body.airborne:
+			_super_attack(seat, _pending_super.aim)
+			_pending_super.clear()
+		elif m.referee.clock > float(_pending_super.until):
+			_pending_super.clear()
+	_bot_powers()
+	_plane_carry()
+	_effects(dt)
+	_spikes_and_holes()
+	var calm: bool = not hazards.other_disaster_active and not hazards.wave_active and hazards.weather.left <= 0.0
+	for s in m.seats:
+		if s.body.chaos_out > 0.0 or s.body.chaos_trapped > 0.0:
+			calm = false
+	if calm:
+		_wait -= dt
+		if _wait <= 0.0:
+			_start_event()
+			var range: Array = _c.espera
+			_wait = rng.randf_range(float(range[0]), float(range[1]))
+
+func _start_event() -> void:
+	if _deck.is_empty():
+		_deck = EVENTS.duplicate()
+		_deck.shuffle()
+	var event: String = _deck.pop_back()
+	var side := 1.0 if rng.randf() < 0.5 else -1.0
+	var center := Vector3(rng.randf_range(-0.35, 0.35) * m.half_width, 0.0, side * 0.52 * m.half_length)
+	_hit_this_event.clear()
+	match event:
+		"plane": hazards.flyby(side)
+		"hole": hazards.open_hole(center)
+		"ice": hazards.start_ice(center)
+		"wave": hazards.start_wave(side, m.half_width, m.half_length)
+		_: hazards.weather.start(event, side, m.half_width, m.half_length)
+
+func _plane_carry() -> void:
+	if not hazards.plane_flying():
+		if _carrying:
+			_carrying = false
+			m.ball.frozen = false
+			m.ball.velocity = Vector3(0, -2, 0)
+		return
+	if not _carrying and hazards.plane_catches(m.ball.position):
+		_carrying = true
+	if _carrying:
+		m.ball.frozen = true
+		m.ball.position = hazards.plane_carry_position()
+
+func _effects(dt: float) -> void:
+	var weather = hazards.weather
+	if hazards.wave_active:
+		var dir: float = hazards.wave_direction
+		for s in m.seats:
+			if not _hit_this_event.has(s.id) and hazards.wave_reaches(s.body.position + Vector3.UP * 0.5):
+				_hit_this_event[s.id] = true
+				s.body.knock(Vector3(0, 2.1, dir * 8.0), 0.75)
+		if not _hit_this_event.has("ball") and hazards.wave_reaches(m.ball.position) and not m.ball.frozen:
+			_hit_this_event["ball"] = true
+			m.ball.velocity = Vector3(0, 3.9, dir * 8.0)
+	if weather.left > 0.0:
+		match weather.kind:
+			"wind":
+				if not m.ball.frozen:
+					m.ball.velocity.x += weather.direction * 5.5 * dt
+			"tornado":
+				var center: Vector3 = weather.tornado_position
+				for s in m.seats:
+					if not _hit_this_event.has(s.id) and Vector2(s.body.position.x - center.x, s.body.position.z - center.z).length() < 2.2:
+						_hit_this_event[s.id] = true
+						s.body.knock(Vector3(4, 4, weather.direction * 6.0), 0.65)
+				if not m.ball.frozen and m.ball.position.distance_to(center + Vector3.UP * 1.5) < 2.6:
+					m.ball.velocity += Vector3(5, 10, weather.direction * 7.0) * dt
+
+func _spikes_and_holes() -> void:
+	for s in m.seats:
+		var b = s.body
+		if b.airborne or b.chaos_out > 0.0 or b.chaos_trapped > 0.0:
+			continue
+		if hazards.weather.on_spikes(b.position):
+			b.chaos_trapped = float(_c.preso)
+			b.velocity = Vector3.ZERO
+			m.fx.text(b.position + Vector3.UP * 2.3, "Preso por 3 s", Color("#ffc768"), 40)
+		elif hazards.hole_open and Vector2(b.position.x - hazards.hole_center.x, b.position.z - hazards.hole_center.z).length() < HAZARDS.HOLE_RADIUS:
+			b.chaos_out = float(_c.fora)
+			m.fx.text(b.position + Vector3.UP * 2.3, "Fora por 3 s", Color("#ffc768"), 40)
+			_fall(s)
+
+func _fall(s) -> void:
+	var b = s.body
+	var drop := create_tween()
+	drop.tween_method(func(y): b.position.y = y, 0.0, -2.5, 0.25)
+	drop.tween_interval(float(_c.fora) - 0.25)
+	drop.tween_callback(func():
+		b.chaos_out = 0.0
+		b.position = Vector3(0, 0.05, m.side(s.team) * (m.half_length - 0.7)))
+
+## Ice and other slowdowns before the body steps.
+func apply_slow(s) -> void:
+	s.body.on_ice = hazards.on_ice(s.body.position)
+	if s.body.chaos_out > 0.0:
+		s.body.chaos_out = maxf(0.0, s.body.chaos_out)
+
+func _bot_powers() -> void:
+	for s in m.seats:
+		if s.controller != "bot" or s.energy < 1.0 or not s.body.is_free():
+			continue
+		var my_side: bool = m.REFEREE.team_of_side(m.ball.position.z) == s.team
+		if s.body.airborne and my_side and m.ball.position.y >= 2.0 and m.ball.position.distance_to(s.body.chest()) < 2.1:
+			_super_attack(s, Vector3(rng.randf_range(-3, 3), 0, -m.side(s.team) * 6.0))
+		elif m.referee.last_team != s.team and my_side and m.ball.velocity.y < 0.0 and m.ball.position.y < 1.35:
+			_super_defense(s)
+
+func _update_labels() -> void:
+	var cam: Camera3D = m.camera
+	var size := get_viewport().get_visible_rect().size
+	for s in m.seats:
+		var label: Label = _labels[s.id]
+		var ready: bool = s.energy >= 1.0
+		var mine: bool = s.id == m.local_id
+		label.text = ("Z / X · PRONTO" if mine else "PRONTO") if ready else "%d%%" % roundi(s.energy * 100.0)
+		label.add_theme_color_override("font_color", Color("#ffd77d") if ready else Color("#a6defa"))
+		var at: Vector3 = s.body.chest() + Vector3.UP * 0.85
+		label.visible = s.body.chaos_out <= 0.0 and not cam.is_position_behind(at)
+		var screen := cam.unproject_position(at)
+		if mine:
+			screen = size * 0.5 + Vector2(0, 42)
+		label.position = screen - label.size * 0.5

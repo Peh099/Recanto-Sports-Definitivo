@@ -8,6 +8,8 @@ const HUB_SETTINGS := preload("res://game/ui/recanto/hub_settings.gd")
 const CHOICES := preload("res://game/ui/recanto/choice_buttons.gd")
 const FX := preload("res://game/ui/recanto/menu_fx.gd")
 const WIDGETS := preload("res://game/ui/recanto/progress_widgets.gd")
+const PROPS := preload("res://game/ui/recanto/sports_props.gd")
+const VOLLEYBALL := preload("res://game/volleyball/catalog.gd")
 const BASKETBALL_ARENAS := ["basketball_2v2", "basketball_jungle", "basketball_space"]
 
 var _home: Control
@@ -17,6 +19,7 @@ var _sport_choose: Control
 var _basketball_page: Control
 var _basketball_modes: Control
 var _basketball_join: Control
+var _volleyball_setup: Control
 var _tennis_modes: Control
 var _tennis_setup: Control
 var _tennis_join: Control
@@ -58,6 +61,8 @@ func _ready() -> void:
 	_build_basketball_page()
 	_basketball_modes = _page(false, 36)
 	_build_basketball_modes()
+	_volleyball_setup = _page()
+	_build_volleyball_setup()
 	move_child(_header, get_child_count() - 1)
 	_show(_main_menu if Engine.has_meta("recanto_entered") else _home)
 	if GameConfig.has_meta("basketball_return"):
@@ -323,10 +328,12 @@ func _build_sport_cards() -> void:
 		VISUAL.CORAL, func(): _show(_basketball_modes))
 	_sport_card(cards, "TÊNIS", TENNIS_ART,
 		VISUAL.MINT, func(): _show(_tennis_modes))
+	_sport_card(cards, "VÔLEI", PROPS.volleyball_art(),
+		VISUAL.LAVENDER, func(): _show(_volleyball_setup), true)
 	_sport_choose.set_meta("focus", first)
 
 func _sport_card(row: HBoxContainer, title: String, art: Texture2D, accent: Color,
-		callback: Callable) -> Button:
+		callback: Callable, show_volleyball := false) -> Button:
 	var button := Button.new()
 	button.tooltip_text = title
 	VISUAL.button(button, "secondary", accent)
@@ -344,6 +351,10 @@ func _sport_card(row: HBoxContainer, title: String, art: Texture2D, accent: Colo
 	image.offset_top = 12
 	image.offset_right = -12
 	image.offset_bottom = -64
+	if show_volleyball:
+		var mark := PROPS.VolleyballMark.new()
+		image.add_child(mark)
+		mark.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var label := VISUAL.label(title, 34, accent, VISUAL.DISPLAY)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -386,7 +397,7 @@ func _is_parent_page(from: Control, to: Control) -> bool:
 	match from:
 		_main_menu: return to == _home
 		_sport_choose, _system, _controls, _wardrobe_page: return to == _main_menu
-		_basketball_modes, _tennis_modes: return to == _sport_choose
+		_basketball_modes, _tennis_modes, _volleyball_setup: return to == _sport_choose
 		_basketball_page, _basketball_join: return to == _basketball_modes
 		_tennis_setup, _tennis_join: return to == _tennis_modes
 	return false
@@ -399,6 +410,7 @@ func _apply_page(page: Control, focus := true) -> void:
 	for candidate in _pages:
 		candidate.visible = candidate == page
 	var tennis := page in [_tennis_modes, _tennis_setup, _tennis_join]
+	var volleyball := page == _volleyball_setup
 	var basketball := page in [_basketball_page, _basketball_modes, _basketball_join]
 	_header_back.visible = page not in [_home, _main_menu]
 	_player_chip.visible = page != _home
@@ -411,6 +423,8 @@ func _apply_page(page: Control, focus := true) -> void:
 	elif MusicManager.current() == "vestiario":
 		MusicManager.play("recanto_menu", 0.8)
 	_backdrop.texture = _basketball_map_art if page == _basketball_page else (TENNIS_ART if tennis else BASKET_ART)
+	if volleyball:
+		_backdrop.texture = PROPS.volleyball_art()
 	_backdrop.modulate = Color.WHITE if page == _home else Color("#69718c")
 	_shade.texture = _gradient(PackedColorArray([
 		Color("#14172b"), Color("#14172bd9"), Color("#14172b45"), Color("#14172b10"),
@@ -435,7 +449,7 @@ func _navigate_back() -> void:
 	match _visible_page:
 		_main_menu: _show(_home)
 		_sport_choose, _system, _controls, _wardrobe_page: _show(_main_menu)
-		_basketball_modes, _tennis_modes: _show(_sport_choose)
+		_basketball_modes, _tennis_modes, _volleyball_setup: _show(_sport_choose)
 		_basketball_page, _basketball_join: _show(_basketball_modes)
 		_tennis_setup, _tennis_join: _show(_tennis_modes)
 
@@ -550,6 +564,41 @@ func _build_tennis_pages() -> void:
 	_tennis_join = _page()
 	_join_page(_tennis_join, func(address: String, port: int):
 		_launch_tennis({"kind": "join", "address": address, "port": port}), true)
+
+func _build_volleyball_setup() -> void:
+	var box := _box(_volleyball_setup)
+	_hero_head(box, "Vôlei")
+	var names: Array = VOLLEYBALL.VENUES.map(func(venue: Array): return venue[0])
+	var map := CHOICES.add_to(box, "Quadra", names, "")
+	var row := HBoxContainer.new()
+	box.add_child(row)
+	var format := CHOICES.add_to(row, "Equipes", ["2 × 2", "3 × 3"], "multiplayer")
+	format.select(1)
+	var points := CHOICES.add_to(row, "Pontos", ["7", "15", "25"], "target")
+	points.select(1)
+	map.item_selected.connect(func(index: int):
+		if index == 4:
+			format.select(0)
+		format.set_disabled(index == 4))
+	var teammate := OptionButton.new()
+	for name in VOLLEYBALL.BOTS:
+		teammate.add_item(name)
+	teammate.select(VOLLEYBALL.BOTS.keys().find("Hian"))
+	var partner_row := HBoxContainer.new()
+	box.add_child(partner_row)
+	partner_row.add_child(VISUAL.label("Parceiro", 17, VISUAL.MUTED))
+	partner_row.add_child(teammate)
+	var play := _menu_btn("Jogar", "primary", func():
+		GameConfig.set_meta("recanto_volleyball", {
+			"map": map.selected,
+			"team_size": format.selected + 2,
+			"points": [7, 15, 25][points.selected],
+			"partner": teammate.get_item_text(teammate.selected),
+		})
+		GameConfig.goto_scene("res://game/volleyball/volleyball.tscn"))
+	_action_icon(play, "right", true, 22)
+	box.add_child(play)
+
 
 func _open_tennis_setup(kind: String) -> void:
 	_tennis_setup_panel.call("open", kind)

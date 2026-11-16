@@ -18,6 +18,7 @@ const PRESS_READY := 0.45
 @export var intro := false
 var tennis := false
 var startup_loading := false
+var volleyball := false
 var _surface: Control
 var _art: TextureRect
 var _viewport: SubViewport
@@ -281,7 +282,7 @@ func _build_stage() -> void:
 			_arms.append(arm)
 
 	_basket = _sphere(stage, 0.23, VISUAL.CORAL)
-	_basket.material_override = PROPS.basketball_material()
+	_basket.material_override = PROPS.volleyball_material() if volleyball else PROPS.basketball_material()
 	_tennis_ball = _sphere(stage, 0.085, Color("#eaff5b"))
 	_racket = PROPS.tennis_racket()
 	_actor.add_child(_racket)
@@ -335,10 +336,13 @@ func _sphere(parent: Node3D, radius: float, tint: Color) -> MeshInstance3D:
 
 func _set_sport(use_tennis: bool) -> void:
 	tennis = use_tennis
-	_sport_label.text = "BASQUETE  /  TÊNIS" if startup_loading or intro else ("TÊNIS" if tennis else "BASQUETE")
-	_sport_label.add_theme_color_override("font_color", VISUAL.MINT if tennis else VISUAL.CORAL)
+	_sport_label.text = "BASQUETE  /  VÔLEI  /  TÊNIS" if startup_loading or intro else ("VÔLEI" if volleyball else ("TÊNIS" if tennis else "BASQUETE"))
+	var accent := VISUAL.LAVENDER if volleyball else (VISUAL.MINT if tennis else VISUAL.CORAL)
+	_sport_label.add_theme_color_override("font_color", accent)
 	_art.texture = preload("res://game/ui/recanto/tenis.png") if tennis else preload("res://game/ui/recanto/basquete.png")
-	(_platform.material_override as StandardMaterial3D).albedo_color = (VISUAL.MINT if tennis else VISUAL.CORAL).darkened(0.38)
+	if volleyball:
+		_art.texture = PROPS.volleyball_art()
+	(_platform.material_override as StandardMaterial3D).albedo_color = accent.darkened(0.38)
 	_basket.visible = not tennis
 	_tennis_ball.visible = tennis
 	_racket.visible = tennis
@@ -359,6 +363,10 @@ func _animate_warmup(delta: float) -> void:
 	_actor.rotation.y = lerpf(_actor.rotation.y, -0.25 + sin(_time * 1.25) * 0.23, 1.0 - exp(-7.0 * delta))
 	if _motion != null:
 		_motion.animate("serve" if tennis else "idle", delta, 1.0, false, phase / 1.6 if tennis else -1.0, true)
+	if volleyball:
+		_basket.position = _actor.to_global(Vector3(0.25, 1.22 + sin(_time * 3.6) * 0.23, 0.46))
+		_basket.rotate_x(delta * 2.0)
+		return
 	var bounce := 1.0 - pow(absf(fposmod(_time / 0.54 + 0.5, 1.0) * 2.0 - 1.0), 2.0)
 	# Dribble at the side of the hip, peaking at the waist of the athlete body.
 	_basket.position = _actor.to_global(Vector3(0.34, lerpf(0.24, 0.58, bounce), 0.30))

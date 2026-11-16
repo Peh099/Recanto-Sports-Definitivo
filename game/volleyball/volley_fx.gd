@@ -1,0 +1,145 @@
+extends Node3D
+## Volleyball feedback effects (design/gdd/volei-mecanicas.md §9 and
+## volei-caos.md): floor rings, bursts, a big-spike flash, floor gust,
+## speed lines, floating text, camera shake and slow motion.
+
+var camera: Camera3D
+var _shake := 0.0
+var _camera_base := Transform3D.IDENTITY
+var _slow_left := 0.0
+
+## Expanding floor ring at [param at] (radius in metres).
+func ring(at: Vector3, radius: float, tint: Color, seconds := 0.45, height := 0.03) -> void:
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.9
+	torus.outer_radius = 1.0
+	torus.rings = 32
+	torus.ring_segments = 6
+	var item := _unshaded(torus, tint)
+	item.position = Vector3(at.x, height, at.z) if height >= 0.0 else at
+	item.scale = Vector3(radius * 0.3, 0.12, radius * 0.3)
+	var grow := create_tween().set_parallel(true)
+	grow.tween_property(item, "scale", Vector3(radius, 0.12, radius), seconds).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	grow.tween_property(item, "transparency", 1.0, seconds)
+	grow.chain().tween_callback(item.queue_free)
+
+## Ring held in place for [param seconds] (target markers).
+func marker(at: Vector3, radius: float, tint: Color, seconds: float) -> MeshInstance3D:
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.92
+	torus.outer_radius = 1.0
+	torus.rings = 40
+	var item := _unshaded(torus, tint)
+	item.position = Vector3(at.x, 0.04, at.z)
+	item.scale = Vector3(radius, 0.1, radius)
+	var pulse := create_tween()
+	pulse.tween_interval(seconds)
+	pulse.tween_callback(item.queue_free)
+	return item
+
+## Burst of small sparks.
+func burst(at: Vector3, tint: Color, amount := 14, spread := 1.6) -> void:
+	var speck := SphereMesh.new()
+	speck.radius = 0.05
+	speck.height = 0.1
+	speck.radial_segments = 6
+	speck.rings = 3
+	for i in amount:
+		var spark := _unshaded(speck, tint)
+		spark.position = at
+		var angle := TAU * i / amount
+		var out := Vector3(cos(angle), 0.6 + (i % 3) * 0.3, sin(angle)) * spread * (0.6 + (i % 4) * 0.15)
+		var fly := create_tween().set_parallel(true)
+		fly.tween_property(spark, "position", at + out, 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		fly.tween_property(spark, "scale", Vector3.ONE * 0.1, 0.4)
+		fly.chain().tween_callback(spark.queue_free)
+
+## Bright flash streak along [param direction] for strong spikes.
+func big_spike(at: Vector3, direction: Vector3, tint: Color) -> void:
+	var beam := CylinderMesh.new()
+	beam.top_radius = 0.02
+	beam.bottom_radius = 0.18
+	beam.height = 3.2
+	var item := _unshaded(beam, tint)
+	item.position = at + direction.normalized() * 1.6
+	if direction.length() > 0.01:
+		item.look_at_from_position(item.position, at + direction * 10.0, Vector3.UP if absf(direction.normalized().y) < 0.95 else Vector3.RIGHT)
+		item.rotate_object_local(Vector3.RIGHT, PI * 0.5)
+	var fade := create_tween().set_parallel(true)
+	fade.tween_property(item, "transparency", 1.0, 0.3)
+	fade.tween_property(item, "scale", Vector3(0.3, 1.2, 0.3), 0.3)
+	fade.chain().tween_callback(item.queue_free)
+	burst(at, tint, 16, 1.2)
+
+## Dust gust on the floor.
+func floor_gust(at: Vector3, tint := Color(0.95, 0.92, 0.85)) -> void:
+	for k in 3:
+		ring(at, 1.2 + k * 0.6, Color(tint, 0.55), 0.5 + k * 0.1)
+
+## Speed lines around a point (short streaks).
+func speed_lines(at: Vector3, tint: Color) -> void:
+	var streak := BoxMesh.new()
+	streak.size = Vector3(0.03, 0.03, 0.9)
+	for i in 8:
+		var item := _unshaded(streak, tint)
+		var angle := TAU * i / 8.0
+		item.position = at + Vector3(cos(angle), (i % 3) * 0.3, sin(angle)) * 0.8
+		item.rotation.y = -angle
+		var fade := create_tween().set_parallel(true)
+		fade.tween_property(item, "position", item.position + Vector3(cos(angle), 0, sin(angle)) * 0.8, 0.3)
+		fade.tween_property(item, "transparency", 1.0, 0.3)
+		fade.chain().tween_callback(item.queue_free)
+
+## Floating text above [param at].
+func text(at: Vector3, value: String, tint: Color, size := 46, rise := 0.9, seconds := 1.0) -> void:
+	var label := Label3D.new()
+	label.text = value
+	label.font_size = size
+	label.outline_size = 10
+	label.modulate = tint
+	label.outline_modulate = Color("#101827")
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	label.pixel_size = 0.006
+	label.position = at
+	add_child(label)
+	var float_up := create_tween().set_parallel(true)
+	float_up.tween_property(label, "position", at + Vector3.UP * rise, seconds)
+	float_up.tween_property(label, "modulate:a", 0.0, seconds * 0.4).set_delay(seconds * 0.6)
+	float_up.chain().tween_callback(label.queue_free)
+
+## Camera shake of [param strength] (0..1).
+func shake(strength: float) -> void:
+	_shake = maxf(_shake, strength)
+
+## Slow motion for [param seconds] real time.
+func slow_motion(seconds: float, scale := 0.35) -> void:
+	_slow_left = seconds
+	Engine.time_scale = scale
+
+func _process(delta: float) -> void:
+	if _slow_left > 0.0:
+		_slow_left -= delta / maxf(Engine.time_scale, 0.05)
+		if _slow_left <= 0.0:
+			Engine.time_scale = 1.0
+	if camera != null and _shake > 0.0:
+		_shake = maxf(0.0, _shake - delta * 2.4)
+		var jolt := Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * 0.12 * _shake * _shake
+		camera.h_offset = jolt.x
+		camera.v_offset = jolt.y
+
+func _exit_tree() -> void:
+	Engine.time_scale = 1.0
+
+func _unshaded(mesh: Mesh, tint: Color) -> MeshInstance3D:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = tint
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var item := MeshInstance3D.new()
+	item.mesh = mesh
+	item.material_override = mat
+	item.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(item)
+	return item

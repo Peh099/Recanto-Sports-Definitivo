@@ -599,7 +599,9 @@ func _do_scene_change(path: String) -> void:
 		return
 
 	var cover := preload("res://game/ui/recanto/sports_showcase.gd").new()
-	cover.tennis = (path if to_sport else current).begins_with("res://game/tennis/")
+	var sport_path := path if to_sport else current
+	cover.tennis = sport_path.begins_with("res://game/tennis/")
+	cover.volleyball = sport_path.begins_with("res://game/volleyball/")
 	startup_loading = startup
 	cover.startup_loading = startup
 	tree.root.add_child(cover)
@@ -621,7 +623,7 @@ func _do_scene_change(path: String) -> void:
 
 
 func _recanto_sport_scene(path: String) -> bool:
-	return path.begins_with("res://game/basketball/") or path.begins_with("res://game/tennis/")
+	return path.begins_with("res://game/basketball/") or path.begins_with("res://game/tennis/") or path.begins_with("res://game/volleyball/")
 
 
 func goto_packed(ps: PackedScene) -> void :
