@@ -146,6 +146,10 @@ var boost_support: Array[float] = []
 const SUPPORT_TIME := 2.2
 var boosted_jump: Array[bool] = []
 var gait_phase: Array[float] = []
+## Per athlete: how much the dribble is widened for sideways moves (0..1).
+## Rises at once with the sideways speed and eases off over DRIBBLE_SPREAD_EASE
+## seconds, since the feet stay apart for a moment after a change of direction.
+var dribble_spread := {}
 var stamina: Array[float] = []
 const RADIAL_METER := preload("res://game/ui/recanto/radial_meter.gd")
 var stamina_meter: RADIAL_METER
@@ -153,7 +157,22 @@ var possession_guard: float = 0.0
 var movement_velocity := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 var dribble_contact: int = -1
 var preferred_hand := 1.0
-const DRIBBLE_WIDTH := 0.30
+const DRIBBLE_WIDTH := 0.42
+## Dribble width in the local player's first-person view (no legs drawn).
+const FIRST_PERSON_DRIBBLE_WIDTH := 0.30
+## Least distance of the dribbled ball ahead of the athlete (meters): with
+## DRIBBLE_WIDTH it keeps the ball clear of the bent knee and the shorts.
+const DRIBBLE_LEG_CLEAR := 0.45
+## The short chibi arm stretches up to this much to keep the palm on a ball
+## bounced clear of the legs (rubber-hose stretch, as in the jump shot).
+const DRIBBLE_STRETCH := 1.30
+## Running, the ball is pushed this much further ahead (meters at full run
+## speed), clear of the striding feet.
+const DRIBBLE_RUN_LEAD := 0.36
+## Moving sideways (either way), the ball goes this much further out (meters
+## at full speed): the ball-side foot steps or pushes off toward it.
+const DRIBBLE_SIDE_STEP := 0.14
+const DRIBBLE_SPREAD_EASE := 0.25
 ## Ball held at the chest (triple threat) and the chest pass height.
 const BALL_HOLD := Vector3(0.0, 0.74, -0.34)
 const BALL_PASS_Y := 0.74
@@ -2025,6 +2044,9 @@ func _stop_vertical_motion(index: int) -> void:
 		air_speed[index] = 0.0
 
 func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
+	var sideways := absf(Vector3(velocity.x, 0.0, velocity.z).rotated(Vector3.UP, -roster[index].rotation.y).x) / RUN_SPEED
+	var spread := float(dribble_spread.get(index, 0.0))
+	dribble_spread[index] = maxf(clampf(sideways, 0.0, 1.0), spread * exp(-dt / DRIBBLE_SPREAD_EASE))
 	var rig := rigs[index]
 	var speed := Vector2(velocity.x, velocity.z).length()
 	var grounded := roster[index].position.y <= 0.04
@@ -2091,8 +2113,11 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		var dominant := preferred_hand if index == local_slot else float(controls.get("hand", 1.0))
 		animator.apply_basketball_stance(1.0, _guard_side(index, dominant))
 	elif grounded and not moving and owner_index == index and not ball_gathered:
-		# Dribbling in place: low, with the foot opposite the ball forward.
-		animator.apply_basketball_stance(0.9, -signf(visible_hand) if visible_hand != 0.0 else -1.0, 1.4)
+		# Dribbling in place: low, with the foot opposite the ball forward, so the
+		# ball bounces beside the back foot, not into the front one. The rig is
+		# turned half a turn under the athlete, so the stance's lead side is the
+		# mirror of the athlete's: the ball's own side here leads the other foot.
+		animator.apply_basketball_stance(0.9, signf(visible_hand) if visible_hand != 0.0 else 1.0, 1.4)
 	elif grounded and not moving and _defending(index):
 		# Defensive stance: wide, square and low.
 		animator.apply_basketball_stance(1.0, 0.0, 1.8)
@@ -2316,7 +2341,8 @@ func _update_court_hands(dt: float) -> void:
 			# point, straight on the follow-through.
 			var charging_shot := _charging_shot(i)
 			var releasing := _shot_release(i) >= 0.0
-			shot_animator.stretch_limit = SHOT_STRETCH if charging_shot or releasing else 1.0
+			var dribbling := owner_index == i and not ball_gathered and not _riding_vine(i) and not (last_vine.has(i) and _air_carry(i))
+			shot_animator.stretch_limit = SHOT_STRETCH if charging_shot or releasing else (DRIBBLE_STRETCH if dribbling else 1.0)
 			# A lower fold at the set point lets the 1.2 stretch keep the elbow
 			# bent under the ball instead of locking the arm straight.
 			shot_animator.stretch_fold = 0.82 if charging_shot else 0.98
@@ -3527,8 +3553,19 @@ func _dribble_offset(index: int, lateral: float = INF) -> Vector3:
 	var body_radius := lerpf(0.17, 0.14, smoothstep(0.25, 0.61, height))
 	var clearance := BALL_RADIUS + body_radius + maxf(width, 0.0) * 0.045 + 0.015
 	var side := visible_hand if is_inf(lateral) else lateral
+	# The local player's own first-person view shows no legs: it keeps the
+	# closer dribble of that view.
+	if index == local_slot and not developer_third_person:
+		side *= FIRST_PERSON_DRIBBLE_WIDTH / DRIBBLE_WIDTH
+		var near := sqrt(maxf(0.0, clearance * clearance - side * side))
+		return Vector3(side, height, -maxf(-DRIBBLE_DEPTH, near))
 	# Carry the crossover in front of the player instead of through the body.
 	var forward := sqrt(maxf(0.0, clearance * clearance - side * side))
+	var run := clampf(Vector2(movement_velocity[index].x, movement_velocity[index].z).length() / RUN_SPEED, 0.0, 1.0) \
+		if index >= 0 and index < movement_velocity.size() else 0.0
+	forward = maxf(forward, DRIBBLE_LEG_CLEAR) + DRIBBLE_RUN_LEAD * run
+	if side != 0.0:
+		side += signf(side) * DRIBBLE_SIDE_STEP * float(dribble_spread.get(index, 0.0))
 	return Vector3(side, height, -maxf(-DRIBBLE_DEPTH, forward))
 
 func _dribble_side() -> float:

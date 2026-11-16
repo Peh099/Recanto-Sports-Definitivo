@@ -1,0 +1,167 @@
+extends SceneTree
+## Dribbles in the shooting practice in several ways (standing with each hand,
+## running forward, sideways and back) and reports the smallest clearance
+## between the ball and the dribbler's legs (thigh with shorts, shin, shoe),
+## per way. Negative means the ball goes through a leg. Also saves a side view
+## of the worst moment of each way.
+##
+##   godot --path . --windowed --resolution 960x720 -s res://tools/varredura_drible_pernas.gd -- <pasta-de-saida>
+
+const COURT_SCENE := "res://game/basketball/basketball.tscn"
+## Leg segments (bone to child bone, or the foot to its toe) and their radius
+## in the game's scale, measured from atleta_corpo.scn (thigh includes shorts).
+const SEGMENTS := [["Thigh", "Shin", 0.10], ["Shin", "Foot", 0.065], ["Foot", "", 0.075]]
+## Toe of the foot in the Foot bone's space (model scale).
+const TOE := Vector3(0.0, -0.05, 0.15)
+## Ways to dribble: name, held keys, hand (1 = right, -1 = left), frames.
+const MODES := [
+	["parado, mão direita", [], 1.0, 150],
+	["parado, mão esquerda", [], -1.0, 150],
+	["correndo para frente", [KEY_W], 1.0, 150],
+	["correndo para a direita", [KEY_D], 1.0, 150],
+	["correndo para a esquerda", [KEY_A], 1.0, 150],
+	["correndo para trás", [KEY_S], 1.0, 150],
+	["correndo, mão esquerda", [KEY_W], -1.0, 150],
+]
+const SETTLE := 60
+
+var _court: Node
+var _camera: Camera3D
+var _out := ""
+var _frames := 0
+var _mode := -1
+var _in_mode := 0
+var _worst := INF
+var _worst_part := ""
+var _failed := false
+var _held: Array = []
+var _invalid := 0
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	_out = args[0] if args.size() > 0 else "user://varredura_drible"
+	DirAccess.make_dir_recursive_absolute(_out)
+	var config := root.get_node_or_null("GameConfig")
+	if config != null:
+		config.set_meta("basketball_settings", {"practice": true, "size": 1, "teams": [0, 1], "bots": [], "duration": 0, "network": ""})
+	_court = load(COURT_SCENE).instantiate()
+	root.add_child(_court)
+	_camera = Camera3D.new()
+	_camera.fov = 34.0
+	root.add_child(_camera)
+
+func _process(_delta: float) -> bool:
+	if _court == null or not _court.is_node_ready():
+		return false
+	_frames += 1
+	if _frames == 20:
+		_court._set_developer_third_person(true)
+		for layer in _court.find_children("*", "CanvasLayer", true, false):
+			layer.visible = false
+		for tag in _court.find_children("*", "Label3D", true, false):
+			tag.visible = false
+	# The legs only exist in third person; keep it on (the first-person view
+	# uses a closer dribble).
+	if _frames >= 20 and not _court.developer_third_person:
+		_court._set_developer_third_person(true)
+	# A window that loses focus can open the pause menu, which freezes the ball.
+	if _court.pause_menu != null and _court.pause_menu.is_open():
+		_court.pause_menu.set_open(false)
+		# Measure this way again from the start, once the pose has settled.
+		_in_mode = 0
+	if _frames < SETTLE:
+		return false
+	if _mode < 0 or _in_mode >= int(MODES[_mode][3]):
+		if _mode >= 0:
+			_report()
+		_mode += 1
+		_in_mode = 0
+		_worst = INF
+		if _mode >= MODES.size():
+			_hold([])
+			var verdict := "BOLA ATRAVESSA A PERNA" if _failed else "a bola não toca as pernas"
+			if _invalid > 0:
+				verdict += " (%d quadros sem drible ignorados)" % _invalid
+			print("varredura_drible_pernas: %s" % verdict)
+			quit(1 if _failed else 0)
+			return true
+		_court.roster[0].position = Vector3(0, 0, -2.0)
+		_court.preferred_hand = MODES[_mode][2]
+		_hold(MODES[_mode][1])
+	_in_mode += 1
+	_court.owner_index = 0
+	_court.ball_gathered = false
+	_court.shot_charge = -1.0
+	_court.pass_charge = -1.0
+	_court.stamina[0] = 1.0
+	var actor: Node3D = _court.roster[0]
+	var basis: Basis = actor.global_basis.orthonormalized()
+	_camera.look_at_from_position(actor.global_position + basis * Vector3(2.2, 0.9, -0.3), actor.global_position + Vector3.UP * 0.5 + basis * Vector3(0, 0, -0.2))
+	_camera.current = true
+	# The hand switch eases in; measure once it has settled.
+	if _in_mode < 30:
+		return false
+	var gap := _clearance()
+	# The ball is never this far from a dribbler's legs: the dribble was not running.
+	if gap[0] > 0.6:
+		_invalid += 1
+		return false
+	if OS.get_cmdline_user_args().has("--depurar") and _in_mode % 10 == 0 and _mode == 0:
+		var motion = _court.MOTION.from_rig(_court.rigs[0])
+		var sk: Skeleton3D = motion.experimental_skeleton
+		var line := "bola %s" % actor.to_local(_court.ball.global_position).snapped(Vector3.ONE * 0.01)
+		for b in ["Foot.L", "Foot.R", "Shin.L"]:
+			var pose := sk.get_bone_global_pose(sk.find_bone(b))
+			line += "  %s %s ponta %s" % [b, actor.to_local(sk.to_global(pose.origin)).snapped(Vector3.ONE * 0.01), actor.to_local(sk.to_global(pose * TOE)).snapped(Vector3.ONE * 0.01)]
+		print(line + "  folga %.3f %s" % gap)
+	if gap[0] < _worst:
+		_worst = gap[0]
+		_worst_part = gap[1]
+		root.get_texture().get_image().save_png(_out.path_join("pior-%d.png" % _mode))
+	return false
+
+func _report() -> void:
+	if is_inf(_worst):
+		print("%s: MEDIÇÃO INVÁLIDA (o drible não rodou)" % MODES[_mode][0])
+		_failed = true
+		return
+	print("%s: folga mínima bola-perna %.3f m (%s)" % [MODES[_mode][0], _worst, _worst_part])
+	_failed = _failed or _worst < 0.0
+
+## Holds [param keys] down (releases the others), as a player would.
+func _hold(keys: Array) -> void:
+	for key in _held:
+		if not keys.has(key):
+			_key(key, false)
+	for key in keys:
+		_key(key, true)
+	_held = keys.duplicate()
+
+func _key(code: int, down: bool) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.physical_keycode = code
+	event.pressed = down
+	Input.parse_input_event(event)
+
+## [clearance, part] from the ball to the nearest leg segment.
+func _clearance() -> Array:
+	var motion = _court.MOTION.from_rig(_court.rigs[0])
+	var skeleton: Skeleton3D = motion.experimental_skeleton
+	var ball: Vector3 = _court.ball.global_position
+	var best := [INF, ""]
+	for suffix in [".R", ".L"]:
+		for segment in SEGMENTS:
+			var bone := skeleton.find_bone(segment[0] + suffix)
+			var pose := skeleton.get_bone_global_pose(bone)
+			var from := skeleton.to_global(pose.origin)
+			var to: Vector3
+			if segment[1] == "":
+				to = skeleton.to_global(pose * TOE)
+			else:
+				to = skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone(segment[1] + suffix)).origin)
+			var near := Geometry3D.get_closest_point_to_segment(ball, from, to)
+			var gap: float = ball.distance_to(near) - _court.BALL_RADIUS - float(segment[2])
+			if gap < best[0]:
+				best = [gap, "%s%s" % [segment[0], suffix]]
+	return best
