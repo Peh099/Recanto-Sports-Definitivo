@@ -10,10 +10,12 @@ extends SceneTree
 
 const COURT_SCENE := "res://game/basketball/basketball.tscn"
 ## Leg segments (bone to child bone, or the foot to its toe) and their radius
-## in the game's scale, measured from atleta_corpo.scn (thigh includes shorts).
-const SEGMENTS := [["Thigh", "Shin", 0.10], ["Shin", "Foot", 0.065], ["Foot", "", 0.075]]
-## Toe of the foot in the Foot bone's space (model scale).
-const TOE := Vector3(0.0, -0.05, 0.15)
+## in the game's scale, measured from atleta_corpo.scn (thigh includes shorts; the
+## shoe is 13 cm wide).
+const SEGMENTS := [["Thigh", "Shin", 0.10], ["Shin", "Foot", 0.065], ["Foot", "", 0.065]]
+## The ball of the foot from the ankle (m, game scale): ahead and below.
+const TOE_AHEAD := 0.21
+const TOE_BELOW := 0.07
 ## Ways to dribble: name, held keys, hand (1 = right, -1 = left), frames.
 const MODES := [
 	["parado, mão direita", [], 1.0, 150],
@@ -162,7 +164,7 @@ func _process(_delta: float) -> bool:
 		var line := "bola %s" % actor.to_local(_court.ball.global_position).snapped(Vector3.ONE * 0.01)
 		for b in ["Foot.L", "Foot.R", "Shin.L"]:
 			var pose := sk.get_bone_global_pose(sk.find_bone(b))
-			line += "  %s %s ponta %s" % [b, actor.to_local(sk.to_global(pose.origin)).snapped(Vector3.ONE * 0.01), actor.to_local(sk.to_global(pose * TOE)).snapped(Vector3.ONE * 0.01)]
+			line += "  %s %s" % [b, actor.to_local(sk.to_global(pose.origin)).snapped(Vector3.ONE * 0.01)]
 		print(line + "  folga %.3f %s" % gap)
 	var ball_local: Vector3 = actor.to_local(_court.ball.global_position)
 	var cycle: Dictionary = _court.get("dribble_cycle") if _court.get("dribble_cycle") != null else {}
@@ -226,7 +228,15 @@ func _clearance() -> Array:
 			var from := skeleton.to_global(pose.origin)
 			var to: Vector3
 			if segment[1] == "":
-				to = skeleton.to_global(pose * TOE)
+				# The toe: ahead of the ankle the way the athlete faces, below it,
+				# turned with the foot from its rest (the bone's own axes are not
+				# the foot's).
+				var turn := pose.basis.orthonormalized() * skeleton.get_bone_global_rest(bone).basis.orthonormalized().inverse()
+				var inverse := skeleton.global_basis.orthonormalized().inverse()
+				var ahead: Vector3 = -(_court.roster[0] as Node3D).global_basis.z
+				var scale := skeleton.global_basis.get_scale().x
+				var toe := (inverse * ahead).normalized() * TOE_AHEAD / scale + (inverse * Vector3.DOWN).normalized() * TOE_BELOW / scale
+				to = skeleton.to_global(pose.origin + turn * toe)
 			else:
 				to = skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone(segment[1] + suffix)).origin)
 			var near := Geometry3D.get_closest_point_to_segment(ball, from, to)

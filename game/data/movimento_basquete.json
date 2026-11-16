@@ -4,7 +4,7 @@
 	"drible_periodo_max": 0.56,
 	"drible_contato": 0.36,
 	"drible_altura_soltura": 0.5,
-	"drible_altura_soltura_correndo": 0.6,
+	"drible_altura_soltura_correndo": 0.52,
 	"drible_pegada_acima_min": -0.06,
 	"drible_pegada_acima_max": 0.2,
 	"drible_velocidade_pegada": 0.4,
@@ -14,5 +14,108 @@
 	"drible_frente_correndo": 0.22,
 	"drible_trava_fase": 4.0,
 	"drible_fase_passada": 0.25,
-	"drible_gravidade": 9.8
+	"drible_gravidade": 9.8,
+	"passada_cadencia": [
+		[
+			0.0,
+			2.2
+		],
+		[
+			1.5,
+			2.6
+		],
+		[
+			2.65,
+			3.2
+		],
+		[
+			3.8,
+			3.6
+		],
+		[
+			6.1,
+			4.4
+		]
+	],
+	"passada_contato": [
+		[
+			0.0,
+			0.4
+		],
+		[
+			1.5,
+			0.3
+		],
+		[
+			2.65,
+			0.17
+		],
+		[
+			3.8,
+			0.118
+		],
+		[
+			6.1,
+			0.074
+		]
+	],
+	"passada_altura_pe": [
+		[
+			0.0,
+			0.05
+		],
+		[
+			1.5,
+			0.07
+		],
+		[
+			3.8,
+			0.12
+		],
+		[
+			6.1,
+			0.17
+		]
+	],
+	"passada_calcanhar": [
+		[
+			0.0,
+			0.0
+		],
+		[
+			2.65,
+			0.03
+		],
+		[
+			3.8,
+			0.08
+		],
+		[
+			6.1,
+			0.16
+		]
+	],
+	"passada_quique": [
+		[
+			0.0,
+			0.008
+		],
+		[
+			1.5,
+			0.015
+		],
+		[
+			3.8,
+			0.028
+		],
+		[
+			6.1,
+			0.038
+		]
+	],
+	"passada_meia_largura": 0.085,
+	"passada_peso_de": 0.25,
+	"passada_peso_ate": 1.0,
+	"passada_replantar": 1.2,
+	"drible_abrir_lateral": 0.14
 }

@@ -162,8 +162,30 @@ const DRIBBLE_STRETCH := 1.40
 ## Third-person dribble: a real bounce (dribble_path.gd) timed to the steps.
 ## Tuning in game/data/movimento_basquete.json ("drible_*").
 const DRIBBLE_PATH := preload("res://game/basketball/dribble_path.gd")
-## Distance one gait cycle (two steps) covers, as gait_phase advances (meters).
-const GAIT_CYCLE_LENGTH := 1.42
+## Each athlete's stride (gait.gd): planted feet, cadence by speed.
+const GAIT := preload("res://game/basketball/gait.gd")
+var gaits := {}
+## Per athlete, for the body's look only (the game's facing is unchanged):
+## the facing last frame, how far the drawn body still lags behind it
+## (radians), how fast the athlete turns (rad/s) and the forward speed last
+## frame (m/s, for the lean into starts and stops).
+var body_yaws := {}
+var body_lags := {}
+var turn_rates := {}
+var forward_speeds := {}
+var lean_now := {}
+## The drawn body catches up with the facing over about this long (seconds),
+## at most MAX_BODY_LAG behind; turning faster than PIVOT_FROM rad/s while
+## standing, the feet step around (full at PIVOT_FULL).
+const BODY_TURN_EASE := 0.09
+const MAX_BODY_LAG := 1.2
+const PIVOT_FROM := 1.2
+const PIVOT_FULL := 1.8
+## Trunk lean per m/s² of forward acceleration (radians) and its limits.
+const ACCEL_LEAN := 0.012
+const LEAN_LIMIT := Vector2(-0.10, 0.16)
+## Per athlete: the ankle's height above the floor with the foot flat (m).
+var ankle_heights := {}
 ## Most the head turns to follow the ball (radians).
 const HEAD_TURN_MAX := 0.55
 ## The planned bounce of the current dribbler: the cycle (dribble_path.plan),
@@ -2045,6 +2067,7 @@ func _stop_vertical_motion(index: int) -> void:
 
 func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	var rig := rigs[index]
+	_turn_body(index, velocity, dt)
 	var speed := Vector2(velocity.x, velocity.z).length()
 	var grounded := roster[index].position.y <= 0.04
 	var weight := 1.0 - exp(-16.0 * dt)
@@ -2053,7 +2076,13 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	var swipe_lean := -_steal_side(index) * 0.045 if steal_attempts.has(index) else 0.0
 	rig.rotation.z = lerpf(rig.rotation.z, swipe_lean, weight)
 	var supporting := boost_support[index] > 0.0
-	gait_phase[index] = fposmod(gait_phase[index] + speed * dt / GAIT_CYCLE_LENGTH, 1.0)
+	var tuning := DRIBBLE_PATH.tuning()
+	var gait := gaits.get(index) as GAIT
+	if gait == null:
+		gait = GAIT.new()
+		gaits[index] = gait
+	gait.advance(tuning, dt, speed)
+	gait_phase[index] = gait.phase
 	var animator := MOTION.from_rig(rig) as MOTION
 	if animator == null:
 		return
@@ -2092,6 +2121,8 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	var moving := clip in ["sprint", "jog"]
 	var run_intensity := smoothstep(2.0, RUN_SPEED * 0.92, speed)
 	var stride := Vector2(gait_phase[index], run_intensity) if moving else Vector2(-1.0, 0.0)
+	var pivoting := not moving and grounded and float(turn_rates.get(index, 0.0)) > PIVOT_FROM
+	_drive_stride(index, animator, gait, (moving or pivoting) and grounded and _shot_release(index) < 0.0, velocity)
 	# Keep the source clip subtle; the synced procedural stride drives the actual run.
 	var animation_pace := lerpf(0.86, 1.18, run_intensity) if moving else 1.0
 	var avatar_motion := rig.global_basis.inverse() * Vector3(velocity.x, 0.0, velocity.z)
@@ -2101,6 +2132,7 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		else (SHOT_HEAD_TILT * 0.8 if hop >= 0.0 else 0.0)
 	animator.animate(clip, dt, animation_pace, false, phase, grounded and hop < 0.0, stride, moving, stride_direction)
 	var shooting := _charging_shot(index) or hop >= 0.0
+	animator.lean = float(lean_now.get(index, 0.0))
 	if grounded and not moving and not shooting:
 		animator.alive = 1.0
 		# Eyes on the ball: the head follows it (the rig faces the other way, so
@@ -2136,6 +2168,57 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		rig.position.y = SHOT_HOP * sin(hop * PI)
 	else:
 		rig.position.y = lerpf(rig.position.y, 0.0, weight)
+
+## The drawn body of athlete [param index] turns a little behind the facing
+## (the rig carries the lag), and the trunk leans into starts and back against
+## stops. Only the look: the game's facing and position are unchanged.
+func _turn_body(index: int, velocity: Vector3, dt: float) -> void:
+	var yaw := roster[index].rotation.y
+	var turned := wrapf(yaw - float(body_yaws.get(index, yaw)), -PI, PI)
+	body_yaws[index] = yaw
+	var lag := clampf(wrapf(float(body_lags.get(index, 0.0)) - turned, -PI, PI), -MAX_BODY_LAG, MAX_BODY_LAG)
+	lag *= exp(-dt / BODY_TURN_EASE)
+	body_lags[index] = lag
+	turn_rates[index] = lerpf(float(turn_rates.get(index, 0.0)), absf(turned) / maxf(dt, 0.001), 1.0 - exp(-12.0 * dt))
+	rigs[index].rotation.y = PI + lag
+	var ahead := -roster[index].global_basis.z
+	var forward_speed := Vector3(velocity.x, 0.0, velocity.z).dot(Vector3(ahead.x, 0.0, ahead.z).normalized())
+	var accel := (forward_speed - float(forward_speeds.get(index, forward_speed))) / maxf(dt, 0.001)
+	forward_speeds[index] = forward_speed
+	var wanted := clampf(accel * ACCEL_LEAN, LEAN_LIMIT.x, LEAN_LIMIT.y)
+	lean_now[index] = lerpf(float(lean_now.get(index, 0.0)), wanted, 1.0 - exp(-6.0 * dt))
+
+## Hands the court stride (planted feet, swing arcs, bounce) to athlete
+## [param index]'s motion when [param stepping]; otherwise lets the feet go,
+## so they plant afresh when the athlete moves again.
+func _drive_stride(index: int, animator: MOTION, gait: GAIT, stepping: bool, velocity: Vector3) -> void:
+	var tuning := DRIBBLE_PATH.tuning()
+	var flat := Vector3(velocity.x, 0.0, velocity.z)
+	# Moving, or turning on the spot: then the feet step around with the body.
+	var pivot := smoothstep(PIVOT_FROM * 0.8, PIVOT_FULL, float(turn_rates.get(index, 0.0)))
+	var share := maxf(GAIT.weight(tuning, flat.length()), pivot) if stepping else 0.0
+	if share <= 0.0 or animator.experimental_skeleton == null:
+		gait.release()
+		animator.gait_weight = 0.0
+		return
+	var actor := roster[index]
+	if not ankle_heights.has(index):
+		var skeleton := animator.experimental_skeleton
+		var rest := skeleton.get_bone_global_rest(skeleton.find_bone("Foot.R")).origin
+		ankle_heights[index] = (skeleton.global_transform * rest).y - actor.global_position.y
+	# The drawn body (it lags the facing a little while turning).
+	var basis := actor.global_basis.orthonormalized() * Basis(Vector3.UP, float(body_lags.get(index, 0.0)))
+	var right := Vector3(basis.x.x, 0.0, basis.x.z).normalized()
+	var forward := Vector3(-basis.z.x, 0.0, -basis.z.z).normalized()
+	var feet := gait.feet(tuning, actor.global_position, right, flat, float(ankle_heights[index]))
+	animator.gait_bounce = float(feet.bounce)
+	feet.erase("bounce")
+	animator.gait_feet = feet
+	# Knees point the way the athlete faces, a little outward.
+	animator.gait_knees = forward
+	animator.gait_right = right
+	animator.gait_knees_out = absf(flat.normalized().dot(right)) if flat.length() > 0.05 else 0.0
+	animator.gait_weight = share
 
 ## On the ground, not on the ball and the other team has it: the athlete
 ## takes a defensive stance (body) and spreads the arms (hands).
@@ -2574,7 +2657,7 @@ func _update_court_hands(dt: float) -> void:
 			var arm: ATHLETE_ARM = court_arms[i][j]
 			if animator != null and (animator.stride.x >= 0.0 or animator.experimental_skeleton != null) and target.is_equal_approx(Vector3(side * 0.29, 0.51, -0.045)):
 				var ready := 1.0 if animator.stride.x < 0.0 and roster[i].position.y < 0.04 else 0.0
-				arm.walk(hand, shoulder, side, animator.stride, Vector3.FORWARD, look.height, palm_normal, ready)
+				arm.walk(hand, shoulder, side, animator.stride, Vector3.FORWARD, look.height, palm_normal, ready, 1.0)
 				continue
 			var goal := arm.track(target, dt, hand_response if grip_axis == Vector3.ZERO else 1000.0)
 			var arm_scale := 1.10 + float(look.height) * 0.13
@@ -2614,8 +2697,10 @@ func _dribble_elbow(side: float, bounce: float) -> Vector3:
 func _dribble_support(index: int, side: float) -> Vector3:
 	var stride := sin(gait_phase[index] * TAU) * side
 	var pace := clampf(movement_velocity[index].length() / RUN_SPEED, 0.0, 1.0)
-	return Vector3(side * 0.18, 0.86 + _dribble_level(index) * 0.035 + stride * pace * 0.034,
-		-0.32 + stride * pace * 0.056)
+	# The off arm guards the ball bent at the elbow, the forearm across in front
+	# of the body at chest height (an arm bar), not reaching straight out.
+	return Vector3(side * 0.22, 0.74 + _dribble_level(index) * 0.03 + stride * pace * 0.03,
+		-0.20 + stride * pace * 0.05)
 
 
 func _dribble_support_axis(side: float) -> Vector3:
@@ -3596,6 +3681,12 @@ func _dribble_anchor(index: int, side: float = INF) -> Vector3:
 	var forward := sqrt(maxf(0.0, clearance * clearance - side * side))
 	forward = maxf(forward, float(tuning.get("drible_frente_min", 0.45))) \
 		+ float(tuning.get("drible_frente_correndo", 0.22)) * _run_share(index)
+	if index >= 0 and index < movement_velocity.size() and side != 0.0:
+		# Moving toward the ball's side, the feet land that way: the ball goes
+		# further out with the sideways speed (it changes slowly, so the bounce
+		# stays straight).
+		var local_velocity: Vector3 = movement_velocity[index].rotated(Vector3.UP, -roster[index].rotation.y)
+		side += signf(side) * float(tuning.get("drible_abrir_lateral", 0.14)) * clampf(local_velocity.x * signf(side) / RUN_SPEED, 0.0, 1.0)
 	return Vector3(side, 0.0, -forward)
 
 ## Length of one dribble cycle for athlete [param index]: the standing rhythm,
@@ -3609,7 +3700,7 @@ func _dribble_period(index: int) -> float:
 	var speed := Vector2(movement_velocity[index].x, movement_velocity[index].z).length()
 	if speed < 0.3:
 		return standing
-	var gait := GAIT_CYCLE_LENGTH / speed
+	var gait := GAIT.cycle_time(tuning, speed)
 	var bounces := maxi(1, ceili(gait / longest))
 	return clampf(gait / bounces, shortest, longest)
 
@@ -3644,7 +3735,7 @@ func _step_dribble(index: int, dt: float) -> Vector3:
 		# shift would jerk the ball along its path.
 		var tuning := DRIBBLE_PATH.tuning()
 		var period: float = dribble_cycle.period
-		var gait := GAIT_CYCLE_LENGTH / maxf(Vector2(movement_velocity[index].x, movement_velocity[index].z).length(), 0.3)
+		var gait := GAIT.cycle_time(tuning, maxf(Vector2(movement_velocity[index].x, movement_velocity[index].z).length(), 0.3))
 		var bounces := maxf(1.0, roundf(gait / period))
 		var wanted := fposmod(gait_phase[index] * bounces + float(tuning.get("drible_fase_passada", 0.25)), 1.0) * period
 		var gap := wrapf(wanted - dribble_time, -period * 0.5, period * 0.5)

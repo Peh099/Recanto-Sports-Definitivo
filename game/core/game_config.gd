@@ -567,6 +567,9 @@ func goto_scene(path: String) -> void :
 		return
 
 	Engine.time_scale = 1.0
+	# Leaving a match from its pause menu would carry the pause into the next
+	# scene: its tweens, particles and page changes would never run.
+	tree.paused = false
 
 
 	SandDeform.decal_y = 0.0
@@ -619,6 +622,7 @@ func goto_packed(ps: PackedScene) -> void :
 	if tree == null or ps == null:
 		return
 	Engine.time_scale = 1.0
+	tree.paused = false
 	SandDeform.decal_y = 0.0
 	SandDeform.decal_y_feet = 0.0
 	_before_scene_change(tree, ps.resource_path)

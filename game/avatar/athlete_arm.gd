@@ -97,8 +97,10 @@ static func shoulder(actor: Node3D, rig: Node3D, side: float, height: float, wei
 
 ## [param ready] (0..1), standing only: a basketball ready position, elbows
 ## bent and the hands carried in front of the thighs instead of hanging.
+## [param athletic] (0..1), moving: a sprinter's arms, elbows near a right
+## angle and a wide swing from the shoulder (basketball; tennis keeps 0).
 func walk(hand: MeshInstance3D, shoulder_anchor: Vector3, side: float, cycle: Vector2,
-		forward: Vector3, height: float, palm_normal := Vector3.ZERO, ready := 0.0) -> void:
+		forward: Vector3, height: float, palm_normal := Vector3.ZERO, ready := 0.0, athletic := 0.0) -> void:
 	var model_side := side * signf(forward.z)
 	var resting := cycle.x < 0.0
 	var angle := cycle.x * TAU + (PI if model_side < 0.0 else 0.0)
@@ -107,8 +109,8 @@ func walk(hand: MeshInstance3D, shoulder_anchor: Vector3, side: float, cycle: Ve
 	var swing := 0.0 if resting else -cos(angle) * effort
 	# Running form: shoulders drive the elbows forward and back, with a bent arm
 	# and a small outward track so the hands do not swing across the chest.
-	var upper_angle := swing * lerpf(0.34, 0.49, run) + 0.025
-	var flex := 0.16 if resting else lerpf(0.43, 0.93, run) + maxf(swing, 0.0) * 0.09
+	var upper_angle := swing * lerpf(lerpf(0.34, 0.49, run), lerpf(0.55, 0.85, run), athletic) + 0.025
+	var flex := 0.16 if resting else lerpf(lerpf(0.43, 0.93, run), lerpf(1.15, 1.45, run), athletic) + maxf(swing, 0.0) * lerpf(0.09, 0.25, athletic)
 	if resting:
 		upper_angle += 0.20 * ready
 		flex = lerpf(flex, 0.95, ready)

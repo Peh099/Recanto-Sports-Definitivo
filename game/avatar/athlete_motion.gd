@@ -60,6 +60,25 @@ const BREATH_CHEST := 0.035
 const DRIBBLE_SINK := 0.024
 var _life_time := 0.0
 var _breath_now := 0.0
+## World-space stride from the court (game/basketball/gait.gd), set before
+## each animate() and used once: how much it drives the legs (0..1), the
+## ankle target and toe pitch per side (> 0 = ".R"), the way the knees point
+## (world) and the hips' bounce (meters).
+var gait_weight := 0.0
+var gait_feet := {}
+var gait_knees := Vector3.ZERO
+## The athlete's right (world, flat) and how far the knees turn out toward
+## their own side (0..1, sliding sideways), so they never meet.
+var gait_right := Vector3.ZERO
+var gait_knees_out := 0.0
+var gait_bounce := 0.0
+## Extra forward lean of the trunk (radians, + = forward; reset by animate()):
+## into a start, back against a stop.
+var lean := 0.0
+## World meters per unit of the avatar space this script poses in.
+const AVATAR_TO_WORLD := 0.82
+## At gait_knees_out 1, the knees point this much toward their own side.
+const KNEES_OUT := 0.8
 var stretch_fold := 0.97
 ## Easing per pose call toward the wanted stretch, so it grows and relaxes smoothly.
 const STRETCH_EASE := 0.3
@@ -205,6 +224,7 @@ func animate(clip: String, delta: float, pace := 1.0, repeat := false, phase := 
 	alive = 0.0
 	dribble_bob = 0.0
 	head_turn = 0.0
+	lean = 0.0
 	hand_wrap = {1.0: Vector2.ZERO, -1.0: Vector2.ZERO}
 	if experimental_skeleton != null:
 		_apply_hand_wrap(1.0)
@@ -261,11 +281,15 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 		var load := (1.0 - cos(cycle * 2.0)) * 0.5
 		spine_delta = Vector3(-cos(cycle) * lerpf(0.020, 0.014, run),
 			lerpf(-0.070, -0.105, run) + load * lerpf(0.030, 0.048, run), 0)
+		if gait_weight > 0.0:
+			# The court's stride sets the bounce (low at mid-stance, high in the flight).
+			spine_delta.y = lerpf(spine_delta.y, lerpf(-0.060, -0.085, run) + gait_bounce / AVATAR_TO_WORLD, gait_weight)
 		# Lean into the run while the shoulders counter-rotate against each stride.
 		torso = Basis(Vector3.UP, -cos(cycle) * lerpf(0.075, 0.135, run)) * Basis(Vector3.RIGHT, lerpf(0.045, 0.155, run))
 		spine_delta.x += sin(cycle * 2.0) * lateral * 0.025 + _stride_direction.x * lateral * 0.028
 		spine_delta.y -= lateral * 0.042
 		torso = Basis(Vector3.BACK, -_stride_direction.x * lateral * 0.065) * torso
+		torso = Basis(Vector3.RIGHT, lean) * torso
 	elif _basketball_stance_weight > 0.0:
 		var stance := _basketball_stance_weight
 		spine_delta = Vector3(0.0, -0.045 * stance * _stance_depth, 0.0)
@@ -277,6 +301,7 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 		_breath_now = (1.0 - cos(_life_time * TAU / BREATH_PERIOD)) * 0.5 * alive
 		spine_delta += Vector3(sway * SWAY_SHIFT, _breath_now * BREATH_RISE - dribble_bob * DRIBBLE_SINK, 0.0)
 		torso = Basis(Vector3.BACK, -sway * SWAY_LEAN) * torso
+		torso = Basis(Vector3.RIGHT, lean) * torso
 	_body = _around(hip, torso, spine_delta)
 	var thighs: Array[Transform3D] = []
 	var shins: Array[Transform3D] = []
@@ -485,6 +510,60 @@ func _pose_experimental(torso: Basis, thighs: Array[Transform3D], shins: Array[T
 		_set_model_rotation("Forearm" + suffix, axis, upper.inverse() * lower)
 
 		_update_arm_blends(suffix)
+	if gait_weight > 0.0:
+		_apply_gait_legs()
+
+## Bends each leg (real bone lengths) so its ankle reaches the court stride's
+## target (gait_feet), the knee pointing along gait_knees, and pitches the
+## foot; blended over the pose by gait_weight.
+func _apply_gait_legs() -> void:
+	var rig := experimental_skeleton
+	var inverse := rig.global_basis.inverse()
+	for side in [1.0, -1.0]:
+		if not gait_feet.has(side):
+			continue
+		var suffix := ".R" if side > 0.0 else ".L"
+		var thigh := rig.find_bone("Thigh" + suffix)
+		var shin := rig.find_bone("Shin" + suffix)
+		var foot := rig.find_bone("Foot" + suffix)
+		if mini(thigh, mini(shin, foot)) < 0:
+			continue
+		var start := rig.get_bone_global_pose(thigh).origin
+		var target := rig.to_local(gait_feet[side].ankle)
+		var a := rig.get_bone_rest(shin).origin.length()
+		var b := rig.get_bone_rest(foot).origin.length()
+		var axis := start.direction_to(target)
+		if axis.is_zero_approx():
+			continue
+		var distance := clampf(start.distance_to(target), absf(a - b) + 0.002, (a + b) * 0.995)
+		# ".R" bones are on the athlete's -x side (the rig is turned half a turn).
+		var outward: Vector3 = gait_right * -side
+		var pole := inverse * (gait_knees + outward * gait_knees_out * KNEES_OUT)
+		pole = pole - axis * pole.dot(axis)
+		if pole.length_squared() < 0.00001:
+			continue
+		pole = pole.normalized()
+		var along := (a * a - b * b + distance * distance) / (2.0 * distance)
+		var knee := start + axis * along + pole * sqrt(maxf(0.0, a * a - along * along))
+		var ankle := start + axis * distance
+		for segment in [[thigh, shin, knee - start], [shin, foot, ankle - knee]]:
+			var index: int = segment[0]
+			var child: int = segment[1]
+			var pose := rig.get_bone_global_pose(index)
+			var rest := rig.get_bone_rest(child).origin.normalized()
+			var parent_basis := rig.get_bone_global_pose(rig.get_bone_parent(index)).basis.orthonormalized()
+			var bind := parent_basis * rig.get_bone_rest(index).basis
+			var solved := Basis(Quaternion((bind * rest).normalized(), (segment[2] as Vector3).normalized())) * bind
+			pose.basis = Basis(pose.basis.orthonormalized().get_rotation_quaternion().slerp(solved.get_rotation_quaternion(), gait_weight))
+			rig.set_bone_global_pose(index, pose)
+		# The foot: level as at rest (facing the body's way), pitched about the
+		# body's left-right axis (heel strike, push off, toes down in the swing).
+		var foot_pose := rig.get_bone_global_pose(foot)
+		var level := rig.get_bone_global_rest(foot).basis.orthonormalized()
+		var across := (inverse * gait_knees).cross(inverse * Vector3.UP).normalized()
+		var wanted := Basis(across, float(gait_feet[side].pitch)) * level
+		foot_pose.basis = Basis(foot_pose.basis.orthonormalized().get_rotation_quaternion().slerp(wanted.get_rotation_quaternion(), gait_weight))
+		rig.set_bone_global_pose(foot, foot_pose)
 
 # Positive when the shin folds back behind the thigh about the hip axis.
 func _limit_knee(thigh: Vector3, shin: Vector3, hinge: Vector3) -> Vector3:
