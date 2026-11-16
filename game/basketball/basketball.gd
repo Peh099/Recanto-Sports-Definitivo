@@ -158,22 +158,49 @@ const DRIBBLE_WIDTH := 0.30
 const BALL_HOLD := Vector3(0.0, 0.74, -0.34)
 const BALL_PASS_Y := 0.74
 ## Jump shot, as a real shooter does it (athlete space, x mirrored to the
-## shooting hand): the ball starts at the chest in the dip and rises to the set
-## point above the forehead, in front of the face (the chibi face reaches
-## z = -0.21, the ball radius is 0.23). The short chibi arms stretch up to
-## SHOT_STRETCH times to reach it (athlete_motion.gd rubber-hose stretch), and
-## the athlete hops SHOT_HOP meters on the release.
-const SHOT_DIP := Vector3(0.05, 0.70, -0.42)
-const SHOT_SET := Vector3(0.18, 1.08, -0.40)
+## shooting hand). Measured athlete: shoulders 0.77 m high (0.82 m standing
+## tall at the set), head center 1.02 m, arm 0.31 m; the ball radius is 0.23.
+## Dip: the ball at the chest, in front of the body, elbows down. Set point:
+## the ball over the forehead on the shooting side, clear of the face and the
+## hair, so the shooting hand sits under it with the elbow below. The short
+## chibi arms stretch up to SHOT_STRETCH times to reach it (athlete_motion.gd
+## rubber-hose stretch), and the athlete hops SHOT_HOP meters on the release.
+const SHOT_DIP := Vector3(0.04, 0.76, -0.45)
+const SHOT_SET := Vector3(0.06, 1.24, -0.42)
 const SHOT_STRETCH := 1.2
 const SHOT_HOP := 0.22
 const SHOT_RELEASE_TIME := 0.38
-## Distance from the ball surface to the guide hand target (hand thickness).
-const GUIDE_GAP := -0.02
+## Head tilt back at the set point (radians, about 22°): the head goes back
+## under the ball, as a shooter looks under it at the rim. Most of it stays
+## through the release.
+const SHOT_HEAD_TILT := 0.38
+## Forward bow of the ball's rise (meters at mid-rise), so it passes in front
+## of the face: the face front is about 0.26 m ahead of the neck and the ball
+## radius is 0.23.
+const SHOT_PATH_BOW := 0.14
+## Hands on the ball during the shot: the palm sits PALM_GAP off the ball's
+## surface, the fingers curl SHOT_FINGER_WRAP radians in all (the arc a
+## 0.06 m finger covers on a 0.23 m ball, plus the knuckle past the palm's
+## middle) and the thumb SHOT_THUMB_WRAP; the wrist may turn SHOT_WRIST_LIMIT
+## degrees so the palm can face the ball.
+const PALM_GAP := 0.005
+const SHOT_FINGER_WRAP := 0.30
+const SHOT_THUMB_WRAP := 0.25
+const SHOT_WRIST_LIMIT := 90.0
+
+## Skeleton hand of an athlete-space [param side] (> 0 = +x): the imported
+## rig is turned half a turn under the athlete, so its ".R" hand (rig side > 0)
+## is on the athlete's -x side.
+static func _rig_hand_side(side: float) -> float:
+	return -1.0 if side > 0.0 else 1.0
 
 ## Ball position while charging a shot: [param lift] 0 = dip, 1 = set point.
+## The ball rises in front of the face, not through it: the path bows forward
+## by SHOT_PATH_BOW at mid-rise, then comes back over the forehead.
 func _shot_ball(hand: float, lift: float) -> Vector3:
-	var at := SHOT_DIP.lerp(SHOT_SET, smoothstep(0.0, 1.0, lift))
+	var t := smoothstep(0.0, 1.0, lift)
+	var at := SHOT_DIP.lerp(SHOT_SET, t)
+	at.z -= SHOT_PATH_BOW * sin(t * PI)
 	at.x *= signf(hand) if hand != 0.0 else 1.0
 	return at
 
@@ -1776,6 +1803,10 @@ func _player_actions(dt: float) -> void:
 	var pass_down := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	var steal := Input.is_physical_key_pressed(KEY_E)
 	var aim := -camera.basis.z
+	if developer_third_person:
+		# F3 camera orbits freely, so shots and passes follow the athlete's
+		# facing (and the first-person pitch), not the orbit camera.
+		aim = Basis.from_euler(Vector3(view_pitch, view_yaw, 0.0)) * Vector3.FORWARD
 	if knock_time[0] > 0.0:
 		return
 	if owner_index == 0:
@@ -2045,6 +2076,8 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	var avatar_motion := rig.global_basis.inverse() * Vector3(velocity.x, 0.0, velocity.z)
 	var stride_direction := Vector2(avatar_motion.x, avatar_motion.z).normalized()
 	var hop := _shot_release(index)
+	animator.head_tilt = SHOT_HEAD_TILT * _shot_lift(index) if _charging_shot(index) \
+		else (SHOT_HEAD_TILT * 0.8 if hop >= 0.0 else 0.0)
 	animator.animate(clip, dt, animation_pace, false, phase, grounded and hop < 0.0, stride, moving, stride_direction)
 	if grounded and _charging_shot(index):
 		# Shot dip: knees bend at the start, then extend as the ball rises to
@@ -2282,7 +2315,9 @@ func _update_court_hands(dt: float) -> void:
 			var charging_shot := _charging_shot(i)
 			var releasing := _shot_release(i) >= 0.0
 			shot_animator.stretch_limit = SHOT_STRETCH if charging_shot or releasing else 1.0
-			shot_animator.stretch_fold = 0.95 if charging_shot else 0.98
+			# A lower fold at the set point lets the 1.2 stretch keep the elbow
+			# bent under the ball instead of locking the arm straight.
+			shot_animator.stretch_fold = 0.82 if charging_shot else 0.98
 			shot_animator.forearm_roll = false
 		for j in range(2):
 			var hand := court_hands[i][j] as ATHLETE_HAND
@@ -2295,6 +2330,8 @@ func _update_court_hands(dt: float) -> void:
 			var hanging := _riding_vine(i)
 			# True when the hand must land on an object (ball, vine, rim): no body remap.
 			var contact := false
+			# True when the palm wraps the held ball (measured hand frame, curled fingers).
+			var wrap_ball := false
 			var gripping := hanging and (side > 0.0 or owner_index != i)
 			var vine_carry := owner_index == i and (hanging or (last_vine.has(i) and _air_carry(i)))
 			hand.pose_fingers(0.95 if gripping else (0.42 if owner_index == i else 0.24), 0.16 if gripping else 0.55)
@@ -2340,28 +2377,36 @@ func _update_court_hands(dt: float) -> void:
 					bend = Vector3(side * 0.42, -0.74, 0.12)
 				elif charging_shot:
 					var lift := _shot_lift(i)
+					# Where the palm meets the ball (outward normal of the ball there)
+					# and where the fingers should point, before laying them on the ball.
+					var surface: Vector3
+					var reach: Vector3
 					if side == dominant:
-						# Shooting hand: behind the ball at the chest in the dip, then
-						# under it at the set point with the wrist cocked back (palm up,
-						# fingers toward the shooter) and the elbow under the ball,
-						# pointing at the basket.
-						target = held + Vector3(0.0, -0.05, BALL_RADIUS + 0.04).lerp(Vector3(0.0, -(BALL_RADIUS + 0.035), 0.06), lift)
-						palm_normal = Vector3.FORWARD.lerp(Vector3.UP, lift).normalized()
-						grip_axis = Vector3.UP.lerp(Vector3(0.0, 0.35, 0.94), lift).normalized()
-						bend = Vector3(side * 0.25, -0.80, -0.20).lerp(Vector3(side * 0.10, -0.80, -0.55), lift)
+						# Shooting hand: on the lower back of the ball at the chest in
+						# the dip (the chest is right behind the ball), then under it at
+						# the set point with the wrist cocked back (palm up, fingers
+						# toward the shooter) and the elbow under the ball, pointing at
+						# the basket.
+						surface = Vector3(side * 0.35, -0.55, 0.75).normalized().slerp(Vector3(0.0, -1.0, 0.42).normalized(), lift)
+						reach = Vector3.UP.lerp(Vector3(0.0, 0.35, 0.94), lift).normalized()
+						bend = Vector3(side * 0.20, -0.85, -0.15).lerp(Vector3(side * 0.08, -0.80, -0.60), lift)
 					else:
 						# Guide hand flat on the inner side of the ball (toward the head),
-						# fingers up, palm on the ball. The set point is 0.2 m in front of
-						# the face, so the hand clears it.
-						var guide := Vector3(-dominant, -0.25, 0.15).normalized() * (BALL_RADIUS + GUIDE_GAP)
-						target = held + guide
-						# Palm direction for the solver, chosen by eye: the imported hand's
-						# palm sits 90° from the solver's assumed palm, so asking for
-						# "forward" turns the real palm sideways onto the ball, fingers up,
-						# edge (thumb side) toward the basket, as in a real set shot.
-						palm_normal = Vector3.FORWARD
-						grip_axis = Vector3.UP
+						# fingers up, a little ahead of the ball's middle so the hand stays
+						# in front of the forehead, not in it.
+						surface = Vector3(-dominant * 0.55, -0.70, 0.45).normalized()
+						reach = Vector3.UP
 						bend = Vector3(side * 0.55, -0.75, 0.05)
+					# The palm faces the ball's center and the fingers lie along its
+					# surface; the wrist goes where the middle of the palm touches it.
+					palm_normal = -surface
+					grip_axis = (reach - surface * reach.dot(surface)).normalized()
+					var contact_point := held + surface * (BALL_RADIUS + PALM_GAP)
+					var mover := MOTION.from_rig(rigs[i]) as MOTION
+					var to_palm := mover.palm_offset(_rig_hand_side(side), grip_axis, palm_normal) if mover != null else Vector3.ZERO
+					# arm.pose aims the wrist at target - grip_axis * 0.04.
+					target = contact_point - to_palm + grip_axis * 0.04
+					wrap_ball = true
 					hand.pose_fingers(0.30, 0.80)
 				elif charging_pass:
 					target = held + Vector3(side * 0.25, -0.08, 0.18).normalized() * 0.37
@@ -2398,12 +2443,17 @@ func _update_court_hands(dt: float) -> void:
 				else:
 					target = Vector3(0.46, 1.20, -0.13)
 			elif release_actor == i and court_release_left > 0.0:
-				var extension := smoothstep(0.0, 0.12, court_release_left)
+				# Arms stay up through the jump and come down only at the very end.
+				var extension := smoothstep(0.0, 0.07, court_release_left)
 				var shooting := court_release_kind in ["shot", "dunk"]
 				if court_release_kind == "dunk":
 					target = roster[i].to_local(_hoop(_team(i))) + Vector3(side * 0.17, -0.09, 0.0)
 					contact = true
 				var main_hand := side == signf(visible_hand)
+				if court_release_kind == "shot":
+					# The shooting hand, not the last dribble side, leads the follow-through.
+					var shot_side := signf(preferred_hand) if i == local_slot else signf(float(remote_controls.get(i, {}).get("hand", 1.0)))
+					main_hand = side == (shot_side if shot_side != 0.0 else 1.0)
 				palm_normal = Vector3.FORWARD.lerp(Vector3.DOWN, extension if shooting and main_hand else 0.0)
 				var follow_axis := Vector3.FORWARD + Vector3.UP * (0.65 - extension * 0.90)
 				grip_axis = (follow_axis + Vector3.RIGHT * side * 0.24).slide(palm_normal.normalized()).normalized()
@@ -2420,9 +2470,12 @@ func _update_court_hands(dt: float) -> void:
 					# wrist snaps down ("goose neck"), the guide hand stays up with
 					# its fingers to the sky; then the arms come back down.
 					contact = true
-					# Forward and a little up, toward the basket: with the short chibi
-					# arm the hands finish at the chin, in front of the body, not on the face.
-					var up := Vector3(side * 0.15, 1.09, -0.20) if main_hand else Vector3(side * 0.18, 1.05, -0.18)
+					# Arms straight, up and forward toward the basket, beside the
+					# head: the shooting arm about 60° above the horizontal, the guide
+					# arm a little wider and lower. The targets ride on the visual hop
+					# (rig height), or the hands would stay at the chin mid-jump.
+					var up := Vector3(side * 0.24, 1.17, -0.24) if main_hand else Vector3(side * 0.27, 1.16, -0.20)
+					up.y += rigs[i].position.y
 					target = Vector3(side * 0.29, 0.51, -0.045).lerp(up, extension)
 					if main_hand:
 						palm_normal = Vector3(0.0, -0.8, -0.6).normalized()
@@ -2471,6 +2524,13 @@ func _update_court_hands(dt: float) -> void:
 				var shot_hand := signf(preferred_hand) if i == local_slot else signf(float(remote_controls.get(i, {}).get("hand", 1.0)))
 				animator.forearm_roll = (_charging_shot(i) or _shot_release(i) >= 0.0) and side != shot_hand
 				animator.wrist_limit = 40.0 if animator.forearm_roll else 32.0
+				animator.measured_palm = wrap_ball
+				if wrap_ball:
+					# With the measured palm both forearms turn the palm onto the ball.
+					animator.forearm_roll = true
+					# The palm needs a freer wrist to lie on the ball.
+					animator.wrist_limit = SHOT_WRIST_LIMIT
+					animator.hand_wrap[_rig_hand_side(side)] = Vector2(SHOT_FINGER_WRAP, SHOT_THUMB_WRAP)
 			arm.pose(hand, shoulder, goal, bend, arm_scale, dt, wrist, Vector3.FORWARD,
 				ATHLETE_ARM.sport_glide(shoulder, goal, side, Vector3.FORWARD), grip_axis, palm_normal, 0.50, contact)
 

@@ -34,6 +34,11 @@ var _stance_depth := 1.0
 ## the most an arm may lengthen (1 = never) and how bent the elbow stays while
 ## stretched (reach as a fraction of the stretched arm length).
 var stretch_limit := 1.0
+## Head tilt back about the neck (radians, 0 = upright, positive = chin up and
+## head back), e.g. under the ball at a jump shot's set point. Eased per pose call.
+var head_tilt := 0.0
+var _head_tilt_now := 0.0
+const HEAD_TILT_EASE := 0.25
 var stretch_fold := 0.97
 ## Easing per pose call toward the wanted stretch, so it grows and relaxes smoothly.
 const STRETCH_EASE := 0.3
@@ -44,6 +49,37 @@ var wrist_limit := 32.0
 ## other moves keep the solver's untwisted forearm).
 var forearm_roll := false
 const FOREARM_ROLL_MAX := 110.0
+## Most a forearm turns about itself (pronation / supination) when the hand
+## is oriented by its measured frame (degrees).
+const FOREARM_TWIST_MAX := 100.0
+## Measured frame of the right hand of atleta_corpo.scn, in the Hand.R bone's
+## bind space (identity rest basis, so also skeleton space); the left hand is
+## the mirror in x. HAND_FINGERS points from the wrist to the fingertips,
+## HAND_ACROSS across the palm toward the thumb, HAND_BACK out of the back of
+## the hand (the palm faces -HAND_BACK). tools/adicionar_dedos_atleta.gd uses
+## the same frame to place the finger bones.
+const HAND_FINGERS := Vector3(0.849097, -0.527861, 0.019911)
+const HAND_ACROSS := Vector3(-0.05325, -0.048032, 0.997425)
+const HAND_BACK := Vector3(0.525546, 0.847971, 0.068892)
+## Middle of the palm surface in the same space (meters, model scale): this
+## far along the fingers, across the palm and out of the back of the hand.
+const PALM_ALONG := 0.035
+const PALM_ACROSS := -0.034
+const PALM_DEPTH := -0.002
+const HAND_PALM := HAND_FINGERS * PALM_ALONG + HAND_ACROSS * PALM_ACROSS + HAND_BACK * PALM_DEPTH
+## Finger bones added by tools/adicionar_dedos_atleta.gd (knuckles, middle
+## joints, thumb), children of Hand.<side>.
+const FINGER_BONES := ["Fingers1", "Fingers2", "Thumb"]
+## Orient the hand by its measured frame (HAND_*): [param fingers] and
+## [param palm] given to reach_experimental_arm are then the real finger
+## direction and the direction the palm faces. Off by default, because other
+## moves were tuned against the older approximate frame.
+var measured_palm := false
+## Curl per side (> 0 = ".R"): x = fingers (radians, split over the knuckles
+## and the middle joints), y = thumb toward the palm. Reset by animate().
+var hand_wrap := {1.0: Vector2.ZERO, -1.0: Vector2.ZERO}
+## Share of the finger curl taken by the knuckles (the rest by the middle joints).
+const KNUCKLE_SHARE := 0.55
 ## Last forearm roll applied per bone, in degrees (diagnostics).
 var last_roll := {}
 var _stretch := {}
@@ -144,6 +180,10 @@ func bind(height: float) -> void:
 
 func animate(clip: String, delta: float, pace := 1.0, repeat := false, phase := -1.0, grounded := false, cycle := Vector2(-1.0, 0.0), contact_gait := false, stride_direction := Vector2(0.0, 1.0)) -> void:
 	_basketball_stance_weight = 0.0
+	hand_wrap = {1.0: Vector2.ZERO, -1.0: Vector2.ZERO}
+	if experimental_skeleton != null:
+		_apply_hand_wrap(1.0)
+		_apply_hand_wrap(-1.0)
 	if not _clips.has(clip):
 		clip = "idle"
 	var changed := clip != _clip
@@ -384,6 +424,9 @@ func _pose_experimental(torso: Basis, thighs: Array[Transform3D], shins: Array[T
 	var hip := rig.find_bone("Hips")
 	rig.set_bone_pose_position(hip, rig.get_bone_rest(hip).origin + axis * Vector3.UP * lift / 1.72)
 	_set_model_rotation("Spine", axis, torso)
+	# The avatar faces +Z, so a negative turn about X takes the top of the head back.
+	_head_tilt_now = lerpf(_head_tilt_now, head_tilt, HEAD_TILT_EASE)
+	_set_model_rotation("Head", axis, Basis(Vector3.RIGHT, -_head_tilt_now))
 	for side in 2:
 		var suffix := ".R" if side == 0 else ".L"
 		_set_model_rotation("Thigh" + suffix, axis, thighs[side].basis)
@@ -522,8 +565,9 @@ func reach_experimental_arm(side: float, world_target: Vector3, world_pole: Vect
 		rig.set_bone_global_pose(index, pose)
 
 	rig.set_bone_pose_rotation(hand, Quaternion.IDENTITY)
-	if forearm_roll and palm.length_squared() > 0.001:
-		_roll_forearm(lower, wrist - elbow, rig.global_basis.inverse() * palm)
+	var measured := measured_palm and has_finger_bones(side)
+	if forearm_roll and not measured and palm.length_squared() > 0.001:
+		_roll_forearm(lower, wrist - elbow, rig.global_basis.inverse() * palm, side)
 	# The imported fingers point out, down and back in the bind pose; the palm
 	# faces back. Both are written in avatar space and turned into the rig's
 	# own space, so this works whatever orientation the imported skeleton has
@@ -533,11 +577,18 @@ func reach_experimental_arm(side: float, world_target: Vector3, world_pole: Vect
 		var rig_from_avatar := rig.global_basis.orthonormalized().inverse() * _avatar.global_basis.orthonormalized()
 		var rest_fingers := (rig_from_avatar * Vector3(side * 0.80, -0.48, -0.37)).normalized()
 		var rest_normal := rig_from_avatar * Vector3(0, 0, -1)
+		if measured_palm and has_finger_bones(side):
+			# The real hand: fingers along HAND_FINGERS, palm facing -HAND_BACK.
+			rest_fingers = _hand_axis(HAND_FINGERS, side)
+			rest_normal = -_hand_axis(HAND_BACK, side)
 		var rest_side := rest_fingers.cross(rest_normal).normalized()
 		var inverse := rig.global_basis.inverse()
 		var finger_axis := (inverse * fingers).normalized()
 		var palm_side := finger_axis.cross(inverse * palm).normalized()
-		if not palm_side.is_zero_approx():
+		if not palm_side.is_zero_approx() and measured:
+			var rest_basis := Basis(rest_side, rest_fingers, rest_side.cross(rest_fingers))
+			_twist_and_bend(lower, hand, Basis(palm_side, finger_axis, palm_side.cross(finger_axis)) * rest_basis.inverse(), wrist - elbow)
+		elif not palm_side.is_zero_approx():
 			var pose := rig.get_bone_global_pose(hand)
 			var rest_basis := Basis(rest_side, rest_fingers, rest_side.cross(rest_fingers))
 			var desired := Basis(palm_side, finger_axis, palm_side.cross(finger_axis)) * rest_basis.inverse()
@@ -546,7 +597,94 @@ func reach_experimental_arm(side: float, world_target: Vector3, world_pole: Vect
 			var angle := neutral.angle_to(goal)
 			pose.basis = Basis(neutral.slerp(goal, minf(1.0, deg_to_rad(wrist_limit) / maxf(angle, 0.001))))
 			rig.set_bone_global_pose(hand, pose)
+	_apply_hand_wrap(side)
 	_update_arm_blends(suffix)
+
+## Turns the hand to [param goal] (rig space) like a real forearm and wrist:
+## the part of the turn about the forearm (pronation / supination) twists the
+## forearm, up to FOREARM_TWIST_MAX; what is left bends the wrist, up to
+## wrist_limit. [param along] is the forearm direction (elbow to wrist).
+func _twist_and_bend(lower: int, hand: int, goal: Basis, along: Vector3) -> void:
+	var rig := experimental_skeleton
+	var forearm := rig.get_bone_global_pose(lower)
+	var forearm_basis := forearm.basis.orthonormalized()
+	var relative := (forearm_basis.inverse() * goal.orthonormalized()).get_rotation_quaternion()
+	if relative.w < 0.0:
+		relative = -relative
+	var axis := (forearm_basis.inverse() * along).normalized()
+	if axis.is_zero_approx():
+		return
+	# Swing-twist split: the twist is the rotation's part about the forearm axis.
+	var twist_angle := 2.0 * atan2(Vector3(relative.x, relative.y, relative.z).dot(axis), relative.w)
+	twist_angle = clampf(wrapf(twist_angle, -PI, PI), -deg_to_rad(FOREARM_TWIST_MAX), deg_to_rad(FOREARM_TWIST_MAX))
+	last_roll[lower] = rad_to_deg(twist_angle)
+	var twist := Quaternion(axis, twist_angle)
+	forearm.basis = forearm.basis * Basis(twist)
+	rig.set_bone_global_pose(lower, forearm)
+	var bend := (twist.inverse() * relative).normalized()
+	if bend.w < 0.0:
+		bend = -bend
+	var limit := deg_to_rad(wrist_limit)
+	if bend.get_angle() > limit:
+		bend = Quaternion.IDENTITY.slerp(bend, limit / bend.get_angle())
+	var pose := rig.get_bone_global_pose(hand)
+	pose.basis = forearm_basis * Basis(twist * bend)
+	rig.set_bone_global_pose(hand, pose)
+
+## True when the skeleton has the finger bones of tools/adicionar_dedos_atleta.gd.
+func has_finger_bones(side: float) -> bool:
+	return experimental_skeleton != null and experimental_skeleton.find_bone("Fingers1" + (".R" if side > 0.0 else ".L")) >= 0
+
+## [param axis] of the measured right-hand frame, mirrored for the left hand
+## ([param side] < 0), in skeleton space.
+static func _hand_axis(axis: Vector3, side: float) -> Vector3:
+	return Vector3(axis.x * (1.0 if side > 0.0 else -1.0), axis.y, axis.z)
+
+## Bends the finger bones by hand_wrap[side]: the fingers turn toward the palm
+## (knuckles, then middle joints), the thumb turns toward the palm. Without
+## the finger bones this does nothing.
+func _apply_hand_wrap(side: float) -> void:
+	if not has_finger_bones(side):
+		return
+	var rig := experimental_skeleton
+	var suffix := ".R" if side > 0.0 else ".L"
+	var wrap: Vector2 = hand_wrap.get(side, Vector2.ZERO)
+	var fingers := _hand_axis(HAND_FINGERS, side)
+	var palm := -_hand_axis(HAND_BACK, side)
+	var across := _hand_axis(HAND_ACROSS, side)
+	# These axes turn the finger direction (or the thumb's across direction) toward the palm.
+	var finger_turn := fingers.cross(palm).normalized()
+	var thumb_turn := across.cross(palm).normalized()
+	rig.set_bone_pose_rotation(rig.find_bone("Fingers1" + suffix), Quaternion(finger_turn, wrap.x * KNUCKLE_SHARE))
+	rig.set_bone_pose_rotation(rig.find_bone("Fingers2" + suffix), Quaternion(finger_turn, wrap.x * (1.0 - KNUCKLE_SHARE)))
+	rig.set_bone_pose_rotation(rig.find_bone("Thumb" + suffix), Quaternion(thumb_turn, wrap.y))
+
+## Middle of the palm surface and the direction the palm faces, in world
+## space, from the measured hand frame (atleta_corpo.scn with finger bones).
+## Falls back to experimental_palm's estimate on other models.
+func palm_surface(side: float) -> Array:
+	if not has_finger_bones(side):
+		var estimate := experimental_palm(side)
+		return [estimate.origin, -estimate.basis.z, estimate.basis.y]
+	var rig := experimental_skeleton
+	var hand := rig.global_transform * rig.get_bone_global_pose(rig.find_bone("Hand" + (".R" if side > 0.0 else ".L")))
+	return [hand * _hand_axis(HAND_PALM, side), (hand.basis * -_hand_axis(HAND_BACK, side)).normalized(),
+		(hand.basis * _hand_axis(HAND_FINGERS, side)).normalized()]
+
+## From the wrist to the middle of the palm surface, for a hand whose fingers
+## point along [param fingers] and whose palm faces [param palm] (any frame
+## that is only rotated from the world, e.g. the athlete's). Lets a pose put
+## the palm, not the fingertips, on a surface. Zero without the measured hand.
+func palm_offset(side: float, fingers: Vector3, palm: Vector3) -> Vector3:
+	if not has_finger_bones(side):
+		return Vector3.ZERO
+	var along := fingers.normalized()
+	var back := -palm
+	back = (back - along * back.dot(along)).normalized()
+	# The right hand's across axis is fingers × back; the mirrored left hand's is its opposite.
+	var across := along.cross(back) * (1.0 if side > 0.0 else -1.0)
+	var scale := experimental_skeleton.global_basis.get_scale().x
+	return (along * PALM_ALONG + across * PALM_ACROSS + back * PALM_DEPTH) * scale
 
 ## Shoulder joint of the imported skeleton, in world space. [param side] uses
 ## the same convention as reach_experimental_arm (> 0 = ".R" bones).
@@ -589,7 +727,7 @@ func experimental_palm(side: float) -> Transform3D:
 ## FOREARM_ROLL_MAX) so the palm faces [param desired] (rig space). The arm
 ## solver aims the bones but never twists them, so on its own a raised hand
 ## keeps its palm facing back.
-func _roll_forearm(lower: int, along: Vector3, desired: Vector3) -> void:
+func _roll_forearm(lower: int, along: Vector3, desired: Vector3, side := 1.0) -> void:
 	var rig := experimental_skeleton
 	var axis := along.normalized()
 	if axis.is_zero_approx():
@@ -597,7 +735,10 @@ func _roll_forearm(lower: int, along: Vector3, desired: Vector3) -> void:
 	var pose := rig.get_bone_global_pose(lower)
 	var rig_from_avatar := rig.global_basis.orthonormalized().inverse() * _avatar.global_basis.orthonormalized()
 	# With rest rotations at identity the hand's basis equals the forearm's.
-	var current := pose.basis.orthonormalized() * (rig_from_avatar * Vector3(0, 0, -1))
+	var rest_palm := rig_from_avatar * Vector3(0, 0, -1)
+	if measured_palm and has_finger_bones(side):
+		rest_palm = -_hand_axis(HAND_BACK, side)
+	var current := pose.basis.orthonormalized() * rest_palm
 	var from := current - axis * current.dot(axis)
 	var to := desired - axis * desired.dot(axis)
 	if from.length_squared() < 0.0001 or to.length_squared() < 0.0001:
