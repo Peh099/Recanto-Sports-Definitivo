@@ -1,5 +1,6 @@
 /.godot/
 /gdre_export.log
+/reports/
 *.tmp
 *.keystore
 *.pfx

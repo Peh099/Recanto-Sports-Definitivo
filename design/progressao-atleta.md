@@ -1,8 +1,8 @@
 # Progressão do atleta — XP, nível e recompensa diária
 
 Código: `game/core/progresso_atleta.gd` · Valores: `game/data/progressao.json` ·
-Testes: `tests/unit/progressao/progressao_regras_test.gd` (roda com
-`godot --headless --path . -s res://tests/unit/progressao/progressao_regras_test.gd`).
+Testes: `tests/unit/progressao/progressao_regras_test.gd` (gdUnit4; como rodar em
+`tests/README.md`).
 
 ## Regras
 
