@@ -107,6 +107,8 @@ func test_hand_beside_body_is_untouched() -> bool:
 
 func test_hand_inside_head_moves_out() -> bool:
 	var arm := _arm()
-	var goal: Vector3 = arm.outside_body(_body, Vector3(0, 1.10, 0.02), Vector3.BACK)
-	_expect(goal.distance_to(Vector3(0, 1.13, 0)) >= 0.37, "mão continua dentro da cabeça")
+	# Head sphere for the current head scale; the fake shoulders sit at 0.80.
+	var center := Vector3(0, 0.80 + ARM.head_rise(), 0)
+	var goal: Vector3 = arm.outside_body(_body, center + Vector3(0, -0.03, 0.02), Vector3.BACK)
+	_expect(goal.distance_to(center) >= ARM.head_clear() - 0.01, "mão continua dentro da cabeça")
 	return true

@@ -197,3 +197,11 @@ de significado; índices antigos são mapeados para as peças novas.
 ## Evidências
 
 Capturas em `production/qa/evidence/`, uma pasta por etapa.
+
+## Cabeça reduzida (2026-11-15)
+
+A cabeça do atleta-base é exibida a 75% do tamanho esculpido, escalando o osso `Head`
+(`athlete_motion.gd`, configuração de projeto `recanto/avatar/escala_cabeca`). Rosto, cortes de
+cabelo, chapéus, óculos e brincos acompanham, pois estão presos a esse osso. As folgas das mãos
+em volta da cabeça (`ATHLETE_ARM.head_rise()/head_clear()`) seguem a mesma escala. A área de
+colisão de passe na cabeça do basquete (`HEAD_CONTACT_RADIUS`) não foi alterada.

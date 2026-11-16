@@ -272,8 +272,24 @@ func body_target(parent: Node3D, shoulder_anchor: Vector3, target: Vector3, size
 const TORSO_DROP := 0.42
 const TORSO_TOP := 0.08
 const TORSO_FRONT := 0.24
+## Head sphere for full-size heads: center rise above the chest and radius.
+## The neck sits NECK_RISE above the chest; the head scales about the neck
+## (athlete_motion.head_scale()).
+const NECK_RISE := 0.02
 const HEAD_RISE := 0.33
 const HEAD_CLEAR := 0.38
+
+## athlete_motion.gd, loaded on use (it is not preloaded here).
+static func _motion_script() -> GDScript:
+	return load("res://game/avatar/athlete_motion.gd")
+
+## Head center rise above the chest, for the current head scale.
+static func head_rise() -> float:
+	return NECK_RISE + (HEAD_RISE - NECK_RISE) * _motion_script().head_scale()
+
+## Hand clearance radius around the head center, for the current head scale.
+static func head_clear() -> float:
+	return HEAD_CLEAR * _motion_script().head_scale()
 
 ## Moves a hand target that would sit inside the torso or the head out in
 ## front of the body ([param forward] = facing, parent space). Cross-body
@@ -293,13 +309,13 @@ func outside_body(parent: Node3D, goal: Vector3, forward: Vector3) -> Vector3:
 	var ahead := offset.dot(front)
 	if offset.y > -TORSO_DROP and offset.y < TORSO_TOP and absf(offset.dot(right)) < half_width and ahead < TORSO_FRONT:
 		goal += front * (TORSO_FRONT - ahead)
-	var head := chest + Vector3.UP * HEAD_RISE
+	var head := chest + Vector3.UP * head_rise()
 	var from_head := goal - head
-	if from_head.length() < HEAD_CLEAR:
+	if from_head.length() < head_clear():
 		var out := from_head.normalized() if from_head.length_squared() > 0.0001 else front
 		if out.dot(front) < 0.0 and absf(out.dot(right)) < 0.5:
 			out = (out + front).normalized()
-		goal = head + out * HEAD_CLEAR
+		goal = head + out * head_clear()
 	return goal
 
 ## Keeps the hidden classic hand on the real palm, so props attached to it

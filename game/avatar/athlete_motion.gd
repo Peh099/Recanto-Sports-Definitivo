@@ -43,7 +43,7 @@ var wrist_limit := 32.0
 ## Twist the forearm so the palm faces where the pose asks (jump shot only;
 ## other moves keep the solver's untwisted forearm).
 var forearm_roll := false
-const FOREARM_ROLL_MAX := 70.0
+const FOREARM_ROLL_MAX := 110.0
 ## Last forearm roll applied per bone, in degrees (diagnostics).
 var last_roll := {}
 var _stretch := {}
@@ -85,6 +85,22 @@ static func _limb_step(frames: PackedVector3Array, frame: int) -> float:
 func _init(avatar: Node3D) -> void:
 	_avatar = avatar
 
+## Size of the athlete's head relative to the sculpted model (project setting
+## recanto/avatar/escala_cabeca). Scaling the Head bone shrinks the head and
+## everything bound to it together: face (drawn on the head skin), hair cuts,
+## hats, glasses and earrings.
+static func head_scale() -> float:
+	return float(ProjectSettings.get_setting("recanto/avatar/escala_cabeca", 0.75))
+
+## Applies head_scale() to the imported skeleton's Head bone. Pose code only
+## writes rotations to this bone, so the scale persists until a pose reset.
+func apply_head_scale() -> void:
+	if experimental_skeleton == null:
+		return
+	var bone := experimental_skeleton.find_bone("Head")
+	if bone >= 0:
+		experimental_skeleton.set_bone_pose_scale(bone, Vector3.ONE * head_scale())
+
 static func names() -> PackedStringArray:
 	var clips: Dictionary = DATA.get_meta("clips")
 	var result := PackedStringArray(clips.keys())
@@ -103,6 +119,7 @@ func reset_bind() -> void:
 	_bind.clear()
 	if experimental_skeleton != null:
 		experimental_skeleton.reset_bone_poses()
+		apply_head_scale()
 	_body = Transform3D.IDENTITY
 	_avatar.set_meta("motion_body", _body)
 

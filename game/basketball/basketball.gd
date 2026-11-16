@@ -38,6 +38,11 @@ var developer_camera_enabled := false
 var developer_third_person := false
 var developer_orbit_yaw := PI
 var developer_orbit_pitch := 0.08
+## Distance of the F3 developer camera; the mouse wheel zooms between the limits.
+var developer_orbit_distance := 4.8
+const DEV_ZOOM_MIN := 0.9
+const DEV_ZOOM_MAX := 12.0
+const DEV_ZOOM_STEP := 1.15
 var developer_camera_label: Label
 const LOOK_LIMIT := 1.54
 const GOAL := 11
@@ -159,10 +164,12 @@ const BALL_PASS_Y := 0.74
 ## SHOT_STRETCH times to reach it (athlete_motion.gd rubber-hose stretch), and
 ## the athlete hops SHOT_HOP meters on the release.
 const SHOT_DIP := Vector3(0.05, 0.70, -0.42)
-const SHOT_SET := Vector3(0.12, 1.32, -0.48)
-const SHOT_STRETCH := 1.9
+const SHOT_SET := Vector3(0.18, 1.08, -0.40)
+const SHOT_STRETCH := 1.2
 const SHOT_HOP := 0.22
 const SHOT_RELEASE_TIME := 0.38
+## Distance from the ball surface to the guide hand target (hand thickness).
+const GUIDE_GAP := -0.02
 
 ## Ball position while charging a shot: [param lift] 0 = dip, 1 = set point.
 func _shot_ball(hand: float, lift: float) -> Vector3:
@@ -1293,6 +1300,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if pause_menu.is_open():
 		return
+	if developer_third_person and event is InputEventMouseButton and event.pressed \
+			and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		# Zoom of the F3 developer camera: wheel up comes closer, down moves away.
+		var factor := 1.0 / DEV_ZOOM_STEP if event.button_index == MOUSE_BUTTON_WHEEL_UP else DEV_ZOOM_STEP
+		developer_orbit_distance = clampf(developer_orbit_distance * factor, DEV_ZOOM_MIN, DEV_ZOOM_MAX)
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_V:
 		if session == null or session.hosting:
 			_request_boost_support(local_slot)
@@ -1344,7 +1358,7 @@ func _update_view(dt := 1.0 / 60.0) -> void:
 	view_action_weight = lerpf(view_action_weight, 1.0 if hanging or finishing or airborne else 0.0, 1.0 - exp(-12.0 * dt))
 	if developer_third_person:
 		var focus := roster[local_slot].position + Vector3.UP * 1.16
-		var distance := 4.8
+		var distance := developer_orbit_distance
 		var orbit := Vector3(0.0, -sin(developer_orbit_pitch) * distance, cos(developer_orbit_pitch) * distance).rotated(Vector3.UP, developer_orbit_yaw)
 		camera.position = focus + orbit
 		camera.look_at(focus, Vector3.UP)
@@ -2268,7 +2282,7 @@ func _update_court_hands(dt: float) -> void:
 			var charging_shot := _charging_shot(i)
 			var releasing := _shot_release(i) >= 0.0
 			shot_animator.stretch_limit = SHOT_STRETCH if charging_shot or releasing else 1.0
-			shot_animator.stretch_fold = 0.80 if charging_shot else 0.98
+			shot_animator.stretch_fold = 0.95 if charging_shot else 0.98
 			shot_animator.forearm_roll = false
 		for j in range(2):
 			var hand := court_hands[i][j] as ATHLETE_HAND
@@ -2336,9 +2350,16 @@ func _update_court_hands(dt: float) -> void:
 						grip_axis = Vector3.UP.lerp(Vector3(0.0, 0.35, 0.94), lift).normalized()
 						bend = Vector3(side * 0.25, -0.80, -0.20).lerp(Vector3(side * 0.10, -0.80, -0.55), lift)
 					else:
-						# Guide hand flat on the side of the ball, fingers up.
-						target = held + Vector3(-dominant * (BALL_RADIUS + 0.045), 0.0, 0.02)
-						palm_normal = Vector3(dominant, 0.0, 0.0)
+						# Guide hand flat on the inner side of the ball (toward the head),
+						# fingers up, palm on the ball. The set point is 0.2 m in front of
+						# the face, so the hand clears it.
+						var guide := Vector3(-dominant, -0.25, 0.15).normalized() * (BALL_RADIUS + GUIDE_GAP)
+						target = held + guide
+						# Palm direction for the solver, chosen by eye: the imported hand's
+						# palm sits 90° from the solver's assumed palm, so asking for
+						# "forward" turns the real palm sideways onto the ball, fingers up,
+						# edge (thumb side) toward the basket, as in a real set shot.
+						palm_normal = Vector3.FORWARD
 						grip_axis = Vector3.UP
 						bend = Vector3(side * 0.55, -0.75, 0.05)
 					hand.pose_fingers(0.30, 0.80)
@@ -2399,9 +2420,9 @@ func _update_court_hands(dt: float) -> void:
 					# wrist snaps down ("goose neck"), the guide hand stays up with
 					# its fingers to the sky; then the arms come back down.
 					contact = true
-					# Up and toward the basket (about 55°), so the hands finish in
-					# front of the face rather than on it.
-					var up := Vector3(side * 0.12, 1.90, -0.78) if main_hand else Vector3(side * 0.22, 1.82, -0.70)
+					# Forward and a little up, toward the basket: with the short chibi
+					# arm the hands finish at the chin, in front of the body, not on the face.
+					var up := Vector3(side * 0.15, 1.09, -0.20) if main_hand else Vector3(side * 0.18, 1.05, -0.18)
 					target = Vector3(side * 0.29, 0.51, -0.045).lerp(up, extension)
 					if main_hand:
 						palm_normal = Vector3(0.0, -0.8, -0.6).normalized()

@@ -215,6 +215,7 @@ static func attach(parent: Node3D, source: Dictionary, match_hands := false) -> 
 					avatar.set_meta("reference_model", true)
 				var motion := MOTION.new(avatar)
 				motion.experimental_skeleton = skeletons[0] as Skeleton3D
+				motion.apply_head_scale()
 				avatar.set_meta("motion", motion)
 				apply(avatar, source)
 				return avatar
