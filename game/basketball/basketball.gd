@@ -165,7 +165,7 @@ const FIRST_PERSON_DRIBBLE_WIDTH := 0.30
 const DRIBBLE_LEG_CLEAR := 0.45
 ## The short chibi arm stretches up to this much to keep the palm on a ball
 ## bounced clear of the legs (rubber-hose stretch, as in the jump shot).
-const DRIBBLE_STRETCH := 1.30
+const DRIBBLE_STRETCH := 1.40
 ## Running, the ball is pushed this much further ahead (meters at full run
 ## speed), clear of the striding feet.
 const DRIBBLE_RUN_LEAD := 0.36
@@ -3563,9 +3563,14 @@ func _dribble_offset(index: int, lateral: float = INF) -> Vector3:
 	var forward := sqrt(maxf(0.0, clearance * clearance - side * side))
 	var run := clampf(Vector2(movement_velocity[index].x, movement_velocity[index].z).length() / RUN_SPEED, 0.0, 1.0) \
 		if index >= 0 and index < movement_velocity.size() else 0.0
-	forward = maxf(forward, DRIBBLE_LEG_CLEAR) + DRIBBLE_RUN_LEAD * run
+	# Moving, the ball is pushed out ahead: it lands clear of the striding feet
+	# and comes back up into the hand. The extra lead and spread are full at
+	# the floor and fade as the ball rises, so the top of the bounce stays
+	# within the arm's reach.
+	var low := 1.0 - smoothstep(BALL_RADIUS, DRIBBLE_APEX, height)
+	forward = maxf(forward, DRIBBLE_LEG_CLEAR) + DRIBBLE_RUN_LEAD * run * low
 	if side != 0.0:
-		side += signf(side) * DRIBBLE_SIDE_STEP * float(dribble_spread.get(index, 0.0))
+		side += signf(side) * DRIBBLE_SIDE_STEP * float(dribble_spread.get(index, 0.0)) * low
 	return Vector3(side, height, -maxf(-DRIBBLE_DEPTH, forward))
 
 func _dribble_side() -> float:

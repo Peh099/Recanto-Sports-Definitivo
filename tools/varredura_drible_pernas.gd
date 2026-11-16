@@ -2,7 +2,8 @@ extends SceneTree
 ## Dribbles in the shooting practice in several ways (standing with each hand,
 ## running forward, sideways and back) and reports the smallest clearance
 ## between the ball and the dribbler's legs (thigh with shorts, shin, shoe),
-## per way. Negative means the ball goes through a leg. Also saves a side view
+## per way, and how far the palm gets from the ball at the top of the bounce.
+## Negative clearance means the ball goes through a leg. Also saves a side view
 ## of the worst moment of each way.
 ##
 ##   godot --path . --windowed --resolution 960x720 -s res://tools/varredura_drible_pernas.gd -- <pasta-de-saida>
@@ -36,6 +37,12 @@ var _worst_part := ""
 var _failed := false
 var _held: Array = []
 var _invalid := 0
+## Largest gap between the dribbling palm and the ball near the top of the
+## bounce (where the hand should be on the ball), per way.
+var _reach := 0.0
+const TOP_OF_BOUNCE := 0.47
+## Most the palm may be off the ball at the top of the bounce.
+const REACH_LIMIT := 0.03
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -77,9 +84,10 @@ func _process(_delta: float) -> bool:
 		_mode += 1
 		_in_mode = 0
 		_worst = INF
+		_reach = 0.0
 		if _mode >= MODES.size():
 			_hold([])
-			var verdict := "BOLA ATRAVESSA A PERNA" if _failed else "a bola não toca as pernas"
+			var verdict := "FALHOU (bola na perna ou longe da mão)" if _failed else "a bola não toca as pernas e fica na mão"
 			if _invalid > 0:
 				verdict += " (%d quadros sem drible ignorados)" % _invalid
 			print("varredura_drible_pernas: %s" % verdict)
@@ -114,6 +122,15 @@ func _process(_delta: float) -> bool:
 			var pose := sk.get_bone_global_pose(sk.find_bone(b))
 			line += "  %s %s ponta %s" % [b, actor.to_local(sk.to_global(pose.origin)).snapped(Vector3.ONE * 0.01), actor.to_local(sk.to_global(pose * TOE)).snapped(Vector3.ONE * 0.01)]
 		print(line + "  folga %.3f %s" % gap)
+	var ball_local: Vector3 = actor.to_local(_court.ball.global_position)
+	if ball_local.y > TOP_OF_BOUNCE:
+		var motion = _court.MOTION.from_rig(_court.rigs[0])
+		var palm := INF
+		for side in [1.0, -1.0]:
+			palm = minf(palm, (motion.palm_surface(side)[0] as Vector3).distance_to(_court.ball.global_position) - _court.BALL_RADIUS)
+		if palm > _reach:
+			_reach = palm
+			root.get_texture().get_image().save_png(_out.path_join("mao-%d.png" % _mode))
 	if gap[0] < _worst:
 		_worst = gap[0]
 		_worst_part = gap[1]
@@ -125,8 +142,8 @@ func _report() -> void:
 		print("%s: MEDIÇÃO INVÁLIDA (o drible não rodou)" % MODES[_mode][0])
 		_failed = true
 		return
-	print("%s: folga mínima bola-perna %.3f m (%s)" % [MODES[_mode][0], _worst, _worst_part])
-	_failed = _failed or _worst < 0.0
+	print("%s: folga mínima bola-perna %.3f m (%s); palma longe da bola no alto do quique até %.3f m" % [MODES[_mode][0], _worst, _worst_part, _reach])
+	_failed = _failed or _worst < 0.0 or _reach > REACH_LIMIT
 
 ## Holds [param keys] down (releases the others), as a player would.
 func _hold(keys: Array) -> void:
