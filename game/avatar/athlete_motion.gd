@@ -631,6 +631,12 @@ func _twist_and_bend(lower: int, hand: int, goal: Basis, along: Vector3) -> void
 	pose.basis = forearm_basis * Basis(twist * bend)
 	rig.set_bone_global_pose(hand, pose)
 
+## Curls the fingers of [param side] by [param wrap] (see hand_wrap) now; it
+## lasts until the next animate(), and reach_experimental_arm keeps it.
+func set_hand_wrap(side: float, wrap: Vector2) -> void:
+	hand_wrap[side] = wrap
+	_apply_hand_wrap(side)
+
 ## True when the skeleton has the finger bones of tools/adicionar_dedos_atleta.gd.
 func has_finger_bones(side: float) -> bool:
 	return experimental_skeleton != null and experimental_skeleton.find_bone("Fingers1" + (".R" if side > 0.0 else ".L")) >= 0

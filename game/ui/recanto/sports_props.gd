@@ -2,7 +2,10 @@ extends RefCounted
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 
-static func tennis_racket() -> Node3D:
+## A stylized racket: head (rim and strings) along +Y, handle at the origin.
+## [param handle_width] 0 keeps the classic square handle; above 0 the handle
+## is a round grip of that diameter, thin enough for a closed hand.
+static func tennis_racket(handle_width := 0.0) -> Node3D:
 	var racket := Node3D.new()
 	var rim := TorusMesh.new()
 	rim.inner_radius = 0.275
@@ -13,7 +16,17 @@ static func tennis_racket() -> Node3D:
 	for j in range(-2, 3):
 		_box(racket, Vector3(j * 0.085, 0.48, 0), Vector3(0.008, 0.48, 0.008), Color.WHITE)
 		_box(racket, Vector3(0, 0.48 + j * 0.085, 0), Vector3(0.48, 0.008, 0.008), Color.WHITE)
-	_box(racket, Vector3(0, 0.07, 0), Vector3(0.08, 0.35, 0.08), VISUAL.PANEL)
+	if handle_width > 0.0:
+		var grip := CylinderMesh.new()
+		grip.top_radius = handle_width * 0.5
+		grip.bottom_radius = handle_width * 0.55
+		grip.height = 0.35
+		grip.radial_segments = 12
+		_mesh(racket, grip, Vector3(0, 0.07, 0), VISUAL.PANEL)
+		# Throat between the grip and the head.
+		_box(racket, Vector3(0, 0.215, 0), Vector3(0.04, 0.06, 0.03), VISUAL.PANEL)
+	else:
+		_box(racket, Vector3(0, 0.07, 0), Vector3(0.08, 0.35, 0.08), VISUAL.PANEL)
 	return racket
 
 
