@@ -164,6 +164,8 @@ const DRIBBLE_STRETCH := 1.40
 const DRIBBLE_PATH := preload("res://game/basketball/dribble_path.gd")
 ## Distance one gait cycle (two steps) covers, as gait_phase advances (meters).
 const GAIT_CYCLE_LENGTH := 1.42
+## Most the head turns to follow the ball (radians).
+const HEAD_TURN_MAX := 0.55
 ## The planned bounce of the current dribbler: the cycle (dribble_path.plan),
 ## seconds into it, whose it is, and where the ball left the hand (court space).
 var dribble_cycle := {}
@@ -2098,6 +2100,14 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	animator.head_tilt = SHOT_HEAD_TILT * _shot_lift(index) if _charging_shot(index) \
 		else (SHOT_HEAD_TILT * 0.8 if hop >= 0.0 else 0.0)
 	animator.animate(clip, dt, animation_pace, false, phase, grounded and hop < 0.0, stride, moving, stride_direction)
+	var shooting := _charging_shot(index) or hop >= 0.0
+	if grounded and not moving and not shooting:
+		animator.alive = 1.0
+		# Eyes on the ball: the head follows it (the rig faces the other way, so
+		# the athlete's -z is the avatar's +z).
+		var to_ball := roster[index].to_local(ball.position)
+		if owner_index != index and Vector2(to_ball.x, to_ball.z).length() > 0.5:
+			animator.head_turn = clampf(atan2(-to_ball.x, -to_ball.z), -HEAD_TURN_MAX, HEAD_TURN_MAX) * -1.0
 	if grounded and _charging_shot(index):
 		# Shot dip: knees bend at the start, then extend as the ball rises to
 		# the set point; the shooting-side foot slightly ahead.
@@ -2112,10 +2122,15 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		# ball bounces beside the back foot, not into the front one. The rig is
 		# turned half a turn under the athlete, so the stance's lead side is the
 		# mirror of the athlete's: the ball's own side here leads the other foot.
+		animator.dribble_bob = 1.0 - _dribble_level(index)
 		animator.apply_basketball_stance(0.9, signf(visible_hand) if visible_hand != 0.0 else 1.0, 1.4)
 	elif grounded and not moving and _defending(index):
 		# Defensive stance: wide, square and low.
 		animator.apply_basketball_stance(1.0, 0.0, 1.8)
+	elif grounded and not moving and not supporting and not _riding_vine(index):
+		# Off the ball: an athletic ready stance (soft knees, a foot a little
+		# ahead), never the straight-legged stand of the source clips.
+		animator.apply_basketball_stance(0.8, 1.0 if index % 2 == 0 else -1.0, 0.75)
 	if hop >= 0.0 and grounded:
 		# Visual hop of the jump shot; the gameplay body stays on the floor.
 		rig.position.y = SHOT_HOP * sin(hop * PI)
@@ -2558,7 +2573,8 @@ func _update_court_hands(dt: float) -> void:
 			var animator := MOTION.from_rig(rigs[i]) as MOTION
 			var arm: ATHLETE_ARM = court_arms[i][j]
 			if animator != null and (animator.stride.x >= 0.0 or animator.experimental_skeleton != null) and target.is_equal_approx(Vector3(side * 0.29, 0.51, -0.045)):
-				arm.walk(hand, shoulder, side, animator.stride, Vector3.FORWARD, look.height, palm_normal)
+				var ready := 1.0 if animator.stride.x < 0.0 and roster[i].position.y < 0.04 else 0.0
+				arm.walk(hand, shoulder, side, animator.stride, Vector3.FORWARD, look.height, palm_normal, ready)
 				continue
 			var goal := arm.track(target, dt, hand_response if grip_axis == Vector3.ZERO else 1000.0)
 			var arm_scale := 1.10 + float(look.height) * 0.13

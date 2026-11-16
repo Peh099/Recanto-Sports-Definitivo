@@ -95,8 +95,10 @@ static func shoulder(actor: Node3D, rig: Node3D, side: float, height: float, wei
 	var body: Transform3D = model.get_meta("motion_body", Transform3D.IDENTITY)
 	return actor.to_local(model.to_global(body * local))
 
+## [param ready] (0..1), standing only: a basketball ready position, elbows
+## bent and the hands carried in front of the thighs instead of hanging.
 func walk(hand: MeshInstance3D, shoulder_anchor: Vector3, side: float, cycle: Vector2,
-		forward: Vector3, height: float, palm_normal := Vector3.ZERO) -> void:
+		forward: Vector3, height: float, palm_normal := Vector3.ZERO, ready := 0.0) -> void:
 	var model_side := side * signf(forward.z)
 	var resting := cycle.x < 0.0
 	var angle := cycle.x * TAU + (PI if model_side < 0.0 else 0.0)
@@ -107,6 +109,9 @@ func walk(hand: MeshInstance3D, shoulder_anchor: Vector3, side: float, cycle: Ve
 	# and a small outward track so the hands do not swing across the chest.
 	var upper_angle := swing * lerpf(0.34, 0.49, run) + 0.025
 	var flex := 0.16 if resting else lerpf(0.43, 0.93, run) + maxf(swing, 0.0) * 0.09
+	if resting:
+		upper_angle += 0.20 * ready
+		flex = lerpf(flex, 0.95, ready)
 	var spread := deg_to_rad(lerpf(8.0, 11.0, effort) - maxf(swing, 0.0) * 1.2)
 	var upper_dir := Vector3.RIGHT * side * sin(spread) + (
 		Vector3.DOWN * cos(upper_angle) + forward * sin(upper_angle)) * cos(spread)

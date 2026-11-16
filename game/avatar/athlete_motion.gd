@@ -39,6 +39,27 @@ var stretch_limit := 1.0
 var head_tilt := 0.0
 var _head_tilt_now := 0.0
 const HEAD_TILT_EASE := 0.25
+## Head turn left/right about the neck (radians, + = toward the avatar's +x),
+## e.g. to follow the ball. Eased per pose call; reset by animate().
+var head_turn := 0.0
+var _head_turn_now := 0.0
+## How alive a standing pose is (0..1, reset by animate()): the weight shifts
+## slowly from foot to foot (the hips sway over the standing leg) and the
+## chest breathes. A real player is never still.
+var alive := 0.0
+## Knee pump of a dribble in place (0..1, reset by animate()): the athlete
+## sinks a little as the hand pushes the ball down.
+var dribble_bob := 0.0
+## Weight shift and breathing periods (seconds) and sizes (meters, radians).
+const SWAY_PERIOD := 3.6
+const SWAY_SHIFT := 0.018
+const SWAY_LEAN := 0.03
+const BREATH_PERIOD := 3.1
+const BREATH_RISE := 0.005
+const BREATH_CHEST := 0.035
+const DRIBBLE_SINK := 0.024
+var _life_time := 0.0
+var _breath_now := 0.0
 var stretch_fold := 0.97
 ## Easing per pose call toward the wanted stretch, so it grows and relaxes smoothly.
 const STRETCH_EASE := 0.3
@@ -180,6 +201,10 @@ func bind(height: float) -> void:
 
 func animate(clip: String, delta: float, pace := 1.0, repeat := false, phase := -1.0, grounded := false, cycle := Vector2(-1.0, 0.0), contact_gait := false, stride_direction := Vector2(0.0, 1.0)) -> void:
 	_basketball_stance_weight = 0.0
+	_life_time += delta
+	alive = 0.0
+	dribble_bob = 0.0
+	head_turn = 0.0
 	hand_wrap = {1.0: Vector2.ZERO, -1.0: Vector2.ZERO}
 	if experimental_skeleton != null:
 		_apply_hand_wrap(1.0)
@@ -246,6 +271,12 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 		spine_delta = Vector3(0.0, -0.045 * stance * _stance_depth, 0.0)
 		# Triple-threat posture: soft hip hinge, upright spine, relaxed shoulders.
 		torso = Basis(Vector3.UP, 0.025 * stance) * Basis(Vector3.RIGHT, 0.12 * stance * minf(_stance_depth, 1.6))
+		# Never still: the hips sway over one foot then the other, the chest
+		# rises with each breath, and a dribble in place pumps the knees.
+		var sway := sin(_life_time * TAU / SWAY_PERIOD) * alive
+		_breath_now = (1.0 - cos(_life_time * TAU / BREATH_PERIOD)) * 0.5 * alive
+		spine_delta += Vector3(sway * SWAY_SHIFT, _breath_now * BREATH_RISE - dribble_bob * DRIBBLE_SINK, 0.0)
+		torso = Basis(Vector3.BACK, -sway * SWAY_LEAN) * torso
 	_body = _around(hip, torso, spine_delta)
 	var thighs: Array[Transform3D] = []
 	var shins: Array[Transform3D] = []
@@ -426,7 +457,12 @@ func _pose_experimental(torso: Basis, thighs: Array[Transform3D], shins: Array[T
 	_set_model_rotation("Spine", axis, torso)
 	# The avatar faces +Z, so a negative turn about X takes the top of the head back.
 	_head_tilt_now = lerpf(_head_tilt_now, head_tilt, HEAD_TILT_EASE)
-	_set_model_rotation("Head", axis, Basis(Vector3.RIGHT, -_head_tilt_now))
+	_head_turn_now = lerpf(_head_turn_now, head_turn, HEAD_TILT_EASE * 0.5)
+	_set_model_rotation("Head", axis, Basis(Vector3.UP, _head_turn_now) * Basis(Vector3.RIGHT, -_head_tilt_now))
+	# Breathing lifts and opens the chest a little (arms and head ride on it).
+	_set_model_rotation("Chest", axis, Basis(Vector3.RIGHT, -_breath_now * BREATH_CHEST))
+	if _basketball_stance_weight <= 0.0:
+		_breath_now = 0.0
 	for side in 2:
 		var suffix := ".R" if side == 0 else ".L"
 		_set_model_rotation("Thigh" + suffix, axis, thighs[side].basis)
