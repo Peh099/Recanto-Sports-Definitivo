@@ -28,6 +28,8 @@ var _worst_part := ""
 var _failed := false
 
 func _initialize() -> void:
+	# Render off screen, without taking the keyboard focus.
+	load("res://tools/janela_oculta.gd").hide_window()
 	_opening = load("res://game/ui/recanto/abertura.gd")
 	_strokes = {"golpe de fundo": _opening.STROKE, "saque": _opening.SERVE, "comemoração": _opening.CHEER}
 	_names = _strokes.keys()

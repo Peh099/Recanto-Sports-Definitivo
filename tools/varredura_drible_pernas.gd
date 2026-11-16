@@ -37,14 +37,22 @@ var _worst_part := ""
 var _failed := false
 var _held: Array = []
 var _invalid := 0
-## Largest gap between the dribbling palm and the ball near the top of the
-## bounce (where the hand should be on the ball), per way.
+## Largest gap between the dribbling palm and the ball while the hand has it
+## (the court's dribble cycle says when), per way.
 var _reach := 0.0
 const TOP_OF_BOUNCE := 0.47
+## Ball speed along the way the athlete moves, as a share of the athlete's
+## speed (world space): 1 = moving with the athlete; below 0 = going back.
+## The smallest per way, and the ball's last position.
+var _along := INF
+var _alongs: Array[float] = []
+var _last_ball := Vector3.INF
 ## Most the palm may be off the ball at the top of the bounce.
 const REACH_LIMIT := 0.03
 
 func _initialize() -> void:
+	# Render off screen, without taking the keyboard focus.
+	load("res://tools/janela_oculta.gd").hide_window()
 	var args := OS.get_cmdline_user_args()
 	_out = args[0] if args.size() > 0 else "user://varredura_drible"
 	DirAccess.make_dir_recursive_absolute(_out)
@@ -56,6 +64,24 @@ func _initialize() -> void:
 	_camera = Camera3D.new()
 	_camera.fov = 34.0
 	root.add_child(_camera)
+
+## Ball speed along the athlete's way, sampled every physics step (the ball
+## moves in physics steps; a drawn frame may hold none or two of them).
+func _physics_process(delta: float) -> bool:
+	if _court == null or _mode < 0 or _mode >= MODES.size() or _in_mode < 30:
+		_last_ball = Vector3.INF
+		return false
+	var ball_now: Vector3 = _court.ball.global_position
+	var velocity: Vector3 = _court.movement_velocity[0]
+	velocity.y = 0.0
+	if _last_ball != Vector3.INF and velocity.length() > 1.0:
+		var moved := (ball_now - _last_ball) / delta
+		moved.y = 0.0
+		var share := moved.dot(velocity.normalized()) / velocity.length()
+		_along = minf(_along, share)
+		_alongs.append(share)
+	_last_ball = ball_now
+	return false
 
 func _process(_delta: float) -> bool:
 	if _court == null or not _court.is_node_ready():
@@ -85,6 +111,9 @@ func _process(_delta: float) -> bool:
 		_in_mode = 0
 		_worst = INF
 		_reach = 0.0
+		_along = INF
+		_alongs.clear()
+		_last_ball = Vector3.INF
 		if _mode >= MODES.size():
 			_hold([])
 			var verdict := "FALHOU (bola na perna ou longe da mão)" if _failed else "a bola não toca as pernas e fica na mão"
@@ -97,6 +126,16 @@ func _process(_delta: float) -> bool:
 		_court.preferred_hand = MODES[_mode][2]
 		_hold(MODES[_mode][1])
 	_in_mode += 1
+	# Bring the athlete back toward the middle before a sideline or baseline
+	# stops them, moving the ball and its path along, so the run never ends
+	# against the edge of the court.
+	var here: Vector3 = _court.roster[0].position
+	if absf(here.x) > 4.5 or absf(here.z) > 8.0:
+		var shift := Vector3(-here.x, 0.0, -2.0 - here.z)
+		_court.roster[0].position += shift
+		_court.ball.position += shift
+		_court.dribble_from += shift
+		_last_ball = Vector3.INF
 	_court.owner_index = 0
 	_court.ball_gathered = false
 	_court.shot_charge = -1.0
@@ -109,6 +148,9 @@ func _process(_delta: float) -> bool:
 	# The hand switch eases in; measure once it has settled.
 	if _in_mode < 30:
 		return false
+	# With --quadros, a frame every 3 over one bounce of each way (frames 60 to 90).
+	if OS.get_cmdline_user_args().has("--quadros") and _in_mode >= 60 and _in_mode <= 90 and _in_mode % 3 == 0:
+		root.get_texture().get_image().save_png(_out.path_join("seq-%d-%02d.png" % [_mode, _in_mode - 60]))
 	var gap := _clearance()
 	# The ball is never this far from a dribbler's legs: the dribble was not running.
 	if gap[0] > 0.6:
@@ -123,7 +165,11 @@ func _process(_delta: float) -> bool:
 			line += "  %s %s ponta %s" % [b, actor.to_local(sk.to_global(pose.origin)).snapped(Vector3.ONE * 0.01), actor.to_local(sk.to_global(pose * TOE)).snapped(Vector3.ONE * 0.01)]
 		print(line + "  folga %.3f %s" % gap)
 	var ball_local: Vector3 = actor.to_local(_court.ball.global_position)
-	if ball_local.y > TOP_OF_BOUNCE:
+	var cycle: Dictionary = _court.get("dribble_cycle") if _court.get("dribble_cycle") != null else {}
+	var holding: bool = ball_local.y > TOP_OF_BOUNCE
+	if not cycle.is_empty():
+		holding = _court.DRIBBLE_PATH.in_hand(cycle, _court.dribble_time)
+	if holding:
 		var motion = _court.MOTION.from_rig(_court.rigs[0])
 		var palm := INF
 		for side in [1.0, -1.0]:
@@ -142,8 +188,14 @@ func _report() -> void:
 		print("%s: MEDIÇÃO INVÁLIDA (o drible não rodou)" % MODES[_mode][0])
 		_failed = true
 		return
-	print("%s: folga mínima bola-perna %.3f m (%s); palma longe da bola no alto do quique até %.3f m" % [MODES[_mode][0], _worst, _worst_part, _reach])
-	_failed = _failed or _worst < 0.0 or _reach > REACH_LIMIT
+	var along := ""
+	if not is_inf(_along):
+		_alongs.sort()
+		var low: float = _alongs[int(_alongs.size() * 0.05)]
+		var high: float = _alongs[int(_alongs.size() * 0.95)]
+		along = "; bola no mundo a %.0f%%–%.0f%% da velocidade do corpo (90%% dos quadros), mínimo %.0f%%" % [low * 100.0, high * 100.0, _along * 100.0]
+	print("%s: folga mínima bola-perna %.3f m (%s); palma longe da bola na mão até %.3f m%s" % [MODES[_mode][0], _worst, _worst_part, _reach, along])
+	_failed = _failed or _worst < 0.0 or _reach > REACH_LIMIT or (not is_inf(_along) and _along < 0.0)
 
 ## Holds [param keys] down (releases the others), as a player would.
 func _hold(keys: Array) -> void:

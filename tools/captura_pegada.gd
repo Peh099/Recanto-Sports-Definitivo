@@ -22,6 +22,8 @@ var _view := -1
 var _ticks := 0
 
 func _initialize() -> void:
+	# Render off screen, without taking the keyboard focus.
+	load("res://tools/janela_oculta.gd").hide_window()
 	var args := OS.get_cmdline_user_args()
 	_out = args[0] if args.size() > 0 else "user://captura_pegada"
 	DirAccess.make_dir_recursive_absolute(_out)

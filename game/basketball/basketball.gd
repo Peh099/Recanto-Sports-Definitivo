@@ -146,10 +146,6 @@ var boost_support: Array[float] = []
 const SUPPORT_TIME := 2.2
 var boosted_jump: Array[bool] = []
 var gait_phase: Array[float] = []
-## Per athlete: how much the dribble is widened for sideways moves (0..1).
-## Rises at once with the sideways speed and eases off over DRIBBLE_SPREAD_EASE
-## seconds, since the feet stay apart for a moment after a change of direction.
-var dribble_spread := {}
 var stamina: Array[float] = []
 const RADIAL_METER := preload("res://game/ui/recanto/radial_meter.gd")
 var stamina_meter: RADIAL_METER
@@ -160,19 +156,20 @@ var preferred_hand := 1.0
 const DRIBBLE_WIDTH := 0.42
 ## Dribble width in the local player's first-person view (no legs drawn).
 const FIRST_PERSON_DRIBBLE_WIDTH := 0.30
-## Least distance of the dribbled ball ahead of the athlete (meters): with
-## DRIBBLE_WIDTH it keeps the ball clear of the bent knee and the shorts.
-const DRIBBLE_LEG_CLEAR := 0.45
 ## The short chibi arm stretches up to this much to keep the palm on a ball
 ## bounced clear of the legs (rubber-hose stretch, as in the jump shot).
 const DRIBBLE_STRETCH := 1.40
-## Running, the ball is pushed this much further ahead (meters at full run
-## speed), clear of the striding feet.
-const DRIBBLE_RUN_LEAD := 0.36
-## Moving sideways (either way), the ball goes this much further out (meters
-## at full speed): the ball-side foot steps or pushes off toward it.
-const DRIBBLE_SIDE_STEP := 0.14
-const DRIBBLE_SPREAD_EASE := 0.25
+## Third-person dribble: a real bounce (dribble_path.gd) timed to the steps.
+## Tuning in game/data/movimento_basquete.json ("drible_*").
+const DRIBBLE_PATH := preload("res://game/basketball/dribble_path.gd")
+## Distance one gait cycle (two steps) covers, as gait_phase advances (meters).
+const GAIT_CYCLE_LENGTH := 1.42
+## The planned bounce of the current dribbler: the cycle (dribble_path.plan),
+## seconds into it, whose it is, and where the ball left the hand (court space).
+var dribble_cycle := {}
+var dribble_time := 0.0
+var dribble_actor := -1
+var dribble_from := Vector3.ZERO
 ## Ball held at the chest (triple threat) and the chest pass height.
 const BALL_HOLD := Vector3(0.0, 0.74, -0.34)
 const BALL_PASS_Y := 0.74
@@ -1109,7 +1106,8 @@ func _held_position() -> Vector3:
 		elif _air_carry(local_slot):
 			offset = Vector3(preferred_hand * 0.24, BALL_HOLD.y, BALL_HOLD.z)
 		elif owner_index == local_slot:
-			offset = _dribble_offset(local_slot)
+			# The third-person dribble moves the ball itself (_step_dribble).
+			return ball.position
 		return roster[local_slot].position + offset.rotated(Vector3.UP, roster[local_slot].rotation.y)
 	if protecting:
 		return camera.to_global(Vector3(_guard_side(local_slot, preferred_hand) * 0.40, -0.65, -0.55))
@@ -2044,9 +2042,6 @@ func _stop_vertical_motion(index: int) -> void:
 		air_speed[index] = 0.0
 
 func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
-	var sideways := absf(Vector3(velocity.x, 0.0, velocity.z).rotated(Vector3.UP, -roster[index].rotation.y).x) / RUN_SPEED
-	var spread := float(dribble_spread.get(index, 0.0))
-	dribble_spread[index] = maxf(clampf(sideways, 0.0, 1.0), spread * exp(-dt / DRIBBLE_SPREAD_EASE))
 	var rig := rigs[index]
 	var speed := Vector2(velocity.x, velocity.z).length()
 	var grounded := roster[index].position.y <= 0.04
@@ -2056,7 +2051,7 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	var swipe_lean := -_steal_side(index) * 0.045 if steal_attempts.has(index) else 0.0
 	rig.rotation.z = lerpf(rig.rotation.z, swipe_lean, weight)
 	var supporting := boost_support[index] > 0.0
-	gait_phase[index] = fposmod(gait_phase[index] + speed * dt / 1.42, 1.0)
+	gait_phase[index] = fposmod(gait_phase[index] + speed * dt / GAIT_CYCLE_LENGTH, 1.0)
 	var animator := MOTION.from_rig(rig) as MOTION
 	if animator == null:
 		return
@@ -2449,18 +2444,30 @@ func _update_court_hands(dt: float) -> void:
 					hand.pose_fingers(0.44, 0.65)
 			elif owner_index == i and (j == 1) == (_dribble_side() > 0.0):
 				contact = true
-				bend = _dribble_elbow(side, _dribble())
+				var level := _dribble_level(i)
+				bend = _dribble_elbow(side, level)
 				# The palm, not the fingertips, rides the top of the ball: it faces the
 				# ball's center from the top, a little toward the player, the fingers
-				# lie forward along the ball and curl with its curve. Off the ball
-				# (low in the bounce) the palm stays turned down, waiting for it.
+				# lie forward along the ball and curl with its curve.
 				var center := roster[i].to_local(ball.position)
 				var surface := Vector3(side * 0.10, 1.0, 0.30).normalized()
 				palm_normal = -surface
 				grip_axis = (Vector3.FORWARD - surface * Vector3.FORWARD.dot(surface)).normalized()
-				var touch := smoothstep(0.30, 0.42, center.y)
 				var on_ball := center + surface * (BALL_RADIUS + PALM_GAP)
+				var touch := smoothstep(0.30, 0.42, center.y)
 				var above := roster[i].to_local(_dribble_palm(i, ball.position, side))
+				if dribble_actor == i and not dribble_cycle.is_empty():
+					# Real dribble: the hand rides the ball while it has it, follows it a
+					# little down after the push, then rises to meet it at the catch.
+					var flight: float = dribble_cycle.flight
+					var release: float = dribble_cycle.release_height
+					var catch: float = dribble_cycle.catch_height
+					touch = 1.0 if DRIBBLE_PATH.in_hand(dribble_cycle, dribble_time) \
+						else maxf(1.0 - smoothstep(0.0, 0.05, dribble_time), smoothstep(flight - 0.05, flight, dribble_time))
+					var u := DRIBBLE_PATH.flight_progress(dribble_cycle, dribble_time)
+					var wait := lerpf(release - 0.07, catch, smoothstep(0.25, 1.0, u))
+					var anchor := _dribble_anchor(i)
+					above = Vector3(anchor.x, wait, anchor.z) + surface * (BALL_RADIUS + PALM_GAP)
 				var palm_at := above.lerp(on_ball, touch)
 				var mover := MOTION.from_rig(rigs[i]) as MOTION
 				var to_palm := mover.palm_offset(_rig_hand_side(side), grip_axis, palm_normal) if mover != null else Vector3.ZERO
@@ -2468,7 +2475,7 @@ func _update_court_hands(dt: float) -> void:
 				target = palm_at - to_palm + grip_axis * 0.04
 				wrap_ball = true
 				wrap_curl = Vector2(lerpf(DRIBBLE_FINGER_WRAP * 0.5, DRIBBLE_FINGER_WRAP, touch), 0.12)
-				hand.pose_fingers(lerpf(0.24, 0.08, _dribble()), 0.74)
+				hand.pose_fingers(lerpf(0.24, 0.08, level), 0.74)
 			elif owner_index == i:
 				target = _dribble_support(i, side)
 				bend = Vector3(side * 0.78, -0.51, 0.18)
@@ -2591,7 +2598,7 @@ func _dribble_elbow(side: float, bounce: float) -> Vector3:
 func _dribble_support(index: int, side: float) -> Vector3:
 	var stride := sin(gait_phase[index] * TAU) * side
 	var pace := clampf(movement_velocity[index].length() / RUN_SPEED, 0.0, 1.0)
-	return Vector3(side * 0.18, 0.86 + _dribble() * 0.035 + stride * pace * 0.034,
+	return Vector3(side * 0.18, 0.86 + _dribble_level(index) * 0.035 + stride * pace * 0.034,
 		-0.32 + stride * pace * 0.056)
 
 
@@ -2773,7 +2780,10 @@ func _step_ball(dt: float, wait_for_bounce := false) -> void:
 		var hand_speed := 28.0 if avoiding_player else (24.0 if crossover_left[owner_index] > 0.0 else 12.0)
 		visible_hand = lerpf(visible_hand, safe_hand * DRIBBLE_WIDTH, 1.0 - exp(-hand_speed * dt))
 		var contact := floori(elapsed / 0.47 + 0.5)
-		if ball_gathered:
+		var path_dribble := not ball_gathered and _third_person_dribble(owner_index) and not _air_carry(owner_index)
+		if not path_dribble:
+			dribble_actor = -1
+		if ball_gathered or path_dribble:
 			dribble_contact = -1
 		elif contact != dribble_contact:
 			if dribble_contact >= 0:
@@ -2791,6 +2801,9 @@ func _step_ball(dt: float, wait_for_bounce := false) -> void:
 				offset = Vector3(0.04, BALL_PASS_Y, -0.38)
 			if _riding_vine(owner_index) or (last_vine.has(owner_index) and _air_carry(owner_index) and not charging):
 				offset = VINE_CARRY
+		if path_dribble:
+			ball.position = _step_dribble(owner_index, dt)
+			return
 		ball.position = _held_position() if owner_index == local_slot else actor.to_global(offset)
 		return
 	flight_time += dt
@@ -3543,6 +3556,111 @@ func _dribble() -> float:
 	var phase := fposmod(elapsed / 0.47 + 0.5, 1.0)
 	return 1.0 - pow(absf(phase * 2.0 - 1.0), 2.0)
 
+## True when [param index]'s dribble is seen in third person: everyone but the
+## local player in their own first-person view.
+func _third_person_dribble(index: int) -> bool:
+	return index >= 0 and not (index == local_slot and not developer_third_person)
+
+## How fast athlete [param index] moves, from 0 (still) to 1 (full run speed).
+func _run_share(index: int) -> float:
+	if index < 0 or index >= movement_velocity.size():
+		return 0.0
+	return clampf(Vector2(movement_velocity[index].x, movement_velocity[index].z).length() / RUN_SPEED, 0.0, 1.0)
+
+## Where the dribble meets the hand, on the floor plane (athlete space, y 0):
+## beside the hand's hip and ahead of the feet, a little further ahead running.
+## [param side] is the lateral offset (visible_hand by default).
+func _dribble_anchor(index: int, side: float = INF) -> Vector3:
+	var tuning := DRIBBLE_PATH.tuning()
+	if is_inf(side):
+		side = visible_hand
+	var width := float(arm_looks[index].get("weight", 0.0)) if index >= 0 and index < arm_looks.size() else 0.0
+	var clearance := BALL_RADIUS + 0.14 + maxf(width, 0.0) * 0.045 + 0.015
+	# Carry the crossover in front of the player instead of through the body.
+	var forward := sqrt(maxf(0.0, clearance * clearance - side * side))
+	forward = maxf(forward, float(tuning.get("drible_frente_min", 0.45))) \
+		+ float(tuning.get("drible_frente_correndo", 0.22)) * _run_share(index)
+	return Vector3(side, 0.0, -forward)
+
+## Length of one dribble cycle for athlete [param index]: the standing rhythm,
+## or, moving, a whole number of bounces per gait cycle (two steps), so the
+## ball keeps time with the feet.
+func _dribble_period(index: int) -> float:
+	var tuning := DRIBBLE_PATH.tuning()
+	var standing := float(tuning.get("drible_periodo_parado", 0.48))
+	var shortest := float(tuning.get("drible_periodo_min", 0.40))
+	var longest := float(tuning.get("drible_periodo_max", 0.56))
+	var speed := Vector2(movement_velocity[index].x, movement_velocity[index].z).length()
+	if speed < 0.3:
+		return standing
+	var gait := GAIT_CYCLE_LENGTH / speed
+	var bounces := maxi(1, ceili(gait / longest))
+	return clampf(gait / bounces, shortest, longest)
+
+## Plans the next bounce of athlete [param index] from where the ball is now.
+func _plan_dribble(index: int) -> void:
+	var tuning := DRIBBLE_PATH.tuning()
+	var run := _run_share(index)
+	var release := lerpf(float(tuning.get("drible_altura_soltura", 0.50)), float(tuning.get("drible_altura_soltura_correndo", 0.60)), run)
+	dribble_cycle = DRIBBLE_PATH.plan(_dribble_period(index), float(tuning.get("drible_contato", 0.36)), release,
+		BALL_RADIUS, float(tuning.get("drible_gravidade", 9.8)), float(tuning.get("drible_restituicao", 0.80)),
+		float(tuning.get("drible_velocidade_pegada", 0.4)),
+		Vector2(float(tuning.get("drible_pegada_acima_min", -0.06)), float(tuning.get("drible_pegada_acima_max", 0.20))))
+	dribble_from = ball.position
+
+## Advances the third-person dribble of athlete [param index] by [param dt]
+## and returns the ball's position (court space). In the air the ball moves in
+## a straight line at constant speed from where it left the hand to where the
+## hand will be at the catch; in the hand it moves with the athlete.
+func _step_dribble(index: int, dt: float) -> Vector3:
+	var actor := roster[index]
+	if dribble_actor != index or dribble_cycle.is_empty():
+		dribble_actor = index
+		dribble_time = 0.0
+		ball.position = actor.transform * (_dribble_anchor(index) + Vector3.UP * DRIBBLE_PATH.tuning().get("drible_altura_soltura", 0.50))
+		_plan_dribble(index)
+	dribble_time += dt
+	var moving := Vector2(movement_velocity[index].x, movement_velocity[index].z).length() > 0.3
+	if moving and DRIBBLE_PATH.in_hand(dribble_cycle, dribble_time):
+		# Keep time with the feet: nudge the cycle toward the gait's phase, so the
+		# ball meets the floor at the same point of every stride. Only while the
+		# hand has the ball (it moves with the athlete then): in the air a time
+		# shift would jerk the ball along its path.
+		var tuning := DRIBBLE_PATH.tuning()
+		var period: float = dribble_cycle.period
+		var gait := GAIT_CYCLE_LENGTH / maxf(Vector2(movement_velocity[index].x, movement_velocity[index].z).length(), 0.3)
+		var bounces := maxf(1.0, roundf(gait / period))
+		var wanted := fposmod(gait_phase[index] * bounces + float(tuning.get("drible_fase_passada", 0.25)), 1.0) * period
+		var gap := wrapf(wanted - dribble_time, -period * 0.5, period * 0.5)
+		dribble_time += gap * clampf(float(tuning.get("drible_trava_fase", 4.0)) * dt, 0.0, 1.0)
+	var was := dribble_time - dt
+	if dribble_time >= float(dribble_cycle.period):
+		dribble_time = fposmod(dribble_time, float(dribble_cycle.period))
+		was = -1.0
+		_plan_dribble(index)
+		# The ball leaves from where the hand is now (ball.position is a frame old).
+		dribble_from = actor.transform * _dribble_anchor(index)
+	var fall: float = dribble_cycle.fall
+	if was < fall and dribble_time >= fall:
+		_basket_sound(BOUNCE_AUDIO, -4.0 if index == 0 else -8.0)
+	var hand := actor.transform * _dribble_anchor(index)
+	var at := hand
+	if not DRIBBLE_PATH.in_hand(dribble_cycle, dribble_time):
+		var flight: float = dribble_cycle.flight
+		var velocity: Vector3 = movement_velocity[index]
+		var catch := hand + Vector3(velocity.x, 0.0, velocity.z) * (flight - dribble_time)
+		at = dribble_from.lerp(catch, DRIBBLE_PATH.flight_progress(dribble_cycle, dribble_time))
+	at.y = DRIBBLE_PATH.height(dribble_cycle, dribble_time)
+	return at
+
+## Height of the ball in the dribble, 0 at the floor and 1 at the top of the
+## bounce, for the arm and body poses.
+func _dribble_level(index: int) -> float:
+	if not _third_person_dribble(index) or dribble_cycle.is_empty():
+		return _dribble()
+	var top := maxf(float(dribble_cycle.catch_height), float(dribble_cycle.release_height)) + 0.04
+	return clampf((ball.position.y - BALL_RADIUS) / maxf(top - BALL_RADIUS, 0.01), 0.0, 1.0)
+
 func _air_carry(index: int) -> bool:
 	return roster[index].position.y > 0.08 or _riding_vine(index)
 
@@ -3559,19 +3677,8 @@ func _dribble_offset(index: int, lateral: float = INF) -> Vector3:
 		side *= FIRST_PERSON_DRIBBLE_WIDTH / DRIBBLE_WIDTH
 		var near := sqrt(maxf(0.0, clearance * clearance - side * side))
 		return Vector3(side, height, -maxf(-DRIBBLE_DEPTH, near))
-	# Carry the crossover in front of the player instead of through the body.
-	var forward := sqrt(maxf(0.0, clearance * clearance - side * side))
-	var run := clampf(Vector2(movement_velocity[index].x, movement_velocity[index].z).length() / RUN_SPEED, 0.0, 1.0) \
-		if index >= 0 and index < movement_velocity.size() else 0.0
-	# Moving, the ball is pushed out ahead: it lands clear of the striding feet
-	# and comes back up into the hand. The extra lead and spread are full at
-	# the floor and fade as the ball rises, so the top of the bounce stays
-	# within the arm's reach.
-	var low := 1.0 - smoothstep(BALL_RADIUS, DRIBBLE_APEX, height)
-	forward = maxf(forward, DRIBBLE_LEG_CLEAR) + DRIBBLE_RUN_LEAD * run * low
-	if side != 0.0:
-		side += signf(side) * DRIBBLE_SIDE_STEP * float(dribble_spread.get(index, 0.0)) * low
-	return Vector3(side, height, -maxf(-DRIBBLE_DEPTH, forward))
+	var anchor := _dribble_anchor(index, side)
+	return Vector3(anchor.x, height, anchor.z)
 
 func _dribble_side() -> float:
 	return visible_hand
