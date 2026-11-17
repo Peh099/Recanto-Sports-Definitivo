@@ -75,6 +75,13 @@ func _render(id: String) -> void:
 		var mesh := node as MeshInstance3D
 		var piece := String(mesh.name).trim_prefix("Item__")
 		mesh.visible = piece in parts
+		if mesh.visible and item.slot == "meias":
+			# The shoes are hidden here: show the whole sock (in the game the
+			# part inside the shoe is cut; a low sock would show nothing).
+			for surface in mesh.get_surface_override_material_count():
+				var material := mesh.get_surface_override_material(surface) as ShaderMaterial
+				if material != null:
+					material.set_shader_parameter("sock_hidden_below", 0.0)
 		if mesh.visible:
 			var part_box := _part_box(mesh, item)
 			box = part_box if first else box.merge(part_box)

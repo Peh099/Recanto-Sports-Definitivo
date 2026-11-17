@@ -54,3 +54,13 @@ func test_socks_know_where_every_sneaker_ends() -> void:
 	for part in _built():
 		if String(part).begins_with("shoes_"):
 			assert_bool(tops.has(part)).override_failure_message("%s sem altura para a meia" % part).is_true()
+
+func test_every_shop_item_has_a_visible_icon() -> void:
+	# The low sock's icon came out empty (the shoe hid it in the icon's pose).
+	var catalog: Dictionary = _script().get("CATALOG")
+	for id in catalog:
+		var path := "res://game/avatar/loja/icones/%s.png" % id
+		assert_bool(FileAccess.file_exists(path)).override_failure_message("%s sem ícone" % id).is_true()
+		var image := Image.load_from_file(ProjectSettings.globalize_path(path))
+		var used := image.get_used_rect()
+		assert_int(used.size.x * used.size.y).override_failure_message("ícone vazio: %s" % id).is_greater(image.get_width() * image.get_height() / 50)
