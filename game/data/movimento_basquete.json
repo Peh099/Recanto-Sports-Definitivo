@@ -117,5 +117,65 @@
 	"passada_peso_de": 0.25,
 	"passada_peso_ate": 1.0,
 	"passada_replantar": 1.2,
-	"drible_abrir_lateral": 0.14
+	"drible_abrir_lateral": 0.14,
+	"deslize_ate": 2.75,
+	"deslize_cadencia": [
+		[
+			0.0,
+			2.8
+		],
+		[
+			1.0,
+			3.8
+		],
+		[
+			2.0,
+			5.4
+		],
+		[
+			2.75,
+			6.4
+		]
+	],
+	"deslize_contato": [
+		[
+			0.0,
+			0.55
+		],
+		[
+			1.0,
+			0.45
+		],
+		[
+			2.0,
+			0.36
+		],
+		[
+			2.75,
+			0.3
+		]
+	],
+	"deslize_meia_base_min": 0.09,
+	"deslize_altura_pe": [
+		[
+			0.0,
+			0.02
+		],
+		[
+			2.75,
+			0.035
+		]
+	],
+	"deslize_quique": [
+		[
+			0.0,
+			0.004
+		],
+		[
+			2.75,
+			0.008
+		]
+	],
+	"quadril_virar_de": 2.75,
+	"quadril_virar_ate": 3.25
 }

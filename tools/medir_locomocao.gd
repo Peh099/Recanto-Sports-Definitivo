@@ -23,6 +23,9 @@ const MODES := [
 	["lateral-direita", [KEY_D], false, 200],
 	["lateral-esquerda", [KEY_A], false, 200],
 	["lateral-com-bola", [KEY_D], true, 200],
+	# Guarding the ball (Q) moves at the guard's 2.65 m/s: a defensive slide.
+	["deslize-com-bola", [KEY_D, KEY_Q], true, 200],
+	["deslize-esquerda-com-bola", [KEY_A, KEY_Q], true, 200],
 	["giro-parado", [], true, 200],
 	["arranque-parada", [KEY_W], true, 240],
 ]
@@ -65,6 +68,9 @@ var _lag_max := 0.0
 var _legs_gap := INF
 const LEG_RADII := {"Thigh": 0.085, "Shin": 0.055}
 var _lean_min := INF
+## Widest the ankles get apart (m) and the largest turn of the hips (rad).
+var _spread_max := 0.0
+var _hip_turn_max := 0.0
 var _lean_max := -INF
 
 func _initialize() -> void:
@@ -137,7 +143,7 @@ func _physics_process(_delta: float) -> bool:
 		_measure(actor)
 	var basis: Basis = actor.global_basis.orthonormalized()
 	# Sideways ways are seen from the front (the legs side by side).
-	var eye := Vector3(0.0, 0.8, -3.0) if String(MODES[_mode][0]).begins_with("lateral") else Vector3(3.0, 0.8, 0.0)
+	var eye := Vector3(0.0, 0.8, -3.0) if (String(MODES[_mode][0]).begins_with("lateral") or String(MODES[_mode][0]).begins_with("deslize")) else Vector3(3.0, 0.8, 0.0)
 	_camera.look_at_from_position(actor.global_position + basis * eye, actor.global_position + Vector3.UP * 0.55)
 	_camera.current = true
 	return false
@@ -182,6 +188,10 @@ func _measure(actor: Node3D) -> void:
 				var want: Vector3 = feet[side].ankle
 				line += "  %s alvo y %.3f real y %.3f erro %.3f" % [suffix, want.y - actor.global_position.y, real.y - actor.global_position.y, want.distance_to(real)]
 		print(line)
+	var ankle_l := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Foot.L")).origin)
+	var ankle_r := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Foot.R")).origin)
+	_spread_max = maxf(_spread_max, Vector2(ankle_l.x - ankle_r.x, ankle_l.z - ankle_r.z).length())
+	_hip_turn_max = maxf(_hip_turn_max, absf(_court.body_frames[0].rotation.y))
 	if both_up:
 		_airborne += 1
 	_counted += 1
@@ -231,6 +241,7 @@ func _finish_mode() -> void:
 		100.0 * _airborne / maxf(_counted, 1), _hip_high - _hip_low])
 	_report[_report.size() - 1] += ", braço×perna do mesmo lado %+.2f (negativo = oposição), folga entre as pernas %.3f m, atraso máx do corpo no giro %.0f°, inclinação do tronco %+.0f° a %+.0f°" % [
 		_correlation(_hands, _feet_ahead), _legs_gap, rad_to_deg(_lag_max), rad_to_deg(_lean_min), rad_to_deg(_lean_max)]
+	_report[_report.size() - 1] += ", abertura máx entre os tornozelos %.2f m, giro do quadril máx %.0f°" % [_spread_max, rad_to_deg(_hip_turn_max)]
 
 static func _correlation(a: Array[float], b: Array[float]) -> float:
 	var n := mini(a.size(), b.size())
@@ -253,6 +264,8 @@ static func _correlation(a: Array[float], b: Array[float]) -> float:
 	return cov / maxf(sqrt(va * vb), 0.000001)
 
 func _reset_counts() -> void:
+	_spread_max = 0.0
+	_hip_turn_max = 0.0
 	_strikes = 0
 	_down.clear()
 	_plant.clear()

@@ -49,6 +49,10 @@ const GOAL := 11
 const GRAVITY := 15.0
 var roster: Array[Node3D] = []
 var rigs: Array[ModelRig] = []
+## Per athlete, the drawn body (rig, hands and arms), a child of the athlete
+## turned by hip_turns: running sideways, the hips turn toward where the
+## athlete goes while the athlete (the game's facing) still faces the play.
+var body_frames: Array[Node3D] = []
 var owner_index: int = 0
 var pass_target: int = -1
 var flight_kind: String = ""
@@ -181,6 +185,18 @@ const BODY_TURN_EASE := 0.09
 const MAX_BODY_LAG := 1.2
 const PIVOT_FROM := 1.2
 const PIVOT_FULL := 1.8
+## Hips' turn per athlete (radians, + = to the left of the facing; the body
+## frame's yaw) and whether it is backpedalling: moving faster than a
+## defensive slide goes (movimento_basquete.json, quadril_virar_de..ate), the
+## hips turn toward where the athlete goes (sideways, diagonally, even back),
+## as players run; nearly straight back (beyond HIP_BACK_FROM, with a band of
+## HIP_BACK_BAND so it does not flicker) they backpedal facing the play. The
+## turn eases at HIP_TURN_RATE (1/s).
+var hip_turns := {}
+var hip_backpedal := {}
+const HIP_BACK_FROM := deg_to_rad(150.0)
+const HIP_BACK_BAND := deg_to_rad(12.0)
+const HIP_TURN_RATE := 9.0
 ## Trunk lean per m/s² of forward acceleration (radians) and its limits.
 const ACCEL_LEAN := 0.012
 const LEAN_LIMIT := Vector2(-0.10, 0.16)
@@ -1522,8 +1538,12 @@ func _ready() -> void:
 		var athlete := Node3D.new()
 		add_child(athlete)
 		roster.append(athlete)
+		var frame := Node3D.new()
+		frame.name = "Corpo"
+		athlete.add_child(frame)
+		body_frames.append(frame)
 		var rig := ModelRig.new()
-		athlete.add_child(rig)
+		frame.add_child(rig)
 		var color := VISUAL.CORAL if _team(i) == 0 else VISUAL.MINT
 		var appearance := AVATAR_LOOK.bot_look(i, color)
 		var shared_looks: Array = match_settings.get("looks", [])
@@ -1543,21 +1563,21 @@ func _ready() -> void:
 			capsule.radius = 0.31
 			capsule.height = 1.75
 			var avatar := _mesh(capsule, Vector3.UP * 0.875, color)
-			avatar.reparent(athlete, false)
+			avatar.reparent(frame, false)
 		rigs.append(rig)
 		var look := AVATAR_LOOK.clean(appearance)
 		arm_looks.append(look)
 		var arms: Array[ATHLETE_ARM] = []
 		var palms: Array[MeshInstance3D] = []
 		for j in range(2):
-			var piece := _new_hand(athlete, -1.0 if j == 0 else 1.0, skin_tint, 0.068)
+			var piece := _new_hand(frame, -1.0 if j == 0 else 1.0, skin_tint, 0.068)
 			piece.position = Vector3(-0.35 if j == 0 else 0.35, 1.02, -0.13)
 			AVATAR_LOOK.add_wristwear(piece, appearance)
 			palms.append(piece)
-			var arm := ATHLETE_ARM.new(athlete, piece, AVATAR_LOOK.shirt_color(look).lightened(0.12))
+			var arm := ATHLETE_ARM.new(frame, piece, AVATAR_LOOK.shirt_color(look).lightened(0.12))
 			arm.model_motion = preload("res://game/avatar/athlete_motion.gd").from_rig(rig)
 			arm.wrist_offset = 0.046
-			arm.cover_shoulder(athlete)
+			arm.cover_shoulder(frame)
 			arms.append(arm)
 		court_hands.append(palms)
 		court_arms.append(arms)
@@ -2114,13 +2134,17 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		phase = 0.0
 	elif not grounded:
 		clip = "jump_rise" if velocity.y >= 0.0 else "jump_fall"
-	elif _is_guarding(index) or _charging_shot(index):
+	elif _charging_shot(index) or (_is_guarding(index) and speed <= 0.18):
 		# Keep the torso composed; apply the triple-threat body pose procedurally.
+		# Guarding the ball on the move steps (a slide sideways) instead.
 		clip = "idle"
 		phase = 0.0
 	elif speed > 0.18:
 		clip = "sprint" if speed >= 4.8 else "jog"
 	var moving := clip in ["sprint", "jog"]
+	_turn_hips(index, velocity, dt, moving and grounded and _third_person_dribble(index) \
+		and not (owner_index == index and ball_gathered))
+	animator.hip_look = -body_frames[index].rotation.y
 	var run_intensity := smoothstep(2.0, RUN_SPEED * 0.92, speed)
 	var stride := Vector2(gait_phase[index], run_intensity) if moving else Vector2(-1.0, 0.0)
 	var pivoting := not moving and grounded and float(turn_rates.get(index, 0.0)) > PIVOT_FROM
@@ -2147,7 +2171,7 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		# the set point; the shooting-side foot slightly ahead.
 		var shooting_hand := preferred_hand if index == local_slot else float(remote_controls.get(index, {}).get("hand", 1.0))
 		animator.apply_basketball_stance(1.0, signf(shooting_hand) if shooting_hand != 0.0 else 1.0, lerpf(2.2, 0.8, _shot_lift(index)))
-	elif grounded and _is_guarding(index):
+	elif grounded and not moving and _is_guarding(index):
 		var controls: Dictionary = remote_controls.get(index, {})
 		var dominant := preferred_hand if index == local_slot else float(controls.get("hand", 1.0))
 		animator.apply_basketball_stance(1.0, _guard_side(index, dominant))
@@ -2170,6 +2194,28 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		rig.position.y = SHOT_HOP * sin(hop * PI)
 	else:
 		rig.position.y = lerpf(rig.position.y, 0.0, weight)
+
+## Turns athlete [param index]'s drawn body (hips, trunk, arms, ball) toward
+## where it moves when [param allowed] and faster than a slide; otherwise back
+## to the facing. See hip_turns.
+func _turn_hips(index: int, velocity: Vector3, dt: float, allowed: bool) -> void:
+	var tuning := DRIBBLE_PATH.tuning()
+	var speed := Vector2(velocity.x, velocity.z).length()
+	var wanted := 0.0
+	if allowed and speed > 0.3:
+		var local := Vector3(velocity.x, 0.0, velocity.z).rotated(Vector3.UP, -roster[index].rotation.y)
+		var angle := atan2(-local.x, -local.z)
+		var back: bool = hip_backpedal.get(index, false)
+		if back and absf(angle) < HIP_BACK_FROM - HIP_BACK_BAND:
+			back = false
+		elif not back and absf(angle) > HIP_BACK_FROM + HIP_BACK_BAND:
+			back = true
+		hip_backpedal[index] = back
+		var turn := wrapf(angle - PI, -PI, PI) if back else angle
+		wanted = turn * smoothstep(float(tuning.get("quadril_virar_de", 2.75)), float(tuning.get("quadril_virar_ate", 3.25)), speed)
+	var frame := body_frames[index]
+	frame.rotation.y = lerp_angle(frame.rotation.y, wanted, 1.0 - exp(-HIP_TURN_RATE * dt))
+	hip_turns[index] = frame.rotation.y
 
 ## The drawn body of athlete [param index] turns a little behind the facing
 ## (the rig carries the lag), and the trunk leans into starts and back against
@@ -2202,6 +2248,7 @@ func _drive_stride(index: int, animator: MOTION, gait: GAIT, stepping: bool, vel
 	if share <= 0.0 or animator.experimental_skeleton == null:
 		gait.release()
 		animator.gait_weight = 0.0
+		animator.gait_slide = 0.0
 		return
 	var actor := roster[index]
 	if not ankle_heights.has(index):
@@ -2209,7 +2256,7 @@ func _drive_stride(index: int, animator: MOTION, gait: GAIT, stepping: bool, vel
 		var rest := skeleton.get_bone_global_rest(skeleton.find_bone("Foot.R")).origin
 		ankle_heights[index] = (skeleton.global_transform * rest).y - actor.global_position.y
 	# The drawn body (it lags the facing a little while turning).
-	var basis := actor.global_basis.orthonormalized() * Basis(Vector3.UP, float(body_lags.get(index, 0.0)))
+	var basis := body_frames[index].global_basis.orthonormalized() * Basis(Vector3.UP, float(body_lags.get(index, 0.0)))
 	var right := Vector3(basis.x.x, 0.0, basis.x.z).normalized()
 	var forward := Vector3(-basis.z.x, 0.0, -basis.z.z).normalized()
 	var feet := gait.feet(tuning, actor.global_position, right, flat, float(ankle_heights[index]))
@@ -2219,7 +2266,9 @@ func _drive_stride(index: int, animator: MOTION, gait: GAIT, stepping: bool, vel
 	# Knees point the way the athlete faces, a little outward.
 	animator.gait_knees = forward
 	animator.gait_right = right
-	animator.gait_knees_out = absf(flat.normalized().dot(right)) if flat.length() > 0.05 else 0.0
+	# Sliding, the knees stay out over the toes.
+	animator.gait_slide = gait.slide_weight
+	animator.gait_knees_out = gait.slide_weight * 0.6
 	animator.gait_weight = share
 
 ## On the ground, not on the ball and the other team has it: the athlete
@@ -2461,15 +2510,15 @@ func _update_court_hands(dt: float) -> void:
 			var vine_carry := owner_index == i and (hanging or (last_vine.has(i) and _air_carry(i)))
 			hand.pose_fingers(0.95 if gripping else (0.42 if owner_index == i else 0.24), 0.16 if gripping else 0.55)
 			if gripping:
-				target = roster[i].to_local(_vine_hand_target(i)) + Vector3(side * 0.045, 0, 0)
+				target = body_frames[i].to_local(_vine_hand_target(i)) + Vector3(side * 0.045, 0, 0)
 				contact = true
 				grip_axis = Vector3.UP
 				palm_normal = Vector3(-side, 0, 0)
 				bend = Vector3(side * 0.82, -0.20, -0.55)
 			elif vine_carry and side < 0.0:
 				contact = true
-				target = roster[i].to_local(ball.global_position) + Vector3(0.09, -0.26, -0.06)
-				palm_normal = target.direction_to(roster[i].to_local(ball.global_position))
+				target = body_frames[i].to_local(ball.global_position) + Vector3(0.09, -0.26, -0.06)
+				palm_normal = target.direction_to(body_frames[i].to_local(ball.global_position))
 			elif vine_carry:
 				target = Vector3(0.42, 1.25, -0.36)
 			elif boost_support[i] > 0.0:
@@ -2481,13 +2530,13 @@ func _update_court_hands(dt: float) -> void:
 					grip_axis = Vector3.UP
 				else:
 					target = _swipe_hand(i, phase)
-				palm_normal = target.direction_to(roster[i].to_local(ball.global_position))
+				palm_normal = target.direction_to(body_frames[i].to_local(ball.global_position))
 				hand.pose_fingers(0.12, 0.80)
 				bend = Vector3(side * lerpf(0.48, 0.34, smoothstep(0.18, 0.72, phase)), -0.76, 0.12)
 				wrist = Vector3(0.0, -0.10, -0.04) * smoothstep(0.36, 0.68, phase)
 			elif owner_index == i and ball_gathered:
 				contact = true
-				var held := roster[i].to_local(ball.position)
+				var held := body_frames[i].to_local(ball.position)
 				var controls: Dictionary = remote_controls.get(i, {})
 				var dominant := signf(preferred_hand) if i == local_slot else signf(float(controls.get("hand", 1.0)))
 				var charging_shot := shot_charge >= 0.0 if i == local_slot else controls.has("charge")
@@ -2549,13 +2598,13 @@ func _update_court_hands(dt: float) -> void:
 				# The palm, not the fingertips, rides the top of the ball: it faces the
 				# ball's center from the top, a little toward the player, the fingers
 				# lie forward along the ball and curl with its curve.
-				var center := roster[i].to_local(ball.position)
+				var center := body_frames[i].to_local(ball.position)
 				var surface := Vector3(side * 0.10, 1.0, 0.30).normalized()
 				palm_normal = -surface
 				grip_axis = (Vector3.FORWARD - surface * Vector3.FORWARD.dot(surface)).normalized()
 				var on_ball := center + surface * (BALL_RADIUS + PALM_GAP)
 				var touch := smoothstep(0.30, 0.42, center.y)
-				var above := roster[i].to_local(_dribble_palm(i, ball.position, side))
+				var above := body_frames[i].to_local(_dribble_palm(i, ball.position, side))
 				if dribble_actor == i and not dribble_cycle.is_empty():
 					# Real dribble: the hand rides the ball while it has it, follows it a
 					# little down after the push, then rises to meet it at the catch.
@@ -2586,8 +2635,8 @@ func _update_court_hands(dt: float) -> void:
 				if side < 0.0:
 					var push := smoothstep(0.55, 1.0, 1.0 - dunk_left / DUNK_REACH_TIME)
 					contact = true
-					target = roster[i].to_local(ball.global_position) + Vector3(0.08, lerpf(-0.17, 0.12, push), 0.21)
-					palm_normal = target.direction_to(roster[i].to_local(ball.global_position))
+					target = body_frames[i].to_local(ball.global_position) + Vector3(0.08, lerpf(-0.17, 0.12, push), 0.21)
+					palm_normal = target.direction_to(body_frames[i].to_local(ball.global_position))
 					wrist = Vector3.DOWN * push * 0.23
 					hand.pose_fingers(lerpf(0.44, 0.14, push), 0.64)
 				else:
@@ -2597,7 +2646,7 @@ func _update_court_hands(dt: float) -> void:
 				var extension := smoothstep(0.0, 0.07, court_release_left)
 				var shooting := court_release_kind in ["shot", "dunk"]
 				if court_release_kind == "dunk":
-					target = roster[i].to_local(_hoop(_team(i))) + Vector3(side * 0.17, -0.09, 0.0)
+					target = body_frames[i].to_local(_hoop(_team(i))) + Vector3(side * 0.17, -0.09, 0.0)
 					contact = true
 				var main_hand := side == signf(visible_hand)
 				if court_release_kind == "shot":
@@ -2638,9 +2687,9 @@ func _update_court_hands(dt: float) -> void:
 			elif opening_tip and roster[i].position.y > 0.12:
 				contact = true
 				var shoulder := Vector3(side * 0.29, 1.36, 0.0)
-				var grip := roster[i].to_local(ball.position) + Vector3(side * 0.16, -0.08, 0.0)
+				var grip := body_frames[i].to_local(ball.position) + Vector3(side * 0.16, -0.08, 0.0)
 				target = shoulder.move_toward(grip, 0.63)
-				palm_normal = target.direction_to(roster[i].to_local(ball.global_position))
+				palm_normal = target.direction_to(body_frames[i].to_local(ball.global_position))
 				hand.pose_fingers(0.13, 0.85)
 			elif roster[i].position.y > 0.35:
 				target.y = 1.48
@@ -2654,7 +2703,7 @@ func _update_court_hands(dt: float) -> void:
 				hand.pose_fingers(0.12, 0.85)
 			var hand_response := 38.0 if steal_attempts.has(i) else 15.0
 			var look := arm_looks[i]
-			var shoulder := ATHLETE_ARM.shoulder(roster[i], rigs[i], side, look.height, look.weight)
+			var shoulder := ATHLETE_ARM.shoulder(body_frames[i], rigs[i], side, look.height, look.weight)
 			var animator := MOTION.from_rig(rigs[i]) as MOTION
 			var arm: ATHLETE_ARM = court_arms[i][j]
 			if animator != null and (animator.stride.x >= 0.0 or animator.experimental_skeleton != null) and target.is_equal_approx(Vector3(side * 0.29, 0.51, -0.045)):
@@ -2713,7 +2762,7 @@ func _dribble_palm_normal(side: float, bounce: float) -> Vector3:
 	return Vector3(-side * 0.20, -1.0, lerpf(-0.16, 0.05, bounce)).normalized()
 
 func _dribble_palm(actor: int, at: Vector3, side: float) -> Vector3:
-	var body := roster[actor]
+	var body := body_frames[actor]
 	var contact := body.to_local(at)
 	var bounce := smoothstep(0.45, 0.88, contact.y)
 	# The hand presses the top of the ball, then recovers above the bounce.
@@ -3688,7 +3737,7 @@ func _dribble_anchor(index: int, side: float = INF) -> Vector3:
 		# Moving toward the ball's side, the feet land that way: the ball goes
 		# further out with the sideways speed (it changes slowly, so the bounce
 		# stays straight).
-		var local_velocity: Vector3 = movement_velocity[index].rotated(Vector3.UP, -roster[index].rotation.y)
+		var local_velocity: Vector3 = movement_velocity[index].rotated(Vector3.UP, -roster[index].rotation.y - body_frames[index].rotation.y)
 		side += signf(side) * float(tuning.get("drible_abrir_lateral", 0.14)) * clampf(local_velocity.x * signf(side) / RUN_SPEED, 0.0, 1.0)
 	return Vector3(side, 0.0, -forward)
 
@@ -3703,9 +3752,15 @@ func _dribble_period(index: int) -> float:
 	var speed := Vector2(movement_velocity[index].x, movement_velocity[index].z).length()
 	if speed < 0.3:
 		return standing
-	var gait := GAIT.cycle_time(tuning, speed)
+	var gait := _gait_cycle(index, speed)
 	var bounces := maxi(1, ceili(gait / longest))
 	return clampf(gait / bounces, shortest, longest)
+
+## Seconds of athlete [param index]'s gait cycle at [param speed]: a stride's
+## two steps, or a slide's step and close.
+func _gait_cycle(index: int, speed: float) -> float:
+	var gait := gaits.get(index) as GAIT
+	return gait.current_cycle(DRIBBLE_PATH.tuning(), speed) if gait != null else GAIT.cycle_time(DRIBBLE_PATH.tuning(), speed)
 
 ## Plans the next bounce of athlete [param index] from where the ball is now.
 func _plan_dribble(index: int) -> void:
@@ -3723,11 +3778,11 @@ func _plan_dribble(index: int) -> void:
 ## a straight line at constant speed from where it left the hand to where the
 ## hand will be at the catch; in the hand it moves with the athlete.
 func _step_dribble(index: int, dt: float) -> Vector3:
-	var actor := roster[index]
+	var drawn := _body_transform(index)
 	if dribble_actor != index or dribble_cycle.is_empty():
 		dribble_actor = index
 		dribble_time = 0.0
-		ball.position = actor.transform * (_dribble_anchor(index) + Vector3.UP * DRIBBLE_PATH.tuning().get("drible_altura_soltura", 0.50))
+		ball.position = drawn * (_dribble_anchor(index) + Vector3.UP * DRIBBLE_PATH.tuning().get("drible_altura_soltura", 0.50))
 		_plan_dribble(index)
 	dribble_time += dt
 	var moving := Vector2(movement_velocity[index].x, movement_velocity[index].z).length() > 0.3
@@ -3738,7 +3793,7 @@ func _step_dribble(index: int, dt: float) -> Vector3:
 		# shift would jerk the ball along its path.
 		var tuning := DRIBBLE_PATH.tuning()
 		var period: float = dribble_cycle.period
-		var gait := GAIT.cycle_time(tuning, maxf(Vector2(movement_velocity[index].x, movement_velocity[index].z).length(), 0.3))
+		var gait := _gait_cycle(index, maxf(Vector2(movement_velocity[index].x, movement_velocity[index].z).length(), 0.3))
 		var bounces := maxf(1.0, roundf(gait / period))
 		var wanted := fposmod(gait_phase[index] * bounces + float(tuning.get("drible_fase_passada", 0.25)), 1.0) * period
 		var gap := wrapf(wanted - dribble_time, -period * 0.5, period * 0.5)
@@ -3749,11 +3804,11 @@ func _step_dribble(index: int, dt: float) -> Vector3:
 		was = -1.0
 		_plan_dribble(index)
 		# The ball leaves from where the hand is now (ball.position is a frame old).
-		dribble_from = actor.transform * _dribble_anchor(index)
+		dribble_from = drawn * _dribble_anchor(index)
 	var fall: float = dribble_cycle.fall
 	if was < fall and dribble_time >= fall:
 		_basket_sound(BOUNCE_AUDIO, -4.0 if index == 0 else -8.0)
-	var hand := actor.transform * _dribble_anchor(index)
+	var hand := drawn * _dribble_anchor(index)
 	var at := hand
 	if not DRIBBLE_PATH.in_hand(dribble_cycle, dribble_time):
 		var flight: float = dribble_cycle.flight
@@ -3762,6 +3817,11 @@ func _step_dribble(index: int, dt: float) -> Vector3:
 		at = dribble_from.lerp(catch, DRIBBLE_PATH.flight_progress(dribble_cycle, dribble_time))
 	at.y = DRIBBLE_PATH.height(dribble_cycle, dribble_time)
 	return at
+
+## Where athlete [param index]'s drawn body stands (court space): the
+## athlete turned by the hips' turn (body_frames).
+func _body_transform(index: int) -> Transform3D:
+	return roster[index].transform * body_frames[index].transform
 
 ## Height of the ball in the dribble, 0 at the floor and 1 at the top of the
 ## bounce, for the arm and body poses.

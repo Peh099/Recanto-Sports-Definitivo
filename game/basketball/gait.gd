@@ -16,31 +16,22 @@ const DRIBBLE_PATH := preload("res://game/basketball/dribble_path.gd")
 const TOE_AHEAD := 0.21
 const TOE_BELOW := 0.07
 
-## Sideways, steps are this share of a forward step; a foot stays at least
-## this share of the half width on its own side of the body.
-const SIDE_STEP_SHARE := 0.6
-const OWN_SIDE_SHARE := 0.6
-## Sliding sideways: the stance is this much wider, and each foot keeps at
-## least this share of the (wider) half width on its own side.
-const SLIDE_WIDTH := 1.7
-const SLIDE_OWN_SIDE := 0.9
+## Defensive slide feet (see _slide_feet): lead foot lands at 0 of the
+## slide cycle, the trailing foot at 0.5.
+const SLIDE_TRAIL_AT := 0.5
 
 ## Gait cycle (two steps): 0..1; the ".R" foot lands at 0, the ".L" at 0.5.
 var phase := 0.0
 ## Per side: whether the foot is planted, where (world), and where it lifted.
 var _feet := {1.0: {"planted": false, "at": Vector3.ZERO, "lift": Vector3.ZERO},
 	-1.0: {"planted": false, "at": Vector3.ZERO, "lift": Vector3.ZERO}}
-
-## Keeps a foot on its own side of the body ([param body] its floor point
-## then): moving sideways the feet never cross, the leading foot opens and the
-## other closes up to it, as a basketball player slides.
-static func _own_side(point: Vector3, body: Vector3, right: Vector3, side: float, half_width: float, share := OWN_SIDE_SHARE) -> Vector3:
-	var own := -side
-	var across := (point - body).dot(right) * own
-	var least := half_width * share
-	if across < least:
-		point += right * own * (least - across)
-	return point
+## The same for the defensive slide, and which side leads it (the foot on the
+## side the athlete moves to; 0 = none yet).
+var _slide := {1.0: {"planted": false, "at": Vector3.ZERO, "lift": Vector3.ZERO},
+	-1.0: {"planted": false, "at": Vector3.ZERO, "lift": Vector3.ZERO}}
+var _slide_lead := 0.0
+## How much the last feet() was a defensive slide (0..1); advance() uses it.
+var slide_weight := 0.0
 
 ## Piecewise linear value of [param points] ([[x, y], ...], x ascending) at [param x].
 static func curve(points: Array, x: float) -> float:
@@ -72,14 +63,34 @@ static func stance_share(tuning: Dictionary, speed: float) -> float:
 static func weight(tuning: Dictionary, speed: float) -> float:
 	return smoothstep(float(tuning.get("passada_peso_de", 0.25)), float(tuning.get("passada_peso_ate", 1.0)), speed)
 
+## Slide cycles (lead step and trailing close) per second at [param speed].
+static func slide_cadence(tuning: Dictionary, speed: float) -> float:
+	return curve(tuning.get("deslize_cadencia", [[0.0, 2.5]]), speed)
+
+## How much moving at [param speed] (m/s) with [param sideways] (0..1, the
+## share of the motion across the body) is a defensive slide: mostly sideways
+## and no faster than a real slide goes (deslize_ate); faster, the hips turn
+## and the athlete runs (basketball.gd).
+static func slide_share(tuning: Dictionary, speed: float, sideways: float) -> float:
+	var top := float(tuning.get("deslize_ate", 2.75))
+	return smoothstep(0.35, 0.7, sideways) * (1.0 - smoothstep(top, top + 0.5, speed)) * smoothstep(0.1, 0.3, speed)
+
 ## Advances the cycle by [param dt] at [param speed].
 func advance(tuning: Dictionary, dt: float, speed: float) -> void:
-	phase = fposmod(phase + dt * cadence(tuning, speed) * 0.5, 1.0)
+	var rate := lerpf(cadence(tuning, speed) * 0.5, slide_cadence(tuning, speed), slide_weight)
+	phase = fposmod(phase + dt * rate, 1.0)
+
+## Seconds of this athlete's cycle now (a stride's two steps or a slide's
+## step and close), at [param speed].
+func current_cycle(tuning: Dictionary, speed: float) -> float:
+	return 1.0 / maxf(lerpf(cadence(tuning, speed) * 0.5, slide_cadence(tuning, speed), slide_weight), 0.25)
 
 ## Forgets where the feet are planted (e.g. after standing still, or a jump).
 func release() -> void:
 	for side in _feet:
 		_feet[side].planted = false
+		_slide[side].planted = false
+	slide_weight = 0.0
 
 ## Ankle targets for both feet this frame. [param body] is the floor point
 ## under the athlete (world), [param right] the athlete's +x (world, flat),
@@ -88,6 +99,28 @@ func release() -> void:
 ## {side: {"ankle": Vector3, "pitch": float (radians, + = toes down)}, "bounce": hips' height offset (m)}.
 func feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: Vector3, ankle_height: float) -> Dictionary:
 	var speed := velocity.length()
+	var sideways := absf(velocity.dot(right)) / speed if speed > 0.05 else 0.0
+	var share := slide_share(tuning, speed, sideways)
+	slide_weight = share
+	if share <= 0.0:
+		for side in _slide:
+			_slide[side].planted = false
+		return _stride_feet(tuning, body, right, velocity, ankle_height)
+	var slide := _slide_feet(tuning, body, right, velocity, ankle_height)
+	if share >= 1.0:
+		for side in _feet:
+			_feet[side].planted = false
+		return slide
+	var stride := _stride_feet(tuning, body, right, velocity, ankle_height)
+	var result := {"bounce": lerpf(float(stride.bounce), float(slide.bounce), share)}
+	for side in [1.0, -1.0]:
+		result[side] = {"ankle": (stride[side].ankle as Vector3).lerp(slide[side].ankle, share),
+			"pitch": lerpf(float(stride[side].pitch), float(slide[side].pitch), share)}
+	return result
+
+## The ordinary stride (forward, backward, diagonal): planted feet, swing arcs.
+func _stride_feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: Vector3, ankle_height: float) -> Dictionary:
+	var speed := velocity.length()
 	var cycle := cycle_time(tuning, speed)
 	var stance := stance_share(tuning, speed)
 	var heading := velocity / speed if speed > 0.05 else Vector3.ZERO
@@ -95,12 +128,6 @@ func feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: Vector3, 
 	# passes under them at mid-stance.
 	var reach := speed * stance * cycle * 0.5
 	var half_width := float(tuning.get("passada_meia_largura", 0.085))
-	# Moving sideways (0..1): a defensive slide. The feet go wider and each
-	# stays on its own side of the body the whole time; a planted foot the
-	# body would pass over slides along with it instead of crossing under it.
-	var sideways := absf(heading.dot(right))
-	half_width *= lerpf(1.0, SLIDE_WIDTH, sideways)
-	var own_share := lerpf(OWN_SIDE_SHARE, SLIDE_OWN_SIDE, sideways)
 	var lift_height := curve(tuning.get("passada_altura_pe", [[0.0, 0.08]]), speed)
 	var heel_kick := curve(tuning.get("passada_calcanhar", [[0.0, 0.0]]), speed)
 	var replant := float(tuning.get("passada_replantar", 1.2))
@@ -110,10 +137,8 @@ func feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: Vector3, 
 		var p := fposmod(phase + (0.0 if side > 0.0 else 0.5), 1.0)
 		var lateral: Vector3 = body + right * (-side) * half_width
 		var landing_in := (1.0 - p) * cycle
-		# Sideways the steps are shorter (a slide, not a stride).
 		var step := heading * reach
-		step -= right * step.dot(right) * (1.0 - SIDE_STEP_SHARE)
-		var landing: Vector3 = _own_side(lateral + velocity * landing_in + step, body + velocity * landing_in, right, side, half_width, own_share)
+		var landing: Vector3 = lateral + velocity * landing_in + step
 		landing.y = body.y + ankle_height
 		var ankle: Vector3
 		var pitch := 0.0
@@ -121,10 +146,8 @@ func feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: Vector3, 
 			# Planted: the foot does not move on the floor.
 			if not state.planted or Vector2(state.at.x - lateral.x, state.at.z - lateral.z).length() > replant:
 				state.planted = true
-				state.at = _own_side(lateral + step, body, right, side, half_width, own_share)
+				state.at = lateral + step
 				state.at.y = body.y + ankle_height
-			if sideways > 0.0:
-				state.at = _own_side(state.at, body, right, side, half_width, own_share * sideways)
 			ankle = state.at
 			var t := p / stance
 			# Heel strike, flat foot, then up onto the toes to push off: the heel
@@ -144,12 +167,70 @@ func feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: Vector3, 
 			ankle = (state.lift as Vector3).lerp(landing, along)
 			# The swing arcs up; running, the heel also kicks up toward the seat
 			# early in the swing (the knee folds; the foot does not go back).
-			if sideways > 0.0:
-				ankle = _own_side(ankle, body, right, side, half_width, own_share * sideways)
 			ankle.y = body.y + ankle_height + lift_height * sin(s * PI) + heel_kick * sin(minf(s * 1.6, 1.0) * PI)
 			pitch = lerpf(0.50, -0.20, smoothstep(0.0, 1.0, s))
 		result[side] = {"ankle": ankle, "pitch": pitch}
 	# Lowest at mid-stance of each foot, highest between them (in the flight).
 	var amplitude := curve(tuning.get("passada_quique", [[0.0, 0.01]]), speed)
 	result["bounce"] = -0.5 * amplitude * cos(TAU * 2.0 * (phase - stance * 0.5))
+	return result
+
+## The defensive slide, as basketball players move sideways: low, the feet
+## never cross nor meet. The lead foot (on the side the athlete moves to)
+## steps out and lands wide; the trailing foot pushes, lifts and closes in,
+## landing near the body, never past it. Each foot stays planted while the
+## body slides over it (a lead foot from wide to near, a trailing one from
+## near to wide), so a foot is at least deslize_meia_base_min out on its own
+## side the whole time. The feet stay low (deslize_altura_pe) and quick
+## (deslize_cadencia), and the hips barely bob.
+func _slide_feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: Vector3, ankle_height: float) -> Dictionary:
+	var speed := velocity.length()
+	var cycle := 1.0 / maxf(slide_cadence(tuning, speed), 0.5)
+	var contact := clampf(curve(tuning.get("deslize_contato", [[0.0, 0.6]]), speed), 0.2, 0.8)
+	var across := velocity.dot(right)
+	# ".R" feet (side > 0) are on the -right side: moving toward +right, ".L" leads.
+	var lead := -signf(across) if absf(across) > 0.01 else (_slide_lead if _slide_lead != 0.0 else 1.0)
+	if lead != _slide_lead:
+		_slide_lead = lead
+		for side in _slide:
+			_slide[side].planted = false
+	var travel := absf(across) * cycle
+	var along := velocity - right * across
+	var near := float(tuning.get("deslize_meia_base_min", 0.095))
+	var lift_height := curve(tuning.get("deslize_altura_pe", [[0.0, 0.03]]), speed)
+	var result := {}
+	for side in [1.0, -1.0]:
+		var state: Dictionary = _slide[side]
+		var leads: bool = side == lead
+		var p := fposmod(phase - (0.0 if leads else SLIDE_TRAIL_AT), 1.0)
+		var out: Vector3 = right * -side
+		# Out from the body on its own side when the foot lands: the lead foot
+		# far (the body then slides toward it), the trailing one near.
+		var landing_out := near + contact * travel if leads else near
+		var ahead := along * contact * cycle * 0.5
+		var landing := body + velocity * ((1.0 - p) * cycle) + out * landing_out + ahead
+		landing.y = body.y + ankle_height
+		var ankle: Vector3
+		var pitch := 0.0
+		if p < contact:
+			var landed := body - velocity * (p * cycle) + out * landing_out + ahead
+			landed.y = body.y + ankle_height
+			if not state.planted or Vector2(state.at.x - landed.x, state.at.z - landed.z).length() > 0.25:
+				state.planted = true
+				state.at = landed
+			ankle = state.at
+			# Flat on the floor; the trailing foot rolls onto the ball to push.
+			pitch = 0.0 if leads else 0.25 * smoothstep(0.6, 1.0, p / contact)
+		else:
+			if state.planted:
+				state.planted = false
+				state.lift = state.at
+			var s := (p - contact) / (1.0 - contact)
+			ankle = (state.lift as Vector3).lerp(landing, lerpf(s, s * s * (3.0 - 2.0 * s), 0.5))
+			ankle.y = body.y + ankle_height + lift_height * sin(s * PI)
+			pitch = 0.12 * sin(s * PI)
+		result[side] = {"ankle": ankle, "pitch": pitch}
+	# Lowest as each foot lands, a touch higher between: hardly any bob.
+	var amplitude := curve(tuning.get("deslize_quique", [[0.0, 0.006]]), speed)
+	result["bounce"] = -0.5 * amplitude * cos(TAU * 2.0 * phase)
 	return result

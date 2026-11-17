@@ -72,6 +72,18 @@ var gait_knees := Vector3.ZERO
 var gait_right := Vector3.ZERO
 var gait_knees_out := 0.0
 var gait_bounce := 0.0
+## How much the stride is a defensive slide (0..1, set before animate() with
+## the stride): hips low and level, trunk square, arms out and quiet instead
+## of pumping.
+var gait_slide := 0.0
+## Running with the hips turned away from the facing (radians, set before
+## animate(), kept): the head turns back by this much to keep eyes on the play.
+var hip_look := 0.0
+## Defensive slide posture: hips this much lower (avatar units), trunk this
+## far forward (radians), upper arms this far out from the sides (radians).
+const SLIDE_SINK := 0.075
+const SLIDE_LEAN := 0.2
+const SLIDE_ARM_SPREAD := 0.55
 ## Extra forward lean of the trunk (radians, + = forward; reset by animate()):
 ## into a start, back against a stop.
 var lean := 0.0
@@ -291,11 +303,13 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 		if gait_weight > 0.0:
 			# The court's stride sets the bounce (low at mid-stance, high in the flight).
 			spine_delta.y = lerpf(spine_delta.y, lerpf(-0.060, -0.085, run) + gait_bounce / AVATAR_TO_WORLD, gait_weight)
-		# Lean into the run while the shoulders counter-rotate against each stride.
-		torso = Basis(Vector3.UP, -cos(cycle) * lerpf(0.075, 0.135, run)) * Basis(Vector3.RIGHT, lerpf(0.045, 0.155, run))
-		spine_delta.x += sin(cycle * 2.0) * lateral * 0.025 + _stride_direction.x * lateral * 0.028
-		spine_delta.y -= lateral * 0.042
-		torso = Basis(Vector3.BACK, -_stride_direction.x * lateral * 0.065) * torso
+		# Lean into the run while the shoulders counter-rotate against each stride;
+		# sliding, the trunk stays square and leans forward over low, level hips.
+		var slide := clampf(gait_slide, 0.0, 1.0) * gait_weight
+		torso = Basis(Vector3.UP, -cos(cycle) * lerpf(0.075, 0.135, run) * (1.0 - slide)) \
+			* Basis(Vector3.RIGHT, lerpf(lerpf(0.045, 0.155, run), SLIDE_LEAN, slide))
+		spine_delta.x += _stride_direction.x * lateral * 0.02 * (1.0 - slide)
+		spine_delta.y -= lateral * 0.042 * (1.0 - slide) + SLIDE_SINK * slide
 		torso = Basis(Vector3.RIGHT, lean) * torso
 	elif _basketball_stance_weight > 0.0:
 		var stance := _basketball_stance_weight
@@ -489,7 +503,7 @@ func _pose_experimental(torso: Basis, thighs: Array[Transform3D], shins: Array[T
 	_set_model_rotation("Spine", axis, torso)
 	# The avatar faces +Z, so a negative turn about X takes the top of the head back.
 	_head_tilt_now = lerpf(_head_tilt_now, head_tilt, HEAD_TILT_EASE)
-	_head_turn_now = lerpf(_head_turn_now, head_turn, HEAD_TILT_EASE * 0.5)
+	_head_turn_now = lerpf(_head_turn_now, clampf(head_turn + hip_look, -0.9, 0.9), HEAD_TILT_EASE * 0.5)
 	_set_model_rotation("Head", axis, Basis(Vector3.UP, _head_turn_now) * Basis(Vector3.RIGHT, -_head_tilt_now))
 	# Breathing lifts and opens the chest a little (arms and head ride on it).
 	_set_model_rotation("Chest", axis, Basis(Vector3.RIGHT, -_breath_now * BREATH_CHEST))
@@ -598,6 +612,11 @@ func _pump_arm(sign_side: float, thigh: Vector3) -> Array[Vector3]:
 	var angle := swing * lerpf(0.55, 0.85, run) + 0.05
 	var flex := lerpf(1.25, 1.6, run) + maxf(swing, 0.0) * 0.2
 	var spread := deg_to_rad(lerpf(8.0, 12.0, run))
+	# Sliding: arms out from the sides, elbows bent, hands active and quiet.
+	var slide := clampf(gait_slide, 0.0, 1.0) * gait_weight
+	angle = lerpf(angle, 0.3, slide)
+	flex = lerpf(flex, 1.2, slide)
+	spread = lerpf(spread, SLIDE_ARM_SPREAD, slide)
 	var outward := Vector3(sign_side, 0.0, 0.0)
 	var upper := (outward * sin(spread) + (Vector3.DOWN * cos(angle) + Vector3.BACK * sin(angle)) * cos(spread)).normalized()
 	var lower_angle := angle + flex
