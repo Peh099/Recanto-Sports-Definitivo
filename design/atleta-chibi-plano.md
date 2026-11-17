@@ -198,10 +198,17 @@ de significado; índices antigos são mapeados para as peças novas.
 
 Capturas em `production/qa/evidence/`, uma pasta por etapa.
 
-## Cabeça reduzida (2026-11-15)
+## Cabeça reduzida (2026-11-15, 50% em 2026-11-17)
 
-A cabeça do atleta-base é exibida a 75% do tamanho esculpido, escalando o osso `Head`
-(`athlete_motion.gd`, configuração de projeto `recanto/avatar/escala_cabeca`). Rosto, cortes de
-cabelo, chapéus, óculos e brincos acompanham, pois estão presos a esse osso. As folgas das mãos
-em volta da cabeça (`ATHLETE_ARM.head_rise()/head_clear()`) seguem a mesma escala. A área de
-colisão de passe na cabeça do basquete (`HEAD_CONTACT_RADIUS`) não foi alterada.
+A cabeça do atleta-base é exibida a **50%** do tamanho esculpido (era 75% até 2026-11-17),
+escalando o osso `Head` (`athlete_motion.gd`, configuração de projeto
+`recanto/avatar/escala_cabeca`). Rosto, cortes de cabelo, chapéus, óculos e brincos acompanham,
+pois estão presos a esse osso. Como a cabeça escala em torno da base do pescoço, quanto menor,
+mais ela sobe pelo pescoço (`athlete_motion.neck_lift()`: 0,014 a 75% mais 0,08 por unidade de
+escala abaixo disso), para o queixo não afundar na gola; o pescoço, com pesos, estica junto. As
+folgas das mãos em volta da cabeça (`ATHLETE_ARM.head_rise()/head_clear()`) seguem a escala e a
+subida. A área de colisão de passe na cabeça do basquete (`HEAD_CONTACT_RADIUS`, a 1,73 m) é de
+jogabilidade, nas medidas maiores da física do jogo, e não foi alterada.
+
+Conferência visual: `tools/captura_cabeca.gd <pasta> [escala]` (cabelos, itens, rostos, perfil);
+evidência em `production/qa/evidence/cabeca-50-2026-11-17/`.

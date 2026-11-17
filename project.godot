@@ -252,7 +252,7 @@ common/physics_interpolation=true
 
 [recanto]
 
-avatar/escala_cabeca=0.75
+avatar/escala_cabeca=0.5
 
 [rendering]
 

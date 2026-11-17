@@ -194,7 +194,21 @@ func _init(avatar: Node3D) -> void:
 ## everything bound to it together: face (drawn on the head skin), hair cuts,
 ## hats, glasses and earrings.
 static func head_scale() -> float:
-	return float(ProjectSettings.get_setting("recanto/avatar/escala_cabeca", 0.75))
+	return float(ProjectSettings.get_setting("recanto/avatar/escala_cabeca", 0.5))
+
+## The head scales about the base of the neck, so a smaller head would sink
+## its chin into the collar: it rides this much higher (skeleton units, along
+## the neck), NECK_LIFT at NECK_LIFT_FROM scale plus NECK_LIFT_PER_SHRINK for
+## each unit of scale below that. The weighted neck stretches along.
+const NECK_LIFT := 0.014
+const NECK_LIFT_FROM := 0.75
+const NECK_LIFT_PER_SHRINK := 0.08
+## Skeleton units to world meters (avatar 0.82 x model 1.72).
+const SKELETON_TO_WORLD := 0.82 * 1.72
+
+## How far the head rides up the neck at the current head scale (skeleton units).
+static func neck_lift() -> float:
+	return NECK_LIFT + NECK_LIFT_PER_SHRINK * maxf(0.0, NECK_LIFT_FROM - head_scale())
 
 ## The imported body's weighted neck stretches with the head offset. Headwear
 ## and facial features still follow the same Head bone.
@@ -210,7 +224,7 @@ func apply_head_proportions() -> void:
 				var rig_up := experimental_skeleton.global_basis.orthonormalized().inverse() * _avatar.global_basis.y.normalized()
 				var parent_up := experimental_skeleton.get_bone_global_rest(parent).basis.inverse() * rig_up
 				var rest := experimental_skeleton.get_bone_rest(bone).origin
-				experimental_skeleton.set_bone_pose_position(bone, rest + parent_up.normalized() * 0.014)
+				experimental_skeleton.set_bone_pose_position(bone, rest + parent_up.normalized() * neck_lift())
 
 static func names() -> PackedStringArray:
 	var clips: Dictionary = DATA.get_meta("clips")

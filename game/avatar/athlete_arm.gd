@@ -292,7 +292,10 @@ static func _motion_script() -> GDScript:
 
 ## Head center rise above the chest, for the current head scale.
 static func head_rise() -> float:
-	return NECK_RISE + (HEAD_RISE - NECK_RISE) * _motion_script().head_scale()
+	var motion := _motion_script()
+	# NECK_RISE already holds the lift the head has at NECK_LIFT_FROM scale.
+	var extra: float = (motion.neck_lift() - motion.NECK_LIFT) * motion.SKELETON_TO_WORLD
+	return NECK_RISE + extra + (HEAD_RISE - NECK_RISE) * motion.head_scale()
 
 ## Hand clearance radius around the head center, for the current head scale.
 static func head_clear() -> float:

@@ -19,9 +19,11 @@ const PHASES := [
 	["5-acompanhamento", -1.0, 0.75],
 ]
 ## Head center above the Head bone (neck base), along the head's own up axis,
-## and the head-with-hair radius used for the ball clearance report.
+## and the head-with-hair radius used for the ball clearance report, both at
+## HEAD_SIZES_AT head scale (scaled with the current one).
 const HEAD_CENTER_RISE := 0.22
 const HEAD_RADIUS := 0.25
+const HEAD_SIZES_AT := 0.75
 ## Torso as a capsule from the hips to the neck base (athlete space).
 const TORSO_RADIUS := 0.14
 ## Camera offsets in athlete space (x right, y up, -z forward) and look height.
@@ -54,6 +56,9 @@ func _initialize() -> void:
 	load("res://tools/janela_oculta.gd").hide_window()
 	var args := OS.get_cmdline_user_args()
 	_out = args[0] if args.size() > 0 else "user://captura_arremesso"
+	# Optional head scale to render with (recanto/avatar/escala_cabeca).
+	if args.size() > 1 and args[1].is_valid_float():
+		ProjectSettings.set_setting("recanto/avatar/escala_cabeca", float(args[1]))
 	DirAccess.make_dir_recursive_absolute(_out)
 	var config := root.get_node_or_null("GameConfig")
 	if config != null:
@@ -160,7 +165,8 @@ func _measure() -> void:
 	var head_pose := skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone("Head"))
 	var neck: Vector3 = actor.to_local(head_pose.origin)
 	var head_up: Vector3 = (actor.global_basis.inverse() * head_pose.basis.y).normalized()
-	var head := neck + head_up * HEAD_CENTER_RISE
+	var size: float = motion.head_scale() / HEAD_SIZES_AT
+	var head := neck + head_up * HEAD_CENTER_RISE * size
 	var hips: Vector3 = actor.to_local(skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Hips")).origin))
 	var on_spine := Geometry3D.get_closest_point_to_segment(ball, hips, neck)
 	# Positive = the top of the head leans back (+z), negative = forward.
@@ -177,4 +183,4 @@ func _measure() -> void:
 			"D" if side > 0.0 else "E", at, at.distance_to(ball) - radius, rad_to_deg(facing.angle_to(ball - at)), fingers.snapped(Vector3.ONE * 0.01)]
 	print(palms + "  giro antebraço %s" % [motion.last_roll.values().map(func(v): return snappedf(v, 1.0))])
 	print("  folga bola-cabeça %.3f m  bola-tronco %.3f m" % [
-		ball.distance_to(head) - radius - HEAD_RADIUS, ball.distance_to(on_spine) - radius - TORSO_RADIUS])
+		ball.distance_to(head) - radius - HEAD_RADIUS * size, ball.distance_to(on_spine) - radius - TORSO_RADIUS])
