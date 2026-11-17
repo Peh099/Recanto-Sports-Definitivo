@@ -48,15 +48,14 @@ var _tagline: Label
 var _press: Label
 var _impacted := false
 var _shake := 0.0
-var _curtain_sweep: Tween
+var _curtain_reveal: Tween
 var _camera_size := 3.65
 
 
-## Sunburst behind the logo and the white impact flash of the intro.
+## Soft gold halo and navy dip around the logo reveal.
 class Burst extends Control:
 	var rays := 0.0
 	var flash := 0.0
-	var spin := 0.0
 	var center := Vector2.ZERO
 
 	func _init() -> void:
@@ -64,18 +63,11 @@ class Burst extends Control:
 
 	func _draw() -> void:
 		if rays > 0.0:
-			var reach := size.length()
-			var count := 18
-			for i in count:
-				var a := spin + TAU * i / count
-				var w := TAU / count * 0.42
-				var tint := Color(VISUAL.YELLOW if i % 2 == 0 else VISUAL.CORAL, 0.17 * rays)
-				draw_colored_polygon(PackedVector2Array([center,
-					center + Vector2.from_angle(a - w) * reach,
-					center + Vector2.from_angle(a + w) * reach]), tint)
-			draw_circle(center, 150.0 + 12.0 * sin(spin * 6.0), Color(VISUAL.YELLOW, 0.10 * rays))
+			for ring in range(4, 0, -1):
+				draw_circle(center, minf(size.x, size.y) * (0.13 + 0.065 * ring),
+					Color(VISUAL.YELLOW, 0.025 * rays), true, -1.0, true)
 		if flash > 0.0:
-			draw_rect(Rect2(Vector2.ZERO, size), Color(1, 0.98, 0.92, flash))
+			draw_rect(Rect2(Vector2.ZERO, size), Color(VISUAL.NIGHT, flash))
 
 
 func _ready() -> void:
@@ -87,12 +79,12 @@ func _ready() -> void:
 	if intro:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		_brand.modulate.a = 0.0
-		# Opening sweep: the screen starts covered and the bands slide away.
+		# Fade in from the navy transition.
 		_curtain = FX.Curtain.new()
 		_surface.add_child(_curtain)
 		_curtain.progress = 1.0
-		_curtain_sweep = create_tween()
-		_curtain_sweep.tween_property(_curtain, "progress", 2.0, 0.7).set_delay(0.1)
+		_curtain_reveal = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		_curtain_reveal.tween_property(_curtain, "progress", 2.0, 0.35)
 		FX.play(self, FX.SFX_WHOOSH, -6.0, 0.9)
 
 
@@ -408,7 +400,6 @@ func _play_opening(delta: float) -> void:
 	_surface.position = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * 22.0 * _shake * _shake
 	if _burst != null:
 		_burst.center = _brand.global_position + _brand.size * Vector2(0.5, 0.45)
-		_burst.spin += delta * 0.18
 		_burst.queue_redraw()
 	if _impacted:
 		var since := _time - LOGO_CUE_AT
@@ -450,11 +441,11 @@ func _fly_balls() -> void:
 ## The balls collide: flash, shake, logo slam, confetti, crowd and music.
 func _impact() -> void:
 	_impacted = true
-	if _curtain_sweep != null and _curtain_sweep.is_valid():
-		_curtain_sweep.kill()
+	if _curtain_reveal != null and _curtain_reveal.is_valid():
+		_curtain_reveal.kill()
 	_curtain.progress = 2.0
 	_time = maxf(_time, LOGO_CUE_AT)
-	_shake = 1.0
+	_shake = 0.23
 	_logo_voice = AudioStreamPlayer.new()
 	_logo_voice.stream = LOGO_CUE
 	_logo_voice.bus = "sfx"
@@ -465,16 +456,16 @@ func _impact() -> void:
 	if has_node("/root/MusicManager"):
 		MusicManager.play("recanto_menu", 0.15)
 	_brand.pivot_offset = _brand.size * 0.5
-	_brand.scale = Vector2.ONE * 2.3
+	_brand.scale = Vector2.ONE * 1.12
 	var slam := create_tween().set_parallel(true)
 	slam.tween_property(_brand, "modulate:a", 1.0, 0.08)
-	slam.tween_property(_brand, "scale", Vector2.ONE, 0.42).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	slam.tween_property(_burst, "flash", 0.0, 0.5).from(0.9).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+	slam.tween_property(_brand, "scale", Vector2.ONE, 0.42).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	slam.tween_property(_burst, "flash", 0.0, 0.5).from(0.22).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
 	slam.tween_property(_burst, "rays", 1.0, 0.6).set_delay(0.1)
 	slam.tween_property(_tagline, "modulate:a", 1.0, 0.3).set_delay(0.35)
 	var center := _brand.global_position + _brand.size * 0.5
-	FX.confetti(_surface, center + Vector2(-300, 20), 150, 900.0)
-	FX.confetti(_surface, center + Vector2(300, 20), 150, 900.0)
+	FX.confetti(_surface, center + Vector2(-300, 20), 32, 520.0)
+	FX.confetti(_surface, center + Vector2(300, 20), 32, 520.0)
 
 
 func _input(event: InputEvent) -> void:
@@ -502,12 +493,12 @@ func _end_intro() -> void:
 	Engine.set_meta("recanto_entered", true)
 	FX.play(self, FX.SFX_PRESS, -4.0)
 	_press.modulate.a = 1.0
-	var go := create_tween()
+	var go := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	go.tween_property(_press, "scale", Vector2.ONE * 1.12, 0.08)
 	go.tween_property(_press, "scale", Vector2.ONE, 0.12)
 	_curtain.progress = 0.0
 	_surface.move_child(_curtain, _surface.get_child_count() - 1)
-	FX.play(self, FX.SFX_WHOOSH, -6.0)
+	FX.play(self, FX.SFX_WHOOSH, -16.0)
 	go.tween_property(_curtain, "progress", 1.0, 0.32)
 	await go.finished
 	GameConfig.goto_scene(MENU)

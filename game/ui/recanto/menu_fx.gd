@@ -1,6 +1,6 @@
 extends RefCounted
 ## Game-feel helpers for the Recanto menus: button juice (hover pop + sounds),
-## the diagonal curtain used between screens, sport-style skewed buttons and
+## the fade used between screens, sport-style skewed buttons and
 ## small one-shot effects (confetti, floating "+N" numbers, count-up labels).
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
@@ -31,6 +31,7 @@ static func juice(button: BaseButton, grow := 1.05) -> void:
 	if button.has_meta("juiced"):
 		return
 	button.set_meta("juiced", true)
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	var center := func(): button.pivot_offset = button.size * 0.5
 	button.resized.connect(center)
 	center.call()
@@ -155,63 +156,24 @@ static func count_up(label: Label, from: int, to: int, time: float, format := "%
 	tween.tween_method(func(v: float): label.text = format % roundi(v), float(from), float(to), time)\
 		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
-## Entrance for a page: children of [param box] pop in one after another.
-static func stagger_in(box: Control, delay := 0.05) -> void:
-	var i := 0
-	for child in box.get_children():
-		if not child is CanvasItem or not (child as CanvasItem).visible:
-			continue
-		var item := child as CanvasItem
-		item.modulate.a = 0.0
-		var tween := item.create_tween()
-		tween.tween_interval(0.06 + i * delay)
-		tween.tween_property(item, "modulate:a", 1.0, 0.18)
-		if item is Control:
-			var control := item as Control
-			var base_x := control.position.x
-			control.position.x = base_x - 26.0
-			tween.parallel().tween_property(control, "position:x", base_x, 0.28)\
-				.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		i += 1
-
-
-## Diagonal curtain drawn over the whole screen. progress 0 → 1 covers the
-## screen with slanted colored bands from the left, 1 → 2 uncovers to the right.
+## Progress 0 → 1 fades to navy, then 1 → 2 reveals the next screen.
 class Curtain extends Control:
 	var progress := 0.0:
 		set(value):
 			progress = value
 			queue_redraw()
-	var bands: Array[Color] = [VISUAL.CORAL, VISUAL.YELLOW, VISUAL.MINT, VISUAL.NIGHT]
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	func _draw() -> void:
-		if progress <= 0.0 or progress >= 2.0:
+		var opacity := clampf(1.0 - absf(progress - 1.0), 0.0, 1.0)
+		if opacity <= 0.0:
 			return
-		var w := size.x
-		var h := size.y
-		var slant := h * 0.42
-		var span := w + slant * 2.0
-		var n := bands.size()
-		# Bands are drawn in order, so the night band (last) sits on top: while
-		# covering, the colored bands run ahead of it; while uncovering, it leaves
-		# first and the colored bands trail behind.
-		for i in n:
-			var lead := w + slant
-			var tail := -slant * 2.0
-			if progress <= 1.0:
-				var start := 0.09 * i
-				var t := clampf((progress - start) / (1.0 - start), 0.0, 1.0)
-				lead = -slant + span * (1.0 - pow(1.0 - t, 3.0))
-			else:
-				var start := 0.09 * (n - 1 - i)
-				var t := clampf((progress - 1.0 - start) / (1.0 - start), 0.0, 1.0)
-				tail = -slant * 2.0 + (span + slant) * t * t * (3.0 - 2.0 * t)
-			if lead <= tail:
-				continue
-			draw_colored_polygon(PackedVector2Array([
-				Vector2(tail + slant, 0), Vector2(lead + slant, 0),
-				Vector2(lead, h), Vector2(tail, h)]), bands[i])
+		draw_rect(Rect2(Vector2.ZERO, size), Color(VISUAL.NIGHT, opacity))
+		var court_ink := Color(VISUAL.YELLOW, 0.11 * pow(opacity, 5.0))
+		var center := size * 0.5
+		var radius := minf(size.x, size.y) * 0.055
+		draw_arc(center, radius, 0.0, TAU, 64, court_ink, 1.3, true)
+		draw_line(center - Vector2(radius * 1.65, 0.0), center + Vector2(radius * 1.65, 0.0), court_ink, 1.3, true)

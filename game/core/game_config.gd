@@ -133,11 +133,12 @@ func _hook_window_resize() -> void :
 
 var _last_applied_size: = Vector2i.ZERO
 var _resize_save_pending: = false
+var _applying_display := false
 
 func _on_window_size_changed() -> void :
 
 
-	if window_mode != WindowMode.WINDOWED:
+	if _applying_display or window_mode != WindowMode.WINDOWED:
 		return
 	var now: = DisplayServer.window_get_size()
 	if now == _last_applied_size:
@@ -311,7 +312,7 @@ func _ensure_bus(bus_name: String) -> void :
 	AudioServer.set_bus_name(idx, bus_name)
 	AudioServer.set_bus_send(idx, "Master")
 
-func set_volume(which: String, value: float) -> void :
+func set_volume(which: String, value: float, save := true) -> void :
 	match which:
 		"master":
 			master_volume = value
@@ -324,7 +325,8 @@ func set_volume(which: String, value: float) -> void :
 		"ambient":
 			ambient_volume = value
 	_apply_volumes()
-	_save_settings()
+	if save:
+		_save_settings()
 
 func get_volume(which: String) -> float:
 	match which:
@@ -517,6 +519,7 @@ func style_is(kind: int) -> bool:
 
 
 var _scene_pending: = ""
+var startup_loading := false
 
 
 
@@ -597,6 +600,7 @@ func _do_scene_change(path: String) -> void:
 
 	var cover := preload("res://game/ui/recanto/sports_showcase.gd").new()
 	cover.tennis = (path if to_sport else current).begins_with("res://game/tennis/")
+	startup_loading = startup
 	cover.startup_loading = startup
 	tree.root.add_child(cover)
 	var destination: PackedScene = await cover.load_destination(path)
@@ -610,6 +614,9 @@ func _do_scene_change(path: String) -> void:
 		push_error("Falha ao carregar a cena: " + path)
 	await cover.fade_out()
 	cover.queue_free()
+	startup_loading = false
+	if startup and tree.current_scene != null and tree.current_scene.scene_file_path == path:
+		MusicManager.play("recanto_menu", 0.6)
 	_scene_pending = ""
 
 
@@ -713,7 +720,7 @@ func _save_settings() -> void :
 		"video": {
 			"window_mode": int(window_mode), "vsync": vsync, 
 			"max_fps": max_fps, "background_fps": background_fps, 
-			"show_fps": show_fps, "resolution_3d": resolution_3d, 
+			"show_fps": show_fps, "resolution_3d": resolution_3d, "fullscreen_render_height": fullscreen_render_height,
 			"reflections": reflections, 
 			"bloom": bloom, "grass": grass, "hair_physics": hair_physics, 
 			"floor_sunlight": floor_sunlight, "court_dome": court_dome, 
@@ -874,6 +881,7 @@ func _load_settings() -> void :
 
 
 	resolution_3d = int(video.get("resolution_3d", 100))
+	fullscreen_render_height = maxi(0, int(video.get("fullscreen_render_height", 0)))
 	reflections = bool(video.get("reflections", true))
 	bloom = bool(video.get("bloom", true))
 	camera_occlusion = bool(video.get("camera_occlusion", true))
@@ -1369,6 +1377,12 @@ const WINDOWED_SIZE: = Vector2i(1600, 900)
 
 
 var window_size: = WINDOWED_SIZE
+var fullscreen_render_height := 0
+var _fullscreen_viewport_active := false
+var _original_scale_size: Vector2i
+var _original_scale_factor: float
+var _original_scale_mode: Window.ContentScaleMode
+var _original_scale_aspect: Window.ContentScaleAspect
 
 
 
@@ -1377,7 +1391,18 @@ var window_user_sized: = false
 
 const DEV_WINDOW: = "res://game/dev/dev_window.gd"
 
+func windowed_size_limit() -> Vector2i:
+	var screen := DisplayServer.window_get_current_screen()
+	var usable := DisplayServer.screen_get_usable_rect(screen).size
+	var decorations := (DisplayServer.window_get_size_with_decorations() - DisplayServer.window_get_size()).max(Vector2i.ZERO)
+	return (usable - decorations).max(Vector2i.ONE)
+
+
 func apply_display() -> void :
+	if DisplayServer.get_name() == "headless":
+		apply_render_scale()
+		apply_frame_cap()
+		return
 
 
 
@@ -1388,6 +1413,7 @@ func apply_display() -> void :
 
 		if not "--position" in OS.get_cmdline_args() and ResourceLoader.exists(DEV_WINDOW):
 			(load(DEV_WINDOW) as GDScript).place()
+		apply_render_scale()
 		return
 
 
@@ -1402,6 +1428,7 @@ func apply_display() -> void :
 			_last_applied_size = forced
 			DisplayServer.window_set_size(forced)
 			return
+	_applying_display = true
 	match window_mode:
 		WindowMode.WINDOWED:
 
@@ -1417,13 +1444,9 @@ func apply_display() -> void :
 
 
 
-			var want: = window_size if window_user_sized else usable.size
-			var size: = Vector2i(
-				mini(want.x, usable.size.x - 80), 
-				mini(want.y, usable.size.y - 80))
-
-
-
+			var limit := windowed_size_limit()
+			var want := window_size if window_user_sized else limit
+			var size := want.clamp(Vector2i.ONE, limit)
 			_last_applied_size = size
 			DisplayServer.window_set_size(size)
 			DisplayServer.window_set_position(
@@ -1455,6 +1478,8 @@ func apply_display() -> void :
 
 			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	_applying_display = false
+	apply_render_scale()
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync
 		else DisplayServer.VSYNC_DISABLED)
 
@@ -1488,6 +1513,42 @@ func _process(_delta: float) -> void :
 
 const ROOT_LIKE_VIEWS: = &"root_like_view"
 
+func fullscreen_monitor_size() -> Vector2i:
+	if DisplayServer.get_name() == "headless":
+		return Vector2i(
+			ProjectSettings.get_setting("display/window/size/viewport_width"),
+			ProjectSettings.get_setting("display/window/size/viewport_height"))
+	return DisplayServer.screen_get_size(DisplayServer.window_get_current_screen())
+
+
+func fullscreen_render_size(height: int) -> Vector2i:
+	var monitor := fullscreen_monitor_size()
+	if height <= 0 or height >= monitor.y:
+		return monitor
+	return Vector2i(roundi(float(monitor.x) * height / monitor.y), height)
+
+
+func _apply_fullscreen_viewport(window: Window) -> void:
+	var target := fullscreen_render_size(fullscreen_render_height)
+	var use_preset := window_mode != WindowMode.WINDOWED and target.y < fullscreen_monitor_size().y
+	if use_preset:
+		if not _fullscreen_viewport_active:
+			_original_scale_size = window.content_scale_size
+			_original_scale_factor = window.content_scale_factor
+			_original_scale_mode = window.content_scale_mode
+			_original_scale_aspect = window.content_scale_aspect
+			_fullscreen_viewport_active = true
+		window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_IGNORE
+		window.content_scale_factor = 1.0
+		window.content_scale_size = target
+		window.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
+	elif _fullscreen_viewport_active:
+		_fullscreen_viewport_active = false
+		window.content_scale_mode = _original_scale_mode
+		window.content_scale_size = _original_scale_size
+		window.content_scale_factor = _original_scale_factor
+		window.content_scale_aspect = _original_scale_aspect
+
 func apply_render_scale() -> void :
 	var tree: = Engine.get_main_loop() as SceneTree
 	if tree == null or tree.root == null:
@@ -1495,14 +1556,16 @@ func apply_render_scale() -> void :
 
 
 	render_scale = resolution_3d / 100.0
+	_apply_fullscreen_viewport(tree.root)
+	var mode := Viewport.SCALING_3D_MODE_FSR if RenderingServer.get_current_rendering_method() == "forward_plus" and render_scale < 1.0 else Viewport.SCALING_3D_MODE_BILINEAR
+	tree.root.scaling_3d_mode = mode
 	tree.root.scaling_3d_scale = render_scale
-	tree.root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 
 
 
 	for vp in tree.get_nodes_in_group(ROOT_LIKE_VIEWS):
+		(vp as Viewport).scaling_3d_mode = mode
 		(vp as Viewport).scaling_3d_scale = render_scale
-		(vp as Viewport).scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 
 
 	tree.call_group(&"contour_rigs", "sync_res_scale")

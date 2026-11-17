@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled;
 
-uniform sampler2D atlas : source_color, filter_linear_mipmap;
+uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic;
 uniform vec4 skin_tone : source_color;
 uniform vec4 uniform_tone : source_color;
 uniform vec4 shoe_tone : source_color;

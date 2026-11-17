@@ -215,7 +215,7 @@ static func attach(parent: Node3D, source: Dictionary, match_hands := false) -> 
 					avatar.set_meta("reference_model", true)
 				var motion := MOTION.new(avatar)
 				motion.experimental_skeleton = skeletons[0] as Skeleton3D
-				motion.apply_head_scale()
+				motion.apply_head_proportions()
 				avatar.set_meta("motion", motion)
 				apply(avatar, source)
 				return avatar
@@ -582,9 +582,13 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 					material = _cloth(0 if piece.begins_with("top_") else 1, team, trim)
 					material.set_shader_parameter("hip_joint", BODY_HIP)
 					material.set_shader_parameter("knee_joint", BODY_KNEE)
-					material.set_shader_parameter("number_texture", _jersey_number(JERSEY_NUMBER))
+					if piece.begins_with("top_"):
+						material.set_shader_parameter("folded_collar", piece == "top_polo")
+						material.set_shader_parameter("number_texture", _jersey_number(JERSEY_NUMBER))
+						material.set_shader_parameter("number_ink", JERSEY_INK)
+						material.set_shader_parameter("number_outline", JERSEY_TRIM)
 					material.set_shader_parameter("number_center", Vector2(0.0, 0.49))
-					material.set_shader_parameter("number_size", Vector2(0.11, 0.09))
+					material.set_shader_parameter("number_size", Vector2(0.128, 0.102))
 					material.set_shader_parameter("number_front_y", -0.05)
 				"Recanto_Shoes", "Recanto_Hair":
 					material = ShaderMaterial.new()
@@ -657,32 +661,50 @@ static func _cloth(piece: int, base: Color, trim: Color) -> ShaderMaterial:
 	material.set_shader_parameter("trim_color", trim)
 	return material
 
-## The jersey number as a texture: a label rendered once in its own viewport.
+## Bake two coverage channels (red: entire print, green: digit fill).
 static func _jersey_number(text: String) -> Texture2D:
 	if jersey_numbers.has(text):
 		return jersey_numbers[text]
+	var blank := Image.create_empty(1, 1, false, Image.FORMAT_RGBA8)
+	blank.fill(Color.BLACK)
+	var texture := ImageTexture.create_from_image(blank)
+	jersey_numbers[text] = texture
+	if DisplayServer.get_name() != "headless":
+		_bake_jersey_number.call_deferred(text, texture)
+	return texture
+
+
+static func _bake_jersey_number(text: String, texture: ImageTexture) -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	if tree == null:
-		return null
+		return
 	var viewport := SubViewport.new()
 	viewport.name = "NumeroCamiseta"
-	viewport.size = Vector2i(256, 220)
-	viewport.transparent_bg = true
+	viewport.size = Vector2i(512, 416)
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var background := ColorRect.new()
+	background.size = Vector2(viewport.size)
+	background.color = Color.BLACK
+	viewport.add_child(background)
 	var label := Label.new()
 	label.text = text
-	label.size = Vector2(256, 220)
+	label.size = Vector2(viewport.size)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.add_theme_font_override("font", load("res://game/fonts/VarsityTeam-Bold.otf"))
-	label.add_theme_font_size_override("font_size", 170)
-	label.add_theme_color_override("font_color", JERSEY_INK)
-	label.add_theme_color_override("font_outline_color", JERSEY_TRIM)
-	label.add_theme_constant_override("outline_size", 12)
+	label.add_theme_font_override("font", preload("res://game/fonts/VarsityTeam-Bold.otf"))
+	label.add_theme_font_size_override("font_size", 330)
+	label.add_theme_color_override("font_color", Color.WHITE)
+	label.add_theme_color_override("font_outline_color", Color.RED)
+	label.add_theme_constant_override("outline_size", 27)
 	viewport.add_child(label)
-	tree.root.add_child.call_deferred(viewport)
-	jersey_numbers[text] = viewport.get_texture()
-	return jersey_numbers[text]
+	tree.root.add_child(viewport)
+	await RenderingServer.frame_post_draw
+	var image := viewport.get_texture().get_image()
+	if image != null and not image.is_empty():
+		image.convert(Image.FORMAT_RGBA8)
+		image.generate_mipmaps()
+		texture.set_image(image)
+	viewport.queue_free()
 
 ## Skin with the eyes, brows, mouth and hair cap drawn on it (spatial_athlete_face.gdshader).
 static func _reference_face(look: Dictionary) -> ShaderMaterial:

@@ -169,6 +169,7 @@ func _ready() -> void :
 
 	var settings_panel: = $SettingsPopup / SettingsBox / Panel as SettingsPanel
 
+	settings_panel.recanto_settings = sports_style
 	settings_panel.set_scope(SettingsPanel.Scope.ALL)
 	settings_panel.retheme_requested.connect( func(_dark: bool):
 		UiStyle.wash(self)
@@ -873,30 +874,4 @@ func _sports_submenus() -> void:
 		title.add_theme_font_override("font", SPORTS_VISUAL.DISPLAY)
 		title.add_theme_font_size_override("font_size", 36)
 		title.add_theme_color_override("font_color", SPORTS_VISUAL.CREAM)
-	var settings := $SettingsPopup/SettingsBox/Panel
-	for node in settings.find_children("*", "Control", true, false):
-		if node is Button:
-			SPORTS_VISUAL.button(node)
-			node.custom_minimum_size.y = 30
-		elif node is Label:
-			node.add_theme_font_override("font", SPORTS_VISUAL.BODY)
-			node.add_theme_color_override("font_color", SPORTS_VISUAL.CREAM)
-		elif node is TabContainer:
-			node.add_theme_stylebox_override("panel", SPORTS_VISUAL.surface(SPORTS_VISUAL.NIGHT, 14, 12))
-			node.add_theme_stylebox_override("tab_selected", SPORTS_VISUAL.surface(SPORTS_VISUAL.YELLOW, 10, 8))
-			node.add_theme_stylebox_override("tab_unselected", SPORTS_VISUAL.surface(SPORTS_VISUAL.PANEL, 10, 8))
-			node.add_theme_color_override("font_selected_color", SPORTS_VISUAL.NIGHT)
-			node.add_theme_color_override("font_unselected_color", SPORTS_VISUAL.MUTED)
-			node.add_theme_font_override("font", SPORTS_VISUAL.BODY)
-		elif node is HSlider:
-			node.add_theme_stylebox_override("slider", _sports_slider_track(SPORTS_VISUAL.LINE))
-			node.add_theme_stylebox_override("grabber_area", _sports_slider_track(SPORTS_VISUAL.MINT))
-			node.add_theme_stylebox_override("grabber_area_highlight", _sports_slider_track(SPORTS_VISUAL.YELLOW))
-		elif node is PanelContainer:
-			node.add_theme_stylebox_override("panel", SPORTS_VISUAL.surface(SPORTS_VISUAL.NIGHT, 12, 8))
-
-func _sports_slider_track(color: Color) -> StyleBoxFlat:
-	var track := SPORTS_VISUAL.surface(color, 4, 0, color)
-	track.content_margin_top = 3
-	track.content_margin_bottom = 3
-	return track
+	SPORTS_VISUAL.style_settings($SettingsPopup/SettingsBox/Panel)

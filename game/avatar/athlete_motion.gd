@@ -168,14 +168,21 @@ func _init(avatar: Node3D) -> void:
 static func head_scale() -> float:
 	return float(ProjectSettings.get_setting("recanto/avatar/escala_cabeca", 0.75))
 
-## Applies head_scale() to the imported skeleton's Head bone. Pose code only
-## writes rotations to this bone, so the scale persists until a pose reset.
-func apply_head_scale() -> void:
+## The imported body's weighted neck stretches with the head offset. Headwear
+## and facial features still follow the same Head bone.
+func apply_head_proportions() -> void:
 	if experimental_skeleton == null:
 		return
 	var bone := experimental_skeleton.find_bone("Head")
 	if bone >= 0:
 		experimental_skeleton.set_bone_pose_scale(bone, Vector3.ONE * head_scale())
+		if _avatar.has_meta("reference_model"):
+			var parent := experimental_skeleton.get_bone_parent(bone)
+			if parent >= 0:
+				var rig_up := experimental_skeleton.global_basis.orthonormalized().inverse() * _avatar.global_basis.y.normalized()
+				var parent_up := experimental_skeleton.get_bone_global_rest(parent).basis.inverse() * rig_up
+				var rest := experimental_skeleton.get_bone_rest(bone).origin
+				experimental_skeleton.set_bone_pose_position(bone, rest + parent_up.normalized() * 0.014)
 
 static func names() -> PackedStringArray:
 	var clips: Dictionary = DATA.get_meta("clips")
@@ -195,7 +202,7 @@ func reset_bind() -> void:
 	_bind.clear()
 	if experimental_skeleton != null:
 		experimental_skeleton.reset_bone_poses()
-		apply_head_scale()
+		apply_head_proportions()
 	_body = Transform3D.IDENTITY
 	_avatar.set_meta("motion_body", _body)
 

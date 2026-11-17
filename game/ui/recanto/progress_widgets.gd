@@ -8,7 +8,7 @@ const FX := preload("res://game/ui/recanto/menu_fx.gd")
 const PROGRESS := preload("res://game/core/progresso_atleta.gd")
 
 
-## Round level badge drawn in code (yellow disc, dark ring, number).
+## Level medallion drawn at the size of the current UI.
 class LevelBadge extends Control:
 	var level := 1:
 		set(value):
@@ -24,29 +24,43 @@ class LevelBadge extends Control:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _draw() -> void:
-		var r := minf(size.x, size.y) * 0.5
+		var r := minf(size.x, size.y) * 0.5 - 2.0
 		var c := size * 0.5
-		draw_circle(c, r, VISUAL.NIGHT)
-		draw_circle(c, r - 3.0, VISUAL.YELLOW.lerp(VISUAL.CREAM, flash))
-		draw_arc(c, r - 7.0, 0, TAU, 40, Color(VISUAL.NIGHT, 0.25), 2.0, true)
-		var small := VISUAL.NUMBERS
-		draw_string(small, Vector2(0, c.y - r * 0.18), "NV", HORIZONTAL_ALIGNMENT_CENTER, size.x, int(r * 0.36), VISUAL.NIGHT)
-		draw_string(VISUAL.DISPLAY, Vector2(0, c.y + r * 0.58), str(level), HORIZONTAL_ALIGNMENT_CENTER, size.x, int(r * 0.95), VISUAL.NIGHT)
+		var gold := VISUAL.YELLOW.lerp(VISUAL.CREAM, flash)
+		draw_circle(c + Vector2(0, 2), r, Color("#090a13"), true, -1.0, true)
+		draw_circle(c, r, Color("#a96825"), true, -1.0, true)
+		draw_circle(c, r * 0.94, gold, true, -1.0, true)
+		draw_circle(c, r * 0.76, Color("#755120"), true, -1.0, true)
+		draw_circle(c, r * 0.69, gold.lightened(0.2), true, -1.0, true)
+		draw_arc(c, r * 0.87, PI * 1.1, PI * 1.85, 24, Color("#fff0af"), 1.6, true)
+		for side in [-1, 1]:
+			var point := c + Vector2(r * 0.83 * side, 0)
+			draw_circle(point, 1.3, Color("#fff0af"), true, -1.0, true)
+		draw_string(VISUAL.NUMBERS, Vector2(0, c.y - r * 0.14), "NV", HORIZONTAL_ALIGNMENT_CENTER, size.x, maxi(8, int(r * 0.37)), VISUAL.NIGHT)
+		var number_size := int(r * 1.03) if level < 100 else int(r * 0.81)
+		draw_string(VISUAL.DISPLAY, Vector2(0, c.y + r * 0.59), str(level), HORIZONTAL_ALIGNMENT_CENTER, size.x, number_size, VISUAL.NIGHT)
 
 
-## Small coin drawn in code.
+## Gold credit token with a raised rim and stamped diamond.
 class Coin extends Control:
 	func _init(edge := 22.0) -> void:
 		custom_minimum_size = Vector2(edge, edge)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _draw() -> void:
-		var r := minf(size.x, size.y) * 0.5
+		var r := minf(size.x, size.y) * 0.5 - 1.0
 		var c := size * 0.5
-		draw_circle(c, r, VISUAL.YELLOW.darkened(0.35))
-		draw_circle(c + Vector2(0, -1), r - 2.0, VISUAL.YELLOW)
-		draw_circle(c + Vector2(0, -1), r * 0.5, VISUAL.YELLOW.darkened(0.12))
-
+		draw_circle(c + Vector2(0, 1), r, Color("#6e421c"), true, -1.0, true)
+		draw_circle(c, r, Color("#d99134"), true, -1.0, true)
+		draw_circle(c, r * 0.86, Color("#ffe39b"), true, -1.0, true)
+		draw_circle(c, r * 0.63, Color("#b77429"), true, -1.0, true)
+		draw_circle(c + Vector2(0, 0.6), r * 0.53, Color("#f5bc4c"), true, -1.0, true)
+		draw_arc(c, r * 0.78, PI, PI * 1.75, 16, Color("#fff5cd"), 1.2, true)
+		var stamp := PackedVector2Array([
+			c + Vector2(0, -r * 0.38), c + Vector2(r * 0.29, 0),
+			c + Vector2(0, r * 0.38), c - Vector2(r * 0.29, 0), c + Vector2(0, -r * 0.38),
+		])
+		draw_polyline(stamp, Color("#855422"), 1.2, true)
 
 ## Header chip: level badge, player name, XP bar and credits.
 class PlayerChip extends HBoxContainer:
@@ -87,7 +101,7 @@ class PlayerChip extends HBoxContainer:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 7)
 		pill.add_child(row)
-		coin = Coin.new()
+		coin = Coin.new(24.0)
 		coin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(coin)
 		credits = VISUAL.label("0", 20, VISUAL.YELLOW, VISUAL.NUMBERS)

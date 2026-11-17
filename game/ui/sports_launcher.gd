@@ -5,6 +5,7 @@ const BASKET_ART := preload("res://game/ui/recanto/basquete.png")
 const TENNIS_ART := preload("res://game/ui/recanto/tenis.png")
 const WARDROBE := preload("res://game/avatar/wardrobe.tscn")
 const HUB_SETTINGS := preload("res://game/ui/recanto/hub_settings.gd")
+const CHOICES := preload("res://game/ui/recanto/choice_buttons.gd")
 const FX := preload("res://game/ui/recanto/menu_fx.gd")
 const WIDGETS := preload("res://game/ui/recanto/progress_widgets.gd")
 const BASKETBALL_ARENAS := ["basketball_2v2", "basketball_jungle", "basketball_space"]
@@ -15,6 +16,7 @@ var _header: PanelContainer
 var _sport_choose: Control
 var _basketball_page: Control
 var _basketball_modes: Control
+var _basketball_join: Control
 var _tennis_modes: Control
 var _tennis_setup: Control
 var _tennis_join: Control
@@ -36,10 +38,11 @@ var _curtain: FX.Curtain
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	theme = VISUAL.build()
+	get_tree().node_added.connect(_prepare_pointer)
 	_build_background()
 	_build_header()
 	_home = _page(false)
-	_main_menu = _page(false)
+	_main_menu = _page(false, 72)
 	_system = _page()
 	_controls = _page()
 	HUB_SETTINGS.system(_box(_system))
@@ -53,7 +56,7 @@ func _ready() -> void:
 	_build_tennis_pages()
 	_basketball_page = _page()
 	_build_basketball_page()
-	_basketball_modes = _page()
+	_basketball_modes = _page(false, 36)
 	_build_basketball_modes()
 	move_child(_header, get_child_count() - 1)
 	_show(_main_menu if Engine.has_meta("recanto_entered") else _home)
@@ -73,8 +76,7 @@ func _ready() -> void:
 	_daily.refresh()
 	for button in find_children("*", "BaseButton", true, false):
 		FX.juice(button, 1.03)
-	FX.stagger_in(_box(_visible_page))
-	if MusicManager.current() == "":
+	if not GameConfig.startup_loading and MusicManager.current() == "":
 		MusicManager.play("recanto_menu", 0.6)
 	if GameConfig.has_meta("recanto_reward"):
 		_celebrate_reward.call_deferred(GameConfig.get_meta("recanto_reward"))
@@ -144,7 +146,8 @@ func _build_header() -> void:
 	row.add_child(spacer)
 	_player_chip = WIDGETS.PlayerChip.new()
 	row.add_child(_player_chip)
-	_header_back = _text_option("‹ Voltar", _navigate_back, 22)
+	_header_back = _text_option("Voltar", _navigate_back, 22)
+	_action_icon(_header_back, "left", false, 18)
 	_header_back.custom_minimum_size.x = 120
 	row.add_child(_header_back)
 
@@ -153,8 +156,6 @@ func _build_header() -> void:
 func _build_main_menu() -> void:
 	var content := _box(_main_menu)
 	content.size_flags_horizontal = SIZE_EXPAND_FILL
-	(_main_menu as MarginContainer).add_theme_constant_override("margin_left", 72)
-	(_main_menu as MarginContainer).add_theme_constant_override("margin_right", 72)
 	var layout := HBoxContainer.new()
 	layout.add_theme_constant_override("separation", 40)
 	content.add_child(layout)
@@ -165,8 +166,9 @@ func _build_main_menu() -> void:
 	var kicker := VISUAL.label("TEMPORADA 1  ·  QUADRA DO RECANTO", 16, VISUAL.MINT, VISUAL.NUMBERS)
 	column.add_child(kicker)
 	var play := Button.new()
-	play.text = "JOGAR  ▶"
+	play.text = "JOGAR"
 	FX.sport_button(play, VISUAL.YELLOW, 66)
+	_action_icon(play, "right", true, 46)
 	play.custom_minimum_size = Vector2(430, 104)
 	play.size_flags_horizontal = SIZE_SHRINK_BEGIN
 	play.pressed.connect(func(): _show(_sport_choose))
@@ -178,18 +180,19 @@ func _build_main_menu() -> void:
 	grid.add_theme_constant_override("v_separation", 12)
 	column.add_child(grid)
 	for entry in [
-		["LOJA", VISUAL.CORAL, true, _open_wardrobe.bind(2)],
-		["INVENTÁRIO", VISUAL.MINT, true, _open_wardrobe.bind(1)],
-		["PERFIL", VISUAL.LAVENDER, true, _open_wardrobe.bind(0)],
-		["SISTEMA", VISUAL.MUTED, false, func(): _show(_system)],
-		["CONTROLES", VISUAL.MUTED, false, func(): _show(_controls)],
-		["SAIR", VISUAL.CORAL, false, get_tree().quit],
+		["LOJA", "shoppingCart", VISUAL.CORAL, true, _open_wardrobe.bind(2)],
+		["INVENTÁRIO", "menuGrid", VISUAL.MINT, true, _open_wardrobe.bind(1)],
+		["PERFIL", "singleplayer", VISUAL.LAVENDER, true, _open_wardrobe.bind(0)],
+		["SISTEMA", "gear", VISUAL.MUTED, false, func(): _show(_system)],
+		["CONTROLES", "gamepad", VISUAL.MUTED, false, func(): _show(_controls)],
+		["SAIR", "exitRight", VISUAL.CORAL, false, get_tree().quit],
 	]:
 		var tile := Button.new()
 		tile.text = entry[0]
-		FX.sport_button(tile, entry[1], 28, entry[2])
+		FX.sport_button(tile, entry[2], 28, entry[3])
+		_action_icon(tile, entry[1], entry[3], 23)
 		tile.custom_minimum_size = Vector2(200, 58)
-		tile.pressed.connect(entry[3])
+		tile.pressed.connect(entry[4])
 		grid.add_child(tile)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -239,7 +242,7 @@ func _page_margin() -> MarginContainer:
 	page.add_theme_constant_override("margin_left", 28)
 	return page
 
-func _page(framed := true) -> MarginContainer:
+func _page(framed := true, button_padding := 0) -> MarginContainer:
 	var page := _page_margin()
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -250,17 +253,34 @@ func _page(framed := true) -> MarginContainer:
 	center.size_flags_vertical = SIZE_EXPAND_FILL
 	center.alignment = BoxContainer.ALIGNMENT_CENTER
 	scroll.add_child(center)
+	var parent: Container = center
+	if button_padding > 0:
+		# Slanted backgrounds and hover effects extend past the button rectangles.
+		page.add_theme_constant_override("margin_left", 0)
+		page.add_theme_constant_override("margin_right", 0)
+		var inset := MarginContainer.new()
+		inset.add_theme_constant_override("margin_left", button_padding)
+		inset.add_theme_constant_override("margin_right", button_padding)
+		inset.add_theme_constant_override("margin_top", 22)
+		inset.add_theme_constant_override("margin_bottom", 22)
+		center.add_child(inset)
+		parent = inset
 	var content := VBoxContainer.new()
 	content.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	content.add_theme_constant_override("separation", 12)
 	if framed:
 		var panel := PanelContainer.new()
 		panel.custom_minimum_size.x = 560
+		var surface := VISUAL.surface(VISUAL.PANEL, 24, 24)
+		surface.shadow_color = Color(Color.BLACK, 0.45)
+		surface.shadow_size = 10
+		surface.shadow_offset = Vector2(0, 4)
+		panel.add_theme_stylebox_override("panel", surface)
 		panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		center.add_child(panel)
+		parent.add_child(panel)
 		panel.add_child(content)
 	else:
-		center.add_child(content)
+		parent.add_child(content)
 	page.set_meta("content", content)
 	_pages.append(page)
 	return page
@@ -299,33 +319,39 @@ func _build_sport_cards() -> void:
 	var cards := HBoxContainer.new()
 	cards.add_theme_constant_override("separation", 16)
 	content.add_child(cards)
-	var first := _sport_card(cards, "BASQUETE", "Partida local, treino ou LAN", BASKET_ART,
+	var first := _sport_card(cards, "BASQUETE", BASKET_ART,
 		VISUAL.CORAL, func(): _show(_basketball_modes))
-	_sport_card(cards, "TÊNIS", "Partida local ou LAN", TENNIS_ART,
+	_sport_card(cards, "TÊNIS", TENNIS_ART,
 		VISUAL.MINT, func(): _show(_tennis_modes))
 	_sport_choose.set_meta("focus", first)
 
-func _sport_card(row: HBoxContainer, title: String, details: String, art: Texture2D, accent: Color,
+func _sport_card(row: HBoxContainer, title: String, art: Texture2D, accent: Color,
 		callback: Callable) -> Button:
-	var card := PanelContainer.new()
-	card.custom_minimum_size.x = 326
-	var style := VISUAL.surface(VISUAL.PANEL, 24, 16, accent)
-	style.border_width_top = 4
-	card.add_theme_stylebox_override("panel", style)
-	row.add_child(card)
-	var column := VBoxContainer.new()
-	card.add_child(column)
+	var button := Button.new()
+	button.tooltip_text = title
+	VISUAL.button(button, "secondary", accent)
+	button.custom_minimum_size = Vector2(326, 245)
+	button.pressed.connect(callback)
+	row.add_child(button)
 	var image := TextureRect.new()
 	image.texture = art
-	image.custom_minimum_size.y = 170
 	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	image.mouse_filter = MOUSE_FILTER_IGNORE
-	column.add_child(image)
-	column.add_child(VISUAL.label(title, 42, accent, VISUAL.DISPLAY))
-	column.add_child(VISUAL.label(details, 17, VISUAL.MUTED))
-	var button := _menu_btn("Jogar " + title.to_lower() + "  →", "primary", callback)
-	column.add_child(button)
+	button.add_child(image)
+	image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	image.offset_left = 12
+	image.offset_top = 12
+	image.offset_right = -12
+	image.offset_bottom = -64
+	var label := VISUAL.label(title, 34, accent, VISUAL.DISPLAY)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.mouse_filter = MOUSE_FILTER_IGNORE
+	button.add_child(label)
+	label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	label.offset_top = -62
+	label.offset_bottom = -6
 	return button
 
 func _enter_menu() -> void:
@@ -341,17 +367,15 @@ func _show(page: Control) -> void:
 	_page_blocker.show()
 	get_viewport().gui_release_focus()
 	var back := _is_parent_page(_visible_page, page)
-	# Diagonal curtain: sweep in, swap the screen under it, sweep out.
+	# Swap pages at full opacity so layout changes stay out of view.
 	move_child(_curtain, get_child_count() - 1)
-	FX.play(self, FX.SFX_BACK if back else FX.SFX_WHOOSH, -9.0, 1.12 if back else 1.0)
-	var cover := create_tween()
-	cover.tween_property(_curtain, "progress", 1.0, 0.26).from(0.0)
+	FX.play(self, FX.SFX_BACK if back else FX.SFX_PRESS, -16.0)
+	var cover := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	cover.tween_property(_curtain, "progress", 1.0, 0.18).from(0.0)
 	await cover.finished
 	_apply_page(page, false)
-	var reveal := create_tween()
-	reveal.tween_property(_curtain, "progress", 2.0, 0.34)
-	if page.has_meta("content"):
-		FX.stagger_in(_box(page), 0.04)
+	var reveal := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	reveal.tween_property(_curtain, "progress", 2.0, 0.24)
 	await reveal.finished
 	_curtain.progress = 0.0
 	_page_blocker.hide()
@@ -363,7 +387,7 @@ func _is_parent_page(from: Control, to: Control) -> bool:
 		_main_menu: return to == _home
 		_sport_choose, _system, _controls, _wardrobe_page: return to == _main_menu
 		_basketball_modes, _tennis_modes: return to == _sport_choose
-		_basketball_page: return to == _basketball_modes
+		_basketball_page, _basketball_join: return to == _basketball_modes
 		_tennis_setup, _tennis_join: return to == _tennis_modes
 	return false
 
@@ -375,7 +399,7 @@ func _apply_page(page: Control, focus := true) -> void:
 	for candidate in _pages:
 		candidate.visible = candidate == page
 	var tennis := page in [_tennis_modes, _tennis_setup, _tennis_join]
-	var basketball := page in [_basketball_page, _basketball_modes]
+	var basketball := page in [_basketball_page, _basketball_modes, _basketball_join]
 	_header_back.visible = page not in [_home, _main_menu]
 	_player_chip.visible = page != _home
 	if _visible_page != null and is_inside_tree():
@@ -412,7 +436,7 @@ func _navigate_back() -> void:
 		_main_menu: _show(_home)
 		_sport_choose, _system, _controls, _wardrobe_page: _show(_main_menu)
 		_basketball_modes, _tennis_modes: _show(_sport_choose)
-		_basketball_page: _show(_basketball_modes)
+		_basketball_page, _basketball_join: _show(_basketball_modes)
 		_tennis_setup, _tennis_join: _show(_tennis_modes)
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -430,14 +454,77 @@ func _menu_btn(title: String, kind: String, callback: Callable) -> Button:
 	button.pressed.connect(callback)
 	return button
 
-func _card_btn(title: String, description: String, kind: String, callback: Callable) -> Control:
-	var group := VBoxContainer.new()
-	group.add_theme_constant_override("separation", 4)
-	var button := _menu_btn(title, kind, callback)
-	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	group.add_child(button)
-	group.add_child(VISUAL.label(description, 15, VISUAL.MUTED))
-	return group
+func _prepare_pointer(node: Node) -> void:
+	if not is_ancestor_of(node):
+		return
+	if node is BaseButton or node is TabBar:
+		node.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+
+func _action_icon(button: Button, icon_name: String, dark: bool, pixels: int) -> void:
+	button.icon = UiStyle.icon(icon_name, not dark, dark)
+	button.add_theme_constant_override("icon_max_width", pixels)
+	button.add_theme_constant_override("h_separation", 12)
+
+
+func _mode_tile(parent: VBoxContainer, title: String, icon_name: String, accent: Color,
+		callback: Callable, hint: String) -> Button:
+	var tile := Button.new()
+	tile.text = title.to_upper()
+	tile.tooltip_text = hint
+	tile.custom_minimum_size = Vector2(248, 82)
+	FX.sport_button(tile, accent, 29)
+	_action_icon(tile, icon_name, true, 36)
+	tile.pressed.connect(callback)
+	parent.add_child(tile)
+	return tile
+
+
+func _mode_groups(page: Control, sport: String) -> Array[VBoxContainer]:
+	var box := _box(page)
+	var title := VISUAL.label(sport.to_upper(), 58, VISUAL.CREAM, VISUAL.DISPLAY)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 32)
+	box.add_child(row)
+	var groups: Array[VBoxContainer] = []
+	for caption in ["NA QUADRA", "REDE LOCAL"]:
+		var column := VBoxContainer.new()
+		column.add_theme_constant_override("separation", 12)
+		column.add_child(VISUAL.label(caption, 17, VISUAL.MUTED, VISUAL.NUMBERS))
+		row.add_child(column)
+		groups.append(column)
+	return groups
+
+
+func _join_page(page: Control, callback: Callable, with_port := false) -> LineEdit:
+	var box := _box(page)
+	_hero_head(box, "Entrar na LAN")
+	var address := LineEdit.new()
+	address.placeholder_text = "IP do anfitrião"
+	address.custom_minimum_size.y = 44
+	box.add_child(address)
+	var port: SpinBox
+	if with_port:
+		port = SpinBox.new()
+		port.min_value = 1024
+		port.max_value = 65535
+		port.value = 7827
+		port.prefix = "UDP "
+		box.add_child(port)
+	var submit := func():
+		var ip := address.text.strip_edges()
+		if not ip.is_empty():
+			callback.call(ip, int(port.value) if port != null else 0)
+	var connect_button := _menu_btn("Entrar", "primary", submit)
+	_action_icon(connect_button, "right", true, 24)
+	connect_button.disabled = true
+	address.text_changed.connect(func(value): connect_button.disabled = value.strip_edges().is_empty())
+	address.text_submitted.connect(func(_value): submit.call())
+	box.add_child(connect_button)
+	page.set_meta("focus", address)
+	return address
 
 func _wipe_to(scene: String) -> void:
 	GameConfig.goto_scene(scene)
@@ -445,12 +532,15 @@ func _wipe_to(scene: String) -> void:
 
 
 func _build_tennis_pages() -> void:
-	_tennis_modes = _page()
-	var modes := _box(_tennis_modes)
-	_hero_head(modes, "Tênis")
-	modes.add_child(_card_btn("Partida local", "Jogue contra a CPU ou em dupla no mesmo computador.", "primary", _open_tennis_setup.bind("local")))
-	modes.add_child(_card_btn("Hospedar LAN", "Abra uma sala privada pela rede local ou VPN.", "info", _open_tennis_setup.bind("host")))
-	modes.add_child(_card_btn("Entrar na LAN", "Conecte-se a uma sala pelo endereço do anfitrião.", "info", func(): _show(_tennis_join)))
+	_tennis_modes = _page(false, 36)
+	var groups := _mode_groups(_tennis_modes, "Tênis")
+	var local := _mode_tile(groups[0], "Partida local", "gamepad", VISUAL.MINT,
+		_open_tennis_setup.bind("local"), "Jogue contra a CPU ou em dupla no mesmo computador.")
+	_mode_tile(groups[1], "Hospedar LAN", "multiplayer", VISUAL.LAVENDER,
+		_open_tennis_setup.bind("host"), "Abra uma sala privada na rede local ou VPN.")
+	_mode_tile(groups[1], "Entrar na LAN", "right", VISUAL.YELLOW,
+		func(): _show(_tennis_join), "Conecte-se pelo IP do anfitrião.")
+	_tennis_modes.set_meta("focus", local)
 
 	_tennis_setup = _page()
 	_tennis_setup_panel = preload("res://game/ui/recanto/tennis_setup.gd").new()
@@ -458,23 +548,8 @@ func _build_tennis_pages() -> void:
 	_tennis_setup_panel.connect("play_requested", _launch_tennis)
 
 	_tennis_join = _page()
-	var join := _box(_tennis_join)
-	_hero_head(join, "Entrar no tênis LAN")
-	var address := LineEdit.new()
-	address.placeholder_text = "IP do anfitrião"
-	address.custom_minimum_size.y = 38
-	join.add_child(address)
-	var port := SpinBox.new()
-	port.min_value = 1024
-	port.max_value = 65535
-	port.value = 7827
-	port.prefix = "UDP "
-	join.add_child(port)
-	var connect_btn := _menu_btn("Entrar", "primary", func():
-		_launch_tennis({"kind": "join", "address": address.text.strip_edges(), "port": int(port.value)}))
-	connect_btn.disabled = true
-	address.text_changed.connect(func(value): connect_btn.disabled = value.strip_edges().is_empty())
-	join.add_child(connect_btn)
+	_join_page(_tennis_join, func(address: String, port: int):
+		_launch_tennis({"kind": "join", "address": address, "port": port}), true)
 
 func _open_tennis_setup(kind: String) -> void:
 	_tennis_setup_panel.call("open", kind)
@@ -485,14 +560,18 @@ func _launch_tennis(options: Dictionary) -> void:
 	GameConfig.goto_scene("res://game/tennis/tennis.tscn")
 
 var _basketball_map_art: Texture2D
-var _basketball_map: OptionButton
-var _basketball_side: OptionButton
-var _basketball_rules: OptionButton
-var _basketball_format: OptionButton
+var _basketball_map: CHOICES.Options
+var _basketball_side: CHOICES.Options
+var _basketball_rules: CHOICES.Options
+var _basketball_format: CHOICES.Options
 var _basketball_roster: HBoxContainer
 var _basketball_result_panel: VBoxContainer
 var _basketball_selects: Array[OptionButton] = []
 var _basketball_ip: LineEdit
+var _basketball_network := ""
+var _basketball_play: Button
+var _basketball_practice: Button
+var _basketball_title: Label
 const BASKETBALL_BOTS = preload("res://game/basketball/basketball.gd").BOT_NAMES
 const BASKETBALL_PREVIEWS := [
 	"res://game/basketball/previews/basketball.jpg",
@@ -506,55 +585,69 @@ func _build_basketball_page() -> void:
 	_basketball_page.add_theme_constant_override("margin_bottom", 70)
 	page.custom_minimum_size.x = 525
 	page.add_theme_constant_override("separation", 7)
-	_hero_head(page, "Configurar partida")
-	var choices := HBoxContainer.new()
-	page.add_child(choices)
-	_basketball_map = OptionButton.new()
-	_basketball_map.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for title in ["Quadra urbana", "Selva", "Órbita"]:
-		_basketball_map.add_item(title)
-	choices.add_child(_basketball_map)
+	_basketball_title = VISUAL.label("BASQUETE", 48, VISUAL.CREAM, VISUAL.DISPLAY)
+	page.add_child(_basketball_title)
+	_basketball_map = CHOICES.add_to(page, "Quadra", ["Urbana", "Selva", "Órbita"], "")
+	for index in BASKETBALL_PREVIEWS.size():
+		var map_button := _basketball_map.option(index)
+		map_button.icon = load(BASKETBALL_PREVIEWS[index]) as Texture2D
+		map_button.add_theme_constant_override("icon_max_width", 64)
 	_basketball_map.item_selected.connect(_basketball_preview)
-	_basketball_format = OptionButton.new()
-	for title in ["1 × 1", "2 × 2", "3 × 3"]:
-		_basketball_format.add_item(title)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	page.add_child(grid)
+	_basketball_format = CHOICES.add_to(grid, "Equipes", ["1 × 1", "2 × 2", "3 × 3"], "")
 	_basketball_format.select(1)
-	choices.add_child(_basketball_format)
-	_basketball_rules = OptionButton.new()
-	for title in ["11 pontos", "3 minutos", "5 minutos", "10 minutos"]:
-		_basketball_rules.add_item(title)
-	page.add_child(_basketball_rules)
-	_basketball_side = OptionButton.new()
-	_basketball_side.add_item("Seu time: Casa")
-	_basketball_side.add_item("Seu time: Visitante")
-	page.add_child(_basketball_side)
+	_basketball_side = CHOICES.add_to(grid, "Seu lado", ["Casa", "Visitante"], "singleplayer", [VISUAL.CORAL, VISUAL.MINT])
+	_basketball_rules = CHOICES.add_to(page, "Fim da partida", ["11 pts", "3 min", "5 min", "10 min"], "target")
 	_basketball_format.item_selected.connect(func(_index): _basketball_rebuild_roster())
+	_basketball_side.item_selected.connect(func(_index): _basketball_rebuild_roster())
+	var roster_toggle := _menu_btn("Escalação", "secondary", func(): _basketball_roster.visible = not _basketball_roster.visible)
+	_action_icon(roster_toggle, "multiplayer", false, 24)
+	roster_toggle.tooltip_text = "Escolha os bots de cada equipe."
+	page.add_child(roster_toggle)
 	_basketball_roster = HBoxContainer.new()
+	_basketball_roster.hide()
 	_basketball_roster.add_theme_constant_override("separation", 8)
 	page.add_child(_basketball_roster)
 	_basketball_rebuild_roster()
 	var actions := HBoxContainer.new()
 	page.add_child(actions)
-	actions.add_child(_menu_btn("Jogar local", "primary", _basketball_launch.bind("")))
-	actions.add_child(_menu_btn("Treino de arremesso", "secondary", _basketball_launch.bind("", true)))
+	_basketball_play = _menu_btn("Jogar", "primary", func(): _basketball_launch(_basketball_network))
+	_action_icon(_basketball_play, "right", true, 22)
+	_basketball_play.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions.add_child(_basketball_play)
+	_basketball_practice = _menu_btn("Treino", "secondary", _basketball_launch.bind("", true))
+	_action_icon(_basketball_practice, "target", false, 22)
+	actions.add_child(_basketball_practice)
 	_basketball_result_panel = VBoxContainer.new()
 	_basketball_result_panel.add_theme_constant_override("separation", 6)
 	page.add_child(_basketball_result_panel)
 	_basketball_preview(0)
 
 func _build_basketball_modes() -> void:
-	var page := _box(_basketball_modes)
-	_hero_head(page, "Basquete")
-	page.add_child(_card_btn("Partida local", "Escolha quadra, equipes e regras ou entre no treino.", "primary", func(): _show(_basketball_page)))
-	page.add_child(_card_btn("Treino de arremesso", "Pratique arremessos sem bots.", "secondary", _basketball_launch.bind("", true)))
-	page.add_child(_card_btn("Hospedar LAN", "Abra uma sala privada pela rede local ou VPN.", "info", _basketball_launch.bind("host")))
-	var connect_row := HBoxContainer.new()
-	page.add_child(connect_row)
-	_basketball_ip = LineEdit.new()
-	_basketball_ip.placeholder_text = "IP do anfitrião"
-	_basketball_ip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	connect_row.add_child(_basketball_ip)
-	connect_row.add_child(_menu_btn("Entrar na LAN", "secondary", _basketball_launch.bind("join")))
+	var groups := _mode_groups(_basketball_modes, "Basquete")
+	var local := _mode_tile(groups[0], "Partida local", "gamepad", VISUAL.YELLOW,
+		_open_basketball_setup.bind(""), "Escolha a quadra, as equipes e as regras.")
+	_mode_tile(groups[0], "Treino", "target", VISUAL.CORAL,
+		_basketball_launch.bind("", true), "Pratique arremessos sem bots.")
+	_mode_tile(groups[1], "Hospedar LAN", "multiplayer", VISUAL.LAVENDER,
+		_open_basketball_setup.bind("host"), "Abra uma sala privada na rede local ou VPN.")
+	_mode_tile(groups[1], "Entrar na LAN", "right", VISUAL.MINT,
+		func(): _show(_basketball_join), "Conecte-se pelo IP do anfitrião.")
+	_basketball_modes.set_meta("focus", local)
+	_basketball_join = _page()
+	_basketball_ip = _join_page(_basketball_join, func(_address: String, _port: int):
+		_basketball_launch("join"))
+
+func _open_basketball_setup(network: String) -> void:
+	_basketball_network = network
+	var host := network == "host"
+	_basketball_title.text = "CRIAR SALA  ·  BASQUETE" if host else "PARTIDA LOCAL  ·  BASQUETE"
+	_basketball_play.text = "Criar sala" if host else "Jogar"
+	_basketball_practice.visible = not host
+	_show(_basketball_page)
+
 
 func _restore_basketball() -> void:
 	var result: String = GameConfig.get_meta("basketball_return")
@@ -585,7 +678,7 @@ func _restore_basketball() -> void:
 	_basketball_result_panel.add_child(actions)
 	actions.add_child(_menu_btn("Nova partida", "primary", func(): _basketball_launch(String(settings.get("network", "")))))
 	actions.add_child(_menu_btn("Voltar ao menu", "secondary", func(): _show(_main_menu)))
-	_show(_basketball_page)
+	_open_basketball_setup("host" if settings.get("network", "") == "host" else "")
 
 func _basketball_preview(index: int) -> void:
 	_basketball_map_art = load(BASKETBALL_PREVIEWS[index]) as Texture2D
@@ -593,11 +686,15 @@ func _basketball_preview(index: int) -> void:
 		_backdrop.texture = _basketball_map_art
 
 func _basketball_rebuild_roster() -> void:
+	var previous: Array[int] = []
+	for select in _basketball_selects:
+		previous.append(select.selected)
 	for child in _basketball_roster.get_children():
 		_basketball_roster.remove_child(child)
 		child.queue_free()
 	_basketball_selects.clear()
 	var size := _basketball_format.selected + 1
+	_basketball_selects.resize(size * 2)
 	for team in range(2):
 		var team_card := PanelContainer.new()
 		team_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -618,12 +715,17 @@ func _basketball_rebuild_roster() -> void:
 			select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			for bot_name in BASKETBALL_BOTS:
 				select.add_item(bot_name)
-			if team == 0 and slot == 0:
+			if team == _basketball_side.selected and slot == 0:
 				select.add_item("Você")
 				select.select(select.item_count - 1)
 				select.disabled = true
 			seat.add_child(select)
-			_basketball_selects.append(select)
+			var index := team * size + slot
+			if slot == 0 and _basketball_side.selected == 1:
+				index = (1 - team) * size
+			if not select.disabled and index < previous.size() and previous[index] < BASKETBALL_BOTS.size():
+				select.select(previous[index])
+			_basketball_selects[index] = select
 
 func _basketball_launch(network: String, practice := false) -> void:
 	var address := _basketball_ip.text.strip_edges()

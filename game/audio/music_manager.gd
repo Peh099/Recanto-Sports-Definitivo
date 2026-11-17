@@ -442,7 +442,7 @@ func _on_scene_changed() -> void:
 		play("basquete")
 	elif path.begins_with("res://game/tennis/"):
 		play("tenis")
-	elif path in ["res://game/ui/menu.tscn", "res://game/ui/recanto/sports_intro.tscn"]:
+	elif path == "res://game/ui/menu.tscn" and not GameConfig.startup_loading:
 		if _primary != "recanto_menu":
 			play("recanto_menu")
 

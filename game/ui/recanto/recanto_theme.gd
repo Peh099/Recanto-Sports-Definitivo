@@ -58,19 +58,34 @@ static func focus() -> StyleBoxFlat:
 	style.set_border_width_all(3)
 	return style
 
-static func button(control: Button, kind := "secondary", accent := YELLOW) -> void:
+static func button(control: Button, kind := "secondary", accent := YELLOW, style_font := true) -> void:
+	control.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	var primary := kind == "primary"
 	var normal := accent if primary else NIGHT
 	var ink := NIGHT if primary else CREAM
 	control.custom_minimum_size.y = 48
-	control.add_theme_stylebox_override("normal", surface(normal, 12, 12, normal if primary else LINE))
-	control.add_theme_stylebox_override("hover", surface(accent.lightened(0.2) if primary else Color("#343c60"), 12, 12, accent))
-	control.add_theme_stylebox_override("pressed", surface(accent.darkened(0.12) if primary else Color("#303857"), 12, 12, accent))
+	var raised := surface(normal, 12, 12, accent.darkened(0.22) if primary else LINE)
+	raised.border_width_bottom = 4
+	raised.shadow_color = Color(Color.BLACK, 0.32)
+	raised.shadow_size = 4
+	raised.shadow_offset = Vector2(0, 2)
+	var hover := raised.duplicate() as StyleBoxFlat
+	hover.bg_color = accent.lightened(0.14) if primary else Color("#343c60")
+	hover.border_color = accent
+	hover.shadow_color = Color(accent, 0.26)
+	var pressed := surface(accent.darkened(0.14) if primary else Color("#303857"), 12, 12, accent)
+	pressed.border_width_top = 3
+	control.add_theme_stylebox_override("normal", raised)
+	control.add_theme_stylebox_override("hover", hover)
+	control.add_theme_stylebox_override("pressed", pressed)
+	control.add_theme_stylebox_override("hover_pressed", pressed)
 	control.add_theme_stylebox_override("disabled", surface(PANEL, 12, 12))
 	control.add_theme_stylebox_override("focus", focus())
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		control.add_theme_color_override(state, ink)
 	control.add_theme_color_override("font_disabled_color", MUTED)
+	if not style_font:
+		return
 	var bold := FontVariation.new()
 	bold.base_font = BODY
 	bold.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 700}
@@ -102,3 +117,31 @@ static func world_label(label: Label3D, tint := CREAM) -> void:
 	label.font = DISPLAY
 	label.modulate = tint
 	label.outline_modulate = NIGHT
+
+static func style_settings(settings: Control) -> void:
+	for node in settings.find_children("*", "Control", true, false):
+		if node is Button:
+			button(node, "secondary", YELLOW, false)
+			node.custom_minimum_size.y = 30
+		elif node is Label:
+			node.add_theme_font_override("font", BODY)
+			node.add_theme_color_override("font_color", CREAM)
+		elif node is TabContainer:
+			node.add_theme_stylebox_override("panel", surface(NIGHT, 14, 12))
+			node.add_theme_stylebox_override("tab_selected", surface(YELLOW, 10, 8))
+			node.add_theme_stylebox_override("tab_unselected", surface(PANEL, 10, 8))
+			node.add_theme_color_override("font_selected_color", NIGHT)
+			node.add_theme_color_override("font_unselected_color", MUTED)
+			node.add_theme_font_override("font", BODY)
+		elif node is HSlider:
+			node.add_theme_stylebox_override("slider", _sports_slider_track(LINE))
+			node.add_theme_stylebox_override("grabber_area", _sports_slider_track(MINT))
+			node.add_theme_stylebox_override("grabber_area_highlight", _sports_slider_track(YELLOW))
+		elif node is PanelContainer:
+			node.add_theme_stylebox_override("panel", surface(NIGHT, 12, 8))
+
+static func _sports_slider_track(color: Color) -> StyleBoxFlat:
+	var track := surface(color, 4, 0, color)
+	track.content_margin_top = 3
+	track.content_margin_bottom = 3
+	return track

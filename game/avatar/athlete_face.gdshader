@@ -1,6 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
-uniform sampler2D atlas : source_color, filter_linear_mipmap;
+uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic;
 uniform vec4 feature_color : source_color;
 uniform vec4 eye_tone : source_color;
 uniform int eye_style = 0;

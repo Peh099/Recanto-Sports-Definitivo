@@ -15,9 +15,9 @@ shader_type spatial;
 render_mode cull_disabled;
 
 group_uniforms maps;
-uniform sampler2D albedo_texture : source_color, filter_linear_mipmap;
-uniform sampler2D normal_texture : hint_normal, filter_linear_mipmap;
-uniform sampler2D roughness_texture : hint_default_white, filter_linear_mipmap;
+uniform sampler2D albedo_texture : source_color, filter_linear_mipmap_anisotropic;
+uniform sampler2D normal_texture : hint_normal, filter_linear_mipmap_anisotropic;
+uniform sampler2D roughness_texture : hint_default_white, filter_linear_mipmap_anisotropic;
 
 group_uniforms tones;
 // 0 = body/other (cloth + skin), 1 = sculpted hair, 2 = shoes, 3 = untouched,
@@ -43,7 +43,8 @@ uniform float bald_shade : hint_range(0.5, 1.5) = 0.95;
 group_uniforms;
 
 void fragment() {
-	vec3 texel = texture(albedo_texture, UV).rgb;
+		float mip_bias = part == 2 ? -0.35 : 0.0;
+	vec3 texel = texture(albedo_texture, UV, mip_bias).rgb;
 	float peak = max(texel.r, 0.001);
 	float green = texel.g / peak;
 	float blue = texel.b / peak;
@@ -67,7 +68,16 @@ void fragment() {
 	} else if (part == 4) {
 		col = bald;
 	}
+	float roughness = texture(roughness_texture, UV, mip_bias).g;
+	if (part == 2) {
+		// Preserve the baked lace/sole highlights and the leather panel colors.
+		float neutral = 1.0 - smoothstep(0.08, 0.32, max(max(texel.r, texel.g), texel.b) - min(min(texel.r, texel.g), texel.b));
+		float light_detail = smoothstep(0.23, 0.72, luma) * neutral;
+		col = mix(col, min(col * 1.10 + vec3(0.015), vec3(1.0)), light_detail);
+		roughness = mix(roughness, max(roughness, 0.65), light_detail * 0.5);
+	}
 	ALBEDO = col;
-	NORMAL_MAP = texture(normal_texture, UV).rgb;
-	ROUGHNESS = texture(roughness_texture, UV).g;
+	NORMAL_MAP = texture(normal_texture, UV, mip_bias).rgb;
+	NORMAL_MAP_DEPTH = part == 2 ? 1.18 : 1.0;
+	ROUGHNESS = roughness;
 }

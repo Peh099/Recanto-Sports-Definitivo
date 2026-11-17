@@ -113,6 +113,15 @@ static var _open_tab_by_scope: = {Scope.SYSTEM: 0, Scope.PROFILE: 0, Scope.ALL: 
 var _tabs: TabContainer = null
 
 
+const RECANTO_STYLE := preload("res://game/ui/recanto/recanto_theme.gd")
+var recanto_style := false
+var recanto_settings := false
+const RECANTO_BUSES := ["master", "music", "sfx"]
+const RECANTO_VIDEO_KEYS := ["window_mode", "window_size", "fullscreen_render_height", "vsync", "max_fps", "resolution_3d", "msaa", "show_fps"]
+const RECANTO_GAME_KEYS := ["basketball_mouse_sensitivity", "invert_cam_x", "invert_cam_y", "show_control_hints", "pad_when_unfocused"]
+var _recanto_original: Dictionary = {}
+var _recanto_pending: Dictionary = {}
+var _recanto_apply: Button
 var on_field: = false
 
 func set_scope(s: int) -> void :
@@ -173,7 +182,11 @@ func _ready() -> void :
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	add_theme_constant_override("separation", 12)
 	visibility_changed.connect( func():
-		if _unbuilt and is_visible_in_tree():
+		if not is_visible_in_tree():
+			_cancel_listen()
+			_recanto_original.clear()
+			_recanto_pending.clear()
+		elif _unbuilt or recanto_settings:
 			_build_now())
 	rebuild()
 
@@ -193,6 +206,7 @@ func rebuild() -> void :
 	_build_now()
 
 func _build_now() -> void :
+	_cancel_listen()
 	_unbuilt = false
 
 
@@ -209,7 +223,9 @@ func _build_now() -> void :
 	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	UiStyle.style_tabs(tabs, on_field)
-	if scope == Scope.PROFILE:
+	if recanto_settings:
+		_build_recanto_tabs(tabs)
+	elif scope == Scope.PROFILE:
 		_build_profile_tabs(tabs)
 	elif scope == Scope.SYSTEM:
 		_build_system_tabs(tabs)
@@ -221,8 +237,192 @@ func _build_now() -> void :
 		tabs.current_tab = remembered
 	tabs.tab_changed.connect( func(i: int): _open_tab_by_scope[scope] = i)
 	add_child(tabs)
+	if recanto_settings:
+		_recanto_apply = Button.new()
+		_recanto_apply.text = "Aplicar alterações"
+		UiStyle.style_button(_recanto_apply, "blue", 17)
+		_recanto_apply.size_flags_horizontal = Control.SIZE_SHRINK_END
+		_recanto_apply.custom_minimum_size.y = 40
+		_recanto_apply.pressed.connect(_apply_recanto_settings)
+		add_child(_recanto_apply)
+		_refresh_recanto_apply()
+	if recanto_style:
+		RECANTO_STYLE.style_settings(self)
 
 
+
+func _build_recanto_tabs(tabs: TabContainer) -> void:
+	if _recanto_original.is_empty():
+		for key in RECANTO_VIDEO_KEYS + RECANTO_GAME_KEYS:
+			_recanto_original[key] = GameConfig.get(key)
+		for bus in RECANTO_BUSES:
+			_recanto_original[bus] = GameConfig.get_volume(bus)
+		_recanto_pending = _recanto_original.duplicate()
+
+	var audio := _tab(tabs, "Áudio")
+	var audio_labels := ["Volume geral", "Música", "Efeitos e locução"]
+	for i in RECANTO_BUSES.size():
+		var bus: String = RECANTO_BUSES[i]
+		_range(audio, audio_labels[i], 0.0, 1.0, 0.01, _recanto_pending[bus],
+			func(value: float) -> String: return "%d%%" % roundi(value * 100.0),
+			_set_recanto_pending.bind(bus), AUDIO_DEFAULTS[bus])
+	_recanto_reset_button(audio, "Restaurar áudio", RECANTO_BUSES, AUDIO_DEFAULTS)
+
+	var video := _tab(tabs, "Vídeo")
+	_recanto_display(video)
+	_recanto_check(video, "Sincronização vertical", "vsync")
+	var fps_values := [0, 25, 30, 60, 90, 120, 144, 165, 240]
+	if _recanto_pending.max_fps not in fps_values:
+		fps_values.append(_recanto_pending.max_fps)
+	var fps_labels := fps_values.map(func(fps: int) -> String: return "Sem limite" if fps == 0 else "%d FPS" % fps)
+	_select(video, "Limite de FPS", fps_labels, fps_values.find(_recanto_pending.max_fps), func(index: int):
+		_set_recanto_pending(fps_values[index], "max_fps"), fps_values.find(DEFAULTS.max_fps))
+	_range(video, "Escala de renderização 3D", GameConfig.RESOLUTION_3D_MIN, 100, 5, _recanto_pending.resolution_3d,
+		func(value: float) -> String: return "%d%%" % int(value),
+		func(value: float): _set_recanto_pending(int(value), "resolution_3d"), DEFAULTS.resolution_3d)
+	_select(video, "Suavização de bordas", ["Desligada", "2×", "4×", "8×"],
+		clampi(_recanto_pending.msaa, 0, 3),
+		_set_recanto_pending.bind("msaa"), DEFAULTS.msaa)
+	_recanto_check(video, "Mostrar contador de FPS", "show_fps")
+	var video_defaults := DEFAULTS.duplicate()
+	video_defaults["fullscreen_render_height"] = 0
+	_recanto_reset_button(video, "Restaurar vídeo", RECANTO_VIDEO_KEYS, video_defaults)
+
+	var game := _tab(tabs, "Jogabilidade")
+	_subheader(game, "Basquete")
+	_range(game, "Sensibilidade do mouse", 0.10, 3.0, 0.05, _recanto_pending.basketball_mouse_sensitivity,
+		func(value: float) -> String: return "%.2f×" % value,
+		_set_recanto_pending.bind("basketball_mouse_sensitivity"), 1.0)
+	_recanto_check(game, "Inverter câmera horizontal", "invert_cam_x")
+	_recanto_check(game, "Inverter câmera vertical", "invert_cam_y")
+	_recanto_check(game, "Mostrar dicas de controle", "show_control_hints")
+	_subheader(game, "Controle")
+	_recanto_check(game, "Aceitar controle com o jogo em segundo plano", "pad_when_unfocused")
+
+
+func _recanto_check(col: VBoxContainer, title: String, key: String) -> void:
+	_check(col, title, "", _recanto_pending[key], _set_recanto_pending.bind(key), key)
+
+
+func _recanto_reset_button(col: VBoxContainer, title: String, keys: Array, defaults: Dictionary) -> void:
+	var button := Button.new()
+	button.text = title
+	UiStyle.style_button(button, "secondary", 14)
+	button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	button.pressed.connect(func():
+		for key in keys:
+			_recanto_pending[key] = defaults[key]
+		rebuild.call_deferred())
+	col.add_child(button)
+
+
+func _set_recanto_pending(value: Variant, key: String) -> void:
+	_recanto_pending[key] = value
+	_refresh_recanto_apply()
+
+
+func _refresh_recanto_apply() -> void:
+	if is_instance_valid(_recanto_apply):
+		_recanto_apply.disabled = _recanto_pending == _recanto_original
+
+
+func _apply_recanto_settings() -> void:
+	if _recanto_pending == _recanto_original:
+		return
+	var window_changed := false
+	for key in _recanto_pending:
+		var value: Variant = _recanto_pending[key]
+		if value == _recanto_original[key]:
+			continue
+		if key in RECANTO_BUSES:
+			GameConfig.set_volume(key, value, false)
+		else:
+			GameConfig.set(key, value)
+			if key in ["window_mode", "window_size"]:
+				window_changed = true
+	if window_changed:
+		GameConfig.window_user_sized = true
+		GameConfig.apply_display()
+	else:
+		if _recanto_pending.fullscreen_render_height != _recanto_original.fullscreen_render_height or _recanto_pending.resolution_3d != _recanto_original.resolution_3d:
+			GameConfig.apply_render_scale()
+		if _recanto_pending.vsync != _recanto_original.vsync and DisplayServer.get_name() != "headless":
+			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if GameConfig.vsync else DisplayServer.VSYNC_DISABLED)
+	if _recanto_pending.max_fps != _recanto_original.max_fps:
+		GameConfig.apply_frame_cap()
+	if _recanto_pending.msaa != _recanto_original.msaa:
+		GameConfig.apply_msaa()
+	GameConfig.save_settings()
+	_recanto_original.clear()
+	_recanto_pending.clear()
+	rebuild.call_deferred()
+
+func _recanto_display(col: VBoxContainer) -> void:
+	var mode_row := _row(col, "Modo de exibição")
+	var mode := OptionButton.new()
+	mode.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for label in ["Janela", "Janela sem bordas", "Tela cheia"]:
+		mode.add_item(label)
+	mode.select(_recanto_pending.window_mode)
+	mode_row.add_child(mode)
+
+	var resolution_row := _row(col, "Resolução")
+	var resolution := OptionButton.new()
+	resolution.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	resolution_row.add_child(resolution)
+
+	var window_sizes := _window_resolution_presets()
+	if _recanto_pending.window_size not in window_sizes:
+		window_sizes.append(_recanto_pending.window_size)
+	mode.item_selected.connect(func(index: int):
+		_set_recanto_pending(index, "window_mode")
+		_populate_resolution(resolution, _recanto_pending, window_sizes))
+	resolution.item_selected.connect(func(index: int):
+		if _recanto_pending.window_mode == GameConfig.WindowMode.WINDOWED:
+			_set_recanto_pending(window_sizes[index], "window_size")
+		else:
+			_set_recanto_pending(resolution.get_item_id(index), "fullscreen_render_height"))
+	_populate_resolution(resolution, _recanto_pending, window_sizes)
+
+func _window_resolution_presets() -> Array[Vector2i]:
+	var presets: Array[Vector2i] = [
+		Vector2i(800, 600), Vector2i(1024, 768), Vector2i(1280, 720),
+		Vector2i(1280, 800), Vector2i(1366, 768), Vector2i(1600, 900),
+		Vector2i(1920, 1080), Vector2i(1920, 1200), Vector2i(2560, 1440),
+		Vector2i(2560, 1600), Vector2i(3440, 1440), Vector2i(3840, 2160),
+	]
+	var options: Array[Vector2i] = []
+	var limit := GameConfig.windowed_size_limit()
+	for preset in presets:
+		if preset.x <= limit.x and preset.y <= limit.y:
+			options.append(preset)
+	if GameConfig.window_size not in options:
+		options.append(GameConfig.window_size)
+	return options
+
+
+func _populate_resolution(select: OptionButton, pending: Dictionary, window_sizes: Array[Vector2i]) -> void:
+	select.clear()
+	if pending.window_mode == GameConfig.WindowMode.WINDOWED:
+		select.tooltip_text = "Dimensões da janela."
+		for size_option in window_sizes:
+			select.add_item("%d × %d" % [size_option.x, size_option.y])
+		select.select(window_sizes.find(pending.window_size))
+		return
+
+	var monitor := GameConfig.fullscreen_monitor_size()
+	select.add_item("%d × %d (nativa)" % [monitor.x, monitor.y], 0)
+	select.tooltip_text = "Define a resolução do quadro renderizado em tela cheia."
+	# Small buffers would leave too little space for the HUD and menus.
+	for height in [720, 768, 800, 900, 1080, 1200, 1440, 1600, 1800, 2160]:
+		if height < monitor.y:
+			var target := GameConfig.fullscreen_render_size(height)
+			select.add_item("%d × %d" % [target.x, target.y], height)
+	var current_height: int = pending.fullscreen_render_height
+	if current_height > 0 and current_height < monitor.y and select.get_item_index(current_height) < 0:
+		var saved := GameConfig.fullscreen_render_size(current_height)
+		select.add_item("%d × %d" % [saved.x, saved.y], current_height)
+	select.select(maxi(0, select.get_item_index(current_height)))
 
 func _build_system_tabs(tabs: TabContainer) -> void :
 	var audio: = _tab(tabs, "audio")
@@ -1012,12 +1212,12 @@ func _named_check(node_name: String, label: String, on: bool) -> CheckBox:
 	UiStyle.style_check(cb)
 	return cb
 
-func _reset_btn(col: VBoxContainer, cat: String) -> void :
+func _reset_btn(col: VBoxContainer, cat: String, caption := "") -> void :
 	var gap: = Control.new()
 	gap.custom_minimum_size.y = 6
 	col.add_child(gap)
 	var b: = Button.new()
-	b.text = "reset %s" % cat
+	b.text = caption if not caption.is_empty() else "reset %s" % cat
 	UiStyle.style_button(b, "secondary", 14)
 	b.custom_minimum_size = Vector2(0, 40)
 	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -1028,9 +1228,17 @@ func _reset_btn(col: VBoxContainer, cat: String) -> void :
 
 func _reset_category(cat: String, save: = true) -> void :
 	if cat == "audio":
-		for bus in AUDIO_DEFAULTS:
+		var buses: Array = ["master", "music", "sfx"] if recanto_settings else AUDIO_DEFAULTS.keys()
+		for bus in buses:
 			GameConfig.set_volume(bus, float(AUDIO_DEFAULTS[bus]))
-	for key in CATEGORY_KEYS.get(cat, []):
+	var keys: Array = CATEGORY_KEYS.get(cat, [])
+	if recanto_settings and cat == "audio":
+		keys = []
+	elif recanto_settings and cat == "video":
+		keys = ["window_mode", "window_size", "resolution_3d", "vsync", "max_fps", "show_fps"]
+		GameConfig.fullscreen_render_height = 0
+		GameConfig.window_user_sized = true
+	for key in keys:
 		GameConfig.set(key, DEFAULTS[key])
 	if cat == "video":
 		GameConfig.apply_display()
@@ -1114,8 +1322,8 @@ func _slider(col: VBoxContainer, label: String, bus: String) -> void :
 
 
 
-func _resolution_slider(col: VBoxContainer) -> HSlider:
-	var row: = _row(col, "3d resolution")
+func _resolution_slider(col: VBoxContainer, caption := "3d resolution") -> HSlider:
+	var row: = _row(col, caption)
 	var s: = HSlider.new()
 	s.min_value = GameConfig.RESOLUTION_3D_MIN
 	s.max_value = 100
@@ -1173,7 +1381,8 @@ func _check(col: VBoxContainer, label: String, desc: String,
 		arrow = _arrow(on != want, func(): cb.button_pressed = want)
 	cb.toggled.connect( func(v: bool):
 		apply.call(v)
-		GameConfig.save_settings()
+		if not recanto_settings:
+			GameConfig.save_settings()
 		if arrow != null and is_instance_valid(arrow):
 			UiStyle.set_reset_lit(arrow, v != bool(DEFAULTS[key])))
 	_check_row(col, cb, arrow)
@@ -1211,7 +1420,8 @@ func _select(col: VBoxContainer, label: String, options: Array,
 	_last_select = sel
 	sel.picked.connect( func(i: int):
 		apply.call(i)
-		GameConfig.save_settings()
+		if not recanto_settings:
+			GameConfig.save_settings()
 		if arrow != null and is_instance_valid(arrow):
 			UiStyle.set_reset_lit(arrow, i != default))
 	row.add_child(sel)
@@ -1240,7 +1450,8 @@ func _range(col: VBoxContainer, label: String, mn: float, mx: float,
 	s.value_changed.connect( func(vv: float):
 		readout.text = fmt.call(vv)
 		apply.call(vv)
-		GameConfig.save_settings())
+		if not recanto_settings:
+			GameConfig.save_settings())
 	row.add_child(s)
 	row.add_child(readout)
 	if not is_nan(default):

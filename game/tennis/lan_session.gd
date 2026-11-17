@@ -8,6 +8,7 @@ const PROTOCOL := 13
 const SNAPSHOT_INTERVAL := 1.0 / 30.0
 const INPUT_INTERVAL := 1.0 / 60.0
 const DEFAULT_PORT := 7827
+const CHOICES := preload("res://game/ui/recanto/choice_buttons.gd")
 const SETUP_PAGE = preload("res://game/tennis/setup_page.gd")
 var court: Node
 var api := SceneMultiplayer.new()
@@ -66,10 +67,10 @@ var waiting: Label
 var player_name: LineEdit
 var address: LineEdit
 var port: SpinBox
-var format_choice: UiSelect
-var rules: UiSelect
-var length: UiSelect
-var cpu: UiSelect
+var format_choice: CHOICES.Options
+var rules: CHOICES.Options
+var length: CHOICES.Options
+var cpu: CHOICES.Options
 var fill_bots: CheckButton
 var replace_bot: CheckButton
 var create_button: Button
@@ -133,19 +134,22 @@ func _build_ui() -> void:
 	join_button = _lobby_button(connection_actions, "Entrar por IP", join_room, "secondary")
 	host_options = VBoxContainer.new()
 	box.add_child(host_options)
-	var choices := HBoxContainer.new()
+	var choices := GridContainer.new()
+	choices.columns = 2
 	host_options.add_child(choices)
-	format_choice = SETUP_PAGE.option(choices, "Formato", ["1v1", "2v2"])
-	format_choice.picked.connect(_format_changed)
-	rules = SETUP_PAGE.option(choices, "Regras", ["Energia e especiais", "Simples"])
-	length = SETUP_PAGE.option(choices, "Duração", SETUP_PAGE.DURATIONS)
-	cpu = SETUP_PAGE.option(choices, "Nível dos bots", ["Iniciante", "Normal", "Difícil"])
-	cpu.selected = 1
+	format_choice = CHOICES.add_to(choices, "Equipes", ["1 × 1", "2 × 2"], "")
+	format_choice.item_selected.connect(_format_changed)
+	rules = CHOICES.add_to(choices, "Regras", ["Especiais", "Simples"], "")
+	length = CHOICES.add_to(choices, "Duração", ["1 set", "Melhor de 3", "Torneio"], "")
+	for index in SETUP_PAGE.DURATION_DETAILS.size():
+		length.option(index).tooltip_text = SETUP_PAGE.DURATION_DETAILS[index]
+	cpu = CHOICES.add_to(choices, "Nível dos bots", ["Iniciante", "Normal", "Difícil"], "")
+	cpu.select(1)
 	for option in [rules, length, cpu]:
-		option.picked.connect(func(_value): _broadcast_lobby())
+		option.item_selected.connect(func(_value): _broadcast_lobby())
 	var bot_options := HBoxContainer.new()
 	host_options.add_child(bot_options)
-	fill_bots = _toggle(bot_options, "Completar vagas com bots", false)
+	fill_bots = _toggle(bot_options, "Preencher com bots", false)
 	replace_bot = _toggle(bot_options, "Bot se alguém cair", true)
 	court_banner = SETUP_PAGE.court_banner()
 	box.add_child(court_banner)
@@ -215,10 +219,10 @@ func open_lobby() -> void:
 func enter_from_menu(options: Dictionary) -> void:
 	open_lobby()
 	if options.kind == "host":
-		format_choice.selected = 1 if int(options.count) == 4 else 0
-		length.selected = int(options.length)
-		rules.selected = int(options.simple)
-		cpu.selected = int(options.difficulty)
+		format_choice.select(1 if int(options.count) == 4 else 0)
+		length.select(int(options.length))
+		rules.select(int(options.simple))
+		cpu.select(int(options.difficulty))
 		fill_bots.set_pressed_no_signal(bool(options.fill_bots))
 		var preview_bots: Array = options.get("bots", [])
 		for slot in range(preview_bots.size()):
@@ -243,7 +247,7 @@ func _format_changed(index: int) -> void:
 	if started: return
 	var count := (index + 1) * 2
 	if active and seats.size() > count:
-		format_choice.selected = int(settings.count) / 2 - 1
+		format_choice.select(int(settings.count) / 2 - 1)
 		status.text = "Ainda há pessoas demais para o formato 1v1."
 		return
 	settings["count"] = count
@@ -445,9 +449,9 @@ func _refresh_lobby() -> void:
 	start_button.visible = in_room and hosting
 	start_button.disabled = not _can_start()
 	leave_button.text = "Sair da sala" if active else "Voltar"
-	format_choice.disabled = started
+	format_choice.set_disabled(started)
 	for option in [rules, length, cpu]:
-		option.disabled = started
+		option.set_disabled(started)
 	fill_bots.disabled = started
 	replace_bot.disabled = started
 	if not in_room:
@@ -832,7 +836,7 @@ func _cli() -> void:
 	if "--lan-report" in args: test_report_path = args[args.find("--lan-report")+1]
 	open_lobby()
 	if "--lan-port" in args: port.value = int(args[args.find("--lan-port")+1])
-	if "--lan-doubles" in args: format_choice.selected = 1
+	if "--lan-doubles" in args: format_choice.select(1)
 	if "--lan-name" in args: player_name.text = args[args.find("--lan-name")+1]
 	if "--lan-host" in args:
 		fill_bots.button_pressed = "--lan-doubles" in args and "--lan-all-humans" not in args

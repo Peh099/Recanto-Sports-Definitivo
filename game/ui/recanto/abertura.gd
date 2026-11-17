@@ -1,9 +1,8 @@
 extends CanvasLayer
 ## Opening of Recanto Sports (sports_intro.tscn), timed to its audio.
 ##
-## The opening runs on the menu music: menu_house_groove.ogg is a 120 BPM
-## loop (a beat every BEAT seconds, a bar every 4 beats), restarted from zero
-## when the opening starts, so every cut and flash lands on a beat.
+## The opening uses a 120 BPM clock for cuts and flashes.
+## The menu music starts after startup loading.
 ##
 ##   bar 0  cold open: one close-up per beat, basketball and tennis in turn
 ##   bar 1  split screen: the basketball trio against the tennis trio
@@ -25,16 +24,15 @@ const MOTION := preload("res://game/avatar/athlete_motion.gd")
 const PROPS := preload("res://game/ui/recanto/sports_props.gd")
 const FX := preload("res://game/ui/recanto/menu_fx.gd")
 const MENU := "res://game/ui/menu.tscn"
-const MUSIC := "recanto_menu"
 const LOGO_CUE := preload("res://game/ui/boot/recanto_logo_intro.ogg")
 const IMPACT_SOUND := preload("res://game/sfx/hits/impactPlate_heavy_004.ogg")
 const CHEER_SOUND := preload("res://game/sfx/Crowd/crowd_cheer.wav")
 const SWING_SOUND := preload("res://game/sfx/whoosh/swing_2.mp3")
 
-## Tempo of menu_house_groove.ogg (120 BPM, measured from its kick drum).
+## Tempo of the opening animation.
 const BEAT := 0.5
 const BAR := BEAT * 4.0
-## Music time of the logo slam: the downbeat of bar 3.
+## Time of the logo slam: the downbeat of bar 3.
 const LOGO_AT := BAR * 3.0
 ## The voice cue recanto_logo_intro.ogg, measured: "Recanto Sports" hits at
 ## LOGO_CUE_HIT (it starts that much before LOGO_AT so the hit lands on it),
@@ -138,7 +136,6 @@ var _left_word: Label
 var _right_word: Label
 var _curtain: FX.Curtain
 var _logo_voice: AudioStreamPlayer
-var _music: AudioStreamPlayer
 var _clock := 0.0
 var _last_beat := -1
 var _logo_shown := false
@@ -164,8 +161,7 @@ class Backdrop extends Control:
 	## 0..1: how strongly the coral and mint fields show.
 	var fields := 0.0
 	var pulse := 0.0
-	var beams := 0.0
-	var spin := 0.0
+	var logo_glow := 0.0
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -176,35 +172,26 @@ class Backdrop extends Control:
 		draw_rect(Rect2(Vector2.ZERO, size), VISUAL.NIGHT)
 		var top := w * (split + lean * 0.5)
 		var bottom := w * (split - lean * 0.5)
-		var glow := fields * (0.30 + 0.12 * pulse)
+		var glow := fields * (0.19 + 0.06 * pulse)
 		draw_colored_polygon(PackedVector2Array([Vector2(0, 0), Vector2(top, 0), Vector2(bottom, h), Vector2(0, h)]),
 			Color(VISUAL.CORAL.darkened(0.35), glow))
 		draw_colored_polygon(PackedVector2Array([Vector2(top, 0), Vector2(w, 0), Vector2(w, h), Vector2(bottom, h)]),
 			Color(VISUAL.MINT.darkened(0.45), glow))
 		if fields > 0.0:
-			draw_line(Vector2(top, 0), Vector2(bottom, h), Color(VISUAL.CREAM, 0.55 * fields), 6.0 + 6.0 * pulse)
-		if beams > 0.0:
+			draw_line(Vector2(top, 0), Vector2(bottom, h), Color(VISUAL.CREAM, 0.20 * fields), 2.0)
+		if logo_glow > 0.0:
 			var center := Vector2(w * 0.5, h * 0.42)
-			for i in 12:
-				var a := spin + TAU * i / 12.0
-				var spread := 0.07 + 0.02 * pulse
-				var tint := Color(VISUAL.YELLOW if i % 2 == 0 else VISUAL.CREAM, 0.07 * beams * (1.0 + pulse))
-				draw_colored_polygon(PackedVector2Array([center,
-					center + Vector2.from_angle(a - spread) * w * 1.2,
-					center + Vector2.from_angle(a + spread) * w * 1.2]), tint)
+			for ring in range(4, 0, -1):
+				draw_circle(center, h * (0.17 + 0.075 * ring), Color(VISUAL.YELLOW, 0.025 * logo_glow), true, -1.0, true)
 		# Vignette: darker edges keep the eye on the middle.
 		for k in 6:
 			var inset := k * 26.0
 			draw_rect(Rect2(Vector2(inset, inset), size - Vector2(inset, inset) * 2.0), Color(0, 0, 0, 0.07), false, 52.0)
 
 
-## Foreground: beat flash, slash wipes, and cinema bars that open at the logo.
+## Foreground: soft dip at cuts and cinema bars that open at the logo.
 class Overlay extends Control:
-	var flash := 0.0
-	var flash_tint := Color.WHITE
-	## A diagonal slash crossing the screen (0..1 progress, -1 = none).
-	var slash := -1.0
-	var slash_tint := VISUAL.CREAM
+	var dip := 0.0
 	## Height of the top and bottom bars, as a share of the screen.
 	var bars := 0.12
 
@@ -214,44 +201,37 @@ class Overlay extends Control:
 	func _draw() -> void:
 		var w := size.x
 		var h := size.y
-		if slash >= 0.0 and slash <= 1.0:
-			var x := lerpf(-w * 0.4, w * 1.4, slash)
-			var thick := w * 0.05
-			draw_colored_polygon(PackedVector2Array([Vector2(x, 0), Vector2(x + thick, 0),
-				Vector2(x + thick - h * 0.5, h), Vector2(x - h * 0.5, h)]), Color(slash_tint, 0.85))
 		if bars > 0.0:
 			draw_rect(Rect2(0, 0, w, h * bars), Color.BLACK)
 			draw_rect(Rect2(0, h * (1.0 - bars), w, h * bars), Color.BLACK)
-		if flash > 0.0:
-			draw_rect(Rect2(Vector2.ZERO, size), Color(flash_tint, flash))
+		if dip > 0.0:
+			draw_rect(Rect2(Vector2.ZERO, size), Color(VISUAL.NIGHT, dip))
 
 
 func _ready() -> void:
 	layer = 115
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	set_process(false)
 	_build_ui()
 	_build_stage()
-	_start_music()
+	_pose_cast(0.0, -1.0, 0.0, 1.0)
+	_place_camera(0.0, 0, 0.0, -1.0)
+	_fly_balls(0.0)
+	_tennis_balls(0.0, 0)
 
-
-## Restarts the menu music from zero: the opening is timed against it.
-func _start_music() -> void:
-	if has_node("/root/MusicManager"):
-		MusicManager.play(MUSIC, 0.05, true)
-		_music = MusicManager.get_node_or_null(MUSIC) as AudioStreamPlayer
-
-
-## Seconds into the music as heard (playback position, corrected for the mix
-## and output latency). Without the music it runs on its own.
-func music_time(delta: float) -> float:
-	if _music != null and _music.playing:
-		var heard := _music.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
-		# Never step back: the mix only reports in chunks.
-		_clock = maxf(_clock, heard)
+	# Keep the first SubViewport draw behind the same black as the boot splash.
+	var cover := ColorRect.new()
+	cover.color = Color.BLACK
+	_surface.add_child(cover)
+	cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if DisplayServer.get_name() == "headless":
+		await get_tree().process_frame
 	else:
-		_clock += delta
-	return _clock
+		await RenderingServer.frame_post_draw
+	cover.hide()
+	cover.queue_free()
+	set_process(true)
 
 
 # --- Building -----------------------------------------------------------------
@@ -491,7 +471,8 @@ func _part(parent: Node3D, mesh: Mesh, at: Vector3, material: Material) -> MeshI
 
 func _process(delta: float) -> void:
 	delta = minf(delta, 0.05)
-	var t := music_time(delta)
+	_clock += delta
+	var t := _clock
 	var beat := int(floor(t / BEAT))
 	var in_beat := fposmod(t, BEAT) / BEAT
 	# Beat envelope: 1 on the beat, fading over it.
@@ -521,13 +502,8 @@ func _process(delta: float) -> void:
 	if _net != null:
 		_net.scale = Vector3(1.0 - 0.12 * _swish, 1.0 + 0.45 * _swish, 1.0 - 0.12 * _swish)
 	_backdrop.pulse = pulse if t >= BAR else 0.0
-	_backdrop.spin += delta * 0.12
 	_backdrop.queue_redraw()
-	_overlay.flash = maxf(_overlay.flash - delta * 3.2, 0.0)
-	if _overlay.slash >= 0.0:
-		_overlay.slash += delta * 3.0
-		if _overlay.slash > 1.0:
-			_overlay.slash = -1.0
+	_overlay.dip = move_toward(_overlay.dip, 0.0, delta * 1.8)
 	_overlay.queue_redraw()
 	_shake = maxf(_shake - delta * 3.0, 0.0)
 	_punch = maxf(_punch - delta * 4.0, 0.0)
@@ -551,9 +527,9 @@ func cue_time(delta: float) -> float:
 ## captions, flashes.
 func _on_beat(beat: int, t: float) -> void:
 	if beat < 4:
-		# Cold open: a caption and a flash per close-up.
+		# Cold open: a caption and a soft dip per close-up.
 		_pop_caption(COLD_OPEN[beat][1], VISUAL.CORAL if beat % 2 == 0 else VISUAL.MINT)
-		_flash(VISUAL.CORAL if beat % 2 == 0 else VISUAL.MINT, 0.45)
+		_dip(0.22)
 		FX.play(self, SWING_SOUND, -12.0, 1.0 + beat * 0.05)
 	elif beat < 8:
 		# Split screen: the sports' fields slam in and the divider rocks on each beat.
@@ -565,14 +541,13 @@ func _on_beat(beat: int, t: float) -> void:
 		word.pivot_offset = word.size * 0.5
 		word.scale = Vector2.ONE * 1.18
 		create_tween().tween_property(word, "scale", Vector2.ONE, BEAT * 0.5).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
-		_flash(VISUAL.CREAM, 0.18)
+		_dip(0.12)
 	elif beat < 12:
 		# Wide shot: the words leave, the balls are on their way.
 		for word in [_left_word, _right_word]:
 			create_tween().tween_property(word, "modulate:a", 0.0, BEAT * 0.5)
 		if beat == 8:
-			_overlay.slash = 0.0
-			_overlay.slash_tint = VISUAL.YELLOW
+			_dip(0.26)
 			FX.play(self, FX.SFX_WHOOSH, -8.0)
 	if beat == int(floor((LOGO_AT - LOGO_CUE_HIT) / BEAT)) and _logo_voice == null:
 		# Start the cue so its own hit lands on LOGO_AT.
@@ -610,45 +585,42 @@ func _cut_logo_cue() -> void:
 		fade.tween_callback(_logo_voice.stop)
 
 
-func _flash(tint: Color, strength: float) -> void:
-	_overlay.flash_tint = tint
-	_overlay.flash = maxf(_overlay.flash, strength)
+func _dip(strength: float) -> void:
+	_overlay.dip = maxf(_overlay.dip, strength)
 
 
-## The two balls collide: logo slam, flash, shake, confetti and the crowd.
+## The two balls collide: logo reveal, subtle camera reaction, confetti and crowd.
 func _show_logo(with_cue: bool) -> void:
 	_logo_shown = true
 	if with_cue:
 		_play_logo_cue()
-	_shake = 1.0
-	_flash(Color(1, 0.98, 0.92), 0.95)
+	_shake = 0.25
+	_dip(0.24)
 	FX.play(self, IMPACT_SOUND, -5.0, 0.85)
 	FX.play(self, CHEER_SOUND, -11.0)
 	_caption.modulate.a = 0.0
 	_backdrop.fields = 0.85
 	_backdrop.lean = 0.0
-	create_tween().tween_property(_backdrop, "beams", 1.0, BEAT)
+	create_tween().tween_property(_backdrop, "logo_glow", 1.0, BEAT)
 	create_tween().tween_property(_overlay, "bars", 0.0, BEAT).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
 	_brand.pivot_offset = _brand.size * 0.5
-	_brand.scale = Vector2.ONE * 2.4
+	_brand.scale = Vector2.ONE * 1.12
 	var slam := create_tween().set_parallel(true)
 	slam.tween_property(_brand, "modulate:a", 1.0, 0.06)
-	slam.tween_property(_brand, "scale", Vector2.ONE, BEAT * 0.8).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	slam.tween_property(_brand, "scale", Vector2.ONE, BEAT * 0.8).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	if not action:
 		slam.tween_property(_press, "modulate:a", 1.0, BEAT).set_delay(BEAT)
 	var center := _brand.global_position + _brand.size * 0.5
-	FX.confetti(_surface, center + Vector2(-320, 40), 140, 900.0)
-	FX.confetti(_surface, center + Vector2(320, 40), 140, 900.0)
+	FX.confetti(_surface, center + Vector2(-320, 40), 32, 520.0)
+	FX.confetti(_surface, center + Vector2(320, 40), 32, 520.0)
 
 
 ## One "dan" of the cue (0..2): the basket, the smash, the celebration.
 func _dan(index: int) -> void:
 	dans_done = index + 1
-	_shake = 0.5 + 0.2 * index
-	_punch = 1.0
-	_flash(DAN_TINTS[index], 0.45 if index < DANS.size() - 1 else 0.75)
-	_overlay.slash = 0.0
-	_overlay.slash_tint = DAN_TINTS[index]
+	_shake = 0.16 + 0.05 * index
+	_punch = 0.32
+	_dip(0.12)
 	if DAN_WORDS[index] != "":
 		_pop_caption(DAN_WORDS[index], DAN_TINTS[index])
 	else:
@@ -657,17 +629,17 @@ func _dan(index: int) -> void:
 		# The logo slams back to its place.
 		_brand.position = _brand.get_meta("home", _brand.position)
 		_brand.pivot_offset = _brand.size * 0.5
-		_brand.scale = Vector2.ONE * 1.9
-		create_tween().tween_property(_brand, "scale", Vector2.ONE, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		_brand.scale = Vector2.ONE * 1.10
+		create_tween().tween_property(_brand, "scale", Vector2.ONE, 0.32).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	if index == 0:
 		_swish = 1.0
 		var at := _camera.unproject_position(HOOP)
-		FX.confetti(_surface, at, 70, 650.0)
+		FX.confetti(_surface, at, 28, 460.0)
 	if index == DANS.size() - 1:
 		FX.play(self, CHEER_SOUND, -7.0)
 		var center := _brand.global_position + _brand.size * 0.5
-		FX.confetti(_surface, center + Vector2(-300, 60), 140, 980.0)
-		FX.confetti(_surface, center + Vector2(300, 60), 140, 980.0)
+		FX.confetti(_surface, center + Vector2(-300, 60), 40, 580.0)
+		FX.confetti(_surface, center + Vector2(300, 60), 40, 580.0)
 
 
 ## After the last "dan": the curtain closes, then the menu opens.
@@ -677,8 +649,8 @@ func _close() -> void:
 	_curtain.set_meta("closing", true)
 	_curtain.progress = 0.0
 	_surface.move_child(_curtain, _surface.get_child_count() - 1)
-	FX.play(self, FX.SFX_WHOOSH, -6.0)
-	var close := create_tween()
+	FX.play(self, FX.SFX_WHOOSH, -16.0)
+	var close := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	close.tween_property(_curtain, "progress", 1.0, CURTAIN_TIME)
 	close.tween_callback(_leave)
 
@@ -1053,8 +1025,6 @@ func start_action() -> void:
 	_cut_logo_cue()
 	_shot_from = _dribble_ball.global_position
 	_toss_from = _racket_ball.global_position if _racket_ball.visible else _cast[SMASHER].to_global(Vector3(0.2, 1.0, 0.3))
-	if has_node("/root/MusicManager"):
-		MusicManager.duck(-9.0, 0.15)
 	_dan_voice = AudioStreamPlayer.new()
 	_dan_voice.stream = LOGO_CUE
 	_dan_voice.bus = "sfx"
@@ -1066,7 +1036,7 @@ func start_action() -> void:
 	# The logo lifts out of the way so the shot and the hoop are in view; it
 	# slams back on the last "dan". The captions take its place at the top.
 	_brand.set_meta("home", _brand.position)
-	create_tween().tween_property(_brand, "position:y", _brand.position.y - 420.0, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+	create_tween().tween_property(_brand, "position:y", _brand.position.y - 420.0, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 	_caption.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_caption.offset_left = -700
 	_caption.offset_right = 700
@@ -1078,8 +1048,6 @@ func _leave() -> void:
 	if _leaving or not is_inside_tree():
 		return
 	_leaving = true
-	if has_node("/root/MusicManager"):
-		MusicManager.unduck(0.4)
 	# "Press start" goes straight to the main menu (the title page is skipped).
 	Engine.set_meta("recanto_entered", true)
 	_curtain.progress = 1.0

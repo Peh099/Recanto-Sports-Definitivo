@@ -20,6 +20,7 @@ uniform float roughness_value : hint_range(0.0, 1.0) = 0.78;
 group_uniforms trims;
 uniform float trim_width : hint_range(0.0, 0.03) = 0.011;
 uniform float edge_width : hint_range(0.0, 0.01) = 0.0028;
+uniform bool folded_collar = false;
 // Side stripe of the shorts, as an angle around the leg (radians).
 uniform float stripe_half_angle : hint_range(0.0, 0.8) = 0.32;
 // Leg axis at the hip and the knee, rest (x, y, z) of the right leg; mirrored for the left.
@@ -32,7 +33,9 @@ uniform float sock_top = 0.150;
 uniform float sock_hidden_below = 0.0;
 
 group_uniforms number;
-uniform sampler2D number_texture : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D number_texture : hint_default_black, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform vec3 number_ink : source_color = vec3(0.02);
+uniform vec3 number_outline : source_color = vec3(0.93);
 uniform float number_enabled : hint_range(0.0, 1.0) = 1.0;
 uniform vec2 number_center = vec2(0.0, 0.488);
 uniform vec2 number_size = vec2(0.13, 0.11);
@@ -45,6 +48,15 @@ float band(float d, float width) {
 	return 1.0 - smoothstep(width - w, width + w, d);
 }
 
+void vertex() {
+	if (piece == 0) {
+		// Keep the cloth edge off the shoulder as the skinned neck and arms move.
+		float shoulder = smoothstep(0.52, 0.59, UV.y);
+		float near_opening = 1.0 - smoothstep(0.008, 0.025, UV2.y);
+		VERTEX += NORMAL * (0.0025 * shoulder * near_opening);
+	}
+}
+
 void fragment() {
 	vec3 rest = vec3(UV.x, UV2.x, UV.y);   // (x, y, z)
 	float to_edge = UV2.y;
@@ -52,18 +64,29 @@ void fragment() {
 
 	if (piece == 0) {
 		// Jersey: trim band at every opening, thin dark line on its inner side.
-		float trim = band(to_edge, trim_width);
-		float edge = band(abs(to_edge - trim_width), edge_width) * step(0.0005, trim_width);
-		col = mix(col, trim_color, trim);
-		col = mix(col, edge_color, edge);
+		float neckline = smoothstep(0.53, 0.59, rest.z)
+			* (1.0 - smoothstep(0.07, 0.105, abs(rest.x)));
+		float width = trim_width + neckline * 0.0025;
+		float trim = band(to_edge, width);
+		float edge = band(abs(to_edge - width), edge_width) * step(0.0005, width);
+		float lip = band(to_edge, width * 0.35);
+		vec3 binding_color = mix(trim_color, trim_color * 0.78, lip * (0.35 + neckline * 0.55));
+		// On the polo, the folded mesh defines the collar; keep the cut edge quieter.
+		float polo_neck = folded_collar ? smoothstep(0.53, 0.59, rest.z) : 0.0;
+		binding_color = mix(binding_color, mix(base_color, trim_color, 0.24), polo_neck);
+		col = mix(col, binding_color, trim);
+		col = mix(col, edge_color, edge * mix(0.76, 0.35, polo_neck));
 		// Number on the chest (front) and on the back, read from the rest position.
 		float front = step(rest.y, number_front_y);
 		float back = step(-rest.y, number_front_y);
 		vec2 nuv = vec2(rest.x * mix(-1.0, 1.0, front), rest.z) - number_center;
 		nuv = vec2(nuv.x / number_size.x + 0.5, 0.5 - nuv.y / number_size.y);
 		float inside = step(0.0, nuv.x) * step(nuv.x, 1.0) * step(0.0, nuv.y) * step(nuv.y, 1.0);
-		vec4 n = texture(number_texture, clamp(nuv, 0.0, 1.0));
-		col = mix(col, n.rgb, n.a * inside * max(front, back) * number_enabled);
+				vec2 coverage = texture(number_texture, clamp(nuv, 0.0, 1.0)).rg;
+		float print_mask = inside * max(front, back) * number_enabled;
+		float fill = min(coverage.g, coverage.r);
+		col = col * (1.0 - coverage.r * print_mask)
+			+ (number_outline * (coverage.r - fill) + number_ink * fill) * print_mask;
 	} else if (piece == 1) {
 		// Shorts: hem and waist bands, plus a two-tone stripe down the outer side.
 		float trim = band(to_edge, trim_width * 1.2);

@@ -126,12 +126,11 @@ var gait_phase: Array[float] = []
 const PAD_CONTROLS = preload("res://game/tennis/pad_controls.gd")
 var pads_config = PAD_CONTROLS.new()
 var controller_panel: PanelContainer
-var controller_status: Label
-var binding_buttons: Array[Button] = []
+const CONTROLLER_SETTINGS := preload("res://game/tennis/controller_settings.gd")
+var controller_settings: CONTROLLER_SETTINGS
 var menu_controls: Array[Control] = []
 var play_button: Button
 var resume_button: Button
-var awaiting_binding := -1
 var held_actions := [{}, {}]
 var active_pad := -1
 var use_gamepad := false
@@ -851,21 +850,11 @@ func _input(event: InputEvent) -> void:
 		InputPrompts._on_window_input(event)
 		if get_viewport().gui_get_focus_owner() == null:
 			if is_instance_valid(controller_panel) and controller_panel.visible:
-				binding_buttons[0].grab_focus.call_deferred()
+				controller_settings.focus_first()
 			elif menu.visible:
 				play_button.grab_focus.call_deferred()
 	elif event is InputEventKey:
 		use_gamepad = false
-	if awaiting_binding >= 0:
-		if event is InputEventJoypadButton and event.pressed:
-			pads_config.set_binding(event.device, awaiting_binding, event.button_index)
-			awaiting_binding = -1
-			_refresh_controller_labels()
-			get_viewport().set_input_as_handled()
-		elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-			awaiting_binding = -1
-			_refresh_controller_labels()
-		return
 	if is_instance_valid(controller_panel) and controller_panel.visible:
 		if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_START:
 			_close_controller_menu()
@@ -1706,7 +1695,7 @@ func _update_hud() -> void:
 	for widget in [scoreboard, match_hud, speed_label]:
 		widget.visible = show_game and not local_intro
 	notice.visible = show_game and not local_intro and not (zone_owner >= 0 and zone_base == 6 and zone_phase == "aim")
-	hint_card.visible = show_game and not local_intro and not local_aim and not menu.visible
+	hint_card.visible = GameConfig.show_control_hints and show_game and not local_intro and not local_aim and not menu.visible
 	speed_label.text = "%d km/h" % serve_speed if serve_speed > 0 and service_flight else ""
 	var own := _hud_actor(0)
 	var other := _hud_actor(1)
@@ -2262,58 +2251,9 @@ func _setup_controller_menu() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 5)
 	margin.add_child(box)
-	_label(box, "CONFIGURAR CONTROLE", 27)
-	controller_status = _label(box, "", 15)
-	controller_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var grid := GridContainer.new()
-	grid.columns = 2
-	box.add_child(grid)
-	for action in range(9):
-		_label(grid, ["Topspin", "Slice", "Flat", "Lob", "Curta (opcional)", "Zone", "Especial / cancelar", "Trick", "Zone Speed"][action], 17)
-		var button := _button(grid, "", func():
-			awaiting_binding = action
-			controller_status.text = "Pressione o botão desejado no controle. Esc cancela."
-		)
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		binding_buttons.append(button)
-	_label(box, "Zona morta do analógico", 16)
-	var deadzone := HSlider.new()
-	deadzone.min_value = 0.08
-	deadzone.max_value = 0.5
-	deadzone.step = 0.02
-	deadzone.value = pads_config.deadzone
-	deadzone.custom_minimum_size.y = 24
-	box.add_child(deadzone)
-	deadzone.value_changed.connect(func(value):
-		pads_config.deadzone = value
-		pads_config.save()
-	)
-	var axes := HBoxContainer.new()
-	box.add_child(axes)
-	for component in range(2):
-		var axis_choice := OptionButton.new()
-		for axis in range(8):
-			axis_choice.add_item(("Horizontal" if component == 0 else "Vertical") + " • eixo %d" % axis)
-		axis_choice.select(pads_config.axis_x if component == 0 else pads_config.axis_y)
-		axes.add_child(axis_choice)
-		axis_choice.item_selected.connect(func(value):
-			if component == 0: pads_config.axis_x = value
-			else: pads_config.axis_y = value
-			pads_config.save()
-		)
-	var vibration := CheckButton.new()
-	vibration.text = "Vibração"
-	vibration.button_pressed = pads_config.vibration
-	box.add_child(vibration)
-	vibration.toggled.connect(func(value):
-		pads_config.vibration = value
-		pads_config.save()
-	)
-	_button(box, "RESTAURAR BOTÕES PADRÃO", func():
-		var devices := Input.get_connected_joypads()
-		if not devices.is_empty(): pads_config.reset(devices[0])
-		_refresh_controller_labels()
-	)
+	controller_settings = CONTROLLER_SETTINGS.new()
+	controller_settings.pads_config = pads_config
+	box.add_child(controller_settings)
 	_button(box, "VOLTAR", _close_controller_menu)
 	controller_panel.hide()
 	_wire_focus(menu)
@@ -2335,30 +2275,16 @@ func _wire_focus(node: Node) -> void:
 
 func _open_controller_menu() -> void:
 	menu.hide()
+	controller_settings.preferred_device = active_pad
 	controller_panel.show()
-	_refresh_controller_labels()
-	binding_buttons[0].grab_focus.call_deferred()
+	controller_settings.focus_first()
 
 func _close_controller_menu() -> void:
-	awaiting_binding = -1
 	controller_panel.hide()
 	menu.show()
 	play_button.grab_focus.call_deferred()
 
-func _refresh_controller_labels() -> void:
-	var devices := Input.get_connected_joypads()
-	if devices.is_empty():
-		controller_status.text = "Nenhum controle conectado. Conecte por USB ou Bluetooth. O teclado continua disponível."
-		for button in binding_buttons:
-			button.text = "Conecte um controle"
-		return
-	var device: int = active_pad if active_pad in devices else devices[0]
-	controller_status.text = Input.get_joy_name(device) + " • selecione uma ação para trocar o botão"
-	for action in range(9):
-		binding_buttons[action].text = pads_config.label(device, pads_config.binding(device, action))
-
 func _pad_connection_changed(device: int, connected: bool) -> void:
-	_refresh_controller_labels()
 	if not connected and device == active_pad and state in ["rally", "serve", "toss"]:
 		pause = true
 		menu.show()

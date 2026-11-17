@@ -1402,14 +1402,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			request_catch(local_slot)
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var look_sensitivity: float = 0.0025 * GameConfig.basketball_mouse_sensitivity
+		var look_x: float = event.relative.x * look_sensitivity * (-1.0 if GameConfig.invert_cam_x else 1.0)
+		var look_y: float = event.relative.y * look_sensitivity * (-1.0 if GameConfig.invert_cam_y else 1.0)
 		if developer_third_person:
 			# Orbit independentemente da direção do atleta: permite observar frente,
 			# costas e laterais sem girar o personagem junto com a câmera.
-			developer_orbit_yaw -= event.relative.x * look_sensitivity
-			developer_orbit_pitch = clampf(developer_orbit_pitch - event.relative.y * look_sensitivity, -0.72, 0.72)
+			developer_orbit_yaw -= look_x
+			developer_orbit_pitch = clampf(developer_orbit_pitch - look_y, -0.72, 0.72)
 		else:
-			view_yaw -= event.relative.x * look_sensitivity
-			view_pitch = clampf(view_pitch - event.relative.y * look_sensitivity, -LOOK_LIMIT, LOOK_LIMIT)
+			view_yaw -= look_x
+			view_pitch = clampf(view_pitch - look_y, -LOOK_LIMIT, LOOK_LIMIT)
 
 func _update_view(dt := 1.0 / 60.0) -> void:
 	var blend := 1.0 if not camera_initialized else 1.0 - exp(-32.0 * dt)
@@ -3615,6 +3617,7 @@ func _update_hud() -> void:
 			hint = "Espaço: pular para receber  ·  R: cancelar"
 	feedback.text = message
 	feedback_hint.text = hint
+	feedback_hint.visible = GameConfig.show_control_hints
 
 func _position_charge_bolt() -> void:
 	var screen := get_viewport().get_visible_rect().size
