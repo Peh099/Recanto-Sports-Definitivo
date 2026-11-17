@@ -198,5 +198,21 @@
 	],
 	"recuo_contato": 0.45,
 	"recuo_meia_largura": 0.11,
-	"recuo_altura_pe": 0.035
+	"recuo_altura_pe": 0.035,
+	"passada_entrar": 30.0,
+	"passada_sair": 10.0,
+	"frenagem_de": 1.8,
+	"frenagem_desaceleracao": 8.0,
+	"frenagem_tempo": 0.3,
+	"frenagem_passo": 0.16,
+	"frenagem_afundar": 0.035,
+	"arranque_tempo": 0.35,
+	"arranque_passo_extra": 0.1,
+	"corte_de": 2.0,
+	"corte_giro": 5.0,
+	"corte_tempo": 0.25,
+	"corte_abertura": 0.12,
+	"inclinacao_curva": 0.012,
+	"inclinacao_curva_max": 0.16,
+	"parada_ritmo": 2.65
 }

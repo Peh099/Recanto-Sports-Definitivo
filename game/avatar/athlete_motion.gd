@@ -76,6 +76,9 @@ var gait_knees := Vector3.ZERO
 var gait_right := Vector3.ZERO
 var gait_knees_out := 0.0
 var gait_bounce := 0.0
+## Where this frame's pose (before the court's stride) puts each ankle
+## (side -> world): the stride steps there to stop and steps off from there.
+var pose_ankles := {}
 ## How much the stride is a defensive slide (0..1, set before animate() with
 ## the stride): hips low and level, trunk square, arms out and quiet instead
 ## of pumping.
@@ -88,9 +91,18 @@ var hip_look := 0.0
 const SLIDE_SINK := 0.075
 const SLIDE_LEAN := 0.2
 const SLIDE_ARM_SPREAD := 0.55
-## Extra forward lean of the trunk (radians, + = forward; reset by animate()):
-## into a start, back against a stop.
+## Extra forward lean of the trunk (radians, + = forward; set before
+## animate(), kept): into a start, back against a stop.
 var lean := 0.0
+## Changes of pose (standing to stance, stopping, a defense toggled) ease in
+## at this rate (1/s) instead of jumping: the hips' height, the trunk and the
+## legs' angles move toward the new pose over about 1/POSE_EASE_RATE s.
+const POSE_EASE_RATE := 16.0
+## Per eased part (bone name, or "lift"), its value at the end of the last
+## frame, the same at the start of this frame, and this frame's ease share.
+var _eased := {}
+var _eased_from := {}
+var _ease := 1.0
 ## World meters per unit of the avatar space this script poses in.
 const AVATAR_TO_WORLD := 0.82
 ## At gait_knees_out 1, the knees point this much toward their own side.
@@ -247,7 +259,11 @@ func animate(clip: String, delta: float, pace := 1.0, repeat := false, phase := 
 	alive = 0.0
 	dribble_bob = 0.0
 	head_turn = 0.0
-	lean = 0.0
+	_eased_from = _eased.duplicate()
+	_ease = 1.0 - exp(-POSE_EASE_RATE * delta) if delta > 0.0 else 1.0
+	# The court's stride sets the legs and the bounce itself (gait_weight is set
+	# before animate()): easing would only blunt the steps.
+	_ease = lerpf(_ease, 1.0, clampf(gait_weight, 0.0, 1.0))
 	hand_wrap = {1.0: Vector2.ZERO, -1.0: Vector2.ZERO}
 	if experimental_skeleton != null:
 		_apply_hand_wrap(1.0)
@@ -296,10 +312,10 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 	var spine_delta := (_pose[0] - _rest[0]) * BODY_SCALE
 	var hip := Vector3(0, 0.77 + _height * 0.14, 0)
 	var torso_axis := (_pose[1] - _pose[0]).normalized()
-	var lean := torso_axis.angle_to(Vector3.UP)
+	var clip_lean := torso_axis.angle_to(Vector3.UP)
 	# A runner never folds the trunk flat; the start crouch otherwise drives the head into the floor.
-	if _clip in PUMP_CLIPS and lean > RUN_LEAN_MAX:
-		torso_axis = Vector3.UP.slerp(torso_axis, RUN_LEAN_MAX / lean)
+	if _clip in PUMP_CLIPS and clip_lean > RUN_LEAN_MAX:
+		torso_axis = Vector3.UP.slerp(torso_axis, RUN_LEAN_MAX / clip_lean)
 	var torso := Basis(Quaternion(Vector3.UP, torso_axis))
 	var lateral := smoothstep(0.28, 0.90, absf(_stride_direction.x)) if contact_gait else 0.0
 	if contact_gait:
@@ -318,7 +334,7 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 			* Basis(Vector3.RIGHT, lerpf(lerpf(0.045, 0.155, run), SLIDE_LEAN, slide))
 		spine_delta.x += _stride_direction.x * lateral * 0.02 * (1.0 - slide)
 		spine_delta.y -= lateral * 0.042 * (1.0 - slide) + SLIDE_SINK * slide
-		torso = Basis(Vector3.RIGHT, lean) * torso
+		torso = Basis(Vector3.RIGHT, clip_lean + lean) * torso
 	elif _basketball_stance_weight > 0.0:
 		var stance := _basketball_stance_weight
 		spine_delta = Vector3(0.0, -0.045 * stance * _stance_depth, 0.0)
@@ -330,7 +346,7 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 		_breath_now = (1.0 - cos(_life_time * TAU / BREATH_PERIOD)) * 0.5 * alive
 		spine_delta += Vector3(sway * SWAY_SHIFT, _breath_now * BREATH_RISE - dribble_bob * DRIBBLE_SINK, 0.0)
 		torso = Basis(Vector3.BACK, -sway * SWAY_LEAN) * torso
-		torso = Basis(Vector3.RIGHT, lean) * torso
+		torso = Basis(Vector3.RIGHT, clip_lean + lean) * torso
 	_body = _around(hip, torso, spine_delta)
 	var thighs: Array[Transform3D] = []
 	var shins: Array[Transform3D] = []
@@ -507,8 +523,9 @@ func _pose_experimental(torso: Basis, thighs: Array[Transform3D], shins: Array[T
 	var rig := experimental_skeleton
 	var axis := rig.global_basis.orthonormalized().inverse() * _avatar.global_basis.orthonormalized()
 	var hip := rig.find_bone("Hips")
+	lift = _eased_value("lift", lift)
 	rig.set_bone_pose_position(hip, rig.get_bone_rest(hip).origin + axis * Vector3.UP * lift / 1.72)
-	_set_model_rotation("Spine", axis, torso)
+	_set_model_rotation("Spine", axis, _eased_rotation("Spine", torso))
 	# The avatar faces +Z, so a negative turn about X takes the top of the head back.
 	_head_tilt_now = lerpf(_head_tilt_now, head_tilt, HEAD_TILT_EASE)
 	_head_turn_now = lerpf(_head_turn_now, clampf(head_turn + hip_look, -0.9, 0.9), HEAD_TILT_EASE * 0.5)
@@ -519,9 +536,9 @@ func _pose_experimental(torso: Basis, thighs: Array[Transform3D], shins: Array[T
 		_breath_now = 0.0
 	for side in 2:
 		var suffix := ".R" if side == 0 else ".L"
-		_set_model_rotation("Thigh" + suffix, axis, thighs[side].basis)
-		_set_model_rotation("Shin" + suffix, axis, thighs[side].basis.inverse() * shins[side].basis)
-		_set_model_rotation("Foot" + suffix, axis, shins[side].basis.inverse() * shoes[side].basis)
+		_set_model_rotation("Thigh" + suffix, axis, _eased_rotation("Thigh" + suffix, thighs[side].basis))
+		_set_model_rotation("Shin" + suffix, axis, _eased_rotation("Shin" + suffix, thighs[side].basis.inverse() * shins[side].basis))
+		_set_model_rotation("Foot" + suffix, axis, _eased_rotation("Foot" + suffix, shins[side].basis.inverse() * shoes[side].basis))
 		var sign_side := 1.0 if side == 0 else -1.0
 		var index := 2 if side == 0 else 5
 		var upper_rest := Vector3(sign_side * 0.085, -0.06, 0.016).normalized()
@@ -539,8 +556,18 @@ func _pose_experimental(torso: Basis, thighs: Array[Transform3D], shins: Array[T
 		_set_model_rotation("Forearm" + suffix, axis, upper.inverse() * lower)
 
 		_update_arm_blends(suffix)
+	_read_pose_ankles()
 	if gait_weight > 0.0:
 		_apply_gait_legs()
+
+func _read_pose_ankles() -> void:
+	var rig := experimental_skeleton
+	if rig == null:
+		return
+	for side in [1.0, -1.0]:
+		var foot := rig.find_bone("Foot" + (".R" if side > 0.0 else ".L"))
+		if foot >= 0:
+			pose_ankles[side] = rig.to_global(rig.get_bone_global_pose(foot).origin)
 
 ## Bends each leg (real bone lengths) so its ankle reaches the court stride's
 ## target (gait_feet), the knee pointing along gait_knees, and pitches the
@@ -631,6 +658,22 @@ func _pump_arm(sign_side: float, thigh: Vector3) -> Array[Vector3]:
 	var lower := (outward * 0.05 + Vector3.DOWN * cos(lower_angle) + Vector3.BACK * sin(lower_angle)).normalized()
 	return [upper, lower]
 
+
+## [param rotation] eased from where part [param key] was at the end of the
+## last frame (see POSE_EASE_RATE).
+func _eased_rotation(key: String, rotation: Basis) -> Basis:
+	var turn := rotation.orthonormalized().get_rotation_quaternion()
+	if _eased_from.has(key):
+		turn = (_eased_from[key] as Quaternion).slerp(turn, _ease)
+	_eased[key] = turn
+	return Basis(turn)
+
+## [param value] eased like _eased_rotation.
+func _eased_value(key: String, value: float) -> float:
+	if _eased_from.has(key):
+		value = lerpf(float(_eased_from[key]), value, _ease)
+	_eased[key] = value
+	return value
 
 func _set_model_rotation(bone: String, axis: Basis, rotation: Basis) -> void:
 	var index := experimental_skeleton.find_bone(bone)

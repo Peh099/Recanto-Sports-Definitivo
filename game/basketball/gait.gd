@@ -19,21 +19,46 @@ const TOE_BELOW := 0.07
 ## Defensive slide feet (see _slide_feet): lead foot lands at 0 of the
 ## slide cycle, the trailing foot at 0.5.
 const SLIDE_TRAIL_AT := 0.5
+## Share of a stride's swing after which the foot's landing spot is locked.
+const LAND_LOCK := 0.7
 
 ## Gait cycle (two steps): 0..1; the ".R" foot lands at 0, the ".L" at 0.5.
 var phase := 0.0
 ## Per side: whether the foot is planted, where (world), and where it lifted.
-var _feet := {1.0: {"planted": false, "at": Vector3.ZERO, "lift": Vector3.ZERO},
-	-1.0: {"planted": false, "at": Vector3.ZERO, "lift": Vector3.ZERO}}
+var _feet := {1.0: {"planted": false, "at": Vector3.ZERO, "lift": Vector3.ZERO, "fresh": true},
+	-1.0: {"planted": false, "at": Vector3.ZERO, "lift": Vector3.ZERO, "fresh": true}}
 ## The same for the defensive slide, and which side leads it (the foot on the
 ## side the athlete moves to; 0 = none yet).
-var _slide := {1.0: {"planted": false, "at": Vector3.ZERO, "lift": Vector3.ZERO},
-	-1.0: {"planted": false, "at": Vector3.ZERO, "lift": Vector3.ZERO}}
+var _slide := {1.0: {"planted": false, "at": Vector3.ZERO, "lift": Vector3.ZERO, "fresh": true},
+	-1.0: {"planted": false, "at": Vector3.ZERO, "lift": Vector3.ZERO, "fresh": true}}
 var _slide_lead := 0.0
 ## How much the last feet() was a defensive slide, and how much a backpedal
 ## (0..1 each); advance() uses them.
 var slide_weight := 0.0
 var backpedal_weight := 0.0
+## Transitions, set by the court before feet() (movimento_basquete.json,
+## frenagem_*, arranque_*, corte_*):
+## braking (0..1, fading after a hard stop): the next foot plants ahead,
+## toward [member brake_dir] (world, flat), and the hips sink to absorb it;
+## starting (0..1, fading over the first steps): the steps reach further;
+## cutting (signed, + = turning left): the foot outside the turn plants wide
+## to push the body the new way.
+var brake := 0.0
+var brake_dir := Vector3.ZERO
+## How far the body still goes before it stops (m, set by the court while
+## braking): the braking foot lands there plus frenagem_passo, not a full
+## stride ahead.
+var brake_reach := 0.0
+## Where the standing pose puts each foot (side -> world point; only x and z
+## are used), and how much the steps head there (0..1, coming to a stop):
+## then the feet land where the stance wants them, and when the steps fade
+## out no foot drags over the floor. A start from standing steps off from
+## those points too. [member settled] tells when both feet are down there.
+var rest_feet := {}
+var settle := 0.0
+var settled := false
+var start := 0.0
+var cut := 0.0
 
 ## Piecewise linear value of [param points] ([[x, y], ...], x ascending) at [param x].
 static func curve(points: Array, x: float) -> float:
@@ -102,7 +127,9 @@ func current_cycle(tuning: Dictionary, speed: float) -> float:
 func release() -> void:
 	for side in _feet:
 		_feet[side].planted = false
+		_feet[side].fresh = true
 		_slide[side].planted = false
+		_slide[side].fresh = true
 	slide_weight = 0.0
 	backpedal_weight = 0.0
 
@@ -112,6 +139,7 @@ func release() -> void:
 ## ankle's height above the floor when the foot is flat. Returns
 ## {side: {"ankle": Vector3, "pitch": float (radians, + = toes down)}, "bounce": hips' height offset (m)}.
 func feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: Vector3, ankle_height: float) -> Dictionary:
+	settled = false
 	var speed := velocity.length()
 	var sideways := absf(velocity.dot(right)) / speed if speed > 0.05 else 0.0
 	var share := slide_share(tuning, speed, sideways)
@@ -160,7 +188,15 @@ func _stride_feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: V
 		var lateral: Vector3 = body + right * (-side) * half_width
 		var landing_in := (1.0 - p) * cycle
 		var step := heading * reach
-		var landing: Vector3 = lateral + velocity * landing_in + step
+		var landing: Vector3 = lateral + velocity * landing_in + step \
+			+ heading * start * float(tuning.get("arranque_passo_extra", 0.1))
+		if brake > 0.0:
+			landing = landing.lerp(lateral + brake_dir * (brake_reach + float(tuning.get("frenagem_passo", 0.16))), brake)
+		if cut != 0.0 and side == -signf(cut):
+			landing += right * -side * absf(cut) * float(tuning.get("corte_abertura", 0.12))
+		var rest := _rest(side, body.y + ankle_height)
+		if settle > 0.0 and rest != Vector3.INF:
+			landing = landing.lerp(rest, settle)
 		landing.y = body.y + ankle_height
 		var ankle: Vector3
 		var pitch := 0.0
@@ -168,8 +204,14 @@ func _stride_feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: V
 			# Planted: the foot does not move on the floor.
 			if not state.planted or Vector2(state.at.x - lateral.x, state.at.z - lateral.z).length() > replant:
 				state.planted = true
-				state.at = lateral + step
+				# Starting from standing, the foot is where the stance left it.
+				if state.has("aim"):
+					state.at = state.aim
+				else:
+					state.at = rest if state.fresh and rest != Vector3.INF else lateral + step
 				state.at.y = body.y + ankle_height
+			state.erase("aim")
+			state.fresh = false
 			ankle = state.at
 			var t := p / stance
 			# Heel strike, flat foot, then up onto the toes to push off: the heel
@@ -187,8 +229,25 @@ func _stride_feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: V
 			if state.planted:
 				state.planted = false
 				state.lift = state.at
+			elif state.fresh:
+				# Released and starting mid-swing: it lifts from where the stance
+				# left it (or from under its hip).
+				state.lift = rest if rest != Vector3.INF else lateral
+				state.lift.y = body.y + ankle_height
+				state.fresh = false
 			var s := (p - stance) / (1.0 - stance)
-			var along := s * s * (3.0 - 2.0 * s)
+			# Coming down, the foot keeps the spot it aimed at (the body braking or
+			# turning would otherwise drag it over the floor as it lands).
+			if s < LAND_LOCK:
+				state.erase("aim")
+			elif state.has("aim"):
+				landing = state.aim
+			else:
+				state.aim = landing
+			# Across the floor the foot gets there a little before it comes down,
+			# so it does not brush the floor on the way.
+			var u := minf(s / 0.85, 1.0)
+			var along := u * u * (3.0 - 2.0 * u)
 			ankle = (state.lift as Vector3).lerp(landing, along)
 			# The swing arcs up; running, the heel also kicks up toward the seat
 			# early in the swing (the knee folds; the foot does not go back).
@@ -196,9 +255,24 @@ func _stride_feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: V
 			pitch = lerpf(lerpf(0.50, -0.20, smoothstep(0.0, 1.0, s)), 0.30, back)
 		result[side] = {"ankle": ankle, "pitch": pitch}
 	# Lowest at mid-stance of each foot, highest between them (in the flight).
+	settled = true
+	for side in [1.0, -1.0]:
+		var rest := _rest(side, 0.0)
+		var state: Dictionary = _feet[side]
+		if not state.planted or (rest != Vector3.INF and Vector2(state.at.x - rest.x, state.at.z - rest.z).length() > 0.04):
+			settled = false
 	var amplitude := curve(tuning.get("passada_quique", [[0.0, 0.01]]), speed) * lerpf(1.0, 0.35, back)
-	result["bounce"] = -0.5 * amplitude * cos(TAU * 2.0 * (phase - stance * 0.5))
+	result["bounce"] = -0.5 * amplitude * cos(TAU * 2.0 * (phase - stance * 0.5)) \
+		- float(tuning.get("frenagem_afundar", 0.035)) * sin(minf(brake, 1.0) * PI * 0.5)
 	return result
+
+## Where the standing pose puts foot [param side] (world, at [param height]),
+## or Vector3.INF when unknown.
+func _rest(side: float, height: float) -> Vector3:
+	if not rest_feet.has(side):
+		return Vector3.INF
+	var at: Vector3 = rest_feet[side]
+	return Vector3(at.x, height, at.z)
 
 ## The defensive slide, as basketball players move sideways: low, the feet
 ## never cross nor meet. The lead foot (on the side the athlete moves to)
@@ -243,6 +317,7 @@ func _slide_feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: Ve
 			if not state.planted or Vector2(state.at.x - landed.x, state.at.z - landed.z).length() > 0.25:
 				state.planted = true
 				state.at = landed
+			state.fresh = false
 			ankle = state.at
 			# Flat on the floor; the trailing foot rolls onto the ball to push.
 			pitch = 0.0 if leads else 0.25 * smoothstep(0.6, 1.0, p / contact)
@@ -250,6 +325,10 @@ func _slide_feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: Ve
 			if state.planted:
 				state.planted = false
 				state.lift = state.at
+			elif state.fresh:
+				state.lift = body + out * near
+				state.lift.y = body.y + ankle_height
+				state.fresh = false
 			var s := (p - contact) / (1.0 - contact)
 			ankle = (state.lift as Vector3).lerp(landing, lerpf(s, s * s * (3.0 - 2.0 * s), 0.5))
 			ankle.y = body.y + ankle_height + lift_height * sin(s * PI)

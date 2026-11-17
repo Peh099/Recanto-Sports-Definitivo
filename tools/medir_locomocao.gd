@@ -31,9 +31,12 @@ const MODES := [
 	["recuo-correndo", [KEY_S], false, 200],
 	["giro-parado", [], true, 200],
 	["arranque-parada", [KEY_W], true, 240],
+	# Running a curve to the left (the facing turns left at CURVE_RATE).
+	["curva-esquerda", [KEY_W, KEY_CTRL], false, 200],
 ]
 ## Turn rate of the giro-parado way (rad/s), and the start-stop rhythm (frames).
 const TURN_RATE := 3.0
+const CURVE_RATE := 2.0
 const START_STOP := 48
 ## Frames before measuring (speed up), and the frames shown in images.
 const SETTLE := 60
@@ -73,6 +76,9 @@ const LEG_RADII := {"Thigh": 0.085, "Shin": 0.055}
 var _lean_min := INF
 ## Widest the ankles get apart (m) and the largest turn of the hips (rad).
 var _spread_max := 0.0
+## The body's tilt toward the athlete's left (degrees), summed over the
+## frames counted: leaning into a left curve makes it positive.
+var _tilt_left := 0.0
 var _hip_turn_max := 0.0
 var _lean_max := -INF
 
@@ -123,6 +129,8 @@ func _physics_process(_delta: float) -> bool:
 	_in_mode += 1
 	if MODES[_mode][0] == "giro-parado":
 		_court.view_yaw += TURN_RATE / float(Engine.physics_ticks_per_second)
+	elif MODES[_mode][0] == "curva-esquerda":
+		_court.view_yaw += CURVE_RATE / float(Engine.physics_ticks_per_second)
 	elif MODES[_mode][0] == "arranque-parada":
 		_hold(MODES[_mode][1] if (_in_mode / START_STOP) % 2 == 0 else [])
 	var actor: Node3D = _court.roster[0]
@@ -146,7 +154,7 @@ func _physics_process(_delta: float) -> bool:
 		_measure(actor)
 	var basis: Basis = actor.global_basis.orthonormalized()
 	# Sideways ways are seen from the front (the legs side by side).
-	var eye := Vector3(0.0, 0.8, -3.0) if (String(MODES[_mode][0]).begins_with("lateral") or String(MODES[_mode][0]).begins_with("deslize")) else Vector3(3.0, 0.8, 0.0)
+	var eye := Vector3(0.0, 0.8, -3.0) if (String(MODES[_mode][0]).begins_with("lateral") or String(MODES[_mode][0]).begins_with("deslize") or String(MODES[_mode][0]).begins_with("curva")) else Vector3(3.0, 0.8, 0.0)
 	_camera.look_at_from_position(actor.global_position + basis * eye, actor.global_position + Vector3.UP * 0.55)
 	_camera.current = true
 	return false
@@ -177,6 +185,10 @@ func _measure(actor: Node3D) -> void:
 				var slide: Vector3 = ankle - (_plant[suffix] as Vector3)
 				slide.y = 0.0
 				_plant[suffix + "max"] = maxf(float(_plant.get(suffix + "max", 0.0)), slide.length())
+				if OS.get_cmdline_user_args().has("--depurar-deslize") and slide.length() > 0.12:
+					var want: Vector3 = motion.gait_feet.get(1.0 if suffix == ".R" else -1.0, {}).get("ankle", Vector3.ZERO)
+					print("   alvo-real %.3f, alvo-plantio %.3f, settled %s" % [Vector2(want.x - ankle.x, want.z - ankle.z).length(), Vector2(want.x - _plant[suffix].x, want.z - _plant[suffix].z).length(), _court.gaits[0].settled])
+					print("deslize %s %s quadro %d (%d no ciclo) %.2f m, peso %.2f, freio %.2f" % [MODES[_mode][0], suffix, _in_mode, _in_mode % (START_STOP * 2), slide.length(), _court.gait_shares.get(0, 0.0), _court.gaits[0].brake])
 		elif _down.get(suffix, false) and _plant.has(suffix + "max"):
 			_skates.append(float(_plant[suffix + "max"]))
 			_plant.erase(suffix + "max")
@@ -195,6 +207,7 @@ func _measure(actor: Node3D) -> void:
 	var ankle_r := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Foot.R")).origin)
 	_spread_max = maxf(_spread_max, Vector2(ankle_l.x - ankle_r.x, ankle_l.z - ankle_r.z).length())
 	_hip_turn_max = maxf(_hip_turn_max, absf(_court.body_frames[0].rotation.y))
+	_tilt_left += rad_to_deg(asin(clampf(skeleton.global_basis.y.normalized().dot(-actor.global_basis.x.normalized()), -1.0, 1.0)))
 	if both_up:
 		_airborne += 1
 	_counted += 1
@@ -244,7 +257,7 @@ func _finish_mode() -> void:
 		100.0 * _airborne / maxf(_counted, 1), _hip_high - _hip_low])
 	_report[_report.size() - 1] += ", braço×perna do mesmo lado %+.2f (negativo = oposição), folga entre as pernas %.3f m, atraso máx do corpo no giro %.0f°, inclinação do tronco %+.0f° a %+.0f°" % [
 		_correlation(_hands, _feet_ahead), _legs_gap, rad_to_deg(_lag_max), rad_to_deg(_lean_min), rad_to_deg(_lean_max)]
-	_report[_report.size() - 1] += ", abertura máx entre os tornozelos %.2f m, giro do quadril máx %.0f°" % [_spread_max, rad_to_deg(_hip_turn_max)]
+	_report[_report.size() - 1] += ", abertura máx entre os tornozelos %.2f m, giro do quadril máx %.0f°, corpo inclinado para a esquerda %+.1f°" % [_spread_max, rad_to_deg(_hip_turn_max), _tilt_left / maxf(_counted, 1)]
 
 static func _correlation(a: Array[float], b: Array[float]) -> float:
 	var n := mini(a.size(), b.size())
@@ -269,6 +282,7 @@ static func _correlation(a: Array[float], b: Array[float]) -> float:
 func _reset_counts() -> void:
 	_spread_max = 0.0
 	_hip_turn_max = 0.0
+	_tilt_left = 0.0
 	_strikes = 0
 	_down.clear()
 	_plant.clear()

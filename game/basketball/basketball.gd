@@ -194,6 +194,19 @@ const PIVOT_FULL := 1.8
 ## the body turns through stays the same (HIP_BACK_HOLD) instead of flicking
 ## between left and right. The turn eases at HIP_TURN_RATE (1/s).
 var hip_turns := {}
+## Per athlete, for the transitions (_transitions): the flat velocity last
+## frame, how much the stride drives the legs now (eased, so stopping fades
+## the steps out instead of snapping to the stance), and the speed before a
+## hard stop (the braking steps keep that rhythm).
+var last_flat_velocities := {}
+var gait_shares := {}
+var brake_speeds := {}
+## Per athlete, how long its feet have been stepping into the stance's places
+## (seconds); the stop's steps give up after STOP_STEPS_MAX.
+var settle_times := {}
+const STOP_STEPS_MAX := 0.7
+## On the floor, the velocity eases toward the wanted one at this rate (1/s).
+const MOVE_EASE := 15.0
 const HIP_BACK_HOLD := deg_to_rad(165.0)
 const HIP_TURN_RATE := 9.0
 ## Defensive stance (production/qa/evidence reference: arms out at the
@@ -2042,7 +2055,7 @@ func _move(index: int, direction: Vector3, dt: float, speed: float) -> void:
 	var desired := direction.limit_length() * speed
 	if vine_flight:
 		desired = previous if direction.is_zero_approx() else direction.normalized() * maxf(previous.length(), speed)
-	var next := previous.lerp(desired, 1.0 - exp(-(0.9 if vine_flight else 15.0) * dt))
+	var next := previous.lerp(desired, 1.0 - exp(-(0.9 if vine_flight else MOVE_EASE) * dt))
 	movement_velocity[index] = next
 	var athlete := roster[index]
 	var start := athlete.position
@@ -2101,15 +2114,23 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	var weight := 1.0 - exp(-16.0 * dt)
 	var air_pitch := clampf(-velocity.y * 0.016, -0.14, 0.14)
 	rig.rotation.x = lerpf(rig.rotation.x, 0.0 if grounded else air_pitch, weight)
-	var swipe_lean := -_steal_side(index) * 0.045 if steal_attempts.has(index) else 0.0
-	rig.rotation.z = lerpf(rig.rotation.z, swipe_lean, weight)
-	var supporting := boost_support[index] > 0.0
 	var tuning := DRIBBLE_PATH.tuning()
 	var gait := gaits.get(index) as GAIT
 	if gait == null:
 		gait = GAIT.new()
 		gaits[index] = gait
-	gait.advance(tuning, dt, speed)
+	var corner := _transitions(index, gait, velocity, grounded, dt)
+	var swipe_lean := -_steal_side(index) * 0.045 if steal_attempts.has(index) else 0.0
+	# Leaning into a curve or a cut (the rig is turned half a turn: + tilts
+	# the athlete to its right, so a left turn takes a negative tilt).
+	var limit := float(tuning.get("inclinacao_curva_max", 0.16))
+	var corner_lean := -clampf(corner * float(tuning.get("inclinacao_curva", 0.012)), -limit, limit) if grounded else 0.0
+	rig.rotation.z = lerpf(rig.rotation.z, swipe_lean + corner_lean, weight)
+	var supporting := boost_support[index] > 0.0
+	# Braking and stepping into the stance keep a quick rhythm (a standing
+	# cycle would take most of a second to place the feet).
+	var pace := maxf(gait.brake * float(brake_speeds.get(index, 0.0)), float(tuning.get("parada_ritmo", 2.65)) if float(settle_times.get(index, 0.0)) > 0.0 else 0.0)
+	gait.advance(tuning, dt, maxf(speed, pace))
 	gait_phase[index] = gait.phase
 	var animator := MOTION.from_rig(rig) as MOTION
 	if animator == null:
@@ -2154,7 +2175,8 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	var run_intensity := smoothstep(2.0, RUN_SPEED * 0.92, speed)
 	var stride := Vector2(gait_phase[index], run_intensity) if moving else Vector2(-1.0, 0.0)
 	var pivoting := not moving and grounded and float(turn_rates.get(index, 0.0)) > PIVOT_FROM
-	_drive_stride(index, animator, gait, (moving or pivoting) and grounded and _shot_release(index) < 0.0, velocity)
+	_drive_stride(index, animator, gait, grounded and _shot_release(index) < 0.0, moving or pivoting, velocity, dt)
+	animator.lean = float(lean_now.get(index, 0.0))
 	# Keep the source clip subtle; the synced procedural stride drives the actual run.
 	var animation_pace := lerpf(0.86, 1.18, run_intensity) if moving else 1.0
 	var avatar_motion := rig.global_basis.inverse() * Vector3(velocity.x, 0.0, velocity.z)
@@ -2164,7 +2186,6 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		else (SHOT_HEAD_TILT * 0.8 if hop >= 0.0 else 0.0)
 	animator.animate(clip, dt, animation_pace, false, phase, grounded and hop < 0.0, stride, moving, stride_direction)
 	var shooting := _charging_shot(index) or hop >= 0.0
-	animator.lean = float(lean_now.get(index, 0.0))
 	if grounded and not moving and not shooting:
 		animator.alive = 1.0
 		# Eyes on the ball: the head follows it (the rig faces the other way, so
@@ -2234,7 +2255,7 @@ func _turn_body(index: int, velocity: Vector3, dt: float) -> void:
 	body_lags[index] = lag
 	turn_rates[index] = lerpf(float(turn_rates.get(index, 0.0)), absf(turned) / maxf(dt, 0.001), 1.0 - exp(-12.0 * dt))
 	rigs[index].rotation.y = PI + lag
-	var ahead := -roster[index].global_basis.z
+	var ahead := -body_frames[index].global_basis.z
 	var forward_speed := Vector3(velocity.x, 0.0, velocity.z).dot(Vector3(ahead.x, 0.0, ahead.z).normalized())
 	var accel := (forward_speed - float(forward_speeds.get(index, forward_speed))) / maxf(dt, 0.001)
 	forward_speeds[index] = forward_speed
@@ -2244,12 +2265,32 @@ func _turn_body(index: int, velocity: Vector3, dt: float) -> void:
 ## Hands the court stride (planted feet, swing arcs, bounce) to athlete
 ## [param index]'s motion when [param stepping]; otherwise lets the feet go,
 ## so they plant afresh when the athlete moves again.
-func _drive_stride(index: int, animator: MOTION, gait: GAIT, stepping: bool, velocity: Vector3) -> void:
+func _drive_stride(index: int, animator: MOTION, gait: GAIT, on_floor: bool, stepping: bool, velocity: Vector3, dt: float) -> void:
 	var tuning := DRIBBLE_PATH.tuning()
 	var flat := Vector3(velocity.x, 0.0, velocity.z)
-	# Moving, or turning on the spot: then the feet step around with the body.
+	# Moving, or turning on the spot: then the feet step around with the body;
+	# braking, they finish the stop.
 	var pivot := smoothstep(PIVOT_FROM * 0.8, PIVOT_FULL, float(turn_rates.get(index, 0.0)))
-	var share := maxf(GAIT.weight(tuning, flat.length()), pivot) if stepping else 0.0
+	var wanted := maxf(maxf(GAIT.weight(tuning, flat.length()), pivot) if stepping else 0.0, gait.brake)
+	# Coming to a stop, the feet step into the stance's places first; the steps
+	# fade out only once both are down there (or after STOP_STEPS_MAX).
+	gait.rest_feet = animator.pose_ankles
+	# (Turning on the spot keeps its own pivot steps: the stance's places turn
+	# with the body there.)
+	var stopping := pivot <= 0.0
+	gait.settle = (1.0 - smoothstep(0.3, 1.2, flat.length())) * (1.0 - gait.brake) if stopping else 0.0
+	var settling := float(settle_times.get(index, 0.0))
+	settling = settling + dt if stopping and wanted < 1.0 and not gait.settled and float(gait_shares.get(index, 0.0)) > 0.0 else 0.0
+	settle_times[index] = settling
+	if settling > 0.0 and settling < STOP_STEPS_MAX:
+		wanted = 1.0
+	# Easing: steps come in fast and fade out over the last of a stop.
+	var was := float(gait_shares.get(index, 0.0))
+	var rate := float(tuning.get("passada_entrar", 30.0)) if wanted > was else float(tuning.get("passada_sair", 10.0))
+	var share := lerpf(was, wanted, 1.0 - exp(-rate * dt)) if on_floor else 0.0
+	if share < 0.02 and wanted <= 0.0:
+		share = 0.0
+	gait_shares[index] = share
 	if share <= 0.0 or animator.experimental_skeleton == null:
 		gait.release()
 		animator.gait_weight = 0.0
@@ -2276,6 +2317,45 @@ func _drive_stride(index: int, animator: MOTION, gait: GAIT, stepping: bool, vel
 	animator.gait_slide = maxf(gait.slide_weight, gait.backpedal_weight)
 	animator.gait_knees_out = gait.slide_weight * 0.6
 	animator.gait_weight = share
+
+## Reads athlete [param index]'s change of velocity this frame and sets the
+## stride's transitions (gait.gd brake, start, cut): a hard stop from speed
+## plants a braking step, a start from standing steps off at once with longer
+## first steps, a sharp change of direction at speed plants the outside foot.
+## Returns the sideways acceleration of curving (m/s², + = turning left) for
+## the lean into the turn.
+func _transitions(index: int, gait: GAIT, velocity: Vector3, grounded: bool, dt: float) -> float:
+	var tuning := DRIBBLE_PATH.tuning()
+	var flat := Vector3(velocity.x, 0.0, velocity.z)
+	var speed := flat.length()
+	var before: Vector3 = last_flat_velocities.get(index, flat)
+	last_flat_velocities[index] = flat
+	var speed_before := before.length()
+	var step := maxf(dt, 0.001)
+	if grounded and speed_before > float(tuning.get("frenagem_de", 1.8)) \
+			and (speed_before - speed) / step > float(tuning.get("frenagem_desaceleracao", 8.0)) and speed < speed_before * 0.85:
+		if gait.brake < 0.5:
+			brake_speeds[index] = speed_before
+			gait.brake_dir = before / speed_before
+		gait.brake = 1.0
+	else:
+		gait.brake = maxf(0.0, gait.brake - dt / float(tuning.get("frenagem_tempo", 0.3)))
+	# What is left of the stop: the movement eases to rest at MOVE_EASE (1/s).
+	gait.brake_reach = speed / MOVE_EASE
+	if speed_before < 0.3 and speed >= 0.3 and float(gait_shares.get(index, 0.0)) < 0.1:
+		# Off at once: one foot is already pushing, the other steps.
+		gait.start = 1.0
+		gait.phase = GAIT.stance_share(tuning, speed)
+	else:
+		gait.start = maxf(0.0, gait.start - dt / float(tuning.get("arranque_tempo", 0.35)))
+	var corner := 0.0
+	if speed > 0.5 and speed_before > 0.5:
+		var rate := wrapf(atan2(-flat.x, -flat.z) - atan2(-before.x, -before.z), -PI, PI) / step
+		corner = speed * rate
+		if grounded and speed > float(tuning.get("corte_de", 2.0)) and absf(rate) > float(tuning.get("corte_giro", 5.0)):
+			gait.cut = signf(rate)
+	gait.cut = move_toward(gait.cut, 0.0, dt / float(tuning.get("corte_tempo", 0.25)))
+	return corner
 
 ## On the ground, not on the ball and the other team has it: the athlete
 ## takes a defensive stance (body) and spreads the arms (hands).
