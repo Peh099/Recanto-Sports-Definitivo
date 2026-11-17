@@ -5,6 +5,8 @@ const MOTION := preload("res://game/avatar/athlete_motion.gd")
 const ARM := preload("res://game/avatar/athlete_arm.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
 const LOJA := preload("res://game/avatar/loja_ui.gd")
+## A purchase saved a new credit balance (the menu's header shows it at once).
+signal credits_changed(credits: int)
 var data: Dictionary
 var avatar: Node3D
 var camera: Camera3D
@@ -468,6 +470,7 @@ func _buy(id: String) -> void:
 	if LOOK.save_profile(updated):
 		data = updated
 		_refresh_items()
+		credits_changed.emit(int(data.credits))
 		shop.celebrate(id)
 		status.text = "%s adicionado ao inventário." % item.name
 	else:
