@@ -41,6 +41,9 @@ SEAM = 0.55          # vertex color on seams and stitching
 EYELET = 0.25
 # Bone each item follows (tools/importar_itens_cabeca.gd).
 BONES = {"headphones": "Chest"}
+# Height the headphones sit at on the neck (just under the jaw; the neck runs
+# from about 0.65 to 0.69, measured on atleta_corpo.glb).
+NECK_HEADPHONES_Z = 0.655
 # Skull center of tools/blender/rig_atleta_corpo.py (CORPO_SKULL), on the
 # middle line; the head's smooth stand-in is the skull ellipsoid
 # (base.SKULL_RADII) around it, scaled to enclose the head.
@@ -654,39 +657,46 @@ def build_ear_set(b):
     return out
 
 
+def neck_section(b, z):
+    """Center (x 0) and half sizes (x, y) of the neck at height z, measured on
+    the body (the chibi neck is short: shoulders to jaw)."""
+    ring = [v for v in b.verts if abs(v.z - z) < 0.004 and abs(v.x) < 0.09]
+    xs = [v.x for v in ring]
+    ys = [v.y for v in ring]
+    return Vector((0.0, (max(ys) + min(ys)) * 0.5, z)), Vector(((max(xs) - min(xs)) * 0.5, (max(ys) - min(ys)) * 0.5, 0.0))
+
+
 def build_headphones(b):
-    """Over-ear headphones resting around the neck: the cups on the
-    collarbones, facing up and out, the band behind the neck."""
-    j = b.j
-    neck = Vector((0.0, j["Head"].y + 0.01, j["Head"].z - 0.035))
+    """Over-ear headphones worn around the neck: the cups against the sides of
+    the neck just under the jaw, facing out and a little up, the band hugging
+    the back of the neck."""
+    centre, half = neck_section(b, NECK_HEADPHONES_Z)
     parts = []
     cups = {}
     for sign in (-1.0, 1.0):
-        c = b.push_out(neck + Vector((sign * 0.088, -0.03, -0.004)), 0.03, center=Vector((0.0, neck.y, neck.z)))
-        n = Vector((sign * 0.75, -0.35, 0.55)).normalized()
-        cups[sign] = c
-        shell_pts = outline(c, n, 0.04, 0.048, count=32)
+        n = Vector((sign, -0.35, 0.6)).normalized()
+        c = centre + Vector((sign * (half.x + 0.014), -0.012, 0.0))
+        cups[sign] = c + n * 0.008
         bm = bmesh.new()
-        ring = [bm.verts.new(p) for p in shell_pts]
+        ring = [bm.verts.new(p) for p in outline(c, n, 0.035, 0.041, count=32)]
         face = bm.faces.new(ring)
         ret = bmesh.ops.extrude_face_region(bm, geom=[face])
         for v in [g for g in ret["geom"] if isinstance(g, bmesh.types.BMVert)]:
-            v.co += n * 0.024
+            v.co += n * 0.02
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
         cup = new_object("Concha", bm)
-        base.apply_modifier(cup, "BEVEL", width=0.007, segments=3, affect="EDGES")
+        base.apply_modifier(cup, "BEVEL", width=0.006, segments=3, affect="EDGES")
         parts.append(finish(cup, ["Item_A"]))
-        cushion = tube(outline(c - n * 0.002, n, 0.035, 0.043, count=28), 0.01, sides=10, closed=True, name="Almofada")
+        cushion = tube(outline(c - n * 0.001, n, 0.03, 0.036, count=28), 0.008, sides=10, closed=True, name="Almofada")
         parts.append(finish(cushion, ["Item_B"]))
     arc = []
-    for k in range(21):
-        t = k / 20
-        a = math.pi * t
-        p = Vector((-math.cos(a) * 0.1, neck.y + 0.085 * math.sin(a), neck.z + 0.025 * math.sin(a)))
-        arc.append(b.push_out(p, 0.03, center=Vector((0.0, neck.y, p.z))))
-    arc[0] = cups[-1] + Vector((0, 0.02, 0.02))
-    arc[-1] = cups[1] + Vector((0, 0.02, 0.02))
-    parts.append(finish(tube(arc, 0.0075, sides=10, name="Arco"), ["Item_A"]))
+    for k in range(25):
+        a = math.pi * k / 24
+        p = centre + Vector((-math.cos(a) * (half.x + 0.018), math.sin(a) * (half.y + 0.022), 0.012 * math.sin(a)))
+        arc.append(p)
+    arc[0] = cups[-1] + Vector((0.0, 0.012, 0.0))
+    arc[-1] = cups[1] + Vector((0.0, 0.012, 0.0))
+    parts.append(finish(tube(arc, 0.0065, sides=10, name="Arco"), ["Item_A"]))
     obj = join(parts[0], *parts[1:])
     obj.name = "Item__headphones"
     return obj
@@ -745,4 +755,5 @@ def main():
     print("ITENS_EXPORTED", out)
 
 
-main()
+if __name__ == "__main__":
+    main()
