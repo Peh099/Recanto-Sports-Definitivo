@@ -45,3 +45,11 @@ func test_glasses_have_their_own_lens_color() -> void:
 		var item: Dictionary = _catalog()[id]
 		if item.slot == "rosto":
 			assert_int((item.colors as Array).size()).is_greater_equal(2)
+
+func test_rebuilt_items_have_no_stray_vertices() -> void:
+	# Every rebuilt item sits at the head or the neck (rest pose, skeleton
+	# space): a vertex near the floor is a stray one (zero-area faces turned
+	# into points at the origin), which also wrecks the shop icon's framing.
+	for part in _rebuilt():
+		var mesh := load("res://game/avatar/itens/%s.res" % part) as Mesh
+		assert_float(mesh.get_aabb().position.y).override_failure_message("%s tem vértice solto em y=%.2f" % [part, mesh.get_aabb().position.y]).is_greater(0.35)

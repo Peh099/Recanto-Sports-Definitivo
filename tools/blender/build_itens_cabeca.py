@@ -13,7 +13,9 @@ square frames, a wraparound sport shield and aviators; diamond studs and thin
 hoops; and headphones worn around the neck. No brand marks.
 
 Crisp geometry (swept tubes, grids with thickness and bevels) instead of
-metaballs. Every mesh is "Item__<part>" with materials named for the game's
+metaballs. Headwear is shaped on a smooth, symmetric stand-in of the head
+(SmoothHead: the skull ellipsoid scaled to enclose the sculpt), so crowns
+and brims are regular ovals instead of copying every bump of the sculpt. Every mesh is "Item__<part>" with materials named for the game's
 tinting (game/avatar/avatar_look.gd): Item_A first color, Item_B second,
 Item_C metal (last color), Item_D satin (first color), Item_E lens (dark
 tinted glass). Vertex colors darken seams and stitching (the game multiplies
@@ -39,6 +41,55 @@ SEAM = 0.55          # vertex color on seams and stitching
 EYELET = 0.25
 # Bone each item follows (tools/importar_itens_cabeca.gd).
 BONES = {"headphones": "Chest"}
+# Skull center of tools/blender/rig_atleta_corpo.py (CORPO_SKULL), on the
+# middle line; the head's smooth stand-in is the skull ellipsoid
+# (base.SKULL_RADII) around it, scaled to enclose the head.
+SMOOTH_CENTER = Vector((0.0, 0.0467, 0.8848))
+# Lowest line any headwear reaches (forehead, nape): the stand-in encloses
+# all of the head above it (ears and face below it left out).
+ENCLOSE_LINE = (0.93, 0.80)
+EAR_X = 0.205
+
+
+class SmoothHead:
+    """A regular, symmetric stand-in for the head the headwear is built on:
+    real hats are rigid ovals, not wrapped on every bump of the sculpt. The
+    skull ellipsoid, scaled just enough that the sculpted head above the
+    lowest brim line stays inside it (so nothing pokes through)."""
+
+    def __init__(self, b):
+        point, normal = base.head_plane(b, ENCLOSE_LINE[0], ENCLOSE_LINE[1])
+        self.scale = 1.0
+        for v in b.verts:
+            if abs(v.x) > EAR_X or (v - point).dot(normal) < 0.0:
+                continue
+            d = v - SMOOTH_CENTER
+            if d.length > 1e-6:
+                self.scale = max(self.scale, d.length / self.reach(d))
+        print("CABECA_LISA escala %.4f raios %s" % (self.scale, tuple(round(r * self.scale, 4) for r in base.SKULL_RADII)))
+
+    @staticmethod
+    def reach(d):
+        d = d.normalized()
+        r = base.SKULL_RADII
+        return 1.0 / math.sqrt((d.x / r.x) ** 2 + (d.y / r.y) ** 2 + (d.z / r.z) ** 2)
+
+    def point(self, d):
+        return SMOOTH_CENTER + d.normalized() * self.reach(d) * self.scale
+
+    def rim(self, az, point, normal):
+        """Elevation where the smooth head crosses the plane, at this azimuth."""
+        lo, hi = -1.2, 1.5
+        for _ in range(30):
+            mid = (lo + hi) * 0.5
+            if (self.point(base.direction(az, mid)) - point).dot(normal) < 0.0:
+                lo = mid
+            else:
+                hi = mid
+        return hi
+
+
+SMOOTH = None
 
 
 # ------------------------------------------------------------- utilities ---
@@ -83,7 +134,7 @@ def solidify(obj, thickness, offset=-1.0, bevel=0.0):
 
 def azimuth(b, p):
     """Azimuth around the skull (0 = front, + toward +x... as base.direction)."""
-    d = p - b.skull
+    d = p - SMOOTH_CENTER
     return math.atan2(-d.x, -d.y)
 
 
@@ -167,15 +218,18 @@ def shell(b, name, front_z, back_z, gap, rows=28, azimuths=144, below=None, shap
     bm = bmesh.new()
     grid = []
     for r in range(rows + 1):
-        t = r / rows
+        # A full shell stops its last ring short of the pole (closed by one
+        # top vertex): a ring on the pole would make zero-area faces, which
+        # thickness and bevel turn into stray vertices.
+        t = r / rows if below is not None else r / (rows + 1)
         ring = []
         for k in range(azimuths):
             az = 2 * math.pi * k / azimuths
-            low = base.rim_elevation(b, az, point, normal)
-            high = math.pi / 2 if below is None else base.rim_elevation(b, az, below[0], -below[1])
+            low = SMOOTH.rim(az, point, normal)
+            high = math.pi / 2 if below is None else SMOOTH.rim(az, below[0], -below[1])
             el = low + (high - low) * (1.0 - (1.0 - t) ** 1.5 if below is None else t)
-            p = base.skull_point(b, base.direction(az, el))
-            out = (p - b.skull).normalized()
+            p = SMOOTH.point(base.direction(az, el))
+            out = (p - SMOOTH_CENTER).normalized()
             extra = shape(az, t, p) if shape else 0.0
             ring.append(bm.verts.new(p + out * (gap + extra)))
         grid.append(ring)
@@ -183,23 +237,24 @@ def shell(b, name, front_z, back_z, gap, rows=28, azimuths=144, below=None, shap
         for k in range(azimuths):
             bm.faces.new((a[k], a[(k + 1) % azimuths], c[(k + 1) % azimuths], c[k]))
     if below is None:
-        top = bm.verts.new(base.skull_point(b, UP) + UP * (gap + (shape(0.0, 1.0, b.skull) if shape else 0.0)))
+        top = bm.verts.new(SMOOTH.point(UP) + UP * (gap + (shape(0.0, 1.0, SMOOTH_CENTER) if shape else 0.0)))
         last = grid[-1]
         for k in range(azimuths):
             bm.faces.new((last[k], last[(k + 1) % azimuths], top))
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-5)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     obj = new_object(name, bm)
     poly = obj.data.polygons[0]
-    if poly.normal.dot(poly.center - b.skull) < 0:
+    if poly.normal.dot(poly.center - SMOOTH_CENTER) < 0:
         obj.data.flip_normals()
     return obj, point, normal
 
 
 def rim_point(b, az, point, normal, gap, shape=None):
-    el = base.rim_elevation(b, az, point, normal)
-    p = base.skull_point(b, base.direction(az, el))
+    el = SMOOTH.rim(az, point, normal)
+    p = SMOOTH.point(base.direction(az, el))
     extra = shape(az, 0.0, p) if shape else 0.0
-    return p + (p - b.skull).normalized() * (gap + extra)
+    return p + (p - SMOOTH_CENTER).normalized() * (gap + extra)
 
 
 def delete_faces(obj, test):
@@ -260,8 +315,8 @@ def six_panel(b, name, front_z, back_z, gap, height, front_flat, front_az=0.0, o
     for k in range(6):
         az = front_az + math.pi / 6 + k * math.pi / 3
         el = math.radians(52)
-        q = base.skull_point(b, base.direction(az, el))
-        eyelets.append(q + (q - b.skull).normalized() * (gap + shape(az - front_az, 0.72, q)))
+        q = SMOOTH.point(base.direction(az, el))
+        eyelets.append(q + (q - SMOOTH_CENTER).normalized() * (gap + shape(az - front_az, 0.72, q)))
     if open_back:
         back = front_az + math.pi
         rim_z = lambda p: (p - point).dot(normal)
@@ -269,7 +324,7 @@ def six_panel(b, name, front_z, back_z, gap, height, front_flat, front_az=0.0, o
     solidify(crown, 0.006, bevel=0.0018)
 
     def shade(p):
-        if (p - b.skull).length < 0.05:
+        if (p - SMOOTH_CENTER).length < 0.05:
             return 1.0
         az = azimuth(b, p)
         top = (p - point).dot(normal)
@@ -293,7 +348,7 @@ def build_cap(b, name, front_az=0.0, flat=False):
     brim, stitch = cap_brim(b, point, normal, gap, front_az, depth=0.16 if flat else 0.15,
                             tilt=0.03 if flat else 0.16, curve=0.0 if flat else 0.055, shape=rim_shape)
     finish(brim, ["Item_B"], shade=stitch)
-    top = base.skull_point(b, UP)
+    top = SMOOTH.point(UP)
     button = tube([top + UP * (gap + height + 0.004), top + UP * (gap + height + 0.012)], 0.012, sides=14, name="Botao")
     finish(button, ["Item_A"])
     parts = [brim, button]
@@ -329,7 +384,7 @@ def build_beanie(b):
     # Label on the cuff, front-left.
     az = -0.55
     c = rim_point(b, az, point, normal, 0.024 + 0.0105) + normal * 0.026
-    n = (c - b.skull)
+    n = (c - SMOOTH_CENTER)
     n.z = 0.0
     n.normalize()
     right, up = frame_axes(n)
@@ -342,7 +397,7 @@ def build_beanie(b):
 def build_bucket(b):
     """Nylon bucket hat: soft crown with a flat top seam, sloped brim with
     rows of stitching all around."""
-    top_z = b.head_top + 0.012
+    top_z = SMOOTH.point(UP).z + 0.012
 
     def shape(az, t, p):
         return 0.02 * math.sin(t * math.pi * 0.5)
@@ -356,7 +411,7 @@ def build_bucket(b):
         ret = bmesh.ops.extrude_edge_only(bm, edges=rim)
         new = [g for g in ret["geom"] if isinstance(g, bmesh.types.BMVert)]
         for v in new:
-            radial = Vector((v.co.x - b.skull.x, v.co.y - b.skull.y, 0.0)).normalized()
+            radial = Vector((v.co.x - SMOOTH_CENTER.x, v.co.y - SMOOTH_CENTER.y, 0.0)).normalized()
             v.co += radial * 0.016 + Vector((0, 0, -0.0085))
         rim = [g for g in ret["geom"] if isinstance(g, bmesh.types.BMEdge) and all(v in new for v in g.verts)]
     bm.to_mesh(hat.data)
@@ -366,7 +421,7 @@ def build_bucket(b):
     def shade(p):
         if abs(p.z - top_z) < 0.0035:
             return SEAM
-        radial = Vector((p.x - b.skull.x, p.y - b.skull.y, 0.0)).length
+        radial = Vector((p.x - SMOOTH_CENTER.x, p.y - SMOOTH_CENTER.y, 0.0)).length
         under = (p - point).dot(normal)
         if under < -0.004 and any(abs(under + s) < 0.0025 for s in (0.012, 0.024, 0.036)):
             return SEAM
@@ -444,7 +499,7 @@ def build_crown(b):
     stones = []
     for k in range(8):
         p = ring[k * 12] + normal * 0.012
-        n = (p - b.skull).normalized()
+        n = (p - SMOOTH_CENTER).normalized()
         stones.append(finish(tube([p, p + n * 0.006], 0.007, sides=8, name="Pedra"), ["Item_E"], smooth=False))
     return join(cap, metal, *stones)
 
@@ -657,6 +712,8 @@ def main():
         bpy.data.objects.remove(o)
     body = base.link("CorpoMedida", mesh)
     b = base.Body(body, j)
+    global SMOOTH
+    SMOOTH = SmoothHead(b)
     builders = {
         "cap": lambda: build_cap(b, "Item__cap"),
         "cap_back": lambda: build_cap(b, "Item__cap_back", front_az=math.pi),

@@ -231,3 +231,6 @@ saíram do modelo do corpo para malhas próprias (como os cortes de cabelo):
   faixa (`hair_band`, `spatial_athlete_hair.gdshader`), e sob faixa o afro esculpido dá lugar ao corte
   "Afro arredondado". Nenhum item de cabeça some no cabelo (`tests/unit/loja/loja_itens_cabeca_test.gd`).
 - Ícones da loja: `tools/render_icones_loja.gd` enquadra pela pose do osso (cabeça a 50%).
+- Copas regulares: chapéus, bonés, gorros, faixas e durag são moldados numa cabeça lisa e simétrica
+  (`SmoothHead`: o elipsoide do crânio ampliado 7,4% para envolver a escultura acima da linha de aba mais
+  baixa), não colados na pele esculpida, que varia até 16 mm em volta da cabeça.
