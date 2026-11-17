@@ -1,10 +1,12 @@
 {
+	"backpack": "Chest",
 	"bandana": "Head",
 	"beanie": "Head",
 	"bucket_hat": "Head",
 	"cap": "Head",
 	"cap_back": "Head",
 	"crown_gold": "Head",
+	"duffel": "Chest",
 	"earrings": "Head",
 	"earrings_hoop": "Head",
 	"glasses_aviator": "Head",
@@ -14,5 +16,7 @@
 	"headband": "Head",
 	"headphones": "Chest",
 	"snapback": "Head",
-	"visor": "Head"
+	"visor": "Head",
+	"wings_bat": "Chest",
+	"wings_feather": "Chest"
 }

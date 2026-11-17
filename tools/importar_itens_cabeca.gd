@@ -1,6 +1,7 @@
 extends SceneTree
 ## Turns the head and face items built by tools/blender/build_itens_cabeca.py
-## into skinned meshes the game loads: game/avatar/itens/<part>.res, every
+## and the back items of tools/blender/build_costas.py (backpack, sling bag,
+## wings) into skinned meshes the game loads: game/avatar/itens/<part>.res, every
 ## vertex on one bone of the base athlete (Head, or the one in BONES), and
 ## game/avatar/itens/itens.json listing each part and its bone.
 ##
@@ -14,17 +15,27 @@ extends SceneTree
 ## (after `godot --headless --path . --import` has imported the .glb).
 ## Design record: design/atleta-chibi-plano.md.
 
-const SOURCE := "res://game/avatar/itens/itens_cabeca.glb"
+const SOURCES := ["res://game/avatar/itens/itens_cabeca.glb", "res://game/avatar/itens/itens_costas.glb"]
 const TARGET_DIR := "res://game/avatar/itens"
 const LIST := "res://game/avatar/itens/itens.json"
 ## Items that follow another bone than Head (the same as BONES in the script).
-const BONES := {"headphones": "Chest"}
+const BONES := {"headphones": "Chest", "backpack": "Chest", "duffel": "Chest", "wings_feather": "Chest", "wings_bat": "Chest"}
 
 
 func _initialize() -> void:
-	var root := (load(SOURCE) as PackedScene).instantiate()
 	var failed := 0
 	var listed := {}
+	for source_path in SOURCES:
+		failed += _import(source_path, listed)
+	var file := FileAccess.open(LIST, FileAccess.WRITE)
+	file.store_string(JSON.stringify(listed, "\t", true) + "\n")
+	file.close()
+	quit(1 if failed > 0 else 0)
+
+
+func _import(source_path: String, listed: Dictionary) -> int:
+	var root := (load(source_path) as PackedScene).instantiate()
+	var failed := 0
 	for node in root.find_children("Item__*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		var part := String(mi.name).trim_prefix("Item__")
@@ -59,11 +70,8 @@ func _initialize() -> void:
 		listed[part] = BONES.get(part, "Head")
 		print("ITEM %s bone=%s surfaces=%d bounds=%s save=%s" % [part, listed[part], out.get_surface_count(), out.get_aabb(), error_string(err)])
 		failed += int(err != OK)
-	var file := FileAccess.open(LIST, FileAccess.WRITE)
-	file.store_string(JSON.stringify(listed, "\t", true) + "\n")
-	file.close()
 	root.free()
-	quit(1 if failed > 0 else 0)
+	return failed
 
 
 func _to_root(node: Node3D, root: Node) -> Transform3D:

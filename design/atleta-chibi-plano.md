@@ -250,3 +250,8 @@ Pintura em painéis por vértice (rampa contínua na borda) e `spatial_item_pane
 borda no meio da rampa: linhas limpas em qualquer triângulo. 28 itens novos no catálogo, em combinações
 de cor. O fone passou a ficar no pescoço (medido: 0,65–0,69 m; antes ficava nos ombros).
 
+Costas (`tools/blender/build_costas.py`, importado por `tools/importar_itens_cabeca.gd`): mochila
+estruturada (bolso, zíperes, alça de mão, alças que seguem o contorno medido do ombro), bolsa
+transversal (pochete nas costas, alça cruzando o peito, fivela), asas de penas em camadas (primárias,
+secundárias, coberteiras) e asas de morcego (dedos, membrana recortada, garra). Ícone da meia: a ferramenta
+mostra a meia inteira (no jogo a parte dentro do tênis é cortada).

@@ -116,14 +116,14 @@ const LEGACY_CATALOG := {
 	"pads_red": {"name": "Joelheiras rubi", "slot": "joelhos", "price": 70, "part": "kneepads", "colors": [Color("#b53255")], "desc": "Proteção acolchoada nos joelhos."},
 	"pads_white": {"name": "Joelheiras gelo", "slot": "joelhos", "price": 70, "part": "kneepads", "colors": [Color("#d7eefa")], "desc": "Proteção acolchoada nos joelhos."},
 	# Back.
-	"pack": {"name": "Mochila esportiva", "slot": "costas", "price": 95, "part": "backpack", "colors": [Color("#6549aa"), Color("#ffbb66")], "desc": "Alças nos ombros e bolso frontal."},
-	"pack_court": {"name": "Bolsa de quadra", "slot": "costas", "price": 85, "part": "duffel", "colors": [Color("#23646b"), Color("#dfbb6e")], "desc": "Bolsa atravessada nas costas."},
+	"pack": {"name": "Mochila estruturada", "slot": "costas", "price": 95, "part": "backpack", "colors": [Color("#1b1c1f"), Color("#3a3b40"), Color("#c3c7cc")], "desc": "Preta, com bolso frontal, zíperes de metal, alça de mão e alças acolchoadas."},
+	"pack_court": {"name": "Bolsa transversal", "slot": "costas", "price": 85, "part": "duffel", "colors": [Color("#4f5536"), Color("#1b1c1f"), Color("#c3c7cc")], "desc": "Pochete grande nas costas, alça cruzando o peito e fivela."},
 	"pack_board": {"name": "Skate nas costas", "slot": "costas", "price": 120, "part": "skateboard", "colors": [Color("#eb5b55"), Color("#252742")], "desc": "Shape preso na diagonal, rodas para fora."},
 	"racket_back": {"name": "Raquete nas costas", "slot": "costas", "price": 135, "part": "racket_back", "colors": [Color("#26283a"), Color("#e0453a"), Color("#f2f2e8")], "desc": "Raquete de tênis presa na diagonal."},
 	# Wings.
-	"wings": {"name": "Asas de nuvem", "slot": "asas", "price": 180, "part": "wings_feather", "colors": [Color("#e6edf9")], "desc": "Penas brancas abertas."},
-	"wings_sun": {"name": "Asas douradas", "slot": "asas", "price": 220, "part": "wings_feather", "colors": [Color("#f9bb40")], "desc": "Penas douradas para os campeões."},
-	"wings_dusk": {"name": "Asas de morcego", "slot": "asas", "price": 190, "part": "wings_bat", "colors": [Color("#60478f")], "desc": "Membranas escuras e pontudas."},
+	"wings": {"name": "Asas de nuvem", "slot": "asas", "price": 180, "part": "wings_feather", "colors": [Color("#eef2fa"), Color("#cfd8ea")], "desc": "Penas brancas em camadas: primárias, secundárias e coberteiras."},
+	"wings_sun": {"name": "Asas douradas", "slot": "asas", "price": 220, "part": "wings_feather", "colors": [Color("#f2b33d"), Color("#d4911f")], "desc": "Penas douradas em camadas, para os campeões."},
+	"wings_dusk": {"name": "Asas de morcego", "slot": "asas", "price": 190, "part": "wings_bat", "colors": [Color("#4a3670"), Color("#251a38")], "desc": "Membrana recortada entre os dedos, ossos escuros e garra no punho."},
 }
 
 ## Shop slots in display order, with their labels.
