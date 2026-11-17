@@ -30,8 +30,10 @@ var _feet := {1.0: {"planted": false, "at": Vector3.ZERO, "lift": Vector3.ZERO},
 var _slide := {1.0: {"planted": false, "at": Vector3.ZERO, "lift": Vector3.ZERO},
 	-1.0: {"planted": false, "at": Vector3.ZERO, "lift": Vector3.ZERO}}
 var _slide_lead := 0.0
-## How much the last feet() was a defensive slide (0..1); advance() uses it.
+## How much the last feet() was a defensive slide, and how much a backpedal
+## (0..1 each); advance() uses them.
 var slide_weight := 0.0
+var backpedal_weight := 0.0
 
 ## Piecewise linear value of [param points] ([[x, y], ...], x ascending) at [param x].
 static func curve(points: Array, x: float) -> float:
@@ -75,15 +77,26 @@ static func slide_share(tuning: Dictionary, speed: float, sideways: float) -> fl
 	var top := float(tuning.get("deslize_ate", 2.75))
 	return smoothstep(0.35, 0.7, sideways) * (1.0 - smoothstep(top, top + 0.5, speed)) * smoothstep(0.1, 0.3, speed)
 
+## How much moving at [param speed] (m/s) with [param backward] (0..1, the
+## share of the motion straight back) is a backpedal: short quick steps on the
+## balls of the feet, no faster than a real backpedal goes (deslize_ate, as a
+## slide); faster, the hips turn and the athlete runs back (basketball.gd).
+static func backpedal_share(tuning: Dictionary, speed: float, backward: float) -> float:
+	var top := float(tuning.get("deslize_ate", 2.75))
+	return smoothstep(0.5, 0.85, backward) * (1.0 - smoothstep(top, top + 0.5, speed))
+
+## Steps per second of the stride at [param speed], backpedalling by [param back] (0..1).
+static func stride_cadence(tuning: Dictionary, speed: float, back: float) -> float:
+	return lerpf(cadence(tuning, speed), curve(tuning.get("recuo_cadencia", [[0.0, 3.0]]), speed), back)
+
 ## Advances the cycle by [param dt] at [param speed].
 func advance(tuning: Dictionary, dt: float, speed: float) -> void:
-	var rate := lerpf(cadence(tuning, speed) * 0.5, slide_cadence(tuning, speed), slide_weight)
-	phase = fposmod(phase + dt * rate, 1.0)
+	phase = fposmod(phase + dt / current_cycle(tuning, speed), 1.0)
 
 ## Seconds of this athlete's cycle now (a stride's two steps or a slide's
 ## step and close), at [param speed].
 func current_cycle(tuning: Dictionary, speed: float) -> float:
-	return 1.0 / maxf(lerpf(cadence(tuning, speed) * 0.5, slide_cadence(tuning, speed), slide_weight), 0.25)
+	return 1.0 / maxf(lerpf(stride_cadence(tuning, speed, backpedal_weight) * 0.5, slide_cadence(tuning, speed), slide_weight), 0.25)
 
 ## Forgets where the feet are planted (e.g. after standing still, or a jump).
 func release() -> void:
@@ -91,6 +104,7 @@ func release() -> void:
 		_feet[side].planted = false
 		_slide[side].planted = false
 	slide_weight = 0.0
+	backpedal_weight = 0.0
 
 ## Ankle targets for both feet this frame. [param body] is the floor point
 ## under the athlete (world), [param right] the athlete's +x (world, flat),
@@ -102,6 +116,8 @@ func feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: Vector3, 
 	var sideways := absf(velocity.dot(right)) / speed if speed > 0.05 else 0.0
 	var share := slide_share(tuning, speed, sideways)
 	slide_weight = share
+	var forward := Vector3.UP.cross(right)
+	backpedal_weight = backpedal_share(tuning, speed, -velocity.dot(forward) / speed if speed > 0.05 else 0.0)
 	if share <= 0.0:
 		for side in _slide:
 			_slide[side].planted = false
@@ -121,15 +137,21 @@ func feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: Vector3, 
 ## The ordinary stride (forward, backward, diagonal): planted feet, swing arcs.
 func _stride_feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: Vector3, ankle_height: float) -> Dictionary:
 	var speed := velocity.length()
-	var cycle := cycle_time(tuning, speed)
-	var stance := stance_share(tuning, speed)
+	# Backpedalling (0..1): short quick steps, feet under the shoulders, low,
+	# landing and staying on the balls of the feet (the heels barely touch).
+	var back := backpedal_weight
+	var cycle := 2.0 / maxf(stride_cadence(tuning, speed, back), 0.5)
+	var stance := lerpf(stance_share(tuning, speed), float(tuning.get("recuo_contato", 0.45)), back)
 	var heading := velocity / speed if speed > 0.05 else Vector3.ZERO
+	# The toes point the way the body faces (pushing off, the ball of the foot
+	# stays put ahead of the ankle that way).
+	var toes := Vector3.UP.cross(right)
 	# Each landing is half a stance's travel ahead of the hips, so the foot
 	# passes under them at mid-stance.
 	var reach := speed * stance * cycle * 0.5
-	var half_width := float(tuning.get("passada_meia_largura", 0.085))
-	var lift_height := curve(tuning.get("passada_altura_pe", [[0.0, 0.08]]), speed)
-	var heel_kick := curve(tuning.get("passada_calcanhar", [[0.0, 0.0]]), speed)
+	var half_width := lerpf(float(tuning.get("passada_meia_largura", 0.085)), float(tuning.get("recuo_meia_largura", 0.11)), back)
+	var lift_height := lerpf(curve(tuning.get("passada_altura_pe", [[0.0, 0.08]]), speed), float(tuning.get("recuo_altura_pe", 0.04)), back)
+	var heel_kick := curve(tuning.get("passada_calcanhar", [[0.0, 0.0]]), speed) * (1.0 - back)
 	var replant := float(tuning.get("passada_replantar", 1.2))
 	var result := {}
 	for side in [1.0, -1.0]:
@@ -153,11 +175,14 @@ func _stride_feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: V
 			# Heel strike, flat foot, then up onto the toes to push off: the heel
 			# rises about the ball of the foot, which stays on the floor.
 			pitch = lerpf(-0.20, 0.0, smoothstep(0.0, 0.3, t)) + 0.50 * smoothstep(0.65, 1.0, t)
+			# Backpedalling: down on the ball of the foot, the heel just kissing
+			# the floor at mid-stance, up on the toes again to push.
+			pitch = lerpf(pitch, 0.30 - 0.22 * sin(t * PI), back)
 			# Turning the toes down about the ankle would sink the ball of the
 			# foot and pull it back: raise and advance the ankle to keep it put.
 			var roll := maxf(pitch, 0.0)
 			ankle = ankle + Vector3.UP * (TOE_AHEAD * sin(roll) + TOE_BELOW * (cos(roll) - 1.0)) \
-				+ heading * (TOE_AHEAD * (1.0 - cos(roll)) + TOE_BELOW * sin(roll))
+				+ toes * (TOE_AHEAD * (1.0 - cos(roll)) + TOE_BELOW * sin(roll))
 		else:
 			if state.planted:
 				state.planted = false
@@ -168,10 +193,10 @@ func _stride_feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: V
 			# The swing arcs up; running, the heel also kicks up toward the seat
 			# early in the swing (the knee folds; the foot does not go back).
 			ankle.y = body.y + ankle_height + lift_height * sin(s * PI) + heel_kick * sin(minf(s * 1.6, 1.0) * PI)
-			pitch = lerpf(0.50, -0.20, smoothstep(0.0, 1.0, s))
+			pitch = lerpf(lerpf(0.50, -0.20, smoothstep(0.0, 1.0, s)), 0.30, back)
 		result[side] = {"ankle": ankle, "pitch": pitch}
 	# Lowest at mid-stance of each foot, highest between them (in the flight).
-	var amplitude := curve(tuning.get("passada_quique", [[0.0, 0.01]]), speed)
+	var amplitude := curve(tuning.get("passada_quique", [[0.0, 0.01]]), speed) * lerpf(1.0, 0.35, back)
 	result["bounce"] = -0.5 * amplitude * cos(TAU * 2.0 * (phase - stance * 0.5))
 	return result
 

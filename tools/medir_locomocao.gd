@@ -26,6 +26,9 @@ const MODES := [
 	# Guarding the ball (Q) moves at the guard's 2.65 m/s: a defensive slide.
 	["deslize-com-bola", [KEY_D, KEY_Q], true, 200],
 	["deslize-esquerda-com-bola", [KEY_A, KEY_Q], true, 200],
+	# Back: a backpedal guarding the ball (Q, 2.65 m/s), turn and run at 3.8.
+	["recuo-com-bola", [KEY_S, KEY_Q], true, 200],
+	["recuo-correndo", [KEY_S], false, 200],
 	["giro-parado", [], true, 200],
 	["arranque-parada", [KEY_W], true, 240],
 ]
@@ -114,7 +117,7 @@ func _physics_process(_delta: float) -> bool:
 			print("medir_locomocao: pronto em %s" % _out)
 			quit(0)
 			return true
-		_court.roster[0].position = Vector3(0, 0, 9.0)
+		_court.roster[0].position = Vector3(0, 0, -8.5 if String(MODES[_mode][0]).begins_with("recuo") else 9.0)
 		_court.view_yaw = 0.0
 		_hold(MODES[_mode][1])
 	_in_mode += 1
@@ -124,8 +127,8 @@ func _physics_process(_delta: float) -> bool:
 		_hold(MODES[_mode][1] if (_in_mode / START_STOP) % 2 == 0 else [])
 	var actor: Node3D = _court.roster[0]
 	# Run the length of the court: back to the far end before reaching this one.
-	if actor.position.z < -9.0 or absf(actor.position.x) > 4.0:
-		var shift := Vector3(-actor.position.x, 0, 0) if absf(actor.position.x) > 4.0 else Vector3(0, 0, 18.0)
+	if absf(actor.position.z) > 9.0 or absf(actor.position.x) > 4.0:
+		var shift := Vector3(-actor.position.x, 0, 0) if absf(actor.position.x) > 4.0 else Vector3(0, 0, -signf(actor.position.z) * 18.0)
 		actor.position += shift
 		_court.ball.position += shift
 		_court.dribble_from += shift

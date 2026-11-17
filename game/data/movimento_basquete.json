@@ -177,5 +177,26 @@
 		]
 	],
 	"quadril_virar_de": 2.75,
-	"quadril_virar_ate": 3.25
+	"quadril_virar_ate": 3.25,
+	"recuo_cadencia": [
+		[
+			0.0,
+			2.6
+		],
+		[
+			1.0,
+			3.6
+		],
+		[
+			2.0,
+			5.2
+		],
+		[
+			2.75,
+			6.4
+		]
+	],
+	"recuo_contato": 0.45,
+	"recuo_meia_largura": 0.11,
+	"recuo_altura_pe": 0.035
 }

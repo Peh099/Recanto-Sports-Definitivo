@@ -30,6 +30,10 @@ var _gait_mesh: GAIT_MESH
 var _basketball_stance_weight := 0.0
 var _basketball_lead_side := 1.0
 var _stance_depth := 1.0
+## Extra half width of the stance's feet (avatar units) and how much of the
+## usual forward hinge of the trunk it keeps (0 upright .. 1).
+var _stance_width := 0.0
+var _stance_hinge := 1.0
 ## Cartoon arm stretch for moves the chibi arm cannot reach (basketball shot):
 ## the most an arm may lengthen (1 = never) and how bent the elbow stays while
 ## stretched (reach as a fraction of the stretched arm length).
@@ -275,8 +279,12 @@ func animate(clip: String, delta: float, pace := 1.0, repeat := false, phase := 
 
 ## Athletic ready stance: knees bent, hips back, weight forward.
 ## [param lead_side] picks the foot in front (±1); 0 keeps both feet level
-## (tennis ready position). [param depth] scales how low the athlete sits.
-func apply_basketball_stance(weight: float, lead_side := 1.0, depth := 1.0) -> void:
+## (tennis ready position). [param depth] scales how low the athlete sits,
+## [param width] widens the feet (avatar units, each side) and [param hinge]
+## scales the trunk's forward hinge (a defender stays upright: 0.4).
+func apply_basketball_stance(weight: float, lead_side := 1.0, depth := 1.0, width := 0.0, hinge := 1.0) -> void:
+	_stance_width = maxf(width, 0.0)
+	_stance_hinge = clampf(hinge, 0.0, 1.0)
 	_basketball_stance_weight = clampf(weight, 0.0, 1.0)
 	_basketball_lead_side = 0.0 if lead_side == 0.0 else (-1.0 if lead_side < 0.0 else 1.0)
 	_stance_depth = clampf(depth, 0.5, 2.5)
@@ -315,7 +323,7 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 		var stance := _basketball_stance_weight
 		spine_delta = Vector3(0.0, -0.045 * stance * _stance_depth, 0.0)
 		# Triple-threat posture: soft hip hinge, upright spine, relaxed shoulders.
-		torso = Basis(Vector3.UP, 0.025 * stance) * Basis(Vector3.RIGHT, 0.12 * stance * minf(_stance_depth, 1.6))
+		torso = Basis(Vector3.UP, 0.025 * stance) * Basis(Vector3.RIGHT, 0.12 * stance * minf(_stance_depth, 1.6) * _stance_hinge)
 		# Never still: the hips sway over one foot then the other, the chest
 		# rises with each breath, and a dribble in place pumps the knees.
 		var sway := sin(_life_time * TAU / SWAY_PERIOD) * alive
@@ -348,7 +356,7 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 			var foot_forward := 0.155 if lead else -0.085
 			if _basketball_lead_side == 0.0:
 				foot_forward = 0.03
-			var stance_target := Vector3(ankle.x + sign_side * 0.045 * stance * _stance_depth, ankle.y, foot_forward * stance)
+			var stance_target := Vector3(ankle.x + sign_side * (0.045 * _stance_depth + _stance_width) * stance, ankle.y, foot_forward * stance)
 			var stance_chain := _leg_chain(top_pose, stance_target, top.distance_to(knee), knee.distance_to(ankle))
 			thigh_axis = top_pose.direction_to(stance_chain[0])
 			shin_axis = stance_chain[0].direction_to(stance_chain[1])

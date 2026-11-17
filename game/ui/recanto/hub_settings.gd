@@ -18,7 +18,7 @@ static func system(box: VBoxContainer) -> void:
 static func controls(box: VBoxContainer) -> void:
 	box.add_child(VISUAL.label("CONFIGURAÇÕES DE CONTROLE", 46, VISUAL.CREAM, VISUAL.DISPLAY))
 	box.add_child(VISUAL.label("BASQUETE", 23, VISUAL.CORAL, VISUAL.DISPLAY))
-	box.add_child(VISUAL.label("WASD mover · Ctrl correr · Espaço pular · Q pegar, receber ou proteger · E roubar ou dar toco", 15, VISUAL.MUTED))
+	box.add_child(VISUAL.label("WASD mover · Ctrl correr · Espaço pular · Q pegar, receber, proteger ou marcar · E roubar ou dar toco", 15, VISUAL.MUTED))
 	box.add_child(VISUAL.label("Mouse esquerdo arremessar · Mouse direito passar ou enterrar · X cancelar · C crossover", 15, VISUAL.MUTED))
 	box.add_child(VISUAL.label("V pesinho · Na Selva, segure Shift no ar para pegar o cipó e use WASD para balançar", 15, VISUAL.MUTED))
 	box.add_child(VISUAL.label("TÊNIS", 23, VISUAL.MINT, VISUAL.DISPLAY))

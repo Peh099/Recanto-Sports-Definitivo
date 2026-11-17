@@ -186,17 +186,21 @@ const MAX_BODY_LAG := 1.2
 const PIVOT_FROM := 1.2
 const PIVOT_FULL := 1.8
 ## Hips' turn per athlete (radians, + = to the left of the facing; the body
-## frame's yaw) and whether it is backpedalling: moving faster than a
-## defensive slide goes (movimento_basquete.json, quadril_virar_de..ate), the
-## hips turn toward where the athlete goes (sideways, diagonally, even back),
-## as players run; nearly straight back (beyond HIP_BACK_FROM, with a band of
-## HIP_BACK_BAND so it does not flicker) they backpedal facing the play. The
-## turn eases at HIP_TURN_RATE (1/s).
+## frame's yaw): moving faster than a slide or a backpedal goes
+## (movimento_basquete.json, quadril_virar_de..ate), the hips turn toward
+## where the athlete goes (sideways, diagonally, straight back: turn and run,
+## the head looking back over the shoulder), as players run; slower, they
+## slide or backpedal facing the play. Running nearly straight back, the side
+## the body turns through stays the same (HIP_BACK_HOLD) instead of flicking
+## between left and right. The turn eases at HIP_TURN_RATE (1/s).
 var hip_turns := {}
-var hip_backpedal := {}
-const HIP_BACK_FROM := deg_to_rad(150.0)
-const HIP_BACK_BAND := deg_to_rad(12.0)
+const HIP_BACK_HOLD := deg_to_rad(165.0)
 const HIP_TURN_RATE := 9.0
+## Defensive stance (production/qa/evidence reference: arms out at the
+## shoulders, feet wide): the hands' place (athlete space, per side in x) and
+## the feet's extra half width (avatar units).
+const DEFENSE_ARMS := Vector3(0.78, 1.12, -0.12)
+const DEFENSE_STANCE_WIDTH := 0.1
 ## Trunk lean per m/s² of forward acceleration (radians) and its limits.
 const ACCEL_LEAN := 0.012
 const LEAN_LIMIT := Vector2(-0.10, 0.16)
@@ -509,6 +513,7 @@ func _remote_tick(index: int, data: Dictionary, dt: float) -> void:
 		return
 	var guarding: bool = bool(data.get("guard", false)) and owner_index == index
 	state["guard"] = guarding
+	var marking := _marking(index, bool(data.get("guard", false)))
 	var hand := -1.0 if float(data.get("hand", 1.0)) < 0.0 else 1.0
 	if owner_index == index and hand != float(state.get("hand", 1.0)) and not _air_carry(index):
 		crossover_left[index] = 0.24
@@ -517,7 +522,7 @@ func _remote_tick(index: int, data: Dictionary, dt: float) -> void:
 	if fake and not bool(state.get("fake", false)):
 		_request_boost_support(index)
 	state["fake"] = fake
-	_move(index, Vector3(input.x, 0, input.y).rotated(Vector3.UP, yaw), dt, _run_speed(index, dt, data.get("run", false) and not input.is_zero_approx(), guarding))
+	_move(index, Vector3(input.x, 0, input.y).rotated(Vector3.UP, yaw), dt, _run_speed(index, dt, data.get("run", false) and not input.is_zero_approx(), guarding or marking))
 	if not opening_tip and not _riding_vine(index):
 		roster[index].rotation.y = yaw
 	rigs[index].rotation.y = PI
@@ -1649,7 +1654,7 @@ func _build_pause_menu() -> void:
 	pause_menu.leave_override = func(): GameConfig.goto_scene("res://game/ui/menu.tscn")
 	overlay.add_child(pause_menu)
 	pause_menu.set_teams_available(false)
-	pause_menu.set_controls_text("WASD: mover  •  Ctrl: correr  •  Espaço: pular\nQ: pegar, receber ou proteger  •  E: roubar ou levantar o braço no ar  •  X: cancelar arremesso  ·  C: crossover  ·  V: pesinho (aliado pula perto)\nMouse esquerdo: arremessar  •  Mouse direito: passar ou enterrar no ar perto do aro\nNa Selva, segure Shift no ar para pegar o cipó e use WASD para balançar.")
+	pause_menu.set_controls_text("WASD: mover  •  Ctrl: correr  •  Espaço: pular\nQ: pegar, receber, proteger ou marcar na defesa  •  E: roubar ou levantar o braço no ar  •  X: cancelar arremesso  ·  C: crossover  ·  V: pesinho (aliado pula perto)\nMouse esquerdo: arremessar  •  Mouse direito: passar ou enterrar no ar perto do aro\nNa Selva, segure Shift no ar para pegar o cipó e use WASD para balançar.")
 	pause_menu.opened.connect(func():
 		shot_charge = -1.0
 		pass_charge = -1.0
@@ -1797,7 +1802,8 @@ func _physics_process(dt: float) -> void:
 		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W)))
 	if not controls_active:
 		movement = Vector2.ZERO
-	_move(0, Vector3(movement.x, 0, movement.y).rotated(Vector3.UP, view_yaw), dt, _run_speed(0, dt, Input.is_physical_key_pressed(KEY_CTRL) and not movement.is_zero_approx(), protecting))
+	var marking := controls_active and _marking(0, Input.is_physical_key_pressed(KEY_Q))
+	_move(0, Vector3(movement.x, 0, movement.y).rotated(Vector3.UP, view_yaw), dt, _run_speed(0, dt, Input.is_physical_key_pressed(KEY_CTRL) and not movement.is_zero_approx(), protecting or marking))
 	if not opening_tip and not _riding_vine(0):
 		roster[0].rotation.y = view_yaw
 	rigs[0].rotation.y = PI
@@ -2183,8 +2189,9 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		animator.dribble_bob = 1.0 - _dribble_level(index)
 		animator.apply_basketball_stance(0.9, signf(visible_hand) if visible_hand != 0.0 else 1.0, 1.4)
 	elif grounded and not moving and _defending(index):
-		# Defensive stance: wide, square and low.
-		animator.apply_basketball_stance(1.0, 0.0, 1.8)
+		# Defensive stance: feet well wider than the shoulders, square to the ball,
+		# knees bent and hips low, the trunk upright (not bent over).
+		animator.apply_basketball_stance(1.0, 0.0, 2.4, DEFENSE_STANCE_WIDTH, 0.4)
 	elif grounded and not moving and not supporting and not _riding_vine(index):
 		# Off the ball: an athletic ready stance (soft knees, a foot a little
 		# ahead), never the straight-legged stand of the source clips.
@@ -2205,16 +2212,14 @@ func _turn_hips(index: int, velocity: Vector3, dt: float, allowed: bool) -> void
 	if allowed and speed > 0.3:
 		var local := Vector3(velocity.x, 0.0, velocity.z).rotated(Vector3.UP, -roster[index].rotation.y)
 		var angle := atan2(-local.x, -local.z)
-		var back: bool = hip_backpedal.get(index, false)
-		if back and absf(angle) < HIP_BACK_FROM - HIP_BACK_BAND:
-			back = false
-		elif not back and absf(angle) > HIP_BACK_FROM + HIP_BACK_BAND:
-			back = true
-		hip_backpedal[index] = back
-		var turn := wrapf(angle - PI, -PI, PI) if back else angle
-		wanted = turn * smoothstep(float(tuning.get("quadril_virar_de", 2.75)), float(tuning.get("quadril_virar_ate", 3.25)), speed)
+		var was := float(hip_turns.get(index, 0.0))
+		if absf(angle) > HIP_BACK_HOLD and absf(was) > PI * 0.5 and signf(angle) != signf(was):
+			angle = signf(was) * (TAU - absf(angle))
+		wanted = angle * smoothstep(float(tuning.get("quadril_virar_de", 2.75)), float(tuning.get("quadril_virar_ate", 3.25)), speed)
 	var frame := body_frames[index]
-	frame.rotation.y = lerp_angle(frame.rotation.y, wanted, 1.0 - exp(-HIP_TURN_RATE * dt))
+	# Plain lerp (not lerp_angle): the turn goes the way it was set, never the
+	# short way round through the facing's back.
+	frame.rotation.y = lerpf(frame.rotation.y, wanted, 1.0 - exp(-HIP_TURN_RATE * dt))
 	hip_turns[index] = frame.rotation.y
 
 ## The drawn body of athlete [param index] turns a little behind the facing
@@ -2267,7 +2272,8 @@ func _drive_stride(index: int, animator: MOTION, gait: GAIT, stepping: bool, vel
 	animator.gait_knees = forward
 	animator.gait_right = right
 	# Sliding, the knees stay out over the toes.
-	animator.gait_slide = gait.slide_weight
+	# Sliding or backpedalling: the low defensive carriage.
+	animator.gait_slide = maxf(gait.slide_weight, gait.backpedal_weight)
 	animator.gait_knees_out = gait.slide_weight * 0.6
 	animator.gait_weight = share
 
@@ -2277,6 +2283,12 @@ func _defending(index: int) -> bool:
 	return owner_index >= 0 and _team(owner_index) != _team(index) and roster[index].position.y < 0.1 \
 		and Vector2(movement_velocity[index].x, movement_velocity[index].z).length() < 3.0 \
 		and not steal_attempts.has(index) and not _riding_vine(index)
+
+## Holding the guard key (Q) without the ball while the other team has it:
+## athlete [param index] marks in a defensive stance, at the guard's speed, so
+## it slides sideways and backpedals instead of running (_defending poses it).
+func _marking(index: int, guard_held: bool) -> bool:
+	return guard_held and owner_index >= 0 and owner_index != index and _team(owner_index) != _team(index)
 
 func _is_guarding(index: int) -> bool:
 	if index == local_slot:
@@ -2695,12 +2707,13 @@ func _update_court_hands(dt: float) -> void:
 				target.y = 1.48
 				target.z = -0.35
 			elif _defending(i):
-				# Defensive stance: one hand high to contest the shot, the other
-				# low and wide in the passing lane, palms toward the ball.
-				var high := side == (1.0 if i % 2 == 0 else -1.0)
-				target = Vector3(side * 0.56, 1.62, -0.22) if high else Vector3(side * 0.66, 0.52, -0.22)
+				# Defensive stance: both arms open wide to the sides at about the
+				# shoulders, a little ahead, hands open toward the ball: a wide
+				# wall over the passing lanes.
+				target = Vector3(side * DEFENSE_ARMS.x, DEFENSE_ARMS.y, DEFENSE_ARMS.z)
+				bend = Vector3(side * 0.2, -0.5, 0.6)
 				palm_normal = Vector3(0, 0, 1)
-				hand.pose_fingers(0.12, 0.85)
+				hand.pose_fingers(0.08, 0.9)
 			var hand_response := 38.0 if steal_attempts.has(i) else 15.0
 			var look := arm_looks[i]
 			var shoulder := ATHLETE_ARM.shoulder(body_frames[i], rigs[i], side, look.height, look.weight)

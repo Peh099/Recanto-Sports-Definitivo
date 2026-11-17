@@ -16,6 +16,10 @@ const TUNING := {
 	"deslize_meia_base_min": 0.09,
 	"deslize_altura_pe": [[0.0, 0.02], [2.75, 0.035]],
 	"deslize_quique": [[0.0, 0.004], [2.75, 0.008]],
+	"recuo_cadencia": [[0.0, 2.6], [1.0, 3.6], [2.0, 5.2], [2.75, 6.4]],
+	"recuo_contato": 0.45,
+	"recuo_meia_largura": 0.11,
+	"recuo_altura_pe": 0.035,
 }
 const ANKLE := 0.116
 const RIGHT := Vector3(1, 0, 0)
@@ -80,3 +84,24 @@ func test_slide_only_when_sideways_and_slow() -> void:
 	assert_float(GAIT.slide_share(TUNING, 3.8, 1.0)).is_equal(0.0)
 	# Forward or backward: an ordinary stride.
 	assert_float(GAIT.slide_share(TUNING, 2.0, 0.1)).is_equal(0.0)
+
+func test_backpedal_takes_short_steps_on_the_balls_of_the_feet() -> void:
+	# Arrange: straight back (the body faces -z, so back is +z) at the guard's speed.
+	var velocity := Vector3(0, 0, 2.65)
+	var flat_heel := [INF]
+	# Act
+	_slide(velocity, 3.0, func(gait, body: Vector3, feet: Dictionary) -> void:
+		assert_float(gait.backpedal_weight).is_greater(0.9)
+		for side in [1.0, -1.0]:
+			var ankle: Vector3 = feet[side].ankle
+			if ankle.y - body.y - ANKLE < 0.03:
+				flat_heel[0] = minf(flat_heel[0], float(feet[side].pitch)))
+	# Assert: no heel strike (toes stay down on the floor) and quick feet.
+	assert_float(flat_heel[0]).is_greater(0.05)
+	assert_float(GAIT.stride_cadence(TUNING, 2.65, 1.0)).is_greater(6.0)
+
+func test_backpedal_only_when_slow() -> void:
+	assert_float(GAIT.backpedal_share(TUNING, 2.65, 1.0)).is_greater(0.9)
+	# Faster than a backpedal: the hips turn and the athlete runs back.
+	assert_float(GAIT.backpedal_share(TUNING, 3.8, 1.0)).is_equal(0.0)
+	assert_float(GAIT.backpedal_share(TUNING, 2.0, 0.2)).is_equal(0.0)
