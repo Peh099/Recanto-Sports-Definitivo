@@ -30,7 +30,9 @@ const HOOP_SUPPORT := [
 	[Vector3(0, 0.83, 12.12), Vector3(0.31, 1.14, 0.35)],
 ]
 var catch_attempts: Dictionary = {}
-var ball_pointer: Label
+## Where the ball is (ball_indicator.gd), while the local player does not have it.
+var ball_pointer: BALL_INDICATOR
+const BALL_INDICATOR := preload("res://game/basketball/ball_indicator.gd")
 var camera_pitch := 0.0
 var camera_yaw := 0.0
 var camera_initialized := false
@@ -405,6 +407,16 @@ var pass_thrower: int = -1
 var ball_from_pass := false
 const HARD_PASS_SPEED := 11.5
 const HEAD_CONTACT_RADIUS := 0.37
+## A loose ball stopped out of everyone's reach (above LODGED_HEIGHT, slower
+## than LODGED_SPEED) for LODGED_TIME s is a lodged ball: possession goes to
+## the defense, as the rules call it, instead of waiting out the 24 s. A
+## ball slowed on top of the backboard or its support is first set rolling
+## off at LODGED_ROLL_SPEED (m/s).
+const LODGED_HEIGHT := 2.6
+const LODGED_SPEED := 0.5
+const LODGED_TIME := 1.0
+const LODGED_ROLL_SPEED := 0.9
+var lodged_left := LODGED_TIME
 var aerial_target: int = -1
 const DUNK_RELEASE := 0.38
 const DUNK_TOLERANCE := 0.055
@@ -1801,6 +1813,11 @@ func _physics_process(dt: float) -> void:
 	elif owner_index >= 0 or (ball.position.y <= BALL_GROUND_CONTACT and dunk_left <= 0.0):
 		_resolve_expired_clock(match_expired)
 		return
+	if _ball_lodged(dt):
+		_reset_play(1 - shot_team)
+		message = "Bola presa! Posse da defesa"
+		_update_hud()
+		return
 	elapsed += dt
 	possession_guard = maxf(0.0, possession_guard - dt)
 	notice_left = maxf(0.0, notice_left - dt)
@@ -1855,6 +1872,18 @@ func _physics_process(dt: float) -> void:
 	_update_court_hands(dt)
 	_update_hud()
 
+
+## True once the loose ball has stayed out of reach and still (see
+## LODGED_HEIGHT) for LODGED_TIME seconds.
+func _ball_lodged(dt: float) -> bool:
+	var stuck := owner_index < 0 and not opening_tip and not shooting_practice and basket_display_left <= 0.0 \
+		and flight_kind not in ["scored", "dunk_reach"] and ball.position.y > LODGED_HEIGHT \
+		and ball_velocity.length() < LODGED_SPEED
+	lodged_left = lodged_left - dt if stuck else LODGED_TIME
+	if lodged_left > 0.0:
+		return false
+	lodged_left = LODGED_TIME
+	return true
 
 func _resolve_expired_clock(match_expired: bool) -> void:
 	if match_expired:
@@ -3347,10 +3376,15 @@ func _collide_hoops(previous: Vector3) -> void:
 		var side := signf(rim.z)
 		_collide_hoop_box(Vector3(0, 3.44, side * BOARD_Z), BOARD_SIZE * 0.5,
 			0.31, 0.82, "Na tabela!", previous)
+		# A slow ball on top of the backboard rolls off toward the court.
+		_roll_off_top(Vector3(0, 3.44, side * BOARD_Z), BOARD_SIZE * 0.5, Vector3(0, 0, -side))
 		for piece in HOOP_SUPPORT:
 			var center: Vector3 = piece[0]
 			center.z *= side
 			_collide_hoop_box(center, piece[1] * 0.5, 0.17, 0.68, "No suporte!", previous)
+			# On top of the post or its arm (above the fence line, out of reach)
+			# it rolls off a side, down behind the backboard to the floor.
+			_roll_off_top(center, piece[1] * 0.5, Vector3(-1.0 if ball.position.x < 0.0 else 1.0, 0, 0))
 		# A slow ball can balance between the back of the rim and the glass.
 		var behind_rim := (ball.position.z - rim.z) * side
 		var above_rim := ball.position.y - rim.y
@@ -3359,6 +3393,21 @@ func _collide_hoops(previous: Vector3) -> void:
 				and absf(ball.position.x) < RIM_RADIUS and ball_velocity.length_squared() < 0.36:
 			var roll_side := -1.0 if ball.position.x < 0.0 else 1.0
 			ball_velocity.x = roll_side * 0.85
+
+## A slow ball resting on the top face of the box at [param center] (half
+## extents [param half]) is set rolling along [param away] (flat), so it
+## cannot settle where nobody reaches it.
+func _roll_off_top(center: Vector3, half: Vector3, away: Vector3) -> void:
+	var above := ball.position.y - (center.y + half.y)
+	if above < 0.0 or above > BALL_RADIUS + 0.03:
+		return
+	if absf(ball.position.x - center.x) > half.x + 0.05 or absf(ball.position.z - center.z) > half.z + 0.05:
+		return
+	var flat := Vector2(ball_velocity.x, ball_velocity.z)
+	if flat.length() > LODGED_ROLL_SPEED or absf(ball_velocity.y) > 1.0:
+		return
+	ball_velocity.x = away.x * LODGED_ROLL_SPEED
+	ball_velocity.z = away.z * LODGED_ROLL_SPEED
 
 func _collide_hoop_box(center: Vector3, half: Vector3, bounce: float, friction: float,
 		caption: String, previous: Vector3) -> void:
@@ -3646,11 +3695,9 @@ func _build_match_overlays(layer: CanvasLayer) -> void:
 	cross.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cross.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
 	cross.add_theme_constant_override("outline_size", 4)
-	ball_pointer = VISUAL.label("▲", 22, VISUAL.YELLOW)
+	ball_pointer = BALL_INDICATOR.new()
+	ball_pointer.name = "IndicadorBola"
 	layer.add_child(ball_pointer)
-	ball_pointer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ball_pointer.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
-	ball_pointer.add_theme_constant_override("outline_size", 5)
 	steal_notice = VISUAL.label("", 26, VISUAL.YELLOW, VISUAL.DISPLAY)
 	layer.add_child(steal_notice)
 	steal_notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -3816,19 +3863,9 @@ func _position_charge_bolt() -> void:
 
 
 func _update_ball_pointer() -> void:
-	ball_pointer.visible = owner_index != local_slot and not finished
-	if not ball_pointer.visible:
-		return
-	var screen := get_viewport().get_visible_rect().size
-	var bearing := camera.to_local(ball.position)
-	var horizontal := atan2(bearing.x, -bearing.z)
-	var vertical := atan2(bearing.y, Vector2(bearing.x, bearing.z).length())
-	var direction := Vector2(horizontal, -vertical * 2.0)
-	ball_pointer.text = "▲"
-	ball_pointer.size = ball_pointer.get_minimum_size()
-	ball_pointer.pivot_offset = ball_pointer.size * 0.5
-	ball_pointer.position = Vector2(screen.x * 0.5, screen.y - 78.0) - ball_pointer.pivot_offset
-	ball_pointer.rotation = direction.angle() + PI * 0.5 if direction.length_squared() > 0.015 else 0.0
+	var shown := owner_index != local_slot and not finished
+	var distance := _flat_distance(roster[local_slot].position, ball.position) if local_slot < roster.size() else 0.0
+	ball_pointer.show_ball(get_viewport().get_camera_3d(), ball.global_position, BALL_RADIUS, distance, shown, get_process_delta_time())
 
 func _dribble() -> float:
 	var phase := fposmod(elapsed / 0.47 + 0.5, 1.0)
