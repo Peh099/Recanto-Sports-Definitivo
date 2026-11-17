@@ -5,6 +5,8 @@ extends SceneTree
 ##   itens.png     every head, face, ear and neck item
 ##   rostos.png    eye, mouth and brow styles, beards, face and ear sizes
 ##   perfil.png    a few looks from the side and three-quarters
+##   combinacoes.png  each head item (columns) on the bulkiest hair cuts (rows)
+##   itens_34.png  every head, face, ear and neck item seen from three-quarters
 ## Run it through tools/rodar_oculto.sh, with the head size (0..1, the
 ## project setting recanto/avatar/escala_cabeca) to render:
 ##
@@ -64,6 +66,22 @@ func _initialize() -> void:
 	_pages = [["cabelos", hair, false], ["itens", items, false], ["rostos", faces, false],
 		["perfil", [["Cachos curtos", {"hair_style": 13}], ["Afro alto", {"hair_style": 4}],
 			["Boné", {"hair_style": 1, "equipped": _first_item("cabeça")}], ["Óculos", {"hair_style": 0, "equipped": _first_item("rosto")}]], true]]
+	var items_turned: Array = []
+	for entry in items:
+		items_turned.append([entry[0], entry[1].duplicate(true)])
+	_pages.append(["itens_34", items_turned, "tres_quartos"])
+	# Every head item on each bulky cut: does the hair swallow it?
+	var bulky := [0, 3, 4, 8, 14, 19]
+	var worn: Array = []
+	for id in LOOK.CATALOG:
+		var entry: Dictionary = LOOK.CATALOG[id]
+		if entry.slot in ["cabeça", "rosto", "orelhas"]:
+			worn.append([id, entry])
+	var combos: Array = []
+	for style in bulky:
+		for item in worn:
+			combos.append(["%s + %s" % [LOOK.HAIR_STYLES[style], item[1].name], {"hair_style": style, "equipped": {item[1].slot: item[0]}}])
+	_pages.append(["combinacoes", combos, false, worn.size()])
 	for page in _pages:
 		for entry in page[1]:
 			var look: Dictionary = base.duplicate(true)
@@ -98,10 +116,10 @@ func _process(_delta: float) -> bool:
 		return false
 	if _page >= 0:
 		_shots.append(root.get_texture().get_image())
-		var rows := ceili(_pages[_page][1].size() / float(PER_ROW))
+		var rows := ceili(_pages[_page][1].size() / float(_per_row(_pages[_page])))
 		if _row + 1 < rows:
 			_row += 1
-			_aim(_row, _pages[_page][1].size())
+			_aim(_row, mini(_pages[_page][1].size(), _per_row(_pages[_page])))
 			return false
 		_save_page()
 	_page += 1
@@ -112,12 +130,16 @@ func _process(_delta: float) -> bool:
 	_row = 0
 	_shots.clear()
 	_build(_pages[_page])
-	_aim(0, _pages[_page][1].size())
+	_aim(0, mini(_pages[_page][1].size(), _per_row(_pages[_page])))
 	return false
 
 ## Points the camera at row [param row] of a page of [param count] athletes.
+## Athletes per row of [param page] (its 4th entry, or PER_ROW).
+func _per_row(page: Array) -> int:
+	return int(page[3]) if page.size() > 3 else PER_ROW
+
 func _aim(row: int, count: int) -> void:
-	var width := mini(count, PER_ROW) * SPACING
+	var width := count * SPACING
 	var tall := FRAME_HIGH - FRAME_LOW
 	var screen := Vector2(root.get_visible_rect().size)
 	_camera.size = maxf(tall, width * screen.y / screen.x)
@@ -141,16 +163,19 @@ func _build(page: Array) -> void:
 	_stage = Node3D.new()
 	root.add_child(_stage)
 	var entries: Array = page[1]
-	var turned: bool = page[2]
-	var rows := ceili(entries.size() / float(PER_ROW))
+	var turned: Variant = page[2]
+	var per_row := _per_row(page)
 	for i in entries.size():
 		var spot := Node3D.new()
 		_stage.add_child(spot)
-		var column := i % PER_ROW
-		var row := i / PER_ROW
-		spot.position = Vector3((column - (mini(entries.size(), PER_ROW) - 1) * 0.5) * SPACING, -row * ROW_GAP, 0)
+		var column := i % per_row
+		var row := i / per_row
+		spot.position = Vector3((column - (mini(entries.size(), per_row) - 1) * 0.5) * SPACING, -row * ROW_GAP, 0)
 		# Front views face the camera (+z); turned ones show side and 3/4.
-		spot.rotation.y = [PI * 0.5, PI * 0.25, PI * 0.5, PI * 0.25][column % 4] if turned else 0.0
+		if turned is String:
+			spot.rotation.y = PI * 0.3
+		else:
+			spot.rotation.y = [PI * 0.5, PI * 0.25, PI * 0.5, PI * 0.25][column % 4] if turned else 0.0
 		LOOK.attach(spot, entries[i][1])
 		var tag := Label3D.new()
 		tag.text = String(entries[i][0])

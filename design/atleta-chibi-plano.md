@@ -212,3 +212,22 @@ jogabilidade, nas medidas maiores da física do jogo, e não foi alterada.
 
 Conferência visual: `tools/captura_cabeca.gd <pasta> [escala]` (cabelos, itens, rostos, perfil);
 evidência em `production/qa/evidence/cabeca-50-2026-11-17/`.
+
+## Itens de cabeça e rosto refeitos (2026-11-17)
+
+Os itens de cabeça, rosto e orelhas foram remodelados em estilo streetwear, sem logos de marca, e
+saíram do modelo do corpo para malhas próprias (como os cortes de cabelo):
+
+- `tools/blender/build_itens_cabeca.py` (Blender 5.3 Linux em `~/Aplicativos/blender`) constrói sobre
+  o corpo pronto (`atleta_corpo.glb`, sem refazê-lo): bonés de seis gomos com costuras, ilhoses, botão,
+  aba curva pespontada e regulagem (aba curva, para trás, aba reta/snapback), gorro canelado com barra e
+  etiqueta, bucket de nylon pespontado, viseira, faixa atoalhada, durag de cetim, coroa fina com veludo,
+  óculos de aro de metal, acetato, esportivo envolvente e aviador, brilhantes, argolas e fone no pescoço.
+  Geometria nítida (tubos, grades com espessura e chanfro), não metaballs; costuras nas cores de vértice.
+- `tools/importar_itens_cabeca.gd` gera `game/avatar/itens/<parte>.res` e `itens.json` (parte → osso).
+- `avatar_look._install_head_items()` troca a malha dos nós `Item__<parte>` do corpo (ou cria o nó);
+  materiais `Item_A`..`Item_E` (cor 1, cor 2, metal, cetim, lente).
+- Cabelo: chapéus cortam o cabelo acima da aba (`hair_clip`); faixa e viseira abrem o cabelo na altura da
+  faixa (`hair_band`, `spatial_athlete_hair.gdshader`), e sob faixa o afro esculpido dá lugar ao corte
+  "Afro arredondado". Nenhum item de cabeça some no cabelo (`tests/unit/loja/loja_itens_cabeca_test.gd`).
+- Ícones da loja: `tools/render_icones_loja.gd` enquadra pela pose do osso (cabeça a 50%).

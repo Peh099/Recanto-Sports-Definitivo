@@ -94,11 +94,12 @@ func _render(id: String) -> void:
 	print("ICONE ", id)
 
 
-## Bounds of a part in the rest pose; one side only for paired items (the
-## watch sits on the left wrist, every other pair is framed on the right).
+## Bounds of a part as drawn; one side only for paired items (the watch sits
+## on the left wrist, every other pair is framed on the right).
 func _part_box(mesh: MeshInstance3D, item: Dictionary) -> AABB:
+	var drawn := _drawn_transform(mesh)
 	if not item.slot in PAIRED_SLOTS:
-		return mesh.global_transform * mesh.get_aabb()
+		return drawn * mesh.get_aabb()
 	var side := -1.0 if item.get("part", "") == "watch" else 1.0
 	var box := AABB()
 	var first := true
@@ -106,10 +107,22 @@ func _part_box(mesh: MeshInstance3D, item: Dictionary) -> AABB:
 		for vertex in mesh.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]:
 			if vertex.x * side <= 0.0:
 				continue
-			var point: Vector3 = mesh.global_transform * vertex
+			var point: Vector3 = drawn * vertex
 			if first:
 				box = AABB(point, Vector3.ZERO)
 				first = false
 			else:
 				box = box.expand(point)
-	return box if not first else mesh.global_transform * mesh.get_aabb()
+	return box if not first else drawn * mesh.get_aabb()
+
+## Where the mesh's vertices are drawn: a mesh skinned whole to one bone (the
+## rebuilt head items, the hair cuts) follows that bone's pose, so the head's
+## scale and the neck's lift count; anything else, its node transform.
+func _drawn_transform(mesh: MeshInstance3D) -> Transform3D:
+	var skeleton := mesh.get_node_or_null(mesh.skeleton) as Skeleton3D
+	if mesh.skin == null or skeleton == null or mesh.skin.get_bind_count() != 1:
+		return mesh.global_transform
+	var bone := skeleton.find_bone(mesh.skin.get_bind_name(0))
+	if bone < 0:
+		return mesh.global_transform
+	return skeleton.global_transform * skeleton.get_bone_global_pose(bone) * mesh.skin.get_bind_pose(0)

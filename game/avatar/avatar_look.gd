@@ -50,25 +50,25 @@ const LEGACY_CATALOG := {
 	"shoes_low": {"name": "Tênis cano baixo", "slot": "calçados", "price": 110, "part": "shoes_low", "colors": [Color("#2a55b8")], "desc": "Cano baixo e leve, deixa a meia à mostra."},
 	"shoes_low_black": {"name": "Tênis cano baixo noturno", "slot": "calçados", "price": 120, "part": "shoes_low", "colors": [Color("#26283a")], "desc": "Cano baixo todo escuro."},
 	# Head.
-	"cap": {"name": "Boné de quadra", "slot": "cabeça", "price": 75, "part": "cap", "colors": [Color("#385fba"), Color("#263e87")], "hair_clip": [0.975, 0.86], "desc": "Aba curva para frente."},
-	"cap_back": {"name": "Boné para trás", "slot": "cabeça", "price": 85, "part": "cap_back", "colors": [Color("#e0453a"), Color("#26283a")], "hair_clip": [0.975, 0.86], "desc": "O mesmo boné, aba virada para trás."},
-	"beanie": {"name": "Gorro de lã", "slot": "cabeça", "price": 75, "part": "beanie", "colors": [Color("#9e3a6a"), Color("#ed859d")], "hair_clip": [0.965, 0.84], "desc": "Tricô com barra dobrada e pompom."},
-	"hat": {"name": "Chapéu pescador", "slot": "cabeça", "price": 85, "part": "bucket_hat", "colors": [Color("#d18c43"), Color("#f5ca73")], "hair_clip": [0.985, 0.885], "desc": "Aba larga caída em volta da cabeça."},
-	"visor": {"name": "Viseira esportiva", "slot": "cabeça", "price": 80, "part": "visor", "colors": [Color("#f08236"), Color("#c45f1f")], "desc": "Só a faixa e a aba, cabeça livre."},
-	"headband": {"name": "Faixa de cabeça", "slot": "cabeça", "price": 55, "part": "headband", "colors": [Color("#39c6aa")], "desc": "Faixa elástica na testa."},
-	"bandana": {"name": "Bandana", "slot": "cabeça", "price": 65, "part": "bandana", "colors": [Color("#c8273b")], "hair_clip": [0.985, 0.86], "desc": "Amarrada atrás, com as pontas soltas."},
-	"crown_gold": {"name": "Coroa de campeão", "slot": "cabeça", "price": 260, "part": "crown_gold", "colors": [Color("#f5b544"), Color("#e0453a")], "desc": "Para quem venceu o campeonato."},
-	"cap_black": {"name": "Boné noturno", "slot": "cabeça", "price": 90, "part": "cap", "colors": [Color("#1d1f2b"), Color("#f5b544")], "hair_clip": [0.975, 0.86], "desc": "Preto com aba dourada."},
-	"beanie_mint": {"name": "Gorro menta", "slot": "cabeça", "price": 80, "part": "beanie", "colors": [Color("#60e3bb"), Color("#fff3da")], "hair_clip": [0.965, 0.84], "desc": "Tricô verde-menta com pompom creme."},
+	"cap": {"name": "Boné aba curva", "slot": "cabeça", "price": 75, "part": "cap", "colors": [Color("#1f2a44"), Color("#1f2a44"), Color("#c3c7cc")], "hair_clip": [0.975, 0.86], "desc": "Seis gomos com costura, ilhoses e aba curva pespontada. Regulagem atrás."},
+	"cap_back": {"name": "Boné para trás", "slot": "cabeça", "price": 85, "part": "cap_back", "colors": [Color("#e6dfd0"), Color("#e6dfd0"), Color("#c3c7cc")], "hair_clip": [0.975, 0.86], "desc": "Aba curva virada para trás, regulagem na testa."},
+	"beanie": {"name": "Gorro canelado", "slot": "cabeça", "price": 75, "part": "beanie", "colors": [Color("#8a8c90"), Color("#24262b")], "hair_clip": [0.965, 0.84], "desc": "Malha canelada com barra dobrada e etiqueta tecida."},
+	"hat": {"name": "Bucket de nylon", "slot": "cabeça", "price": 85, "part": "bucket_hat", "colors": [Color("#55593f")], "hair_clip": [0.985, 0.885], "desc": "Nylon verde-oliva, aba caída com pespontos."},
+	"visor": {"name": "Viseira esportiva", "slot": "cabeça", "price": 80, "part": "visor", "colors": [Color("#f1f1ef"), Color("#18191c")], "hair_band": [0.94, 0.85, 0.978, 0.89], "desc": "Faixa branca e aba preta pespontada, cabelo livre por cima."},
+	"headband": {"name": "Faixa atoalhada", "slot": "cabeça", "price": 55, "part": "headband", "colors": [Color("#f3f3f1")], "hair_band": [0.93, 0.85, 0.975, 0.893], "desc": "Faixa felpuda de quadra, segura o suor."},
+	"bandana": {"name": "Durag de cetim", "slot": "cabeça", "price": 65, "part": "bandana", "colors": [Color("#141416")], "hair_clip": [0.955, 0.8], "desc": "Cetim preto com costura central e caudas nas costas."},
+	"crown_gold": {"name": "Coroa de campeão", "slot": "cabeça", "price": 260, "part": "crown_gold", "colors": [Color("#5a1420"), Color("#5a1420"), Color("#d4af37")], "hair_clip": [0.975, 0.875], "desc": "Aro fino de ouro com pedras e veludo por dentro. Para quem venceu o campeonato."},
+	"cap_black": {"name": "Boné aba reta", "slot": "cabeça", "price": 90, "part": "snapback", "colors": [Color("#141518"), Color("#141518"), Color("#d4af37")], "hair_clip": [0.975, 0.86], "desc": "Snapback preto de copa alta e aba reta, fivela dourada."},
+	"beanie_mint": {"name": "Gorro sálvia", "slot": "cabeça", "price": 80, "part": "beanie", "colors": [Color("#7f9479"), Color("#efe9dc")], "hair_clip": [0.965, 0.84], "desc": "Canelado verde-sálvia com etiqueta creme."},
 	# Face.
-	"glasses": {"name": "Óculos redondos", "slot": "rosto", "price": 65, "part": "glasses_round", "colors": [Color("#232c45")], "desc": "Armação fina e redonda."},
-	"glasses_square": {"name": "Óculos quadrados", "slot": "rosto", "price": 75, "part": "glasses_square", "colors": [Color("#483469")], "desc": "Armação grossa e quadrada."},
-	"glasses_sport": {"name": "Óculos esportivos", "slot": "rosto", "price": 115, "part": "glasses_sport", "colors": [Color("#1d1f2b"), Color("#1d1f2b"), Color("#53d3df")], "desc": "Lente única espelhada e alça."},
-	"glasses_aviator": {"name": "Óculos aviador", "slot": "rosto", "price": 140, "part": "glasses_aviator", "colors": [Color("#d9b25a"), Color("#d9b25a"), Color("#2a2f45")], "desc": "Armação dourada e lentes escuras em gota."},
+	"glasses": {"name": "Óculos redondos", "slot": "rosto", "price": 65, "part": "glasses_round", "colors": [Color("#c3c7cc"), Color("#7a8f8c"), Color("#c3c7cc")], "desc": "Aro fino de metal e lentes esfumadas."},
+	"glasses_square": {"name": "Óculos quadrados", "slot": "rosto", "price": 75, "part": "glasses_square", "colors": [Color("#3a271c"), Color("#5d5d60")], "desc": "Acetato grosso cor tartaruga."},
+	"glasses_sport": {"name": "Óculos esportivos", "slot": "rosto", "price": 115, "part": "glasses_sport", "colors": [Color("#17181b"), Color("#ff7a2f")], "desc": "Lente única envolvente e espelhada."},
+	"glasses_aviator": {"name": "Óculos aviador", "slot": "rosto", "price": 140, "part": "glasses_aviator", "colors": [Color("#d4af37"), Color("#4d5b3a"), Color("#d4af37")], "desc": "Ponte dupla de metal dourado e lentes verdes em gota."},
 	# Ears.
-	"earrings": {"name": "Brincos de estrela", "slot": "orelhas", "price": 70, "part": "earrings", "colors": [Color("#f5b544")], "desc": "Estrelinhas douradas nas orelhas."},
-	"headphones": {"name": "Fone de ouvido", "slot": "orelhas", "price": 130, "part": "headphones", "colors": [Color("#26283a"), Color("#ff806d")], "desc": "Para entrar na quadra concentrado."},
-	"earrings_hoop": {"name": "Brincos de argola", "slot": "orelhas", "price": 85, "part": "earrings_hoop", "colors": [Color("#f5b544")], "desc": "Argolas douradas nas duas orelhas."},
+	"earrings": {"name": "Brincos de brilhante", "slot": "orelhas", "price": 70, "part": "earrings", "colors": [Color("#e8ebef"), Color("#dfe8ff"), Color("#e8ebef")], "desc": "Ponto de luz em garra de prata."},
+	"headphones": {"name": "Fone no pescoço", "slot": "orelhas", "price": 130, "part": "headphones", "colors": [Color("#1d1e22"), Color("#3a3b40"), Color("#b9bcc2")], "desc": "Fone fechado preto, apoiado no pescoço."},
+	"earrings_hoop": {"name": "Brincos de argola", "slot": "orelhas", "price": 85, "part": "earrings_hoop", "colors": [Color("#d4af37")], "desc": "Argolas finas de ouro nas duas orelhas."},
 	# Neck.
 	"chain": {"name": "Corrente dourada", "slot": "pescoço", "price": 150, "part": "chain", "colors": [Color("#f5b544")], "desc": "Corrente com pingente na frente."},
 	"whistle": {"name": "Apito de treinador", "slot": "pescoço", "price": 60, "part": "whistle", "colors": [Color("#d9dde8"), Color("#26283a")], "desc": "Cordão preto e apito prateado."},
@@ -530,6 +530,8 @@ const REFERENCE_HAIR := ["", "curto_classico", "raspado", "afro_arredondado", "a
 	"trancas_rentes", "cachos_curtos", "cachos_compridos", "espetado", "coque_duplo", "franja_diagonal",
 	"undercut", "dreads_curtos"]
 static var reference_hair_meshes: Dictionary = {}
+## Cut shown instead of the sculpted afro under a band (it can open for it).
+const BAND_AFRO := "afro_arredondado"
 const CLOTH_SHADER := preload("res://game/avatar/chibi/spatial_chibi_cloth.gdshader")
 const SCULPT_SHADER := preload("res://game/avatar/spatial_athlete_reference.gdshader")
 ## Rest positions measured by tools/blender/rig_atleta_corpo.py (Blender axes:
@@ -546,11 +548,12 @@ static var jersey_numbers: Dictionary = {}
 ## and the chosen hair cut. Every material reads the profile, so each control
 ## of the wardrobe changes what is shown.
 static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> void:
+	_install_head_items(avatar)
 	_face_shapes(avatar, look)
 	var shown := worn_parts(look)
 	# Hats with a brim line cut the hair above it; bands (visor, headband) do not.
-	var clip: Array = CATALOG.get(look.equipped.get("cabeça", ""), {}).get("hair_clip", [])
-	_reference_hair(avatar, look, clip)
+	var headwear: Dictionary = CATALOG.get(look.equipped.get("cabeça", ""), {})
+	_reference_hair(avatar, look, headwear.get("hair_clip", []), headwear.get("hair_band", []))
 	var team := shirt_color(look)
 	var kit: Dictionary = CATALOG.get(look.equipped.get("roupa", ""), {})
 	var trim: Color = kit.get("accent", JERSEY_TRIM)
@@ -599,10 +602,10 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 					material.set_shader_parameter("part", 2 if kind == "Recanto_Shoes" else 1)
 					material.set_shader_parameter("shoe_tone", shoe_color(look))
 					material.set_shader_parameter("hair_tone", look.hair)
-				"Item_A", "Item_B", "Item_C":
-					var colors: Array = item_colors.get(piece, [])
-					var index := "ABC".find(kind.right(1))
-					material = _item_material(colors[mini(index, colors.size() - 1)] if not colors.is_empty() else Color("#8890aa"), index == 2)
+				"Item_A", "Item_B", "Item_C", "Item_D", "Item_E":
+					material = _item_finish(kind.right(1), item_colors.get(piece, []))
+					# Seams and stitching baked in the rebuilt items' vertex colors.
+					material.vertex_color_use_as_albedo = (part.mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_COLOR) != 0
 			if material != null:
 				part.set_surface_override_material(surface, material)
 
@@ -644,6 +647,70 @@ static func _item_colors(look: Dictionary) -> Dictionary:
 		if item.has("part") and item.has("colors"):
 			out[item.part] = item.colors
 	return out
+
+## Head and face items rebuilt in a streetwear style (game/avatar/itens/,
+## tools/importar_itens_cabeca.gd): part -> bone they follow, and the meshes.
+const HEAD_ITEMS := "res://game/avatar/itens/itens.json"
+static var head_item_bones: Dictionary = {}
+static var head_item_meshes: Dictionary = {}
+
+## Puts the rebuilt head and face items on the base body: an item the body
+## already has (Item__<part>) takes the new mesh; a new one (e.g. the
+## snapback) gets its own node. Each follows its bone, as the hair cuts.
+static func _install_head_items(avatar: Node3D) -> void:
+	if head_item_bones.is_empty():
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(HEAD_ITEMS)) if FileAccess.file_exists(HEAD_ITEMS) else null
+		head_item_bones = parsed if parsed is Dictionary else {"": ""}
+	var rig: Skeleton3D = avatar.get_meta("motion").experimental_skeleton
+	if rig == null or rig.has_meta("head_items"):
+		return
+	rig.set_meta("head_items", true)
+	for part in head_item_bones:
+		var bone := rig.find_bone(String(head_item_bones[part]))
+		if String(part).is_empty() or bone < 0:
+			continue
+		if not head_item_meshes.has(part):
+			head_item_meshes[part] = load("res://game/avatar/itens/%s.res" % part)
+		var mesh := head_item_meshes[part] as Mesh
+		if mesh == null:
+			continue
+		var node := avatar.find_child("Item__" + String(part), true, false) as MeshInstance3D
+		if node == null:
+			node = MeshInstance3D.new()
+			node.name = "Item__" + String(part)
+			rig.add_child(node)
+			node.skeleton = node.get_path_to(rig)
+		node.mesh = mesh
+		# Vertices in skeleton space, all on one bone (as the hair cuts).
+		var skin := Skin.new()
+		skin.add_named_bind(String(head_item_bones[part]), rig.get_bone_global_rest(bone).affine_inverse())
+		node.skin = skin
+		node.visible = false
+
+## Material of an item surface: A first color, B second, C metal (last
+## color), D satin (first color), E lens (dark tinted glass, second color).
+## The meshes' vertex colors darken seams and stitching.
+static func _item_finish(kind: String, colors: Array) -> StandardMaterial3D:
+	var pick := func(index: int) -> Color:
+		return colors[clampi(index, 0, colors.size() - 1)] if not colors.is_empty() else Color("#8890aa")
+	var material: StandardMaterial3D
+	match kind:
+		"B":
+			material = _item_material(pick.call(1))
+		"C":
+			material = _item_material(pick.call(colors.size() - 1), true)
+		"D":
+			material = _item_material(pick.call(0))
+			material.roughness = 0.32
+			material.metallic_specular = 0.75
+		"E":
+			# Mirrored / tinted glass: the lens color, a little darker, glossy.
+			material = _item_material(pick.call(1).darkened(0.25), true)
+			material.metallic = 0.55
+			material.roughness = 0.06
+		_:
+			material = _item_material(pick.call(0))
+	return material
 
 static func _item_material(color: Color, glossy := false) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
@@ -725,7 +792,11 @@ static func _reference_face(look: Dictionary) -> ShaderMaterial:
 	return material
 
 ## Shows the chosen cut: the sculpted afro, or a fitted cut skinned to the Head bone.
-static func _reference_hair(avatar: Node3D, look: Dictionary, clip: Array = []) -> void:
+## Shows the chosen cut. Hats ([param clip]: brim line at the forehead and
+## the nape) cut the hair above their brim; a band ([param band]: bottom
+## line front/back, top line front/back) opens the hair where it goes round,
+## so the band shows over any cut, the hair puffing above and below it.
+static func _reference_hair(avatar: Node3D, look: Dictionary, clip: Array = [], band: Array = []) -> void:
 	var rig: Skeleton3D = avatar.get_meta("motion").experimental_skeleton
 	var previous := rig.get_node_or_null("CabeloCorte")
 	if previous != null:
@@ -733,10 +804,15 @@ static func _reference_hair(avatar: Node3D, look: Dictionary, clip: Array = []) 
 		rig.remove_child(previous)
 		previous.queue_free()
 	var cut: String = REFERENCE_HAIR[clampi(int(look.hair_style), 0, REFERENCE_HAIR.size() - 1)]
+	# The sculpted afro cannot open for a band: the rounded afro cut, alike,
+	# takes its place then.
+	var sculpted := cut.is_empty()
+	if sculpted and not band.is_empty():
+		cut = BAND_AFRO
 	# The big sculpted afro cannot fit under a hat: it hides. Other cuts are
 	# cut at the hat's brim line by the hair shader.
 	for part in avatar.find_children("CabeloAfro", "MeshInstance3D", true, false):
-		part.visible = cut.is_empty() and clip.is_empty()
+		part.visible = sculpted and clip.is_empty() and band.is_empty()
 	if cut.is_empty():
 		return
 	if not reference_hair_meshes.has(cut):
@@ -759,6 +835,10 @@ static func _reference_hair(avatar: Node3D, look: Dictionary, clip: Array = []) 
 	material.set_shader_parameter("clip_on", 0.0 if clip.is_empty() else 1.0)
 	if not clip.is_empty():
 		material.set_shader_parameter("clip_heights", Vector2(clip[0], clip[1]))
+	material.set_shader_parameter("band_on", 0.0 if band.is_empty() else 1.0)
+	if not band.is_empty():
+		material.set_shader_parameter("band_low", Vector2(band[0], band[1]))
+		material.set_shader_parameter("band_high", Vector2(band[2], band[3]))
 	for surface in mesh.get_surface_count():
 		hair.set_surface_override_material(surface, material)
 
