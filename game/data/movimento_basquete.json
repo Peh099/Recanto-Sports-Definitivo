@@ -214,5 +214,7 @@
 	"corte_abertura": 0.12,
 	"inclinacao_curva": 0.012,
 	"inclinacao_curva_max": 0.16,
-	"parada_ritmo": 2.65
+	"parada_ritmo": 2.65,
+	"cabeca_olhar_jogo_max": 0.0,
+	"quadril_endireitar_arremesso": 30.0
 }

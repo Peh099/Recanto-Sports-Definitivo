@@ -1,10 +1,25 @@
 extends BeehaveTree
+## A basketball bot's choices each frame (a Beehave selector: opening tip,
+## loose ball, offense, defense, spacing). Roles shared by a team (who goes
+## for the ball, who marks the carrier, who covers whom) are claimed through
+## court.bot_roles with a margin for whoever has them (bot_roles.gd), so the
+## bots play a match on their own whatever the player does: the player takes
+## a role only when actually doing it (going for the ball, on the carrier).
+
+const ROLES := preload("res://game/basketball/bot_roles.gd")
 
 class TacticalAction extends ActionLeaf:
 	var choose: Callable
+	## The tactics this branch belongs to and its label, recorded in
+	## tactics.doing when the branch is chosen.
+	var tactics: Node
+	var label := ""
 
 	func tick(_actor: Node, _blackboard: Blackboard) -> int:
-		return SUCCESS if choose.call() else FAILURE
+		if not choose.call():
+			return FAILURE
+		tactics.set("doing", label)
+		return SUCCESS
 
 
 var court: Node3D
@@ -14,8 +29,21 @@ var facing := Vector3.ZERO
 var speed := 3.45
 var action: StringName
 var pass_to := -1
+## True while the bot runs onto the ball (a loose ball or a pass to it): no
+## slowing down on arrival and less give to the bodies around it.
+var chase := false
+## The branch the bot followed last (diagnostics: "BolaLivre", "MarcarOuCobrir"...).
+var doing := ""
 var _drive_side := 1.0
 var _lane_time := 0.0
+## Which side of the court the bot spaces to (±1, 0 = not chosen yet) and how
+## long it keeps cutting to the rim (s), so neither flips back and forth.
+var _space_side := 0.0
+var _cut_time := 0.0
+## True while the ball handler, stopped under the rim, moves back out to
+## reset (until reposicionar_ate from the rim), so it does not flip between
+## attacking and resetting at one distance.
+var _resetting := false
 
 
 func configure(match_court: Node3D, index: int) -> void:
@@ -42,25 +70,31 @@ func _branch(selector: Node, label: String, choose: Callable) -> void:
 	var branch := TacticalAction.new()
 	branch.name = label
 	branch.choose = choose
+	branch.tactics = self
+	branch.label = label
 	selector.add_child(branch)
 
 
 func plan(dt: float) -> void:
 	action = &""
 	pass_to = -1
+	chase = false
 	facing = Vector3.ZERO
 	speed = 3.45
 	_lane_time = maxf(_lane_time - dt, 0.0)
+	_cut_time = maxf(_cut_time - dt, 0.0)
 	tick()
-	target.x = clampf(target.x, -6.35, 6.35)
-	target.z = clampf(target.z, -10.9, 10.9)
+	# Positions stay off the fence; running onto the ball goes wherever it is.
+	var limit: Vector2 = court.reach_limit() if chase else Vector2(6.35, 10.9)
+	target.x = clampf(target.x, -limit.x, limit.x)
+	target.z = clampf(target.z, -limit.y, limit.y)
 
 
 func _tip() -> bool:
 	if not court.opening_tip:
 		return false
 	var team: int = court._team(slot)
-	var chaser: int = _closest(team, Vector3.ZERO)
+	var chaser := _claim("salto%d" % team, team, Vector3.ZERO, &"penalty")
 	target = Vector3.ZERO if slot == chaser else _spacing(court._hoop(team), Vector3.ZERO)
 	facing = court.ball.position - _at(slot)
 	if slot == chaser and court.ball_velocity.y < 0.0 and court.ball.position.y < 4.15 and _distance(_at(slot), target) < 1.10:
@@ -78,19 +112,28 @@ func _loose_ball() -> bool:
 	var height: float = court.ball.position.y - 0.88
 	var intercept := clampf((vertical + sqrt(maxf(vertical * vertical + 2.0 * gravity * height, 0.0))) / gravity, 0.0, 0.48)
 	var rebound: Vector3 = court.ball.position + court.ball_velocity * intercept
-	rebound.x = clampf(rebound.x, -6.3, 6.3)
-	rebound.z = clampf(rebound.z, -10.8, 10.8)
+	if court.ball.position.y < 0.6:
+		# Rolling or bouncing low: meet it where it will be when the bot gets there.
+		var values := ROLES.tuning()
+		var roll := Vector3(court.ball_velocity.x, 0.0, court.ball_velocity.z)
+		var reach_time := _distance(_at(slot), court.ball.position) / float(values.get("perseguir_velocidade", 4.2))
+		rebound = court.ball.position + roll * minf(reach_time, float(values.get("bola_rolando_previsao_max", 0.8)))
+	var limit: Vector2 = court.reach_limit()
+	rebound.x = clampf(rebound.x, -limit.x, limit.x)
+	rebound.z = clampf(rebound.z, -limit.y, limit.y)
 	var intended: int = court.pass_target if court.flight_kind == "pass" else -1
 	if intended == slot:
 		target = rebound
+		chase = true
 		facing = court.ball.position - _at(slot)
 		if court.aerial_target == slot and _distance(_at(slot), rebound) < 1.5:
 			action = &"jump"
 	elif intended >= 0 and court._team(intended) == team:
 		target = _spacing(rim, rebound)
-	elif _closest(team, rebound) == slot:
+	elif _claim("bola%d" % team, team, rebound, &"going") == slot:
 		target = rebound
-		speed = 4.20
+		chase = true
+		speed = float(ROLES.tuning().get("perseguir_velocidade", 4.2))
 		facing = court.ball.position - _at(slot)
 		var shot_in_reach: bool = court.flight_kind in ["shot", "dunk_reach"] and court.shot_team != team 			and _at(slot).y > 0.15 and facing.length() < 2.65
 		if shot_in_reach:
@@ -111,23 +154,31 @@ func _offense() -> bool:
 	var distance := _distance(at, rim)
 	var pressure := _opponent_gap(team, at)
 	var ahead := Vector3(0.0, 0.0, signf(rim.z))
+	var values := ROLES.tuning()
 	if _lane_time <= 0.0:
 		var lane_origin := at + ahead * 1.50
 		var left := _opponent_gap(team, lane_origin + Vector3.LEFT * 1.45)
 		var right := _opponent_gap(team, lane_origin + Vector3.RIGHT * 1.45)
-		if absf(left - right) > 0.28:
+		if absf(left - right) > float(values.get("infiltracao_diferenca", 0.5)):
 			_drive_side = -1.0 if left > right else 1.0
-		_lane_time = 0.32
+		_lane_time = float(values.get("infiltracao_reavaliar", 0.9))
 	target = at + ahead * 2.1 + Vector3.RIGHT * _drive_side * (1.5 if pressure < 1.9 else 0.48)
-	if distance < 2.4 or absf(at.z - rim.z) < 1.4:
+	if distance < float(values.get("reposicionar_de", 2.4)) or absf(at.z - rim.z) < 1.4:
+		_resetting = true
+	elif distance > float(values.get("reposicionar_ate", 3.6)):
+		_resetting = false
+	if _resetting:
 		target = rim - ahead * 2.1 + Vector3.RIGHT * _drive_side * 1.45
 	if court.decision > 0.0:
 		return true
 	var late: bool = court.clock < 2.4 or (court.timed_match and court.match_seconds < 2.4)
-	var clean_shot := distance < 6.1 and pressure > 1.35 and _line_clearance(team, at, rim) > 0.68
+	var quality: float = ROLES.shot_quality(values, distance, pressure, _line_clearance(team, at, rim))
+	var clean_shot: bool = quality >= ROLES.shot_bar(values, court.clock)
 	pass_to = _open_teammate(rim, pressure)
 	var human_open: bool = pass_to >= 0 and court._human_slot(pass_to)
-	if (clean_shot and (not human_open or distance < 3.1)) or (late and distance < 12.0) or court._can_dunk(slot):
+	# Prefers the player when open, but a clean look close in is taken.
+	var own_shot := distance < float(values.get("arremesso_livre_jogador_ate", 4.5))
+	if (clean_shot and (not human_open or own_shot)) or (late and distance < 12.0) or court._can_dunk(slot):
 		action = &"shoot"
 		target = at
 		facing = rim - at
@@ -147,7 +198,7 @@ func _defend() -> bool:
 	var at := _at(slot)
 	var threat := _at(carrier)
 	var mark := threat.move_toward(Vector3(own_rim.x, threat.y, own_rim.z), 1.22)
-	var marker := _closest(team, mark)
+	var marker := _claim("marca%d" % team, team, mark, &"marking")
 	if marker == slot:
 		var carrier_motion: Vector3 = court.movement_velocity[carrier]
 		target = mark + carrier_motion.limit_length(4.0) * 0.15
@@ -177,7 +228,9 @@ func _support() -> bool:
 	facing = origin - at
 	var toward_rim := Vector3(0.0, 0.0, signf(rim.z))
 	var cut := rim - toward_rim * 1.45 + Vector3.RIGHT * signf(target.x) * 0.78
-	if _distance(at, rim) < 5.2 and _distance(origin, rim) > _distance(at, rim) + 1.5 and _opponent_gap(court._team(slot), cut) > 1.65:
+	if _cut_time > 0.0 or (_distance(at, rim) < 5.2 and _distance(origin, rim) > _distance(at, rim) + 1.5 and _opponent_gap(court._team(slot), cut) > 1.65):
+		if _cut_time <= 0.0:
+			_cut_time = float(ROLES.tuning().get("corte_manter", 1.0))
 		target = cut
 		if carrier == 0 and court.pass_charge >= 0.0 and _distance(at, cut) < 1.10:
 			action = &"jump"
@@ -185,7 +238,11 @@ func _support() -> bool:
 
 
 func _spacing(rim: Vector3, origin: Vector3) -> Vector3:
-	var side := -1.0 if origin.x >= 0.0 else 1.0
+	# Away from the ball's side; it changes only once the ball is well across.
+	var away := -1.0 if origin.x >= 0.0 else 1.0
+	if _space_side == 0.0 or (away != _space_side and absf(origin.x) > float(ROLES.tuning().get("espaco_trocar_lado", 1.2))):
+		_space_side = away
+	var side := _space_side
 	var rank := 0
 	for i in range(slot):
 		if i != court.owner_index and court._team(i) == court._team(slot):
@@ -196,21 +253,51 @@ func _spacing(rim: Vector3, origin: Vector3) -> Vector3:
 	return Vector3(side * (4.15 if rank % 2 == 0 else 4.95), 0.0, progress * signf(rim.z))
 
 
-func _closest(team: int, point: Vector3) -> int:
-	var nearest := -1
-	var best := INF
+## Who of [param team] takes [param role] (a court.bot_roles key) toward
+## [param point], the one who has it keeping it unless another is clearly
+## closer. A player: [param human_rule] &"penalty" counts them farther,
+## &"going" only while running at the point (or reaching to catch),
+## &"marking" only when already on it (then before any bot).
+func _claim(role: String, team: int, point: Vector3, human_rule: StringName) -> int:
+	var values := ROLES.tuning()
+	var gaps := {}
 	for i in court.roster.size():
 		if court._team(i) != team or court.knock_time[i] > 0.0:
 			continue
 		var gap := _distance(_at(i), point)
 		if court._human_slot(i):
-			gap += 1.5
-		if gap < best:
-			best = gap
-			nearest = i
-	return nearest
+			if human_rule == &"penalty":
+				gap += float(values.get("jogador_penalidade", 1.5))
+			elif human_rule == &"going":
+				if not _human_going(i, point):
+					continue
+			elif human_rule == &"marking":
+				if gap > float(values.get("jogador_marcando", 1.2)):
+					continue
+				gap = 0.0
+		gaps[i] = gap
+	var chosen: int = ROLES.pick(gaps, int(court.bot_roles.get(role, -1)), float(values.get("papel_manter", 0.9)))
+	court.bot_roles[role] = chosen
+	return chosen
 
 
+## True when player [param index] is going for [param point]: running at it
+## or reaching to catch.
+func _human_going(index: int, point: Vector3) -> bool:
+	if court.catch_attempts.has(index):
+		return true
+	var to_point := point - _at(index)
+	to_point.y = 0.0
+	if to_point.length() < 0.6:
+		return true
+	var motion: Vector3 = court.movement_velocity[index]
+	return Vector3(motion.x, 0.0, motion.z).dot(to_point.normalized()) > float(ROLES.tuning().get("jogador_indo_velocidade", 1.0))
+
+
+## The receiver bot [param slot] covers (or -1): the threats nearest the
+## rim first, each to the closest bot still free, a bot keeping the receiver
+## it covered unless another bot is clearly closer. Only bots cover: the
+## player is never counted on.
 func _cover_assignment(team: int, carrier: int, marker: int, rim: Vector3) -> int:
 	var defenders: Array[int] = []
 	var threats: Array[int] = []
@@ -218,18 +305,29 @@ func _cover_assignment(team: int, carrier: int, marker: int, rim: Vector3) -> in
 		if i == marker or i == carrier or court.knock_time[i] > 0.0:
 			continue
 		if court._team(i) == team:
-			defenders.append(i)
+			if not court._human_slot(i):
+				defenders.append(i)
 		else:
 			threats.append(i)
 	threats.sort_custom(func(a: int, b: int) -> bool: return _distance(_at(a), rim) < _distance(_at(b), rim))
+	var keep := float(ROLES.tuning().get("cobertura_manter", 0.8))
+	var result := -1
 	for threat in threats:
 		if defenders.is_empty():
 			break
 		var receiver := _at(threat)
-		defenders.sort_custom(func(a: int, b: int) -> bool: return _distance(_at(a), receiver) < _distance(_at(b), receiver))
-		if defenders.pop_front() == slot:
-			return threat
-	return -1
+		var gaps := {}
+		var holder := -1
+		for defender in defenders:
+			gaps[defender] = _distance(_at(defender), receiver)
+			if int(court.bot_roles.get("cobre%d" % defender, -1)) == threat:
+				holder = defender
+		var chosen: int = ROLES.pick(gaps, holder, keep)
+		defenders.erase(chosen)
+		if chosen == slot:
+			result = threat
+	court.bot_roles["cobre%d" % slot] = result
+	return result
 
 
 func _open_teammate(rim: Vector3, pressure: float) -> int:
@@ -248,7 +346,7 @@ func _open_teammate(rim: Vector3, pressure: float) -> int:
 		var openness := _opponent_gap(team, receiver)
 		if openness < 1.30:
 			continue
-		var human_bonus := 1.8 if court._human_slot(i) else 0.0
+		var human_bonus := float(ROLES.tuning().get("passe_bonus_jogador", 0.9)) if court._human_slot(i) else 0.0
 		var quality := advantage * 0.24 + (openness - pressure) * 0.46 - gap * 0.09 + human_bonus
 		if quality > best:
 			best = quality

@@ -53,6 +53,9 @@ var rigs: Array[ModelRig] = []
 ## turned by hip_turns: running sideways, the hips turn toward where the
 ## athlete goes while the athlete (the game's facing) still faces the play.
 var body_frames: Array[Node3D] = []
+## Roles the bots of a team share (bot_tactics.gd _claim): role name -> slot.
+var bot_roles := {}
+const BOT_ROLES := preload("res://game/basketball/bot_roles.gd")
 var owner_index: int = 0
 var pass_target: int = -1
 var flight_kind: String = ""
@@ -1944,7 +1947,7 @@ func _bots(dt: float) -> void:
 			add_child(tactics)
 			bot_tactics[i] = tactics
 		tactics.plan(dt)
-		_steer_bot(i, tactics.target, tactics.facing, tactics.speed, dt)
+		_steer_bot(i, tactics.target, tactics.facing, tactics.speed, dt, tactics.chase)
 		if knock_time[i] > 0.0:
 			continue
 		match tactics.action:
@@ -1955,21 +1958,40 @@ func _bots(dt: float) -> void:
 			&"steal":
 				_request_steal(i)
 			&"shoot":
+				# Only facing the rim, hips square: until then the bot stops and
+				# turns to it (tactics.facing), never shooting over its shoulder.
+				if not _bot_faces(i, _hoop(_team(i)), float(BOT_ROLES.tuning().get("arremesso_alinhamento_max", 0.45))):
+					continue
 				decision = 0.55
 				var rim := _hoop(_team(i))
 				var charge := DUNK_RELEASE if _can_dunk(i) else randf_range(0.37, 0.65)
 				_shoot(i, charge, rim + Vector3(randf_range(-0.33, 0.33), 0, 0))
 			&"pass":
+				# The receiver must be in front or to the side, not behind.
+				if tactics.pass_to < 0 or not _bot_faces(i, roster[tactics.pass_to].position, float(BOT_ROLES.tuning().get("passe_alinhamento_max", 1.6))):
+					continue
 				decision = 0.55
 				_pass(i, tactics.pass_to, randf_range(0.22, 0.49))
 
 
-func _steer_bot(index: int, target: Vector3, facing: Vector3, speed: float, dt: float) -> void:
+## Moves bot [param index] toward [param target], easing in on arrival and
+## giving way to the bodies around it; [param chase] (running onto the ball)
+## keeps full speed to the ball and gives way less.
+## True when bot [param index] faces [param point] within [param limit]
+## radians and its hips are square to that facing (the body, head and arms
+## pointing where the ball will go).
+func _bot_faces(index: int, point: Vector3, limit: float) -> bool:
+	var ahead := -roster[index].global_basis.z
+	var to_point := point - roster[index].position
+	return BOT_ROLES.faces(Vector2(ahead.x, ahead.z), body_frames[index].rotation.y, Vector2(to_point.x, to_point.z), limit)
+
+func _steer_bot(index: int, target: Vector3, facing: Vector3, speed: float, dt: float, chase := false) -> void:
 	var at := roster[index].position
 	var goal := target - at
 	goal.y = 0.0
 	var distance := goal.length()
-	var direction := goal.normalized() * smoothstep(0.22, 1.25, distance)
+	var direction := goal.normalized() * (1.0 if chase and distance > 0.05 else smoothstep(0.22, 1.25, distance))
+	var give := float(BOT_ROLES.tuning().get("perseguir_afastar", 0.3)) if chase else 1.0
 	for other in roster.size():
 		if other == index or absf(at.y - roster[other].position.y) >= BODY_HEIGHT:
 			continue
@@ -1979,7 +2001,7 @@ func _steer_bot(index: int, target: Vector3, facing: Vector3, speed: float, dt: 
 		if gap <= 0.01:
 			direction += Vector3.LEFT if index < other else Vector3.RIGHT
 		elif gap < 1.25:
-			direction += offset / gap * (1.25 - gap) * 1.20
+			direction += offset / gap * (1.25 - gap) * 1.20 * give
 	var old_yaw := roster[index].rotation.y
 	_move(index, direction.limit_length(), dt, speed)
 	facing.y = 0.0
@@ -2171,7 +2193,10 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	var moving := clip in ["sprint", "jog"]
 	_turn_hips(index, velocity, dt, moving and grounded and _third_person_dribble(index) \
 		and not (owner_index == index and ball_gathered))
-	animator.hip_look = -body_frames[index].rotation.y
+	# The head follows the body (the way it moves); at most a glance back to
+	# the play (cabeca_olhar_jogo_max, radians).
+	var glance := float(tuning.get("cabeca_olhar_jogo_max", 0.0))
+	animator.hip_look = clampf(-body_frames[index].rotation.y, -glance, glance)
 	var run_intensity := smoothstep(2.0, RUN_SPEED * 0.92, speed)
 	var stride := Vector2(gait_phase[index], run_intensity) if moving else Vector2(-1.0, 0.0)
 	var pivoting := not moving and grounded and float(turn_rates.get(index, 0.0)) > PIVOT_FROM
@@ -2238,9 +2263,11 @@ func _turn_hips(index: int, velocity: Vector3, dt: float, allowed: bool) -> void
 			angle = signf(was) * (TAU - absf(angle))
 		wanted = angle * smoothstep(float(tuning.get("quadril_virar_de", 2.75)), float(tuning.get("quadril_virar_ate", 3.25)), speed)
 	var frame := body_frames[index]
-	# Plain lerp (not lerp_angle): the turn goes the way it was set, never the
-	# short way round through the facing's back.
-	frame.rotation.y = lerpf(frame.rotation.y, wanted, 1.0 - exp(-HIP_TURN_RATE * dt))
+	# Squaring up to shoot is quick (quadril_endireitar_arremesso); other turns
+	# ease at HIP_TURN_RATE. Plain lerp (not lerp_angle): the turn goes the way
+	# it was set, never the short way round through the facing's back.
+	var rate := float(tuning.get("quadril_endireitar_arremesso", 30.0)) if _charging_shot(index) or _shot_release(index) >= 0.0 else HIP_TURN_RATE
+	frame.rotation.y = lerpf(frame.rotation.y, wanted, 1.0 - exp(-rate * dt))
 	hip_turns[index] = frame.rotation.y
 
 ## The drawn body of athlete [param index] turns a little behind the facing
@@ -2430,7 +2457,11 @@ func _shoot(index: int, duration: float, aim: Vector3) -> void:
 	var target := aim
 	if not _human_slot(index) and not dunk:
 		var bot_motion: Vector3 = movement_velocity[index]
-		var spread := clampf(0.38 + distance * 0.10 + bot_motion.length() * 0.055, 0.5, 1.65)
+		var nearest := INF
+		for other in roster.size():
+			if _team(other) != _team(index):
+				nearest = minf(nearest, _flat_distance(roster[other].position, roster[index].position))
+		var spread := BOT_ROLES.shot_spread(BOT_ROLES.tuning(), distance, Vector2(bot_motion.x, bot_motion.z).length(), nearest)
 		var angle := randf_range(0.0, TAU)
 		var miss := sqrt(randf()) * spread
 		target += Vector3(cos(angle), 0.0, sin(angle)) * miss
@@ -3113,7 +3144,8 @@ func _step_ball(dt: float, wait_for_bounce := false) -> void:
 			continue
 		if flight_kind == "pass" and not aerial_receive and _pass_threatens_head(i):
 			continue
-		var receive_height := 1.60 if opening_tip else (1.32 if i == aerial_target else 0.88)
+		# A ball near the floor is met low (the athlete bends to scoop it).
+		var receive_height := 1.60 if opening_tip else (1.32 if i == aerial_target else BOT_ROLES.receive_height(BOT_ROLES.tuning(), ball.position.y))
 		# Opening possession requires an airborne catch.
 		var distance := ball.position.distance_to(roster[i].position + Vector3.UP * receive_height)
 		var threshold := pass_window if flight_kind == "pass" and i == pass_target else (1.05 if _human_slot(i) else 0.74)
@@ -3980,6 +4012,11 @@ func _dribble_side_risk(index: int, side: float) -> float:
 		var overlap := maxf(0.0, 0.86 - distance)
 		risk += overlap * overlap
 	return risk
+
+## How far from the center an athlete can go (x, z; m): the fence less a
+## body's room (as _move clamps).
+func reach_limit() -> Vector2:
+	return HALF - Vector2(0.35, 0.35)
 
 func _hoop(team: int) -> Vector3:
 	return Vector3(0, HOOP_Y, -10.6 if team == 0 else 10.6)
