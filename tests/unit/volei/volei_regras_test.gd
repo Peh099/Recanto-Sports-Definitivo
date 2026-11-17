@@ -7,6 +7,8 @@ const FLIGHT := preload("res://game/volleyball/sim/flight.gd")
 const REFEREE := preload("res://game/volleyball/sim/referee.gd")
 const CONTACT := preload("res://game/volleyball/sim/contact.gd")
 const KIND := preload("res://game/volleyball/sim/flight.gd").Kind
+const BODY := preload("res://game/volleyball/sim/athlete_body.gd")
+const TUNING := preload("res://game/volleyball/sim/tuning.gd")
 const DT := 1.0 / 120.0
 
 ## Simulates until the ball first touches the floor; returns where.
@@ -153,3 +155,71 @@ func test_auto_kind_by_height_and_side() -> void:
 	assert_int(CONTACT.auto_kind(true, false, 1.0, 0.0, false)).is_equal(KIND.BUMP)
 	assert_int(CONTACT.auto_kind(false, true, 2.5, 0.6, false)).is_equal(KIND.BLOCK)
 	assert_int(CONTACT.auto_kind(false, false, 1.0, 0.0, false)).is_equal(-1)
+
+func test_weak_long_bump_still_reaches_target() -> void:
+	# A rushed receive (low power, short flight) aimed deep across the court
+	# must stretch its flight to respect the speed cap, not fall short.
+	var ball := FLIGHT.new()
+	ball.launch(KIND.BUMP, Vector3(0.0, 0.9, 8.0), Vector3(2.0, 0.0, -7.0), 0.1)
+	var at := _land(ball)
+	assert_float(Vector2(at.x, at.z).distance_to(Vector2(2.0, -7.0))).is_less(0.3)
+
+func test_dive_toward_ball_stops_on_its_spot() -> void:
+	var body := BODY.new()
+	body.endless_stamina = true
+	var intent := BODY.Intent.new()
+	intent.dive = true
+	intent.dive_to = Vector3(2.0, 0.0, 5.0)
+	intent.aim = Vector3(0.0, 0.0, -6.0)
+	body.position = Vector3(0.0, 0.0, 5.0)
+	body.step(DT, intent, 22.0)
+	intent.dive = false
+	for i in 120:
+		body.step(DT, intent, 22.0)
+	# Slides toward the ball (+x), not toward the aim, and does not pass it.
+	assert_float(body.position.x).is_between(1.4, 2.0)
+	assert_float(absf(body.position.z - 5.0)).is_less(0.2)
+
+func test_spike_at_jump_apex_is_perfect_and_strongest() -> void:
+	var apex: Array = CONTACT.spike_power(0.3, 3.0, 0.1, false, false)
+	var rising: Array = CONTACT.spike_power(0.3, 3.0, 5.0, false, false)
+	assert_bool(bool(apex[1])).is_true()
+	assert_bool(bool(rising[1])).is_false()
+	assert_float(float(apex[0])).is_greater(float(rising[0]))
+
+func test_overdriven_spike_is_faster_by_its_power() -> void:
+	var normal := FLIGHT.new()
+	normal.launch(KIND.SPIKE, Vector3(0.0, 3.4, 1.2), Vector3(1.0, 0.0, -7.0), 1.0)
+	var combo := FLIGHT.new()
+	combo.launch(KIND.SPIKE, Vector3(0.0, 3.4, 1.2), Vector3(1.0, 0.0, -7.0), 1.2)
+	var ratio: float = Vector2(combo.velocity.x, combo.velocity.z).length() / Vector2(normal.velocity.x, normal.velocity.z).length()
+	assert_float(ratio).is_between(1.15, 1.25)
+
+func test_only_assisted_spikes_are_lifted_over_the_net() -> void:
+	# A low, hard spike from right at the net toward a short target.
+	var from := Vector3(0.0, 2.3, 0.8)
+	var player := FLIGHT.new()
+	player.launch(KIND.SPIKE, from, Vector3(0.0, 0.0, -3.0), 1.0)
+	var bot := FLIGHT.new()
+	bot.launch(KIND.SPIKE, from, Vector3(0.0, 0.0, -3.0), 1.0, {"clear": true})
+	assert_float(_height_at_net(bot)).is_greater_equal(float(TUNING.get_section("rede").altura) + bot.radius())
+	assert_float(_height_at_net(player)).is_less(_height_at_net(bot))
+
+func _height_at_net(ball: RefCounted) -> float:
+	var t: float = absf(ball.position.z) / absf(ball.velocity.z)
+	return ball.position.y + ball.velocity.y * t - 0.5 * ball.gravity() * t * t
+
+func test_jump_rise_matches_the_simulated_jump() -> void:
+	var body := BODY.new()
+	var intent := BODY.Intent.new()
+	var predicted: Vector2 = body.jump_rise(11.2)
+	body.velocity.y = 11.2
+	body.airborne = true
+	var t := 0.0
+	var top := 0.0
+	while body.velocity.y > 0.0:
+		body.step(DT, intent, 22.0)
+		t += DT
+		top = maxf(top, body.position.y)
+	assert_float(absf(t - predicted.x)).is_less(0.03)
+	assert_float(absf(top - predicted.y)).is_less(0.08)

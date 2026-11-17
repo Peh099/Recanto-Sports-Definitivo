@@ -26,6 +26,10 @@ var receiver := -1
 var attacker := -1
 var _think_left := 0.0
 var _last_touches := -1
+## How the current attack is run, rolled once per set: distance behind the
+## hit point the approach starts from, and whether to wait for the apex.
+var run_back := 0.6
+var wait_apex := true
 var _diff: Dictionary
 var _bots: Dictionary
 var rng := RandomNumberGenerator.new()
@@ -60,6 +64,10 @@ func tick(dt: float, world: Dictionary) -> void:
 	_think_left -= dt
 	if _think_left > 0.0 and int(world.touches) == _last_touches:
 		return
+	if int(world.touches) != _last_touches and int(world.touches) == 2:
+		var strong := rng.randf() < float(_diff.corrida_forte)
+		run_back = float(_bots.corrida_atras[1]) if strong else float(_bots.corrida_atras[0])
+		wait_apex = rng.randf() < float(_diff.ataque_apice)
 	_last_touches = int(world.touches)
 	_think_left = float(_bots.pensar) * float(_diff.pensar)
 	_think(world)
@@ -77,14 +85,31 @@ func _think(world: Dictionary) -> void:
 	plans.clear()
 	for m in members:
 		plans[m.id] = Plan.new()
-	if incoming:
-		receiver = _pick_receiver(members, landing, world)
-	# Attacker: the free member farthest from the receiver near the net.
 	var touches := int(world.touches) if int(world.touch_team) == team else 0
-	if incoming and touches >= 1:
+	# With the set in the air the third touch belongs to the attacker alone:
+	# whoever (but the setter) is closest to where the set meets the hand.
+	var hit := Vector3.INF
+	if incoming and touches >= 2:
+		var best_gap := INF
+		for m in members:
+			if m.id == int(world.last_toucher) or not m.body.is_free():
+				continue
+			var at: Vector3 = ball.predict_at_height(attack_height(m.body, ball))
+			var gap: float = Vector2(at.x - m.body.position.x, at.z - m.body.position.z).length()
+			if m.traits.get("hold_position", false):
+				gap *= 1.6
+			if gap < best_gap:
+				best_gap = gap
+				attacker = m.id
+				hit = at
+	elif incoming:
+		receiver = _pick_receiver(members, landing, world)
+	# Attacker for the next ball: the free member nearest the net who is not
+	# taking this touch (the first passer may attack the third).
+	if incoming and touches == 1:
 		var best := INF
 		for m in members:
-			if m.id == receiver or m.id == int(world.last_toucher):
+			if m.id == receiver:
 				continue
 			var d: float = absf(m.body.position.z) - 1.5
 			if d < best:
@@ -106,11 +131,12 @@ func _think(world: Dictionary) -> void:
 			plan.sprint = traits.get("chase", false) or gap > float(_diff.disparar)
 		elif m.id == attacker:
 			plan.mode = Mode.ATTACK
-			if touches >= 2:
-				# Set is in the air: run to where it reaches hitting height, a
-				# step behind it so the jump carries forward into the ball.
-				var hit: Vector3 = ball.predict_at_height(float(_bots.carga_altura))
-				plan.spot = Vector3(hit.x, 0.0, hit.z + side() * 0.5)
+			if touches >= 2 and hit != Vector3.INF:
+				# Set in the air: wait behind the hit point (farther back on a
+				# strong run-up) so the jump carries forward into the ball.
+				plan.spot = Vector3(hit.x, 0.0, hit.z + side() * run_back)
+				if side() * plan.spot.z > half_l - 0.3:
+					plan.spot.z = side() * (half_l - 0.3)
 				plan.sprint = true
 			else:
 				plan.spot = Vector3(0.0, 0.0, side() * 2.8)
@@ -213,3 +239,15 @@ func serve_choice(me: Dictionary, world: Dictionary) -> Dictionary:
 	var target := Vector3(rng.randf_range(-(half_w - 0.8), half_w - 0.8), 0, -side() * rng.randf_range(2.5, half_l - 1.2))
 	var toss: Array = _bots.lancamento
 	return {"jump": jump, "floater": floater, "target": target + jitter(float(world.clock)) * 0.5, "power": rng.randf_range(0.7, 1.0), "toss": float(toss[1]) if jump else float(toss[0])}
+
+## Rise speed of a full bot jump at this difficulty.
+func jump_speed() -> float:
+	return TUNING.pick(TUNING.get_section("atleta").pulo, float(_diff.pulo))
+
+## Ball height a bot attacker meets at the top of a full jump, never above
+## the ball's own apex (a low set is met on its way down).
+func attack_height(body, ball) -> float:
+	var reach: float = body.jump_rise(jump_speed()).y + float(TUNING.get_section("toque").peito) + float(_bots.ataque_mao)
+	var g: float = ball.gravity()
+	var ball_top: float = ball.position.y + maxf(ball.velocity.y, 0.0) * maxf(ball.velocity.y, 0.0) / (2.0 * g)
+	return minf(reach, ball_top - 0.05)

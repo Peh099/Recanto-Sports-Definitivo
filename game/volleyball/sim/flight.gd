@@ -189,16 +189,18 @@ func ballistic(from: Vector3, target: Vector3, time: float) -> Vector3:
 ## Lengthens [param time] until the arc clears the net by [param margin]
 ## when [param target] is across the net (spec §2 "folga da rede").
 func clear_net(from: Vector3, target: Vector3, time: float, margin: float) -> float:
-	if signf(from.z) == signf(target.z) or from.z == 0.0:
+	if from.z * target.z >= 0.0:
 		return time
-	var need := float(_net.altura) + margin + radius()
-	for i in 40:
-		var v := ballistic(from, target, time)
-		var t_cross := absf(from.z) / maxf(absf(v.z), 0.001)
-		var y_cross := from.y + v.y * t_cross - 0.5 * gravity() * t_cross * t_cross
-		if y_cross >= need:
-			break
-		time *= 1.06
+	# Height at the net on a ballistic arc: straight line between the ends
+	# plus g/2 * T^2 * f(1 - f), f = fraction of the way at the net.
+	var d := maxf(absf(from.z), 0.6)
+	var f := d / (d + absf(target.z))
+	if f >= 1.0:
+		return time
+	var need := float(_net.altura) + margin + radius() - (from.y * (1.0 - f) + target.y * f)
+	var coef := 0.5 * gravity() * f * (1.0 - f)
+	if coef > 0.0 and need > 0.0 and need / coef > time * time:
+		return sqrt(need / coef)
 	return time
 
 ## Pushes cross-net targets at least alem_rede past the net.
@@ -221,7 +223,8 @@ func launch(kind: int, from: Vector3, target: Vector3, power: float, options := 
 	touched_once = true
 	position = from
 	target = past_net(from, target)
-	target.y = 0.0
+	# The ball touches the floor when its centre is one radius up.
+	target.y = radius()
 	var time := 1.0
 	var tilt := float(options.get("stick_y", 0.0))
 	var tilt_scale := lerpf(1.0, float(_ball.voo_flutuar), clampf(-tilt, 0.0, 1.0)) if tilt < 0.0 \
@@ -233,8 +236,8 @@ func launch(kind: int, from: Vector3, target: Vector3, power: float, options := 
 				time = clear_net(from, target, time, TUNING.pick(_voo.folga_saque, clampf(power, 0.0, 1.0)))
 			else:
 				time = clear_net(from, target, time, float(_voo.folga_passe))
-			velocity = ballistic(from, target, time * tilt_scale)
-			_cap_horizontal(float(_voo.manchete_vmax))
+			time = _within_speed(from, target, time * tilt_scale, float(_voo.manchete_vmax))
+			velocity = ballistic(from, target, time)
 		Kind.SET:
 			var arrive := TUNING.pick(_voo.levantamento_altura, clampf(power, 0.0, 1.0))
 			if options.get("quick", false):
@@ -249,9 +252,9 @@ func launch(kind: int, from: Vector3, target: Vector3, power: float, options := 
 				time = 1.0 / lerpf(1.0 / float(_voo.levantamento_t[0]), 1.0 / float(_voo.levantamento_t[1]), p * p)
 			target.y = arrive
 			time = clear_net(from, target, time, float(_voo.folga_passe))
-			velocity = ballistic(from, target, time)
 			if options.get("quick", false):
-				_cap_horizontal(float(_voo.rapido_vmax))
+				time = _within_speed(from, target, time, float(_voo.rapido_vmax))
+			velocity = ballistic(from, target, time)
 		Kind.SPIKE:
 			if options.get("finesse", false):
 				_tip(from, target)
@@ -272,13 +275,21 @@ func launch(kind: int, from: Vector3, target: Vector3, power: float, options := 
 				velocity = ballistic(from, target, time)
 				float_amount = float(serve.flutuante_lado)
 				return
-			var extra := lerpf(1.0, float(_voo.ataque_extra), clampf(power - 1.0, 0.0, 1.0))
-			var speed := TUNING.pick(_voo.ataque_v, clampf(power, 0.0, 1.0)) * extra
-			speed = maxf(speed, float(_voo.ataque_vmin))
+			# Power above 1 (perfect + combo) overdrives speed and shortens the
+			# minimum flight by the same factor.
+			var p := clampf(power, 0.0, 1.0)
+			var over := clampf(power, 1.0, float(_voo.ataque_extra))
+			var speed := TUNING.pick(_voo.ataque_v, p) * over / tilt_scale
+			var min_time := TUNING.pick(_voo.ataque_tmin, p) / over
 			var distance := Vector2(target.x - from.x, target.z - from.z).length()
-			time = maxf(distance / speed, TUNING.pick(_voo.ataque_tmin, clampf(power, 0.0, 1.0)))
-			time = clear_net(from, target, time, TUNING.pick(_voo.folga_ataque, clampf(power, 0.0, 1.0)))
-			velocity = ballistic(from, target, time * tilt_scale)
+			time = clampf(distance / maxf(speed, 1.0), min_time, 3.0)
+			if distance > 0.05 and distance / time < float(_voo.ataque_vmin):
+				time = maxf(minf(distance / float(_voo.ataque_vmin), 3.0), float(_voo.ataque_tmin[1]))
+			# Only assisted spikes (bots, chaos) are lifted over the tape; a
+			# player's spike flies flat and can find the net.
+			if options.get("clear", false):
+				time = clear_net(from, target, time, TUNING.pick(_voo.folga_ataque, p))
+			velocity = ballistic(from, target, time)
 			var lock: Array = _voo.trava_ataque
 			spike_lock = maxf(float(lock[0]), clampf((velocity.length() - float(lock[1])) * float(lock[2]), 0.0, float(lock[3])))
 		Kind.DUMP:
@@ -309,6 +320,12 @@ func _tip(from: Vector3, target: Vector3) -> void:
 	var t_down := sqrt(2.0 * apex / g)
 	var flat := Vector3(target.x - from.x, 0.0, target.z - from.z) / (t_up + t_down)
 	velocity = Vector3(flat.x, up, flat.z)
+
+## Flight time no shorter than needed to keep horizontal speed under
+## [param limit]: the ball still reaches the target, just on a longer arc.
+func _within_speed(from: Vector3, target: Vector3, time: float, limit: float) -> float:
+	var distance := Vector2(target.x - from.x, target.z - from.z).length()
+	return maxf(time, distance / maxf(limit, 0.1))
 
 func _cap_horizontal(limit: float) -> void:
 	var flat := Vector2(velocity.x, velocity.z)

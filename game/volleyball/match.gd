@@ -43,6 +43,9 @@ class Seat:
 	var hold_set := 0.0
 	var holding_hit := false
 	var holding_set := false
+	## The current press already produced a touch (ignore its release).
+	var hit_used := false
+	var set_used := false
 	var energy := 0.0
 	var action := ""                ## last animation action
 	var action_time := 0.0
@@ -75,6 +78,8 @@ var _last_set_time := -10.0
 var _last_setter := -1
 var _pending_attacker := -1
 var _aim := Vector3.ZERO
+## Tests set this to aim without a real mouse (INF = use the mouse).
+var aim_override := Vector3.INF
 var half_width := 4.5
 var half_length := 9.0
 var net_height := 2.2
@@ -282,7 +287,9 @@ func _tick(dt: float) -> void:
 func _serve_prep(dt: float) -> void:
 	var server := seat_by_id(referee.server_of(referee.serving_team))
 	var s: Dictionary = TUNING.get_section("saque")
-	_move_bodies(dt, server.id)
+	# Humans walk the serve zone with the ball in their hands (run-up for
+	# the jump serve); bots stand still until they toss.
+	_move_bodies(dt, server.id if server.controller == "bot" else -1)
 	ball.hold(_hands(server))
 	if phase_time >= float(s.relogio):
 		referee.fault(server.team, "falta de saque (tempo)")
@@ -310,6 +317,7 @@ func _rally(dt: float) -> void:
 	_ball_events(before)
 	if phase == Phase.TOSSED:
 		_serve_hit_window()
+	_dive_receives()
 	_try_pending_touches()
 	_bot_touches()
 	_blocks()
@@ -401,6 +409,9 @@ func _move_bodies(dt: float, frozen_id := -1) -> void:
 		if map_index == 4:
 			_beach_slow(s)
 		s.body.step(dt, s.intent, gravity)
+		# The right-click press is one-shot: drop it once the body has read it.
+		if s.controller == "human":
+			s.intent.dive = false
 		if s.body.launched_full:
 			fx.ring(s.body.position, 1.1, Color(1, 1, 1, 0.7), 0.4)
 			if s.body.bam:
@@ -442,9 +453,15 @@ func _read_human(dt: float) -> void:
 	_aim = _mouse_ground()
 	me.intent.aim = _aim
 	me.intent.lane = clampf((_aim.x - me.body.position.x) * -side(me.team), -1.0, 1.0)
+	me.intent.dive_to = _dive_target(me)
+	# The server keeps facing the aim point.
+	if phase == Phase.SERVE_PREP and referee.server_of(referee.serving_team) == me.id:
+		me.intent.strafe = true
 	_human_hold(me, dt)
 
 func _mouse_ground() -> Vector3:
+	if aim_override != Vector3.INF:
+		return aim_override
 	var at := get_viewport().get_mouse_position()
 	var origin := camera.project_ray_origin(at)
 	var dir := camera.project_ray_normal(at)
@@ -457,21 +474,60 @@ func _human_hold(me: Seat, dt: float) -> void:
 	var set_down := Input.is_physical_key_pressed(KEY_E)
 	var rate := float(t.carga_ar) if me.body.airborne else 1.0
 	if hit_down:
-		if not me.holding_hit:
+		if not me.holding_hit and not me.hit_used:
 			me.holding_hit = true
 			me.hold = 0.0
-		me.hold += dt * rate
-	elif me.holding_hit:
-		me.holding_hit = false
-		_human_release(me, false, me.hold / float(t.carga_max))
+		if me.holding_hit:
+			me.hold += dt * rate
+			if _contact_while_holding(me, false, me.hold / float(t.carga_max)):
+				me.holding_hit = false
+				me.hit_used = true
+	else:
+		if me.holding_hit:
+			me.holding_hit = false
+			_human_release(me, false, me.hold / float(t.carga_max))
+		me.hit_used = false
 	if set_down:
-		if not me.holding_set:
+		if not me.holding_set and not me.set_used:
 			me.holding_set = true
 			me.hold_set = 0.0
-		me.hold_set += dt * rate
-	elif me.holding_set:
-		me.holding_set = false
-		_human_release(me, true, me.hold_set / float(t.carga_max))
+		if me.holding_set:
+			me.hold_set += dt * rate
+			if _contact_while_holding(me, true, me.hold_set / float(t.carga_max)):
+				me.holding_set = false
+				me.set_used = true
+	else:
+		if me.holding_set:
+			me.holding_set = false
+			_human_release(me, true, me.hold_set / float(t.carga_max))
+		me.set_used = false
+
+## Holding the button winds the touch up: when the ball comes into reach the
+## contact happens with the charge built so far. On the ground only a ball on
+## its way down is played, so a rising ball (the serve toss) is not hit early.
+func _contact_while_holding(me: Seat, setting: bool, charge: float) -> bool:
+	if phase != Phase.LIVE and phase != Phase.TOSSED:
+		return false
+	# In the air holding only winds the attack up; it strikes on release, so
+	# releasing at the top of the jump gives the strong (perfect) spike.
+	if me.body.airborne:
+		return false
+	if not me.body.airborne and ball.velocity.y > 0.0:
+		return false
+	# A grounded pass waits for the ball to drop to arm height, unless it is
+	# about to leave the reach before getting there.
+	if not setting and not me.body.airborne and ball.position.y > me.body.position.y + 1.6:
+		var next := ball.position + ball.velocity * (1.0 / 30.0)
+		if me.body.can_reach(next, false, false):
+			return false
+	# Waiting under the ball with E held never turns into a quick set by
+	# accident; a quick set needs releasing E at full charge.
+	var held := clampf(charge, 0.0, 0.95 if setting else 1.0)
+	me.pending = {"set": setting, "charge": held, "finesse": false, "until": referee.clock + 0.05}
+	if _try_seat_touch(me):
+		return true
+	me.pending.clear()
+	return false
 
 func _human_release(me: Seat, setting: bool, charge: float) -> void:
 	charge = clampf(charge, 0.0, 1.0)
@@ -479,9 +535,8 @@ func _human_release(me: Seat, setting: bool, charge: float) -> void:
 	var finesse := charge * float(t.carga_max) < float(t.leve)
 	if phase == Phase.SERVE_PREP and referee.server_of(referee.serving_team) == me.id and not setting:
 		if _in_serve_zone(me):
-			var s: Dictionary = TUNING.get_section("saque")
-			var drift := Vector3(_aim.x - me.body.position.x, 0, 0).limit_length(float(s.deriva) * clampf((charge - 0.2) / 0.8, 0.0, 1.0))
-			_toss(me, TUNING.pick(s.lancamento, charge), drift)
+			var plan := toss_plan(me, charge)
+			_toss(me, float(plan.up), plan.drift)
 		return
 	var window := float(t.fila_ar) if me.body.airborne else float(t.fila_chao)
 	if setting:
@@ -509,7 +564,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 		me.intent.dive = true
-		call_deferred("_clear_dive", me)
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_R:
@@ -520,10 +574,6 @@ func _unhandled_input(event: InputEvent) -> void:
 					chaos.request_power(me, 1 if event.physical_keycode == KEY_Z else 2, _aim)
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7:
 				view.callout(me, int(event.physical_keycode - KEY_1))
-
-func _clear_dive(me: Seat) -> void:
-	await get_tree().physics_frame
-	me.intent.dive = false
 
 # --- Touches -----------------------------------------------------------------
 
@@ -575,6 +625,8 @@ func _do_touch(s: Seat, kind: int, charge: float, target: Vector3, options := {}
 	var launch := {}
 	var stick: Vector2 = options.get("stick", Vector2.ZERO)
 	launch.stick_y = stick.y * -side(s.team) if stick != Vector2.ZERO else 0.0
+	# Bots and chaos touches get their attacks lifted over the tape.
+	launch.clear = s.controller == "bot" or options.get("chaos", false)
 	if s.body.airborne and stick.x != 0.0:
 		launch.curve = -stick.x * float(TUNING.get_section("bola").curva) * -side(s.team)
 	if is_serve:
@@ -769,20 +821,28 @@ func _bot_touches() -> void:
 		if not my_side:
 			continue
 		var touch_number := (referee.touches + 1) if referee.touch_team == s.team else 1
-		if s.id == brain.attacker and touch_number == 3 and not s.body.airborne:
-			# Time the jump so contact happens near 2.45 m.
-			var t_reach: float = ball.time_to_height(float(TUNING.get_section("bots").carga_altura))
-			var hit: Vector3 = ball.predict_at_height(float(TUNING.get_section("bots").carga_altura))
-			var near: bool = Vector2(hit.x - s.body.position.x, hit.z - s.body.position.z).length() < 1.6
-			if near and t_reach < 0.42 and ball.velocity.y < 0.0:
-				_bot_jump(s, 1.0)
-		if s.id != brain.receiver and s.id != brain.attacker:
+		if s.id == brain.attacker and touch_number == 3 and not s.body.airborne and s.body.is_free():
+			_bot_attack_jump(s, brain)
+		# The third touch is the attacker's; a teammate only saves a ball that
+		# is about to drop.
+		var save := touch_number == 3 and ball.velocity.y < 0.0 and ball.position.y < 1.3
+		if s.id != brain.receiver and s.id != brain.attacker and not save:
 			continue
 		if referee.last_toucher == s.id and referee.touch_team == s.team:
 			continue
 		var attacking: bool = s.body.airborne
 		if not s.body.can_reach(ball.position, attacking, true):
 			continue
+		# A patient attacker waits for the top of the jump (perfect spike),
+		# unless the ball is about to leave its reach.
+		if attacking and touch_number == 3 and brain.wait_apex and absf(s.body.velocity.y) >= float(TUNING.get_section("toque").perfeito_vy):
+			var later := ball.position + ball.velocity * (2.0 * DT)
+			var body_later: Vector3 = s.body.position
+			s.body.position += s.body.velocity * (2.0 * DT)
+			var keeps: bool = s.body.can_reach(later, true, false)
+			s.body.position = body_later
+			if keeps:
+				continue
 		var choice: Dictionary = brain.touch_choice(touch_number, {"id": s.id, "traits": s.traits, "body": s.body}, _world(s.team))
 		var kind := int(choice.kind)
 		if kind == KIND.SPIKE and not s.body.airborne:
@@ -896,3 +956,106 @@ func _line_faults() -> void:
 		if not s.body.airborne and s.body.down <= 0.0 and referee.line_fault(s.team, s.body.position):
 			referee.fault(s.team, "invasão")
 			return
+
+# --- Dive (right button on the ground) -----------------------------------------
+
+## Where a dive should go: toward the ball's predicted point at 0.35 m when
+## the ball is coming to this athlete's side, else toward the aim (INF).
+func _dive_target(s: Seat) -> Vector3:
+	if ball.frozen or phase != Phase.LIVE:
+		return Vector3.INF
+	var coming := REFEREE.team_of_side(ball.position.z) == s.team or ball.velocity.z * side(s.team) > 0.5
+	if not coming:
+		return Vector3.INF
+	var spot := ball.predict_at_height(0.35)
+	return Vector3(spot.x, 0.0, spot.z)
+
+## A diving athlete plays the ball automatically when it enters the dive
+## reach (a capsule ahead of the body): a bump toward the mouse for humans,
+## toward the brain's choice for bots, with receive quality at most 0.35.
+func _dive_receives() -> void:
+	if phase != Phase.LIVE or ball.frozen:
+		return
+	var reach: Array = TUNING.get_section("mergulho").alcance
+	for s in seats:
+		if (s.body.diving <= 0.0 and s.body.down <= 0.0) or s.body.airborne or REFEREE.team_of_side(ball.position.z) != s.team:
+			continue
+		if referee.last_toucher == s.id and referee.touch_team == s.team:
+			continue
+		if s.body.diving <= 0.0 and s.body.on_back:
+			continue
+		var base: Vector3 = s.body.position + Vector3.UP * 0.4
+		var tip: Vector3 = base + s.body.facing * float(reach[0])
+		var closest := Geometry3D.get_closest_point_to_segment(ball.position, base, tip)
+		if ball.position.distance_to(closest) > float(reach[1]) or ball.position.y > 2.0:
+			continue
+		var target: Vector3 = _aim
+		if s.controller == "bot":
+			var touch_number := (referee.touches + 1) if referee.touch_team == s.team else 1
+			target = bots[s.team].touch_choice(mini(touch_number, 2), {"id": s.id, "traits": s.traits, "body": s.body}, _world(s.team)).target
+		s.action = "dive"
+		_do_touch(s, KIND.BUMP, 0.35, target, {"dive": true})
+		return
+
+## Takes off so the attacker reaches the top of a full jump as the set gets
+## to its hand: the jump starts when the ball is one rise-time away from the
+## hit height, and the run-up carries the body under the hit point.
+func _bot_attack_jump(s: Seat, brain) -> void:
+	var speed: float = brain.jump_speed()
+	var rise: Vector2 = s.body.jump_rise(speed)
+	var hit_h: float = brain.attack_height(s.body, ball)
+	if hit_h < float(TUNING.get_section("toque").ataque_altura) + 0.4:
+		return  # too low to attack: it will be played from the ground
+	var t_hit: float = ball.time_to_height(hit_h)
+	if t_hit == INF or t_hit > rise.x + DT:
+		return
+	var at: Vector3 = ball.predict_at_height(hit_h)
+	var flat := Vector3(at.x - s.body.position.x, 0.0, at.z - s.body.position.z)
+	# Meet the ball a little in front of the chest, on the own side.
+	flat -= flat.normalized() * 0.25 if flat.length() > 0.25 else flat
+	var air_time := maxf(t_hit, 0.15)
+	if flat.length() > s.body.max_speed() * 1.3 * air_time + 0.6:
+		return  # cannot get there: let it drop to a save
+	_bot_jump(s, 1.0)
+	var run := flat / air_time
+	s.body.velocity.x = run.x
+	s.body.velocity.z = run.z
+	s.body.approach_speed = run.length()
+	if run.length() > 0.3:
+		s.body.facing = run.normalized()
+
+# --- Serve toss -----------------------------------------------------------------
+
+## The charged toss of [param server] at [param charge]: rises at
+## lerp(saque.lancamento) and drifts so it comes back down to hand height
+## over the aimed point (at most saque.deriva_alcance away, never closer
+## than saque.deriva_rede to the net). Returns {up, drift}.
+func toss_plan(server: Seat, charge: float) -> Dictionary:
+	var s: Dictionary = TUNING.get_section("saque")
+	var up: float = TUNING.pick(s.lancamento, clampf(charge, 0.0, 1.0))
+	var air: float = 2.0 * up / ball.gravity()
+	var start := ball.position
+	var land := Vector3(_aim.x, start.y, _aim.z)
+	if side(server.team) * land.z < float(s.deriva_rede):
+		land.z = side(server.team) * float(s.deriva_rede)
+	var travel := Vector3(land.x - start.x, 0.0, land.z - start.z).limit_length(float(s.deriva_alcance))
+	return {"up": up, "drift": travel / air}
+
+## Points of the toss arc for [param charge], from the hand down to the
+## floor, for the serve trail.
+func toss_preview(server: Seat, charge: float) -> PackedVector3Array:
+	var plan := toss_plan(server, charge)
+	var g := ball.gravity()
+	var start := ball.position
+	var velocity := Vector3(plan.drift.x, float(plan.up), plan.drift.z)
+	var points := PackedVector3Array()
+	var t := 0.0
+	while t < 6.0:
+		var at := start + velocity * t + Vector3.DOWN * (0.5 * g * t * t)
+		if at.y <= ball.radius():
+			at.y = ball.radius()
+			points.append(at)
+			break
+		points.append(at)
+		t += 0.04
+	return points

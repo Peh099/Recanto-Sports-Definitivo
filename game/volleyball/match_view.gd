@@ -10,6 +10,7 @@ const SOUND_HIT := preload("res://game/basketball/audio/pass.ogg")
 const SOUND_HARD := preload("res://game/basketball/audio/score.ogg")
 const SOUND_BOUNCE := preload("res://game/basketball/audio/bounce.ogg")
 const SOUND_WHISTLE := preload("res://game/basketball/audio/steal.ogg")
+const AIM := preload("res://game/volleyball/aim_marker.gd")
 const CALLOUTS := ["Minha!", "Sua!", "Levanta!", "Pra cima!", "Cuidado!", "Boa!", "Um toque!"]
 
 var match_node: Node3D
@@ -29,6 +30,8 @@ var _audio: Array[AudioStreamPlayer] = []
 var _event_left := 0.0
 var _plates: Dictionary = {}
 var _camera_focus := Vector3.ZERO
+var _aim_marker: Node3D
+var _charge: ProgressBar
 
 func setup(owner_match: Node3D) -> void:
 	match_node = owner_match
@@ -40,6 +43,8 @@ func setup(owner_match: Node3D) -> void:
 	_marker = _ring(Color("#fff3da"))
 	_marker.visible = false
 	_reticle = _ring(Color("#ffd45d"))
+	_aim_marker = AIM.new()
+	match_node.add_child(_aim_marker)
 	for s in match_node.seats:
 		var plate := Label3D.new()
 		plate.text = s.name
@@ -97,6 +102,17 @@ func _build_hud() -> void:
 	_stamina.offset_top = -44
 	_stamina.offset_right = 246
 	_stamina.offset_bottom = -30
+	_charge = ProgressBar.new()
+	VISUAL.meter(_charge, VISUAL.YELLOW, 10)
+	_charge.custom_minimum_size.x = 160
+	ui.add_child(_charge)
+	_charge.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_charge.offset_left = -80
+	_charge.offset_right = 80
+	_charge.offset_top = 60
+	_charge.offset_bottom = 70
+	_charge.max_value = 1.0
+	_charge.hide()
 	_hints = _label(ui, "WASD mover · mouse mirar · Espaço pular · botão esq. tocar (segure) · E levantar · botão dir. mergulho/bloqueio · R saque · Shift lado · Ctrl correr" + ("  ·  Z superataque · X superdefesa" if match_node.TABLE.venue(match_node.map_index).get("chaos", false) else ""), 14, VISUAL.CREAM)
 	_hints.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_hints.offset_top = -26
@@ -158,6 +174,7 @@ func refresh() -> void:
 	var me = m.seat_by_id(m.local_id)
 	if me != null:
 		_stamina.value = me.body.stamina
+		_update_aim(me)
 	var landing: Vector3 = m.ball.predict_at_height(m.ball.radius())
 	_reticle.visible = not m.ball.frozen and m.phase == m.Phase.LIVE
 	_reticle.position = Vector3(landing.x, 0.03, landing.z)
@@ -169,7 +186,8 @@ func _place_athletes(dt: float) -> void:
 		s.node.position = s.body.position
 		s.node.visible = s.body.chaos_out <= 0.0 or s.body.position.y > -2.0
 		var face: Vector3 = s.body.facing
-		s.node.rotation.y = atan2(face.x, face.z) + PI
+		# Avatars from avatar_look face +Z in their own space.
+		s.node.rotation.y = atan2(face.x, face.z)
 		if s.motion == null:
 			continue
 		var clip := _clip_for(s)
@@ -278,3 +296,23 @@ func _play(stream: AudioStream, volume_db: float, pitch := 1.0) -> void:
 			player.pitch_scale = pitch
 			player.play()
 			return
+
+## Aim ring under the mouse, serve zone and charge bar for the local player.
+func _update_aim(me) -> void:
+	var m := match_node
+	var aim: Vector3 = m._aim
+	var half_team: int = m.REFEREE.team_of_side(aim.z)
+	var in_bounds: bool = m.referee.is_in(aim, 0.0)
+	_aim_marker.aim_at(aim, m.COLORS[half_team], in_bounds)
+	_aim_marker.visible = m.phase != m.Phase.DEAD and m.phase != m.Phase.FINISHED
+	var serving: bool = m.phase == m.Phase.SERVE_PREP and m.referee.server_of(m.referee.serving_team) == me.id
+	_aim_marker.serve_zone(serving, m.side(me.team), m.half_width, m.half_length, TUNING.get_section("saque"), m._in_serve_zone(me))
+	if serving and me.holding_hit and m._in_serve_zone(me):
+		_aim_marker.toss_trail(m.toss_preview(me, me.hold / float(TUNING.get_section("toque").carga_max)))
+	else:
+		_aim_marker.toss_trail(PackedVector3Array())
+	var holding: bool = me.holding_hit or me.holding_set
+	_charge.visible = holding
+	if holding:
+		var hold: float = me.hold if me.holding_hit else me.hold_set
+		_charge.value = clampf(hold / float(TUNING.get_section("toque").carga_max), 0.0, 1.0)

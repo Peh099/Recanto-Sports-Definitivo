@@ -16,6 +16,7 @@ class Intent:
 	var dive := false               ## edge: dive (ground) / block (air)
 	var lane := 0.0                 ## block lane, -1..1 (stick x)
 	var stick := Vector2.ZERO       ## raw stick for curve / float / drive
+	var dive_to := Vector3.INF      ## dive toward this point instead of the aim
 
 var id := 0
 var team := 0
@@ -85,6 +86,17 @@ func max_speed() -> float:
 
 func chest() -> Vector3:
 	return position + Vector3.UP * float(TUNING.get_section("toque").peito)
+
+## Rise of a jump launched upward at [param speed]: x = seconds to the apex,
+## y = height gained (gravity eases near the top, see atleta.apice).
+func jump_rise(speed: float) -> Vector2:
+	var g := float(_a.gravidade)
+	var apex: Array = _a.apice
+	var ease_from := minf(float(apex[0]), speed)
+	var slow := g * float(apex[1])
+	var time := (speed - ease_from) / g + ease_from / slow
+	var height := (speed * speed - ease_from * ease_from) / (2.0 * g) + ease_from * ease_from / (2.0 * slow)
+	return Vector2(time, height)
 
 func is_free() -> bool:
 	return down <= 0.0 and diving <= 0.0 and chaos_out <= 0.0 and chaos_trapped <= 0.0
@@ -193,7 +205,13 @@ func _ground_step(dt: float, intent: Intent) -> void:
 	elif _charge_time > 0.0:
 		_take_off()
 	if intent.dive and is_free():
-		start_dive(intent.aim - position)
+		if intent.dive_to != Vector3.INF:
+			# Toward the ball: stop on its spot instead of sliding past it.
+			var to := intent.dive_to - position
+			to.y = 0.0
+			start_dive(to, maxf(0.0, to.length() - 0.3))
+		else:
+			start_dive(intent.aim - position)
 
 func _take_off() -> void:
 	var bam_window: Array = _a.bam
@@ -257,8 +275,11 @@ func _integrate(dt: float, gravity: float) -> void:
 			blocking = false
 		velocity.y = 0.0
 
-## Starts a dive toward [param direction] (flat).
-func start_dive(direction: Vector3) -> void:
+## Starts a dive toward [param direction] (flat), sliding at most
+## [param distance] metres (INF = the full dive).
+var _dive_left := INF
+
+func start_dive(direction: Vector3, distance := INF) -> void:
 	direction.y = 0.0
 	if direction.length() < 0.1:
 		direction = facing
@@ -271,6 +292,7 @@ func start_dive(direction: Vector3) -> void:
 	if not endless_stamina:
 		stamina = maxf(0.0, stamina - cost)
 	_dive_dir = direction
+	_dive_left = distance
 	diving = float(_d.duracao) * lerpf(0.78, 1.0, _dive_power)
 	facing = direction
 
@@ -278,10 +300,18 @@ func _dive_step(dt: float, gravity: float) -> void:
 	var total := float(_d.duracao)
 	var t := clampf(1.0 - diving / total, 0.0, 1.0)
 	var speed := float(_d.velocidade) * _dive_power * lerpf(1.0, float(_d.fim), t)
+	if _dive_left <= 0.0:
+		speed = 0.0
+	else:
+		_dive_left -= speed * dt
 	velocity.x = _dive_dir.x * speed
 	velocity.z = _dive_dir.z * speed
 	diving -= dt
 	_integrate(dt, gravity)
+	# A dive never carries the athlete closer than mergulho.rede to the net.
+	var own := 1.0 if team == 0 else -1.0
+	if own * position.z < float(_d.rede):
+		position.z = own * float(_d.rede)
 	if diving <= 0.0:
 		diving = 0.0
 		down = float(_d.levantar[0])
