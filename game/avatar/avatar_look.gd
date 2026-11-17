@@ -37,10 +37,33 @@ const LEGACY_CATALOG := {
 	"top_long": {"name": "Camisa de compressão", "slot": "camisa", "price": 110, "part": "top_long", "desc": "Manga longa justa, do ombro ao punho."},
 	"top_hoodie": {"name": "Moletom com capuz", "slot": "camisa", "price": 160, "part": "top_hoodie", "desc": "Folgado, com capuz caído nas costas."},
 	"top_polo": {"name": "Camisa polo de tênis", "slot": "camisa", "price": 115, "part": "top_polo", "desc": "Manga curta com gola dobrada, clássico do tênis."},
+	# Streetwear tops (game/avatar/roupas, tools/blender/build_roupas.py).
+	"jacket_bomber": {"name": "Jaqueta bomber preta", "slot": "camisa", "price": 180, "part": "top_bomber", "colors": [Color("#1b1c1f"), Color("#2a2b2f"), Color("#c3c7cc")], "desc": "Nylon preto com gola, punhos e barra canelados. Zíper de metal."},
+	"jacket_bomber_olive": {"name": "Jaqueta bomber oliva", "slot": "camisa", "price": 180, "part": "top_bomber", "colors": [Color("#4f5536"), Color("#2a2b2f"), Color("#c3c7cc")], "desc": "Verde-oliva militar com canelados escuros."},
+	"jacket_varsity": {"name": "Jaqueta college vinho", "slot": "camisa", "price": 210, "part": "top_varsity", "colors": [Color("#5b1a26"), Color("#efe6d2"), Color("#c3c7cc")], "desc": "Corpo vinho, mangas creme e canelado listrado."},
+	"jacket_varsity_navy": {"name": "Jaqueta college marinho", "slot": "camisa", "price": 210, "part": "top_varsity", "colors": [Color("#1f2a44"), Color("#f2f2ef"), Color("#c3c7cc")], "desc": "Corpo azul-marinho, mangas brancas."},
+	"jacket_puffer": {"name": "Puffer preta", "slot": "camisa", "price": 230, "part": "top_puffer", "colors": [Color("#17181b"), Color("#c3c7cc")], "desc": "Acolchoada em gomos, gola alta e brilho acetinado."},
+	"jacket_puffer_orange": {"name": "Puffer laranja", "slot": "camisa", "price": 230, "part": "top_puffer", "colors": [Color("#e2662b"), Color("#1b1c1f")], "desc": "Laranja de alta visibilidade, gomos e gola alta."},
+	"jacket_windbreaker": {"name": "Corta-vento creme", "slot": "camisa", "price": 150, "part": "top_windbreaker", "colors": [Color("#ece6d8"), Color("#1f2a44"), Color("#c3c7cc")], "desc": "Leve, com faixa no peito em azul-marinho."},
+	"jacket_windbreaker_green": {"name": "Corta-vento verde", "slot": "camisa", "price": 150, "part": "top_windbreaker", "colors": [Color("#2e5e4e"), Color("#ece6d8"), Color("#c3c7cc")], "desc": "Verde-floresta com faixa creme."},
+	"sweat_crew": {"name": "Moletom gola careca cinza", "slot": "camisa", "price": 130, "part": "top_crewneck", "colors": [Color("#9a9ca1"), Color("#85878c")], "desc": "Cinza mescla com canelados na gola, punhos e barra."},
+	"sweat_crew_cream": {"name": "Moletom gola careca creme", "slot": "camisa", "price": 130, "part": "top_crewneck", "colors": [Color("#e9e2d2"), Color("#d6cdb9")], "desc": "Creme de algodão pesado."},
+	"tee_oversized": {"name": "Camiseta oversized branca", "slot": "camisa", "price": 90, "part": "top_oversized", "colors": [Color("#f2f2ef"), Color("#e3e3df")], "desc": "Caimento largo, mangas até o cotovelo."},
+	"tee_oversized_black": {"name": "Camiseta oversized preta", "slot": "camisa", "price": 90, "part": "top_oversized", "colors": [Color("#18191c"), Color("#222327")], "desc": "Preta, larga e comprida."},
 	# Bottoms.
 	"bottom_short_short": {"name": "Short curto de tênis", "slot": "calça", "price": 70, "part": "bottom_short_short", "desc": "Mais curto e leve, acima do joelho."},
 	"bottom_pants": {"name": "Calça de agasalho", "slot": "calça", "price": 120, "part": "bottom_pants", "desc": "Calça comprida até o tornozelo."},
 	"bottom_baggy": {"name": "Bermuda larga", "slot": "calça", "price": 95, "part": "bottom_baggy", "desc": "Folgada e abaixo do joelho, estilo de quadra de rua."},
+	# Streetwear pants and shorts.
+	"pants_cargo": {"name": "Calça cargo oliva", "slot": "calça", "price": 150, "part": "pants_cargo", "colors": [Color("#4f5536")], "desc": "Perna larga e reta, bolsos com lapela nas coxas."},
+	"pants_cargo_black": {"name": "Calça cargo preta", "slot": "calça", "price": 150, "part": "pants_cargo", "colors": [Color("#1b1c1f")], "desc": "Preta, larga, bolsos nas laterais."},
+	"pants_jogger": {"name": "Calça jogger cinza", "slot": "calça", "price": 120, "part": "pants_jogger", "colors": [Color("#8f9196"), Color("#7c7e83")], "desc": "Afunilada, punhos canelados no tornozelo."},
+	"pants_jogger_black": {"name": "Calça jogger preta", "slot": "calça", "price": 120, "part": "pants_jogger", "colors": [Color("#18191c"), Color("#26272b")], "desc": "Preta, ajustada no tornozelo."},
+	"pants_jeans": {"name": "Calça jeans larga", "slot": "calça", "price": 160, "part": "pants_jeans", "colors": [Color("#3c5a7d"), Color("#4a6a8e")], "desc": "Jeans azul de perna larga e barra dobrada."},
+	"pants_jeans_black": {"name": "Calça jeans preta", "slot": "calça", "price": 160, "part": "pants_jeans", "colors": [Color("#2b2c30"), Color("#38393e")], "desc": "Preta lavada, larga, barra dobrada."},
+	"pants_track": {"name": "Calça listrada", "slot": "calça", "price": 130, "part": "pants_track", "colors": [Color("#17181b"), Color("#f2f2ef")], "desc": "Preta com duas listras brancas nas laterais."},
+	"shorts_mesh": {"name": "Bermuda de malha", "slot": "calça", "price": 100, "part": "shorts_mesh", "colors": [Color("#1f2a44"), Color("#f2f2ef")], "desc": "Malha de basquete, abaixo do joelho, faixa lateral."},
+	"shorts_mesh_wine": {"name": "Bermuda de malha vinho", "slot": "calça", "price": 100, "part": "shorts_mesh", "colors": [Color("#5b1a26"), Color("#efe6d2")], "desc": "Vinho com faixa creme."},
 	# Socks.
 	"socks_low": {"name": "Meia soquete", "slot": "meias", "price": 40, "part": "socks_low", "desc": "Cano curto, quase escondida no tênis."},
 	"socks_knee": {"name": "Meião", "slot": "meias", "price": 60, "part": "socks_knee", "desc": "Sobe até logo abaixo do joelho."},
@@ -60,6 +83,14 @@ const LEGACY_CATALOG := {
 	"crown_gold": {"name": "Coroa de campeão", "slot": "cabeça", "price": 260, "part": "crown_gold", "colors": [Color("#5a1420"), Color("#5a1420"), Color("#d4af37")], "hair_clip": [0.975, 0.875], "desc": "Aro fino de ouro com pedras e veludo por dentro. Para quem venceu o campeonato."},
 	"cap_black": {"name": "Boné aba reta", "slot": "cabeça", "price": 90, "part": "snapback", "colors": [Color("#141518"), Color("#141518"), Color("#d4af37")], "hair_clip": [0.975, 0.86], "desc": "Snapback preto de copa alta e aba reta, fivela dourada."},
 	"beanie_mint": {"name": "Gorro sálvia", "slot": "cabeça", "price": 80, "part": "beanie", "colors": [Color("#7f9479"), Color("#efe9dc")], "hair_clip": [0.965, 0.84], "desc": "Canelado verde-sálvia com etiqueta creme."},
+	# Streetwear sneakers.
+	"shoes_retro_panda": {"name": "Tênis retrô preto e branco", "slot": "calçados", "price": 190, "part": "shoes_retro", "colors": [Color("#f4f4f2"), Color("#f4f4f2"), Color("#18191c")], "desc": "Cano alto em couro branco com sobreposições pretas."},
+	"shoes_retro_red": {"name": "Tênis retrô vermelho", "slot": "calçados", "price": 190, "part": "shoes_retro", "colors": [Color("#f4f4f2"), Color("#f4f4f2"), Color("#c1272d")], "desc": "Cano alto branco com sobreposições vermelhas."},
+	"shoes_retro_royal": {"name": "Tênis retrô azul royal", "slot": "calçados", "price": 190, "part": "shoes_retro", "colors": [Color("#f4f4f2"), Color("#18191c"), Color("#1f4fa0")], "desc": "Branco e azul royal, sola preta."},
+	"shoes_court": {"name": "Tênis de quadra branco", "slot": "calçados", "price": 150, "part": "shoes_court", "colors": [Color("#f4f4f2"), Color("#b07a45"), Color("#18191c")], "desc": "Cano baixo limpo, sola de borracha natural."},
+	"shoes_court_black": {"name": "Tênis de quadra preto", "slot": "calçados", "price": 150, "part": "shoes_court", "colors": [Color("#18191c"), Color("#18191c"), Color("#f4f4f2")], "desc": "Todo preto com lingueta branca no calcanhar."},
+	"shoes_runner": {"name": "Tênis chunky creme", "slot": "calçados", "price": 200, "part": "shoes_runner", "colors": [Color("#e9e2d2"), Color("#f4f4f2"), Color("#8f9196")], "desc": "Sola volumosa e camadas em cinza."},
+	"shoes_runner_grey": {"name": "Tênis chunky cinza", "slot": "calçados", "price": 200, "part": "shoes_runner", "colors": [Color("#9a9ca1"), Color("#ece6d8"), Color("#3a3b40")], "desc": "Cinza com sola creme."},
 	# Face.
 	"glasses": {"name": "Óculos redondos", "slot": "rosto", "price": 65, "part": "glasses_round", "colors": [Color("#c3c7cc"), Color("#7a8f8c"), Color("#c3c7cc")], "desc": "Aro fino de metal e lentes esfumadas."},
 	"glasses_square": {"name": "Óculos quadrados", "slot": "rosto", "price": 75, "part": "glasses_square", "colors": [Color("#3a271c"), Color("#5d5d60")], "desc": "Acetato grosso cor tartaruga."},
@@ -104,7 +135,7 @@ const SHOP_SLOTS := [["roupa", "Uniformes"], ["camisa", "Camisas"], ["calça", "
 const DEFAULT_PARTS := {"camisa": "top_tank", "calça": "bottom_shorts", "meias": "socks_high", "calçados": "shoes_high"}
 const SOCK_TOPS := {"socks_low": 0.105, "socks_high": 0.165, "socks_knee": 0.215}
 ## Height of each shoe's collar: socks are not drawn below it (rig_atleta_corpo.py: REF_SHOE_TOP, LOW_SHOE_TOP).
-const SHOE_TOPS := {"shoes_high": 0.118, "shoes_low": 0.062}
+const SHOE_TOPS := {"shoes_high": 0.118, "shoes_low": 0.062, "shoes_retro": 0.118, "shoes_court": 0.062, "shoes_runner": 0.062}
 const DEFAULT_SHOE := Color("#d82e28")
 ## Rarity tiers by price: name and color.
 const RARITIES := [[80, "Comum", Color("#9aa4c4")], [120, "Raro", Color("#4fa3ff")], [170, "Épico", Color("#b77bff")], [100000, "Lendário", Color("#ffc533")]]
@@ -580,7 +611,12 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 				"Recanto_Socks":
 					material = _cloth(2, team, trim)
 					material.set_shader_parameter("sock_top", SOCK_TOPS.get(piece, BODY_SOCK_TOP))
-					material.set_shader_parameter("sock_hidden_below", SHOE_TOPS["shoes_low" if shown.has("shoes_low") else "shoes_high"])
+					# The sock shows from the top of the shoes worn (high by default).
+					var worn_shoe := "shoes_high"
+					for shoe in SHOE_TOPS:
+						if shown.has(shoe) and SHOE_TOPS[shoe] < SHOE_TOPS[worn_shoe]:
+							worn_shoe = shoe
+					material.set_shader_parameter("sock_hidden_below", SHOE_TOPS[worn_shoe])
 				"Recanto_Uniform":
 					material = _cloth(0 if piece.begins_with("top_") else 1, team, trim)
 					material.set_shader_parameter("hip_joint", BODY_HIP)
@@ -606,6 +642,8 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 					material = _item_finish(kind.right(1), item_colors.get(piece, []))
 					# Seams and stitching baked in the rebuilt items' vertex colors.
 					material.vertex_color_use_as_albedo = (part.mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_COLOR) != 0
+				"Item_P":
+					material = _panel_material(item_colors.get(piece, []), piece)
 			if material != null:
 				part.set_surface_override_material(surface, material)
 
@@ -648,31 +686,49 @@ static func _item_colors(look: Dictionary) -> Dictionary:
 			out[item.part] = item.colors
 	return out
 
-## Head and face items rebuilt in a streetwear style (game/avatar/itens/,
-## tools/importar_itens_cabeca.gd): part -> bone they follow, and the meshes.
-const HEAD_ITEMS := "res://game/avatar/itens/itens.json"
-static var head_item_bones: Dictionary = {}
-static var head_item_meshes: Dictionary = {}
+## Pieces rebuilt or added outside the base body, each a list of
+## part -> bone(s) and a folder of meshes: the head and face items
+## (tools/importar_itens_cabeca.gd: one bone each) and the streetwear
+## clothing and sneakers (tools/importar_roupas.gd: the bones each vertex
+## follows, in the order of its bone indices).
+const PIECE_SETS := [["res://game/avatar/itens/itens.json", "res://game/avatar/itens"],
+	["res://game/avatar/roupas/roupas.json", "res://game/avatar/roupas"]]
+static var piece_bones: Dictionary = {}
+static var piece_meshes: Dictionary = {}
 
-## Puts the rebuilt head and face items on the base body: an item the body
-## already has (Item__<part>) takes the new mesh; a new one (e.g. the
-## snapback) gets its own node. Each follows its bone, as the hair cuts.
+## Puts those pieces on the base body: a part the body already has
+## (Item__<part>) takes the new mesh; a new one gets its own node. The
+## meshes are in the skeleton's rest space, so each bone binds with its
+## inverse rest (as the hair cuts).
 static func _install_head_items(avatar: Node3D) -> void:
-	if head_item_bones.is_empty():
-		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(HEAD_ITEMS)) if FileAccess.file_exists(HEAD_ITEMS) else null
-		head_item_bones = parsed if parsed is Dictionary else {"": ""}
+	if piece_bones.is_empty():
+		for entry in PIECE_SETS:
+			var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(entry[0])) if FileAccess.file_exists(entry[0]) else null
+			if parsed is Dictionary:
+				for part in parsed:
+					piece_bones[part] = [parsed[part] if parsed[part] is Array else [parsed[part]], entry[1]]
+		if piece_bones.is_empty():
+			piece_bones[""] = [[], ""]
 	var rig: Skeleton3D = avatar.get_meta("motion").experimental_skeleton
 	if rig == null or rig.has_meta("head_items"):
 		return
 	rig.set_meta("head_items", true)
-	for part in head_item_bones:
-		var bone := rig.find_bone(String(head_item_bones[part]))
-		if String(part).is_empty() or bone < 0:
+	for part in piece_bones:
+		var bones: Array = piece_bones[part][0]
+		if String(part).is_empty() or bones.is_empty():
 			continue
-		if not head_item_meshes.has(part):
-			head_item_meshes[part] = load("res://game/avatar/itens/%s.res" % part)
-		var mesh := head_item_meshes[part] as Mesh
+		if not piece_meshes.has(part):
+			piece_meshes[part] = load("%s/%s.res" % [piece_bones[part][1], part])
+		var mesh := piece_meshes[part] as Mesh
 		if mesh == null:
+			continue
+		var skin := Skin.new()
+		var missing := false
+		for name in bones:
+			var bone := rig.find_bone(String(name))
+			missing = missing or bone < 0
+			skin.add_named_bind(String(name), rig.get_bone_global_rest(maxi(bone, 0)).affine_inverse())
+		if missing:
 			continue
 		var node := avatar.find_child("Item__" + String(part), true, false) as MeshInstance3D
 		if node == null:
@@ -681,11 +737,28 @@ static func _install_head_items(avatar: Node3D) -> void:
 			rig.add_child(node)
 			node.skeleton = node.get_path_to(rig)
 		node.mesh = mesh
-		# Vertices in skeleton space, all on one bone (as the hair cuts).
-		var skin := Skin.new()
-		skin.add_named_bind(String(head_item_bones[part]), rig.get_bone_global_rest(bone).affine_inverse())
 		node.skin = skin
 		node.visible = false
+
+const PANEL_SHADER := preload("res://game/avatar/spatial_item_panels.gdshader")
+## Parts whose first color is a satin shell (lower roughness).
+const SATIN_PARTS := ["top_puffer"]
+## Parts whose third color is glossy (patent leather overlays, metal pulls).
+const GLOSSY_THIRD := {"top_bomber": 1.0, "top_varsity": 1.0, "top_puffer": 1.0, "top_windbreaker": 1.0, "shoes_retro": 0.5}
+
+## Material of the clothing and sneakers in color panels
+## (spatial_item_panels.gdshader): the item's first, second and last colors.
+static func _panel_material(colors: Array, part: String) -> ShaderMaterial:
+	var pick := func(index: int) -> Color:
+		return colors[clampi(index, 0, colors.size() - 1)] if not colors.is_empty() else Color("#8890aa")
+	var material := ShaderMaterial.new()
+	material.shader = PANEL_SHADER
+	material.set_shader_parameter("color_a", pick.call(0))
+	material.set_shader_parameter("color_b", pick.call(1))
+	material.set_shader_parameter("color_c", pick.call(colors.size() - 1))
+	material.set_shader_parameter("roughness_a", 0.3 if part in SATIN_PARTS else 0.62)
+	material.set_shader_parameter("gloss_c", float(GLOSSY_THIRD.get(part, 0.0)))
+	return material
 
 ## Material of an item surface: A first color, B second, C metal (last
 ## color), D satin (first color), E lens (dark tinted glass, second color).

@@ -234,3 +234,19 @@ saíram do modelo do corpo para malhas próprias (como os cortes de cabelo):
 - Copas regulares: chapéus, bonés, gorros, faixas e durag são moldados numa cabeça lisa e simétrica
   (`SmoothHead`: o elipsoide do crânio ampliado 7,4% para envolver a escultura acima da linha de aba mais
   baixa), não colados na pele esculpida, que varia até 16 mm em volta da cabeça.
+
+## Roupas e tênis streetwear (2026-11-17)
+
+`tools/blender/build_roupas.py` (sobre o corpo pronto, mantendo o esqueleto) cria 6 camisas (bomber,
+college, puffer acolchoada, corta-vento, moletom gola careca, camiseta oversized), 5 calças/bermudas
+(cargo com bolsos, jogger com punho, jeans larga, calça listrada, bermuda de malha) e 3 tênis (retrô cano
+alto, de quadra cano baixo, chunky). Roupas: a superfície do corpo cortada por planos e inflada com
+caimento variável (punhos e barras justos, gomos da puffer, perna larga, tornozelo afunilado), pesos de
+pele copiados do corpo. Tênis: modelados do zero numa grade limpa (`Last`, `sneaker()`), medidos nos tênis do corpo e no pé:
+sola extrudada com bico levantado, abertura recortada na seção da perna, colarinho, língua, cadarço
+cruzado, ilhoses, pespontos junto às bordas dos painéis e puxador no calcanhar.
+`tools/importar_roupas.gd` → `game/avatar/roupas/<parte>.res` + `roupas.json` (ossos de cada peça).
+Pintura em painéis por vértice (rampa contínua na borda) e `spatial_item_panels.gdshader`, que corta a
+borda no meio da rampa: linhas limpas em qualquer triângulo. 28 itens novos no catálogo, em combinações
+de cor. O fone passou a ficar no pescoço (medido: 0,65–0,69 m; antes ficava nos ombros).
+
