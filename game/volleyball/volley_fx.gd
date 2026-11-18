@@ -14,6 +14,9 @@ var _slow_left := 0.0
 var effect_log: Array = []
 var log_keep := 5.0
 var logging := true
+var replay_active := false
+var _last_text_at := -10000
+var _last_text := ""
 ## Rally clock source (the match's referee.clock); null = no log.
 var clock: Callable
 
@@ -31,7 +34,7 @@ func replay(from: float, to: float) -> void:
 	logging = false
 	for entry in effect_log:
 		var t := float(entry.t)
-		if t > from and t <= to:
+		if t > from and t <= to and String(entry.name) != "text":
 			callv(String(entry.name), entry.args)
 	logging = true
 
@@ -132,17 +135,37 @@ func speed_lines(at: Vector3, tint: Color) -> void:
 		fade.tween_property(item, "transparency", 1.0, 0.3)
 		fade.chain().tween_callback(item.queue_free)
 
-## Floating text above [param at].
+## Live messages must not linger into the slow-motion replay.
+func clear_feedback() -> void:
+	for child in get_children():
+		if child is Label3D:
+			child.hide()
+			remove_child(child)
+			child.queue_free()
+
+## Floating text above [param at], capped and deduplicated for readability.
 func text(at: Vector3, value: String, tint: Color, size := 46, rise := 0.9, seconds := 1.0) -> void:
-	_log("text", [at, value, tint, size, rise, seconds])
+	if replay_active:
+		return
+	var now := Time.get_ticks_msec()
+	if now - _last_text_at < 350 or (value == _last_text and now - _last_text_at < 1000):
+		return
+	_last_text_at = now
+	_last_text = value
+	var active: Array = get_children().filter(func(child): return child is Label3D)
+	while active.size() >= 2:
+		var old: Node = active.pop_front()
+		(old as Label3D).hide()
+		remove_child(old)
+		old.queue_free()
 	var label := Label3D.new()
-	label.text = value
-	label.font_size = size
-	label.outline_size = 10
+	label.text = value.to_upper()
+	label.font_size = mini(size, 32)
 	VISUAL.world_label(label, tint)
+	label.outline_size = 3
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.no_depth_test = true
-	label.pixel_size = 0.006
+	label.no_depth_test = false
+	label.pixel_size = 0.0045
 	label.position = at
 	add_child(label)
 	var float_up := create_tween().set_parallel(true)

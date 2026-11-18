@@ -19,7 +19,18 @@
 		"Foot.L",
 		"Thigh.R",
 		"Shin.R",
-		"Foot.R"
+		"Foot.R",
+		"NeckSupport",
+		"ShoulderSupport.L",
+		"UpperArmTwist.L",
+		"ForearmTwist.L",
+		"KneeSupport.L",
+		"Toes.L",
+		"ShoulderSupport.R",
+		"UpperArmTwist.R",
+		"ForearmTwist.R",
+		"KneeSupport.R",
+		"Toes.R"
 	],
 	"pants_jeans": [
 		"Hips",
@@ -41,7 +52,18 @@
 		"Foot.L",
 		"Thigh.R",
 		"Shin.R",
-		"Foot.R"
+		"Foot.R",
+		"NeckSupport",
+		"ShoulderSupport.L",
+		"UpperArmTwist.L",
+		"ForearmTwist.L",
+		"KneeSupport.L",
+		"Toes.L",
+		"ShoulderSupport.R",
+		"UpperArmTwist.R",
+		"ForearmTwist.R",
+		"KneeSupport.R",
+		"Toes.R"
 	],
 	"pants_jogger": [
 		"Hips",
@@ -63,7 +85,18 @@
 		"Foot.L",
 		"Thigh.R",
 		"Shin.R",
-		"Foot.R"
+		"Foot.R",
+		"NeckSupport",
+		"ShoulderSupport.L",
+		"UpperArmTwist.L",
+		"ForearmTwist.L",
+		"KneeSupport.L",
+		"Toes.L",
+		"ShoulderSupport.R",
+		"UpperArmTwist.R",
+		"ForearmTwist.R",
+		"KneeSupport.R",
+		"Toes.R"
 	],
 	"pants_track": [
 		"Hips",
@@ -85,7 +118,18 @@
 		"Foot.L",
 		"Thigh.R",
 		"Shin.R",
-		"Foot.R"
+		"Foot.R",
+		"NeckSupport",
+		"ShoulderSupport.L",
+		"UpperArmTwist.L",
+		"ForearmTwist.L",
+		"KneeSupport.L",
+		"Toes.L",
+		"ShoulderSupport.R",
+		"UpperArmTwist.R",
+		"ForearmTwist.R",
+		"KneeSupport.R",
+		"Toes.R"
 	],
 	"shoes_court": [
 		"Hips",
@@ -107,7 +151,18 @@
 		"Foot.L",
 		"Thigh.R",
 		"Shin.R",
-		"Foot.R"
+		"Foot.R",
+		"NeckSupport",
+		"ShoulderSupport.L",
+		"UpperArmTwist.L",
+		"ForearmTwist.L",
+		"KneeSupport.L",
+		"Toes.L",
+		"ShoulderSupport.R",
+		"UpperArmTwist.R",
+		"ForearmTwist.R",
+		"KneeSupport.R",
+		"Toes.R"
 	],
 	"shoes_retro": [
 		"Hips",
@@ -129,7 +184,18 @@
 		"Foot.L",
 		"Thigh.R",
 		"Shin.R",
-		"Foot.R"
+		"Foot.R",
+		"NeckSupport",
+		"ShoulderSupport.L",
+		"UpperArmTwist.L",
+		"ForearmTwist.L",
+		"KneeSupport.L",
+		"Toes.L",
+		"ShoulderSupport.R",
+		"UpperArmTwist.R",
+		"ForearmTwist.R",
+		"KneeSupport.R",
+		"Toes.R"
 	],
 	"shoes_runner": [
 		"Hips",
@@ -151,7 +217,18 @@
 		"Foot.L",
 		"Thigh.R",
 		"Shin.R",
-		"Foot.R"
+		"Foot.R",
+		"NeckSupport",
+		"ShoulderSupport.L",
+		"UpperArmTwist.L",
+		"ForearmTwist.L",
+		"KneeSupport.L",
+		"Toes.L",
+		"ShoulderSupport.R",
+		"UpperArmTwist.R",
+		"ForearmTwist.R",
+		"KneeSupport.R",
+		"Toes.R"
 	],
 	"shorts_mesh": [
 		"Hips",
@@ -173,7 +250,18 @@
 		"Foot.L",
 		"Thigh.R",
 		"Shin.R",
-		"Foot.R"
+		"Foot.R",
+		"NeckSupport",
+		"ShoulderSupport.L",
+		"UpperArmTwist.L",
+		"ForearmTwist.L",
+		"KneeSupport.L",
+		"Toes.L",
+		"ShoulderSupport.R",
+		"UpperArmTwist.R",
+		"ForearmTwist.R",
+		"KneeSupport.R",
+		"Toes.R"
 	],
 	"top_bomber": [
 		"Hips",
@@ -195,7 +283,18 @@
 		"Foot.L",
 		"Thigh.R",
 		"Shin.R",
-		"Foot.R"
+		"Foot.R",
+		"NeckSupport",
+		"ShoulderSupport.L",
+		"UpperArmTwist.L",
+		"ForearmTwist.L",
+		"KneeSupport.L",
+		"Toes.L",
+		"ShoulderSupport.R",
+		"UpperArmTwist.R",
+		"ForearmTwist.R",
+		"KneeSupport.R",
+		"Toes.R"
 	],
 	"top_crewneck": [
 		"Hips",
@@ -217,7 +316,18 @@
 		"Foot.L",
 		"Thigh.R",
 		"Shin.R",
-		"Foot.R"
+		"Foot.R",
+		"NeckSupport",
+		"ShoulderSupport.L",
+		"UpperArmTwist.L",
+		"ForearmTwist.L",
+		"KneeSupport.L",
+		"Toes.L",
+		"ShoulderSupport.R",
+		"UpperArmTwist.R",
+		"ForearmTwist.R",
+		"KneeSupport.R",
+		"Toes.R"
 	],
 	"top_oversized": [
 		"Hips",
@@ -239,7 +349,18 @@
 		"Foot.L",
 		"Thigh.R",
 		"Shin.R",
-		"Foot.R"
+		"Foot.R",
+		"NeckSupport",
+		"ShoulderSupport.L",
+		"UpperArmTwist.L",
+		"ForearmTwist.L",
+		"KneeSupport.L",
+		"Toes.L",
+		"ShoulderSupport.R",
+		"UpperArmTwist.R",
+		"ForearmTwist.R",
+		"KneeSupport.R",
+		"Toes.R"
 	],
 	"top_puffer": [
 		"Hips",
@@ -261,7 +382,18 @@
 		"Foot.L",
 		"Thigh.R",
 		"Shin.R",
-		"Foot.R"
+		"Foot.R",
+		"NeckSupport",
+		"ShoulderSupport.L",
+		"UpperArmTwist.L",
+		"ForearmTwist.L",
+		"KneeSupport.L",
+		"Toes.L",
+		"ShoulderSupport.R",
+		"UpperArmTwist.R",
+		"ForearmTwist.R",
+		"KneeSupport.R",
+		"Toes.R"
 	],
 	"top_varsity": [
 		"Hips",
@@ -283,7 +415,18 @@
 		"Foot.L",
 		"Thigh.R",
 		"Shin.R",
-		"Foot.R"
+		"Foot.R",
+		"NeckSupport",
+		"ShoulderSupport.L",
+		"UpperArmTwist.L",
+		"ForearmTwist.L",
+		"KneeSupport.L",
+		"Toes.L",
+		"ShoulderSupport.R",
+		"UpperArmTwist.R",
+		"ForearmTwist.R",
+		"KneeSupport.R",
+		"Toes.R"
 	],
 	"top_windbreaker": [
 		"Hips",
@@ -305,6 +448,17 @@
 		"Foot.L",
 		"Thigh.R",
 		"Shin.R",
-		"Foot.R"
+		"Foot.R",
+		"NeckSupport",
+		"ShoulderSupport.L",
+		"UpperArmTwist.L",
+		"ForearmTwist.L",
+		"KneeSupport.L",
+		"Toes.L",
+		"ShoulderSupport.R",
+		"UpperArmTwist.R",
+		"ForearmTwist.R",
+		"KneeSupport.R",
+		"Toes.R"
 	]
 }

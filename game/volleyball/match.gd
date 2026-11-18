@@ -270,7 +270,7 @@ func _start_rally(rotate: bool) -> void:
 	view.whistle()
 
 func _hands(seat: Seat) -> Vector3:
-	return seat.body.position + Vector3(0.0, 1.05, 0.0) + seat.body.facing * 0.35
+	return seat.body.position + Vector3(0.0, 0.96, 0.0) + seat.body.facing * 0.53
 
 func _physics_process(delta: float) -> void:
 	if paused or phase == Phase.FINISHED:
@@ -972,8 +972,8 @@ func _bot_intent(s: Seat) -> void:
 	var plan = brain.plans.get(s.id)
 	var target: Vector3 = s.home if plan == null else plan.spot
 	var to := Vector3(target.x - s.body.position.x, 0, target.z - s.body.position.z)
-	s.intent.move = Vector2(to.x, to.z).limit_length(1.0) if to.length() > 0.15 else Vector2.ZERO
-	s.intent.sprint = plan != null and plan.sprint
+	s.intent.move = s.body.arrival_move(target)
+	s.intent.sprint = plan != null and plan.sprint and to.length() > 1.4
 	s.intent.aim = ball.position
 	s.intent.jump_held = false
 	s.intent.dive = false

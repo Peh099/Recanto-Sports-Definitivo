@@ -92,6 +92,17 @@ func _init() -> void:
 func max_speed() -> float:
 	return float(_a.velocidade) * move_scale
 
+## Brake before reaching a spot, avoiding repeated starts across the target.
+func arrival_move(target: Vector3) -> Vector2:
+	var offset := Vector2(target.x - position.x, target.z - position.z)
+	var distance := offset.length()
+	if distance <= 0.08:
+		return Vector2.ZERO
+	var brake := float(_a.acel[2]) * slow_accel * (0.32 if on_ice else 1.0)
+	var desired := minf(max_speed(), sqrt(2.0 * brake * maxf(0.0, distance - 0.08)))
+	desired = minf(desired, distance * 5.0)
+	return offset.normalized() * clampf(desired / maxf(max_speed() * _sprint_boost * slow_speed, 0.01), 0.0, 1.0)
+
 func chest() -> Vector3:
 	return position + Vector3.UP * float(TUNING.get_section("toque").peito)
 

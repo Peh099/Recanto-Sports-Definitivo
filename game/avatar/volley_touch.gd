@@ -57,6 +57,24 @@ static func ball_on_palms(motion: MOTION, sides: Array, out: Vector3, radius: fl
 		return one + (near - one).normalized() * reach if near != Vector3.INF else one + out.normalized() * reach
 	return palms(motion, sides) + out.normalized() * reach
 
+## Keep the entire ball outside the head and trunk, including its radius.
+## Alternate projections because clearing one volume can enter the other.
+static func clear_ball(motion: MOTION, point: Vector3, radius: float, forward: Vector3) -> Vector3:
+	var safe := point
+	var ends := trunk(motion)
+	var head := head_center(motion)
+	for i in 4:
+		var core := Geometry3D.get_closest_point_to_segment(safe, ends[0], ends[1])
+		var away := safe - core
+		var reach := TORSO_RADIUS + radius + SKIN
+		if away.length() < reach:
+			safe = core + (away.normalized() if away.length() > 0.001 else forward.normalized()) * reach
+		away = safe - head
+		reach = head_radius() + radius + SKIN
+		if away.length() < reach:
+			safe = head + (away.normalized() if away.length() > 0.001 else forward.normalized()) * reach
+	return safe
+
 ## Wrist target [param fraction] of the arm's reach from the shoulder of
 ## [param side] along [param direction] (world): always reachable, so the
 ## hand really gets there.

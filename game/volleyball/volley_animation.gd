@@ -24,7 +24,7 @@ const POSE_STRETCH := 1.1
 const REACH_AHEAD := 0.4
 ## Reaching for the ball, the drawn body also leans out toward it (at most
 ## this far flat / up, m) and comes back after the touch (LUNGE_RATE 1/s).
-const LUNGE_FLAT := 0.75
+const LUNGE_FLAT := 0.25
 const LUNGE_UP := 0.35
 const LUNGE_RATE := 10.0
 ## Hands get ready for a ball coming within this distance of the chest (m).
@@ -52,9 +52,9 @@ const SPRINT_START := 0.13
 const HEAD_TURN_MAX := 0.55
 const HEAD_TILT_MAX := 0.45
 ## Trunk lean from acceleration and into curves (basketball values).
-const ACCEL_LEAN := 0.012
+const ACCEL_LEAN := 0.008
 const LEAN_LIMIT := Vector2(-0.10, 0.16)
-const CORNER_LEAN := 0.012
+const CORNER_LEAN := 0.008
 const CORNER_LEAN_MAX := 0.16
 const PIVOT_FROM := 1.2
 const PIVOT_FULL := 1.8
@@ -217,7 +217,7 @@ func animate(s, dt: float, ball: Vector3, clock := 0.0, ball_velocity := Vector3
 	motion.lean = float(st.lean) if grounded else 0.0
 	var run_intensity := smoothstep(2.0, RUN_SPEED * 0.92, speed)
 	var stride := Vector2(gait.phase, run_intensity) if moving else Vector2(-1.0, 0.0)
-	var pace := lerpf(0.86, 1.18, run_intensity) if moving else 1.0
+	var pace := lerpf(0.78, 1.04, run_intensity) if moving else 1.0
 	var local_motion := node.global_basis.inverse() * flat
 	var stride_direction := Vector2(local_motion.x, local_motion.z).normalized()
 	# Head on the ball, from the chest: turn toward it, tilt up when it is high.
@@ -268,7 +268,10 @@ func _reach_arms(s, motion, node: Node3D, clip: String, ball: Vector3, ball_velo
 			motion.reach_experimental_arm(side, TOUCH.reach_point(motion, side, way, 0.95), basis * Vector3(0, -1, -0.2), way, Vector3.DOWN)
 	elif since >= 0.0 and since < CONTACT_HOLD:
 		motion.stretch_limit = REACH_STRETCH
-		_hands_at(motion, basis, contact.at, int(contact.kind))
+		var contact_at: Vector3 = contact.at
+		if int(contact.kind) == KIND.SPIKE or int(contact.kind) == KIND.DUMP:
+			contact_at += attack_direction(basis) * 0.22 * smoothstep(0.03, CONTACT_HOLD, since)
+		_hands_at(motion, basis, contact_at, int(contact.kind))
 		_seat_state(s.id).reaching = contact.at
 	else:
 		_ready_hands(s, motion, basis, ball, ball_velocity)
@@ -280,8 +283,10 @@ func _lunge(s, st: Dictionary, motion, dt: float) -> void:
 	var want := Vector3.ZERO
 	var target: Vector3 = st.reaching
 	if target != Vector3.INF and s.body.down <= 0.0 and s.body.diving <= 0.0:
-		var palms: Vector3 = TOUCH.palms(motion, [-1.0, 1.0])
-		var gap := target - palms
+		var kind := int(s.contact.get("kind", KIND.SET))
+		var palms: Vector3 = TOUCH.palms(motion, touch_sides(kind))
+		var away := (target - TOUCH.head_center(motion)).normalized()
+		var gap := target - away * (BALL_RADIUS + TOUCH.SKIN) - palms
 		# The palms already carry the current lean: add what is still missing.
 		want = (st.lunge as Vector3) + gap
 		want = Vector3(want.x, 0.0, want.z).limit_length(LUNGE_FLAT) \
@@ -292,6 +297,8 @@ func _lunge(s, st: Dictionary, motion, dt: float) -> void:
 ## (INF: the block's hands up over the head, waiting).
 func _hands_at(motion, basis: Basis, at: Vector3, kind: int) -> void:
 	var head := TOUCH.head_center(motion)
+	if at != Vector3.INF:
+		at = TOUCH.clear_ball(motion, at, BALL_RADIUS, basis.z)
 	if at == Vector3.INF:
 		for side in [-1.0, 1.0]:
 			var wrist := TOUCH.overhead_wrist(motion, basis, side, 0.16, 0.08, 0.35)
@@ -299,9 +306,10 @@ func _hands_at(motion, basis: Basis, at: Vector3, kind: int) -> void:
 		return
 	match kind:
 		KIND.SPIKE, KIND.DUMP:
-			var shoulder: Vector3 = motion.experimental_shoulder(1.0)
-			var way := (at - shoulder).normalized()
-			motion.reach_experimental_arm(1.0, at - way * (BALL_RADIUS + 0.06), basis * Vector3(1.0, -0.2, -0.3), way, way)
+			motion.stretch_limit = REACH_STRETCH
+			# Palm above the ball, facing down and forward through the strike.
+			var way := attack_direction(basis)
+			_pose_palm(motion, basis, 1.0, at - way * (BALL_RADIUS + TOUCH.SKIN), way, basis.z)
 		KIND.BUMP, KIND.CAROM:
 			var chest := head + Vector3.DOWN * 0.45
 			var way := (at - chest).normalized()
@@ -315,6 +323,26 @@ func _hands_at(motion, basis: Basis, at: Vector3, kind: int) -> void:
 			for side in [-1.0, 1.0]:
 				var wrist := at - way * (BALL_RADIUS + 0.05) + basis * Vector3(side * 0.1, 0.0, 0.0)
 				motion.reach_experimental_arm(side, wrist, basis * Vector3(side, -0.1, 0.4), Vector3.UP, way)
+
+## Downward attack direction also used when placing the ball against the palm.
+static func attack_direction(basis: Basis) -> Vector3:
+	return (Vector3.DOWN * 0.9 + basis.z * 0.35).normalized()
+
+## Solve the palm surface, rather than the wrist, onto the contact point.
+func _pose_palm(motion, basis: Basis, side: float, at: Vector3, normal: Vector3, fingers: Vector3) -> void:
+	motion.measured_palm = true
+	motion.wrist_limit = 75.0
+	var wrist: Vector3 = at - motion.palm_offset(side, fingers, normal)
+	for i in 4:
+		motion.reach_experimental_arm(side, wrist, basis * Vector3(side, -0.15, -0.35), fingers, normal)
+		var palm: Vector3 = motion.palm_surface(side)[0]
+		wrist += at - palm
+
+## Serve preparation: the supporting hand cradles the bottom of the ball.
+func hold_serve(motion, basis: Basis, ball: Vector3) -> void:
+	motion.stretch_limit = POSE_STRETCH
+	_pose_palm(motion, basis, -1.0, ball + Vector3.DOWN * (BALL_RADIUS + TOUCH.SKIN), Vector3.UP, basis.z)
+	TOUCH.keep_arms_out(motion, basis)
 
 ## Ready for a ball coming close: forearm platform for a low ball, hands up
 ## for a high one on the ground, the hitting arm cocked in the air.

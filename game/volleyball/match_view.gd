@@ -209,7 +209,9 @@ func _build_hud() -> void:
 	_toast.offset_top = -64
 	_toast.offset_bottom = -36
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_replay_tag = _label(ui, "● REPLAY", 30, VISUAL.CORAL)
+	_replay_tag = _label(ui, "REPLAY", 22, VISUAL.CREAM)
+	_replay_tag.add_theme_stylebox_override("normal", VISUAL.surface(VISUAL.NIGHT, 10, 12, VISUAL.MINT))
+	_replay_tag.add_theme_constant_override("outline_size", 0)
 	_replay_tag.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	_replay_tag.offset_left = 28
 	_replay_tag.offset_top = 22
@@ -267,9 +269,14 @@ func refresh() -> void:
 		_show_special(false)
 		_show_replay(dt)
 		return
-	_place_athletes(dt)
 	ball_offset *= exp(-dt / BALL_SNAP_EASE)
-	m.ball_node.position = m.ball.position + ball_offset
+	_place_athletes(dt)
+	var drawn: Vector3 = m.ball.position + ball_offset
+	for s in m.seats:
+		if s.motion != null and s.motion.experimental_skeleton != null and s.node.visible:
+			drawn = ANIMATOR.TOUCH.clear_ball(s.motion, drawn, m.ball.radius(), s.body.facing)
+	ball_offset = drawn - m.ball.position
+	m.ball_node.position = drawn
 	if not m.ball.frozen:
 		m.ball_node.rotate_x(dt * 9.0)
 	_update_camera(dt)
@@ -281,6 +288,7 @@ func refresh() -> void:
 	_event_left -= dt
 	if _event_left <= 0.0:
 		_event.text = ""
+		_event.hide()
 	var me = m.seat_by_id(m.local_id)
 	if me != null:
 		_stamina.value = me.body.stamina
@@ -325,6 +333,9 @@ func _place_athletes(dt: float) -> void:
 		s.node.position = s.body.position
 		s.node.visible = s.body.chaos_out <= 0.0 or s.body.position.y > -2.0
 		_animator.animate(s, dt, m.ball.position, m.referee.clock, m.ball.velocity, env)
+		if m.phase == m.Phase.SERVE_PREP and s.id == m.referee.server_of(m.referee.serving_team) and s.motion != null:
+			_animator.hold_serve(s.motion, s.node.global_basis.orthonormalized(), m.ball.position)
+			ANIMATOR.TOUCH.keep_arms_out(s.motion, s.node.global_basis.orthonormalized())
 		_snap_ball_to_hands(s)
 
 ## A new touch by seat [param s]: the drawn ball jumps onto the palms that
@@ -336,12 +347,18 @@ func _snap_ball_to_hands(s) -> void:
 	_contact_seen[s.id] = float(contact.clock)
 	if s.motion == null or s.motion.experimental_skeleton == null:
 		return
+	var safe_contact: Vector3 = ANIMATOR.TOUCH.clear_ball(s.motion, contact.at, match_node.ball.radius(), s.body.facing)
+	_animator._hands_at(s.motion, s.node.global_basis.orthonormalized(), safe_contact, int(contact.kind))
+	ANIMATOR.TOUCH.keep_arms_out(s.motion, s.node.global_basis.orthonormalized())
 	var sides: Array = ANIMATOR.touch_sides(int(contact.kind))
 	var palms: Vector3 = ANIMATOR.TOUCH.palms(s.motion, sides)
-	var out: Vector3 = match_node.ball.position - palms
+	var out: Vector3 = safe_contact - ANIMATOR.TOUCH.head_center(s.motion)
+	if int(contact.kind) == KIND.SPIKE or int(contact.kind) == KIND.DUMP:
+		out = ANIMATOR.attack_direction(s.node.global_basis.orthonormalized())
 	if out.length() < 0.01:
 		out = Vector3.UP
 	var on_hands: Vector3 = ANIMATOR.TOUCH.ball_on_palms(s.motion, sides, out, match_node.ball.radius(), match_node.ball.position)
+	on_hands = ANIMATOR.TOUCH.clear_ball(s.motion, on_hands, match_node.ball.radius(), s.body.facing)
 	ball_offset = on_hands - match_node.ball.position
 	# For tools/medir_volei_contatos.gd: how far the hands were from the real
 	# ball, and the drawn ball's gap to the palms, at this touch.
@@ -437,6 +454,15 @@ func _show_toast(text: String) -> void:
 # --- Replay ----------------------------------------------------------------------
 
 func replay_started() -> void:
+	match_node.fx.replay_active = true
+	match_node.fx.clear_feedback()
+	_event.hide()
+	_event_left = 0.0
+	_event.text = ""
+	_combo.hide()
+	_hints.hide()
+	_toast.hide()
+	_toast_left = 0.0
 	_replay_tag.show()
 	_stamina.hide()
 	_reticle.visible = false
@@ -448,6 +474,9 @@ func replay_started() -> void:
 	_camera_look = match_node.replay.focus
 
 func replay_ended() -> void:
+	match_node.fx.replay_active = false
+	_combo.show()
+	_hints.show()
 	_replay_tag.hide()
 	_stamina.show()
 
@@ -483,6 +512,10 @@ func _show_replay(dt: float) -> void:
 			var phase: float = pose.phase
 			s.motion.animate(pose.clip, dt * m.replay.speed(), 1.0, phase < 0.0, phase, pose.grounded)
 			_replay_arms(s.motion, pose.get("arms", []))
+	# Interpolation between two valid contacts must also clear the posed body.
+	for s in m.seats:
+		if s.motion != null and s.motion.experimental_skeleton != null and s.node.visible:
+			m.ball_node.position = ANIMATOR.TOUCH.clear_ball(s.motion, m.ball_node.position, m.ball.radius(), s.body.facing)
 	var center: Vector3 = m.replay.focus
 	center.y = 1.4
 	var angle := lerpf(-0.6, 0.6, m.replay.progress())
@@ -490,7 +523,7 @@ func _show_replay(dt: float) -> void:
 	_camera_look = _camera_look.lerp(frame.ball, 1.0 - exp(-6.0 * dt))
 	m.camera.position = m.camera.position.lerp(eye, 1.0 - exp(-5.0 * dt))
 	m.camera.look_at(_camera_look.lerp(center, 0.35), Vector3.UP)
-	_replay_tag.visible = fmod(m.replay.progress() * 6.0, 1.0) < 0.75
+	_replay_tag.show()
 
 # --- Events from the match ------------------------------------------------------
 
@@ -505,8 +538,13 @@ func banner(text: String, tint: Color) -> void:
 	_flash(text, tint)
 
 func _flash(text: String, tint: Color) -> void:
+	if match_node.replay.playing:
+		return
+	_event.show()
 	_event.text = text
-	_event.add_theme_color_override("font_color", tint)
+	_event.add_theme_color_override("font_color", VISUAL.CREAM)
+	_event.add_theme_constant_override("outline_size", 0)
+	_event.add_theme_stylebox_override("normal", VISUAL.surface(VISUAL.NIGHT, 10, 10, tint))
 	_event_left = 2.2
 
 func finish(winner: int) -> void:

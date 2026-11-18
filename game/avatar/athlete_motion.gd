@@ -238,6 +238,7 @@ func apply_head_proportions() -> void:
 				var parent_up := experimental_skeleton.get_bone_global_rest(parent).basis.inverse() * rig_up
 				var rest := experimental_skeleton.get_bone_rest(bone).origin
 				experimental_skeleton.set_bone_pose_position(bone, rest + parent_up.normalized() * neck_lift())
+				_sync_neck_support()
 
 static func names() -> PackedStringArray:
 	var clips: Dictionary = DATA.get_meta("clips")
@@ -561,6 +562,7 @@ func _pose_experimental(torso: Basis, thighs: Array[Transform3D], shins: Array[T
 	_head_tilt_now = lerpf(_head_tilt_now, head_tilt, HEAD_TILT_EASE)
 	_head_turn_now = lerpf(_head_turn_now, clampf(head_turn + hip_look, -0.9, 0.9), HEAD_TILT_EASE * 0.5)
 	_set_model_rotation("Head", axis, Basis(Vector3.UP, _head_turn_now) * Basis(Vector3.RIGHT, -_head_tilt_now))
+	_sync_neck_support()
 	# Breathing lifts and opens the chest a little (arms and head ride on it).
 	_set_model_rotation("Chest", axis, Basis(Vector3.RIGHT, -_breath_now * BREATH_CHEST))
 	if _basketball_stance_weight <= 0.0:
@@ -590,6 +592,7 @@ func _pose_experimental(torso: Basis, thighs: Array[Transform3D], shins: Array[T
 	_read_pose_ankles()
 	if gait_weight > 0.0:
 		_apply_gait_legs()
+	_sync_leg_supports()
 
 func _read_pose_ankles() -> void:
 	var rig := experimental_skeleton
@@ -994,7 +997,7 @@ func _set_arm_stretch(suffix: String, factor: float) -> float:
 
 func _place_arm_joints(suffix: String, factor: float) -> void:
 	var rig := experimental_skeleton
-	for name in ["Forearm", "ElbowBlend", "Hand", "WristBlend"]:
+	for name in ["Forearm", "ElbowBlend", "Hand", "WristBlend", "ForearmTwist"]:
 		var bone := rig.find_bone(name + suffix)
 		if bone >= 0:
 			rig.set_bone_pose_position(bone, rig.get_bone_rest(bone).origin * factor * arm_length_scale())
@@ -1005,8 +1008,61 @@ func arm_stretch(side: float) -> float:
 
 func _update_arm_blends(suffix: String) -> void:
 	var rig := experimental_skeleton
+	var shoulder := rig.find_bone("ShoulderSupport" + suffix)
+	var upper := rig.find_bone("UpperArm" + suffix)
+	if shoulder >= 0 and upper >= 0:
+		rig.set_bone_pose_rotation(shoulder, Quaternion.IDENTITY.slerp(rig.get_bone_pose_rotation(upper), 0.35))
+	_sync_twist_support("UpperArmTwist" + suffix, "UpperArm" + suffix, "Forearm" + suffix)
+	_sync_twist_support("ForearmTwist" + suffix, "Forearm" + suffix, "Hand" + suffix)
 	for names in [["ElbowBlend", "Forearm"], ["WristBlend", "Hand"]]:
 		var helper := rig.find_bone(names[0] + suffix)
 		var joint := rig.find_bone(names[1] + suffix)
 		if helper >= 0 and joint >= 0:
 			rig.set_bone_pose_rotation(helper, Quaternion.IDENTITY.slerp(rig.get_bone_pose_rotation(joint), 0.5))
+
+
+## The support follows the swing while carrying half the axial twist.
+## Original joint transforms still locate the wrists and held sports equipment.
+func _sync_twist_support(helper_name: String, source_name: String, next_name: String) -> void:
+	var rig := experimental_skeleton
+	var helper := rig.find_bone(helper_name)
+	var source := rig.find_bone(source_name)
+	var next := rig.find_bone(next_name)
+	if helper < 0 or source < 0 or next < 0:
+		return
+	var axis := rig.get_bone_rest(next).origin.normalized()
+	var rotation := rig.get_bone_pose_rotation(source).normalized()
+	var projected := axis * Vector3(rotation.x, rotation.y, rotation.z).dot(axis)
+	var twist := Quaternion(projected.x, projected.y, projected.z, rotation.w)
+	if twist.length_squared() < 0.000001:
+		twist = Quaternion.IDENTITY
+	else:
+		twist = twist.normalized()
+	var swing := rotation * twist.inverse()
+	rig.set_bone_pose_rotation(helper, (swing * Quaternion.IDENTITY.slerp(twist, 0.5)).normalized())
+
+
+func _sync_neck_support() -> void:
+	var rig := experimental_skeleton
+	var support := rig.find_bone("NeckSupport")
+	var head := rig.find_bone("Head")
+	if support < 0 or head < 0:
+		return
+	var offset := rig.get_bone_pose_position(head) - rig.get_bone_rest(head).origin
+	rig.set_bone_pose_position(support, rig.get_bone_rest(support).origin + offset * 0.35)
+	rig.set_bone_pose_rotation(support, Quaternion.IDENTITY.slerp(rig.get_bone_pose_rotation(head), 0.35))
+	rig.set_bone_pose_scale(support, Vector3.ONE.lerp(rig.get_bone_pose_scale(head), 0.25))
+
+
+func _sync_leg_supports() -> void:
+	var rig := experimental_skeleton
+	for suffix in [".L", ".R"]:
+		var knee := rig.find_bone("KneeSupport" + suffix)
+		var shin := rig.find_bone("Shin" + suffix)
+		if knee >= 0 and shin >= 0:
+			rig.set_bone_pose_rotation(knee, Quaternion.IDENTITY.slerp(rig.get_bone_pose_rotation(shin), 0.5))
+		var toe := rig.find_bone("Toes" + suffix)
+		var foot := rig.find_bone("Foot" + suffix)
+		if toe >= 0 and foot >= 0:
+			var bend := clampf(-rig.get_bone_pose_rotation(foot).get_euler().x * 0.25, -0.12, 0.22)
+			rig.set_bone_pose_rotation(toe, Quaternion(Vector3.RIGHT, bend * gait_weight))

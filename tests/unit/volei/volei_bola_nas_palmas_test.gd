@@ -52,3 +52,21 @@ func test_ball_rests_on_one_palm_when_too_far_apart() -> void:
 	# Assert: on the first palm, clear of the other.
 	assert_float(_gap(ball, motion.at[-1.0])).is_equal_approx(TOUCH.SKIN, 0.001)
 	assert_float(_gap(ball, motion.at[1.0])).is_greater(0.05)
+
+func test_ball_centre_is_kept_clear_of_head_and_trunk() -> void:
+	var motion := _palms(0.3)
+	var rig := Skeleton3D.new()
+	rig.add_bone("Hips")
+	rig.set_bone_rest(0, Transform3D(Basis.IDENTITY, Vector3(0, 0.6, 0)))
+	rig.add_bone("Head")
+	rig.set_bone_rest(1, Transform3D(Basis.IDENTITY, Vector3(0, 1.2, 0)))
+	add_child(rig)
+	motion.experimental_skeleton = rig
+	for point in [Vector3(0, 0.8, 0), Vector3(0, 1.35, 0), Vector3(0.1, 1.1, 0.1), Vector3(0, 1.0, -0.1)]:
+		var safe := TOUCH.clear_ball(motion, point, 0.26, Vector3.FORWARD)
+		assert_float(safe.distance_to(TOUCH.head_center(motion)) - TOUCH.head_radius()).is_greater_equal(0.26)
+		var ends := TOUCH.trunk(motion)
+		var core := Geometry3D.get_closest_point_to_segment(safe, ends[0], ends[1])
+		assert_float(safe.distance_to(core) - TOUCH.TORSO_RADIUS).is_greater_equal(0.26)
+		assert_float(TOUCH.clear_ball(motion, safe, 0.26, Vector3.FORWARD).distance_to(safe)).is_less(0.001)
+	rig.free()

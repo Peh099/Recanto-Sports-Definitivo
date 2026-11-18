@@ -33,7 +33,7 @@
 		"morta": {"potencia": [0.4, 0.7], "vy": [-1.0, 3.5], "mantem": 0.5, "max": 4.5}, "corpo": 1.5, "segue": 0.3},
 	"regras": {"pontos": 7, "vantagem": 2, "sets_vencer": 2, "pausa_ponto": 2.3, "pausa_set": 4.8},
 	"replay": {"grava": 5.0, "antes": 1.4, "espera": 0.7, "lento": 0.45, "janela": 3.0},
-	"atleta": {"velocidade": 5.9, "acel": [46.0, 25.0, 24.0], "planta": [3.4, 0.17, 0.55, 0.32], "giro": 9.4, "giro_ar": 14.0,
+	"atleta": {"velocidade": 4.8, "acel": [26.0, 28.0, 32.0], "planta": [3.4, 0.17, 0.55, 0.32], "giro": 7.2, "giro_ar": 14.0,
 		"lado": [0.88, 0.8], "recepcao": 0.5, "recuperando": 0.4,
 		"pulo_carga": 0.75, "pulo": [7.5, 11.2], "gravidade": 22.0, "apice": [3.5, 0.45], "queda": 1.3,
 		"bam": [0.7, 0.9, 1.28], "corrida_pulo": [0.62, 1.15],
