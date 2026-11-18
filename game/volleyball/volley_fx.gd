@@ -18,11 +18,17 @@ var replay_active := false
 var _last_text_at := -10000
 var _last_text := ""
 ## Rally clock source (the match's referee.clock); null = no log.
+signal network_effect(kind: String, args: Array)
+
 var clock: Callable
 
 func _log(name: String, args: Array) -> void:
 	if not logging or not clock.is_valid():
 		return
+	var wire_args := args.duplicate()
+	if name == "spawn":
+		wire_args[0] = (args[0] as Script).resource_path
+	network_effect.emit(name, wire_args)
 	var now: float = clock.call()
 	effect_log.append({"t": now, "name": name, "args": args})
 	while effect_log.size() > 0 and now - float(effect_log[0].t) > log_keep:

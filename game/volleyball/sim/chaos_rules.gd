@@ -295,6 +295,8 @@ func _start_event() -> void:
 	var side := 1.0 if rng.randf() < 0.5 else -1.0
 	var center := Vector3(rng.randf_range(-0.35, 0.35) * m.half_width, 0.0, side * 0.52 * m.half_length)
 	_hit_this_event.clear()
+	if m.lan != null:
+		m.lan.broadcast_event("hazard", [event, side, center])
 	match event:
 		"plane": hazards.flyby(side)
 		"hole": hazards.open_hole(center)
@@ -425,3 +427,42 @@ func end_replay() -> void:
 	show_snapshot(_live)
 	_live.clear()
 	hazards.process_mode = Node.PROCESS_MODE_INHERIT
+
+## Local instance IDs cannot cross machines. Resolve the same visual through
+## its child-index path; reliable hazard events construct the matching pieces.
+func network_snapshot(recorded: Array = []) -> Array:
+	var pieces: Array = []
+	for piece in (snapshot() if recorded.is_empty() else recorded):
+		var node := instance_from_id(int(piece[0])) as Node3D
+		if node == null or not hazards.is_ancestor_of(node):
+			continue
+		var indices: Array = []
+		var cursor: Node = node
+		while cursor != hazards:
+			indices.push_front(cursor.get_index())
+			cursor = cursor.get_parent()
+		pieces.append([indices, piece[1], piece[2]])
+	return pieces
+
+func show_network_snapshot(pieces: Array) -> void:
+	for piece in pieces:
+		var node: Node = hazards
+		for index in piece[0]:
+			if node == null or int(index) >= node.get_child_count():
+				node = null
+				break
+			node = node.get_child(int(index))
+		if node is Node3D:
+			node.global_transform = piece[1]
+			node.visible = piece[2]
+
+func show_network_event(args: Array) -> void:
+	var event := String(args[0])
+	var side := float(args[1])
+	var center: Vector3 = args[2]
+	match event:
+		"plane": hazards.flyby(side)
+		"hole": hazards.open_hole(center)
+		"ice": hazards.start_ice(center)
+		"wave": hazards.start_wave(side, m.half_width, m.half_length)
+		_: hazards.weather.start(event, side, m.half_width, m.half_length)

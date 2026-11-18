@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/volleyball/lan_session.gd" id="1"]
+
+[node name="VolleyballLAN" type="Node"]
+script = ExtResource("1")

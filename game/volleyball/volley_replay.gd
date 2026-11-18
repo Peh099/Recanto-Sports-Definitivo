@@ -11,6 +11,8 @@ var frames: Array = []
 ## Seconds of history kept.
 var keep := 5.0
 var playing := false
+var network_frame: Dictionary = {}
+var network_progress := 0.0
 ## Where the attack was struck (the replay camera circles it).
 var focus := Vector3.ZERO
 var _clip: Array = []
@@ -67,6 +69,8 @@ func speed() -> float:
 
 ## 0..1 through the clip being played.
 func progress() -> float:
+	if not network_frame.is_empty():
+		return network_progress
 	if _clip.size() < 2:
 		return 1.0
 	var a := float(_clip[0].t)
@@ -76,6 +80,8 @@ func progress() -> float:
 ## The frame at the playback time, positions interpolated between the two
 ## recorded frames around it (clips and phases from the earlier one).
 func current() -> Dictionary:
+	if not network_frame.is_empty():
+		return network_frame
 	if _clip.is_empty():
 		return {}
 	while _index < _clip.size() - 2 and float(_clip[_index + 1].t) <= _time:

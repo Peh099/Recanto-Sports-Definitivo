@@ -21,6 +21,10 @@ var _sport_choose: Control
 var _basketball_page: Control
 var _basketball_modes: Control
 var _basketball_join: Control
+var _volleyball_modes: Control
+var _volleyball_join: Control
+var _volleyball_network := ""
+var _volleyball_play: Button
 var _volleyball_setup: Control
 var _tennis_modes: Control
 var _tennis_setup: Control
@@ -65,6 +69,7 @@ func _ready() -> void:
 	_build_basketball_modes()
 	_volleyball_setup = _page()
 	_build_volleyball_setup()
+	_build_volleyball_modes()
 	move_child(_header, get_child_count() - 1)
 	_show(_main_menu if Engine.has_meta("recanto_entered") else _home)
 	if GameConfig.has_meta("basketball_return"):
@@ -333,7 +338,7 @@ func _build_sport_cards() -> void:
 	_sport_card(cards, "TÊNIS", TENNIS_ART,
 		VISUAL.MINT, func(): _show(_tennis_modes))
 	_sport_card(cards, "VÔLEI", VOLLEYBALL_ART,
-		VISUAL.LAVENDER, func(): _show(_volleyball_setup))
+		VISUAL.LAVENDER, func(): _show(_volleyball_modes))
 	_sport_choose.set_meta("focus", first)
 
 func _sport_card(row: HBoxContainer, title: String, art: Texture2D, accent: Color,
@@ -397,8 +402,9 @@ func _is_parent_page(from: Control, to: Control) -> bool:
 	match from:
 		_main_menu: return to == _home
 		_sport_choose, _system, _controls, _wardrobe_page: return to == _main_menu
-		_basketball_modes, _tennis_modes, _volleyball_setup: return to == _sport_choose
+		_basketball_modes, _tennis_modes, _volleyball_modes: return to == _sport_choose
 		_basketball_page, _basketball_join: return to == _basketball_modes
+		_volleyball_setup, _volleyball_join: return to == _volleyball_modes
 		_tennis_setup, _tennis_join: return to == _tennis_modes
 	return false
 
@@ -410,7 +416,7 @@ func _apply_page(page: Control, focus := true) -> void:
 	for candidate in _pages:
 		candidate.visible = candidate == page
 	var tennis := page in [_tennis_modes, _tennis_setup, _tennis_join]
-	var volleyball := page == _volleyball_setup
+	var volleyball := page in [_volleyball_setup, _volleyball_modes, _volleyball_join]
 	var basketball := page in [_basketball_page, _basketball_modes, _basketball_join]
 	_header_back.visible = page not in [_home, _main_menu]
 	_player_chip.visible = page != _home
@@ -449,8 +455,9 @@ func _navigate_back() -> void:
 	match _visible_page:
 		_main_menu: _show(_home)
 		_sport_choose, _system, _controls, _wardrobe_page: _show(_main_menu)
-		_basketball_modes, _tennis_modes, _volleyball_setup: _show(_sport_choose)
+		_basketball_modes, _tennis_modes, _volleyball_modes: _show(_sport_choose)
 		_basketball_page, _basketball_join: _show(_basketball_modes)
+		_volleyball_setup, _volleyball_join: _show(_volleyball_modes)
 		_tennis_setup, _tennis_join: _show(_tennis_modes)
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -565,6 +572,24 @@ func _build_tennis_pages() -> void:
 	_join_page(_tennis_join, func(address: String, port: int):
 		_launch_tennis({"kind": "join", "address": address, "port": port}), true)
 
+func _build_volleyball_modes() -> void:
+	_volleyball_modes = _page(false, 36)
+	var groups := _mode_groups(_volleyball_modes, "Vôlei")
+	var open_setup := func(network: String):
+		_volleyball_network = network
+		_volleyball_play.text = "Criar sala" if network == "host" else "Jogar"
+		_show(_volleyball_setup)
+	_mode_tile(groups[0], "Partida local", "gamepad", VISUAL.MINT,
+		open_setup.bind(""), "Jogue contra a CPU.")
+	_mode_tile(groups[1], "Hospedar LAN", "multiplayer", VISUAL.LAVENDER,
+		open_setup.bind("host"), "Abra uma sala na rede local ou VPN; vagas livres ficam com bots.")
+	_volleyball_join = _page()
+	_mode_tile(groups[1], "Entrar na LAN", "right", VISUAL.YELLOW,
+		func(): _show(_volleyball_join), "Conecte-se pelo IP do anfitrião.")
+	_join_page(_volleyball_join, func(address: String, _port: int):
+		GameConfig.set_meta("volleyball_lan", {"network": "join", "address": address})
+		_wipe_to("res://game/volleyball/lan_session.tscn"))
+
 func _build_volleyball_setup() -> void:
 	var box := _box(_volleyball_setup)
 	_hero_head(box, "Vôlei")
@@ -604,8 +629,13 @@ func _build_volleyball_setup() -> void:
 			"allies": pick.call(allies),
 			"rivals": pick.call(rivals),
 		})
-		GameConfig.goto_scene("res://game/volleyball/volleyball.tscn"))
+		if _volleyball_network == "host":
+			GameConfig.set_meta("volleyball_lan", {"network": "host"})
+			_wipe_to("res://game/volleyball/lan_session.tscn")
+		else:
+			GameConfig.goto_scene("res://game/volleyball/volleyball.tscn"))
 	_action_icon(play, "right", true, 22)
+	_volleyball_play = play
 	box.add_child(play)
 
 

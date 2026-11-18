@@ -37,6 +37,7 @@ class Seat:
 	var body: RefCounted            ## athlete_body.gd
 	var node: Node3D
 	var motion: RefCounted
+	var look: Dictionary = {}
 	var controller := "bot"         ## "human" | "bot" | "remote"
 	var home := Vector3.ZERO
 	var intent: RefCounted          ## athlete_body.gd Intent
@@ -100,10 +101,11 @@ var half_length := 9.0
 var net_height := 2.2
 ## Lan session (Phase 5) — null for local matches.
 var lan: Node = null
+var match_settings: Dictionary = {}
 
 func _ready() -> void:
 	rng.seed = Time.get_ticks_usec()
-	var settings: Dictionary = GameConfig.get_meta("recanto_volleyball", {}) if Engine.get_main_loop().root.has_node("GameConfig") else {}
+	var settings: Dictionary = match_settings if lan != null else (GameConfig.get_meta("recanto_volleyball", {}) if Engine.get_main_loop().root.has_node("GameConfig") else {})
 	if Engine.get_main_loop().root.has_node("GameConfig"):
 		GameConfig.remove_meta("recanto_volleyball")
 	map_index = clampi(int(settings.get("map", 0)), 0, TABLE.VENUES.size() - 1)
@@ -173,7 +175,8 @@ func _build_seats(allies: Array, rivals: Array) -> void:
 				seat.name = "Você"
 				look = LOOK.local_look().duplicate(true)
 				look.shirt = COLORS[team]
-				local_id = seat.id
+				if lan == null:
+					local_id = seat.id
 			else:
 				seat.name = String(lineup[team][slot - 1 if team == 0 else slot])
 				seat.traits = CATALOG.BOTS[seat.name]
@@ -182,6 +185,33 @@ func _build_seats(allies: Array, rivals: Array) -> void:
 				seat.body.move_scale = float(seat.traits.get("speed", 1.0))
 				seat.body.reach_scale = float(seat.traits.get("reach", 1.0))
 				seat.body.endless_stamina = seat.traits.get("endurance", false)
+			var humans: Dictionary = match_settings.get("humans", {})
+			if humans.has(seat.id):
+				var human: Dictionary = humans[seat.id]
+				seat.controller = "human" if seat.id == local_id else "remote"
+				seat.name = human.name
+				seat.traits = {}
+				seat.body = BODY.new()
+				seat.body.id = seat.id
+				seat.body.team = team
+				look = LOOK.clean(human.look)
+				look.shirt = COLORS[team]
+			elif lan != null:
+				if team == 0 and slot == 0:
+					seat.name = String(names[0])
+					seat.traits = CATALOG.BOTS[seat.name]
+					look = CATALOG.bot_look(seat.name, COLORS[team])
+				seat.controller = "bot"
+				var lan_lineup: Array = match_settings.get("lineup", [])
+				if lan_lineup.size() == team_size * 2:
+					seat.name = String(lan_lineup[seat.id])
+					seat.traits = CATALOG.BOTS[seat.name]
+					look = CATALOG.bot_look(seat.name, COLORS[team])
+				seat.body.is_bot = true
+				seat.body.move_scale = float(seat.traits.get("speed", 1.0))
+				seat.body.reach_scale = float(seat.traits.get("reach", 1.0))
+				seat.body.endless_stamina = seat.traits.get("endurance", false)
+			seat.look = look
 			seat.node = Node3D.new()
 			seat.node.name = "Atleta%d" % seat.id
 			add_child(seat.node)
@@ -273,6 +303,8 @@ func _hands(seat: Seat) -> Vector3:
 	return seat.body.position + Vector3(0.0, 0.96, 0.0) + seat.body.facing * 0.53
 
 func _physics_process(delta: float) -> void:
+	if lan != null and not lan.started:
+		return
 	if paused or phase == Phase.FINISHED:
 		view.refresh()
 		return
@@ -515,7 +547,7 @@ func _move_bodies(dt: float, frozen_id := -1) -> void:
 			_beach_slow(s)
 		s.body.step(dt, s.intent, gravity)
 		# The right-click press is one-shot: drop it once the body has read it.
-		if s.controller == "human":
+		if s.controller != "bot":
 			s.intent.dive = false
 		if s.body.launched_full:
 			fx.ring(s.body.position, 1.1, Color(VISUAL.CREAM, 0.7), 0.4)
@@ -538,33 +570,40 @@ func _beach_slow(s: Seat) -> void:
 
 # --- Human input -------------------------------------------------------------
 
-func _read_human(dt: float) -> void:
-	var me := seat_by_id(local_id)
-	if me == null or me.controller != "human":
-		return
-	var cam_basis := camera.global_basis
-	var forward := Vector3(-cam_basis.z.x, 0, -cam_basis.z.z).normalized()
-	var right := Vector3(cam_basis.x.x, 0, cam_basis.x.z).normalized()
-	var raw := Vector2(
-		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
+func capture_lan_input() -> Dictionary:
+	var raw := Vector2(float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
 		float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S)))
+	var basis := camera.global_basis
+	var forward := Vector3(-basis.z.x, 0, -basis.z.z).normalized()
+	var right := Vector3(basis.x.x, 0, basis.x.z).normalized()
 	var world := right * raw.x + forward * raw.y
-	me.intent.move = Vector2(world.x, world.z).limit_length(1.0)
-	me.intent.stick = raw
-	me.intent.sprint = Input.is_physical_key_pressed(KEY_CTRL)
-	me.intent.strafe = Input.is_physical_key_pressed(KEY_SHIFT)
-	me.intent.jump_held = Input.is_physical_key_pressed(KEY_SPACE)
 	_aim = _mouse_ground()
-	me.intent.aim = _aim
-	# Block lane from A/D (base game): left, centre or right of the blocker.
-	me.intent.lane = raw.x
+	return {"move": Vector2(world.x, world.z).limit_length(1.0), "stick": raw.limit_length(1.0),
+		"aim": _aim, "sprint": Input.is_physical_key_pressed(KEY_CTRL),
+		"strafe": Input.is_physical_key_pressed(KEY_SHIFT), "jump": Input.is_physical_key_pressed(KEY_SPACE),
+		"block": Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT),
+		"hit": Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT), "set": Input.is_physical_key_pressed(KEY_E)}
+
+func _read_human(dt: float) -> void:
+	for me in seats:
+		if me.controller == "bot":
+			continue
+		var data: Dictionary = capture_lan_input() if me.id == local_id else lan.input_for(me.id)
+		_apply_player_input(me, data, dt)
+
+func _apply_player_input(me: Seat, data: Dictionary, dt: float) -> void:
+	me.intent.move = data.get("move", Vector2.ZERO)
+	me.intent.stick = data.get("stick", Vector2.ZERO)
+	me.intent.sprint = data.get("sprint", false)
+	me.intent.strafe = data.get("strafe", false)
+	me.intent.jump_held = data.get("jump", false)
+	me.intent.aim = data.get("aim", Vector3.ZERO)
+	me.intent.lane = me.intent.stick.x
 	me.intent.dive_to = _dive_target(me)
-	# Block: jump and hold the right button (the arms go up while held).
-	me.intent.block_held = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
-	# The server keeps facing the aim point.
+	me.intent.block_held = data.get("block", false)
 	if phase == Phase.SERVE_PREP and referee.server_of(referee.serving_team) == me.id:
 		me.intent.strafe = true
-	_human_hold(me, dt)
+	_human_hold(me, dt, data.get("hit", false), data.get("set", false))
 
 func _mouse_ground() -> Vector3:
 	if aim_override != Vector3.INF:
@@ -575,10 +614,8 @@ func _mouse_ground() -> Vector3:
 	var hit: Variant = Plane(Vector3.UP, 0.0).intersects_ray(origin, dir)
 	return hit if hit is Vector3 else Vector3.ZERO
 
-func _human_hold(me: Seat, dt: float) -> void:
+func _human_hold(me: Seat, dt: float, hit_down: bool = false, set_down: bool = false) -> void:
 	var t: Dictionary = TUNING.get_section("toque")
-	var hit_down := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
-	var set_down := Input.is_physical_key_pressed(KEY_E)
 	var rate := float(t.carga_ar) if me.body.airborne else 1.0
 	if hit_down:
 		if not me.holding_hit and not me.hit_used:
@@ -666,14 +703,20 @@ func _in_serve_zone(s: Seat) -> bool:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
-		paused = not paused
-		view.set_paused(paused)
+		if lan != null:
+			lan.request_command("pause")
+		else:
+			paused = not paused
+			view.set_paused(paused)
 		get_viewport().set_input_as_handled()
 		return
 	if paused:
 		return
 	if replay.playing and _skips_replay(event):
-		_end_replay()
+		if lan != null:
+			lan.request_command("skip")
+		else:
+			_end_replay()
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouseButton and event.pressed:
@@ -691,21 +734,48 @@ func _unhandled_input(event: InputEvent) -> void:
 	var me := seat_by_id(local_id)
 	if me == null:
 		return
-	# Right button on the ground dives, unless the jump is charging: then it
-	# is held for the block that starts at take-off.
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT \
-			and not me.body.airborne and not me.body.jump_meter().charging:
-		me.intent.dive = true
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		_request_command("dive")
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
-			KEY_R:
-				if phase == Phase.SERVE_PREP and referee.server_of(referee.serving_team) == me.id and _in_serve_zone(me):
-					_toss(me, float(TUNING.get_section("saque").lancamento_rapido), Vector3.ZERO)
-			KEY_Z, KEY_X:
-				if chaos != null:
-					chaos.request_power(me, 1 if event.physical_keycode == KEY_Z else 2, _aim)
+			KEY_R: _request_command("toss")
+			KEY_Z: _request_command("power", 1)
+			KEY_X: _request_command("power", 2)
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7:
-				view.callout(me, int(event.physical_keycode - KEY_1))
+				_request_command("callout", int(event.physical_keycode - KEY_1))
+
+func _request_command(kind: String, value := 0) -> void:
+	if lan != null:
+		lan.request_command(kind, value)
+	else:
+		apply_lan_command(local_id, kind, value)
+
+func apply_lan_command(id: int, kind: String, value := 0) -> void:
+	var me := seat_by_id(id)
+	if me == null:
+		return
+	if kind == "pause":
+		paused = not paused
+		view.set_paused(paused)
+		return
+	if paused or phase == Phase.FINISHED:
+		return
+	if kind == "skip" and replay.playing:
+		_end_replay()
+		return
+	if replay.playing:
+		return
+	match kind:
+		"dive":
+			if not me.body.airborne and not me.body.jump_meter().charging:
+				me.intent.dive = true
+		"toss":
+			if phase == Phase.SERVE_PREP and referee.server_of(referee.serving_team) == id and _in_serve_zone(me):
+				_toss(me, float(TUNING.get_section("saque").lancamento_rapido), Vector3.ZERO)
+		"power":
+			if chaos != null and value in [1, 2]:
+				chaos.request_power(me, value, me.intent.aim)
+		"callout": view.callout(me, clampi(value, 0, 6))
 
 # --- Touches -----------------------------------------------------------------
 
@@ -737,7 +807,7 @@ func _try_seat_touch(s: Seat) -> bool:
 	var charge := float(s.pending.charge)
 	var finesse: bool = s.pending.finesse
 	s.pending.clear()
-	var target := _aim
+	var target: Vector3 = s.intent.aim
 	return _do_touch(s, kind, charge, target, {"finesse": finesse, "stick": s.intent.stick})
 
 ## True while the ball still gets closer to seat [param s]'s chest over the
@@ -1110,7 +1180,7 @@ func _block_contact(s: Seat, offset: Vector3) -> void:
 func _block_aim(s: Seat) -> Vector3:
 	if s.controller == "bot":
 		return Vector3(rng.randf_range(-half_width + 0.8, half_width - 0.8), 0.0, -side(s.team) * rng.randf_range(1.5, 3.8))
-	var aim := _opp_side(s.team, _aim)
+	var aim := _opp_side(s.team, s.intent.aim)
 	aim.y = 0.0
 	return aim
 
@@ -1178,7 +1248,7 @@ func _dive_receives() -> void:
 		var closest := Geometry3D.get_closest_point_to_segment(ball.position, base, tip)
 		if ball.position.distance_to(closest) > float(reach[1]) or ball.position.y > 2.0:
 			continue
-		var target: Vector3 = _aim
+		var target: Vector3 = s.intent.aim
 		if s.controller == "bot":
 			var touch_number := (referee.touches + 1) if referee.touch_team == s.team else 1
 			target = bots[s.team].touch_choice(mini(touch_number, 2), {"id": s.id, "traits": s.traits, "body": s.body}, _world(s.team)).target
@@ -1224,7 +1294,7 @@ func toss_plan(server: Seat, charge: float) -> Dictionary:
 	var up: float = TUNING.pick(s.lancamento, clampf(charge, 0.0, 1.0))
 	var air: float = 2.0 * up / ball.gravity()
 	var start := ball.position
-	var land := Vector3(_aim.x, start.y, _aim.z)
+	var land := Vector3(server.intent.aim.x, start.y, server.intent.aim.z)
 	if side(server.team) * land.z < float(s.deriva_rede):
 		land.z = side(server.team) * float(s.deriva_rede)
 	var travel := Vector3(land.x - start.x, 0.0, land.z - start.z).limit_length(float(s.deriva_alcance))

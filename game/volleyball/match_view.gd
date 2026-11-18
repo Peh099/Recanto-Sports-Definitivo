@@ -221,10 +221,17 @@ func _build_hud() -> void:
 	_hints = _label(ui, "WASD mover · mouse mirar · Espaço pular · botão esq. tocar (segure) · E levantar · botão dir. mergulho/bloqueio · R saque · Shift lado · Ctrl correr · C câmera · V/roda zoom" + ("  ·  Z superataque · X superdefesa" if match_node.TABLE.venue(match_node.map_index).get("chaos", false) else ""), 14, VISUAL.CREAM)
 	_hints.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_hints.offset_top = -26
-	_pause = _panel(ui, "VÔLEI", [["Continuar", func(): match_node.paused = false; set_paused(false)],
+	_pause = _panel(ui, "VÔLEI", [["Continuar", func(): match_node._request_command("pause") if match_node.lan != null else _resume_local()],
 		["Voltar ao menu", func(): GameConfig.goto_scene("res://game/ui/menu.tscn")]])
 	_end = _panel(ui, "", [["Voltar ao menu", func(): GameConfig.goto_scene("res://game/ui/menu.tscn")]])
 	_end_title = _end.get_child(0).get_child(0) as Label
+	if match_node.lan != null and match_node.lan.is_host():
+		var restart := Button.new()
+		restart.text = "Nova partida LAN"
+		VISUAL.button(restart)
+		restart.pressed.connect(match_node.lan.restart_match)
+		_end.get_child(0).add_child(restart)
+		_end.get_child(0).move_child(restart, 1)
 
 func _label(parent: Control, text: String, size: int, tint: Color) -> Label:
 	var label := VISUAL.label(text, size, tint, VISUAL.DISPLAY)
@@ -253,6 +260,14 @@ func _panel(ui: Control, title: String, buttons: Array) -> PanelContainer:
 		box.add_child(button)
 	panel.hide()
 	return panel
+
+func _resume_local() -> void:
+	match_node.paused = false
+	set_paused(false)
+
+func _network_event(kind: String, args: Array) -> void:
+	if match_node.lan != null:
+		match_node.lan.broadcast_event(kind, args)
 
 func set_paused(on: bool) -> void:
 	_pause.visible = on
@@ -492,7 +507,7 @@ func _show_replay(dt: float) -> void:
 	var extra: Dictionary = frame.get("extra", {})
 	m.ball_node.visible = bool(extra.get("ball_visible", true))
 	if m.chaos != null and extra.has("chaos"):
-		m.chaos.show_snapshot(extra.chaos)
+		m.chaos.show_network_snapshot(extra.lan_chaos) if extra.has("lan_chaos") else m.chaos.show_snapshot(extra.chaos)
 	for i in m.seats.size():
 		if i >= frame.seats.size():
 			break
@@ -528,13 +543,15 @@ func _show_replay(dt: float) -> void:
 # --- Events from the match ------------------------------------------------------
 
 func point(winner: int, reason: String) -> void:
+	_network_event("point", [winner, reason])
 	var tag := "PONTO " + ("CASA" if winner == 0 else "VISITANTE")
 	if reason != "" and reason != "bola dentro":
 		tag += " · " + reason
 	_flash(tag, match_node.COLORS[winner])
-	whistle()
+	whistle(false)
 
 func banner(text: String, tint: Color) -> void:
+	_network_event("banner", [text, tint])
 	_flash(text, tint)
 
 func _flash(text: String, tint: Color) -> void:
@@ -555,6 +572,7 @@ func finish(winner: int) -> void:
 	(_end.find_children("*", "Button", true, false)[0] as Button).grab_focus()
 
 func land_marker(at: Vector3, landed_in: bool, after_block: bool) -> void:
+	_network_event("land_marker", [at, landed_in, after_block])
 	_marker.visible = true
 	_marker.position = Vector3(at.x, 0.03, at.z)
 	_marker.scale = Vector3.ONE * 1.4
@@ -566,6 +584,7 @@ func call_text(at: Vector3, text: String, tint: Color) -> void:
 	match_node.fx.text(at, text, tint, 40)
 
 func combo(team: int, touches: int, kind: int) -> void:
+	_network_event("combo", [team, touches, kind])
 	if kind == KIND.BLOCK or touches <= 0:
 		return
 	_combo.text = "%d / 3" % touches
@@ -574,10 +593,13 @@ func combo(team: int, touches: int, kind: int) -> void:
 		_combo.text = "3 / 3 ✗"
 
 func contact_sound(kind: int, power: float) -> void:
+	_network_event("contact_sound", [kind, power])
 	var hard := kind == KIND.SPIKE and power > 0.7
 	_play(SOUND_HARD if hard else SOUND_HIT, lerpf(-8.0, 0.0, clampf(power, 0.0, 1.0)), 0.8 if hard else 1.0)
 
-func whistle() -> void:
+func whistle(notify := true) -> void:
+	if notify:
+		_network_event("whistle", [])
 	_play(SOUND_WHISTLE, -6.0, 1.6)
 
 func crowd(_kind: String) -> void:
@@ -589,6 +611,7 @@ func callout(seat, index: int) -> void:
 	if seat.callouts.size() >= 4:
 		return
 	seat.callouts.append(now)
+	_network_event("callout", [seat.id, index])
 	match_node.fx.text(seat.body.position + Vector3.UP * 2.6, CALLOUTS[clampi(index, 0, CALLOUTS.size() - 1)], VISUAL.CREAM, 36, 0.4, 1.3)
 
 func _play(stream: AudioStream, volume_db: float, pitch := 1.0) -> void:
