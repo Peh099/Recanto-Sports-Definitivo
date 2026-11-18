@@ -51,7 +51,7 @@ static func ball_on_palms(motion: MOTION, sides: Array, out: Vector3, radius: fl
 		var a: Vector3 = motion.palm_surface(sides[0])[0]
 		var b: Vector3 = motion.palm_surface(sides[1])[0]
 		var half := a.distance_to(b) * 0.5
-		if half < reach * 0.95:
+		if half < reach:
 			return (a + b) * 0.5 + out.normalized() * sqrt(maxf(reach * reach - half * half, 0.0))
 		var one := a if near == Vector3.INF or near.distance_to(a) <= near.distance_to(b) else b
 		return one + (near - one).normalized() * reach if near != Vector3.INF else one + out.normalized() * reach
