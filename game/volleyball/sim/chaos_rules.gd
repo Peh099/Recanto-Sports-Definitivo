@@ -140,6 +140,7 @@ func _super_attack(seat, aim: Vector3) -> bool:
 	flight_left = float(_c.voo)
 	_trail_next = 0.0
 	m.referee.on_touch(seat.id, seat.team, KIND.SPIKE)
+	m.mark_spike(seat, _flight_from)
 	_markers.append(m.fx.marker(_flight_to, 1.35, Color("#ff8c55"), flight_left))
 	_markers.append(m.fx.marker(_flight_to, 1.04, Color("#fff3ad"), flight_left))
 	m.fx.text(seat.body.position + Vector3.UP * 2.4, "SUPERATAQUE", Color("#ff8755"), 52)
@@ -148,6 +149,7 @@ func _super_attack(seat, aim: Vector3) -> bool:
 	m.fx.big_spike(_flight_from, _flight_to - _flight_from, Color("#ff9b40"))
 	seat.action = "spike"
 	seat.action_time = 0.0
+	seat.contact = {"at": _flight_from, "kind": KIND.SPIKE, "clock": m.referee.clock}
 	return true
 
 func _super_defense(seat) -> void:
@@ -173,8 +175,9 @@ func _super_defense(seat) -> void:
 	m.fx.text(seat.body.position + Vector3.UP * 2.4, "SUPERDEFESA", Color("#57e7ff"), 52)
 	m.fx.ring(from, 1.8, Color("#57e7ff"), 0.45, -1.0)
 	m.fx.speed_lines(seat.body.position + Vector3.UP * 0.6, Color("#57e7ff"))
-	seat.action = "recieve"
+	seat.action = "set" if mate != null else "recieve"
 	seat.action_time = 0.0
+	seat.contact = {"at": from, "kind": KIND.SET if mate != null else KIND.BUMP, "clock": m.referee.clock}
 
 func _defense_mate(seat):
 	var ref = m.referee
@@ -199,6 +202,9 @@ func _counter(seat) -> void:
 	m.ball.frozen = false
 	m.ball.launch(KIND.BUMP, m.ball.position, Vector3(0, 0, -m.side(seat.team) * 0.56 * m.half_length), 0.3)
 	m.referee.on_touch(seat.id, seat.team, KIND.BUMP)
+	seat.action = "recieve"
+	seat.action_time = 0.0
+	seat.contact = {"at": m.ball.position, "kind": KIND.BUMP, "clock": m.referee.clock}
 	m.fx.text(seat.body.position + Vector3.UP * 2.4, "CONTRA!", Color("#57e7ff"), 50)
 
 func _tick_flight(dt: float) -> void:
@@ -231,6 +237,9 @@ func _tick_flight(dt: float) -> void:
 				m.ball.frozen = false
 				m.ball.launch(KIND.BUMP, m.ball.position, Vector3(0, 0, m.side(s.team) * 2.0), 0.5)
 				m.referee.on_touch(s.id, s.team, KIND.BUMP)
+				s.action = "recieve"
+				s.action_time = 0.0
+				s.contact = {"at": m.ball.position, "kind": KIND.BUMP, "clock": m.referee.clock}
 				m.fx.text(s.body.position + Vector3.UP * 2.3, "DEFESA NO ALVO", Color("#57e7ff"), 46)
 				m.fx.ring(s.body.position, 1.0, Color("#57e7ff"), 0.4)
 				return
@@ -241,9 +250,7 @@ func _impact() -> void:
 	_clear_markers()
 	var at := _flight_to
 	m.ball_node.visible = false
-	var crater := IMPACT.new()
-	add_child(crater)
-	crater.position = Vector3(at.x, 0.02, at.z)
+	m.fx.spawn(IMPACT, Vector3(at.x, 0.02, at.z))
 	m.fx.big_spike(at + Vector3.UP * 0.3, Vector3.DOWN, Color("#ff9b40"))
 	m.fx.burst(at, Color("#ff9b40"), 24, 2.4)
 	m.fx.floor_gust(at)
@@ -325,7 +332,8 @@ func _effects(dt: float) -> void:
 		for s in m.seats:
 			if not _hit_this_event.has(s.id) and hazards.wave_reaches(s.body.position + Vector3.UP * 0.5):
 				_hit_this_event[s.id] = true
-				s.body.knock(Vector3(0, 2.1, dir * 8.0), 0.75)
+				# Swept off the feet, onto the back.
+				s.body.knock(Vector3(0, 2.1, dir * 8.0), 0.75, true)
 		if not _hit_this_event.has("ball") and hazards.wave_reaches(m.ball.position) and not m.ball.frozen:
 			_hit_this_event["ball"] = true
 			m.ball.velocity = Vector3(0, 3.9, dir * 8.0)
@@ -340,6 +348,7 @@ func _effects(dt: float) -> void:
 					if not _hit_this_event.has(s.id) and Vector2(s.body.position.x - center.x, s.body.position.z - center.z).length() < 2.2:
 						_hit_this_event[s.id] = true
 						s.body.knock(Vector3(4, 4, weather.direction * 6.0), 0.65)
+						s.body.spin = 16.0
 				if not m.ball.frozen and m.ball.position.distance_to(center + Vector3.UP * 1.5) < 2.6:
 					m.ball.velocity += Vector3(5, 10, weather.direction * 7.0) * dt
 
@@ -360,11 +369,16 @@ func _spikes_and_holes() -> void:
 func _fall(s) -> void:
 	var b = s.body
 	var drop := create_tween()
-	drop.tween_method(func(y): b.position.y = y, 0.0, -2.5, 0.25)
-	drop.tween_interval(float(_c.fora) - 0.25)
+	# Into the hole under gravity (ease in), arms up (volley_animation).
+	drop.tween_method(func(y): b.position.y = y, 0.0, -2.5, 0.42).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	drop.tween_interval(float(_c.fora) - 0.42)
 	drop.tween_callback(func():
 		b.chaos_out = 0.0
-		b.position = Vector3(0, 0.05, m.side(s.team) * (m.half_length - 0.7)))
+		# Back in, dropping onto the baseline from a little height.
+		b.position = Vector3(0, 0.6, m.side(s.team) * (m.half_length - 0.7))
+		b.velocity = Vector3.ZERO
+		b.airborne = true
+		m.fx.ring(b.position, 1.1, Color("#ffc768"), 0.4))
 
 ## Ice and other slowdowns before the body steps.
 func apply_slow(s) -> void:
@@ -397,3 +411,43 @@ func _update_labels() -> void:
 		if mine:
 			screen = size * 0.5 + Vector2(0, 42)
 		label.position = screen - label.size * 0.5
+
+# --- Replay ----------------------------------------------------------------------
+
+## The event's visible state for the replay: every piece of the plane, wave,
+## hole, ice, rain, wind, tornado and spikes as [instance id, transform,
+## visible]. Effects (texts, rings, craters) are logged by volley_fx instead.
+func snapshot() -> Array:
+	var pieces: Array = []
+	for node in hazards.find_children("*", "Node3D", true, false):
+		pieces.append([node.get_instance_id(), (node as Node3D).global_transform, (node as Node3D).visible])
+	return pieces
+
+var _live: Array = []
+
+## Replay starts: the live event pauses (its timers and tweens) and its
+## state is kept to come back to.
+func begin_replay() -> void:
+	_live = snapshot()
+	hazards.process_mode = Node.PROCESS_MODE_DISABLED
+
+## Shows the event as it was in a recorded [param pieces] (snapshot());
+## pieces made after that moment are hidden.
+func show_snapshot(pieces: Array) -> void:
+	var shown := {}
+	for piece in pieces:
+		var node := instance_from_id(int(piece[0])) as Node3D
+		if node == null or not is_instance_valid(node):
+			continue
+		node.global_transform = piece[1]
+		node.visible = piece[2]
+		shown[int(piece[0])] = true
+	for node in hazards.find_children("*", "Node3D", true, false):
+		if not shown.has(node.get_instance_id()):
+			(node as Node3D).visible = false
+
+## Replay over: the live event comes back where it was and goes on.
+func end_replay() -> void:
+	show_snapshot(_live)
+	_live.clear()
+	hazards.process_mode = Node.PROCESS_MODE_INHERIT

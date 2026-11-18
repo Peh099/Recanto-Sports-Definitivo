@@ -50,6 +50,16 @@ Exigem rally em jogo, energia ≥ 1, atleta livre e bola não congelada (exceto 
 - **Onda:** 3 cristas atravessam z de −(meia_profundidade + 3) a + em 4 s; acerta (y −0,5 a 1,9, a 0,85 da frente): atletas derrubados (0; 2,1; ±8) por 0,75 s; bola vel. (0; 3,9; ±8).
 - **Clima 6 s:** **chuva** (120 gotas a 14 m/s, raio 0,14 s a cada 1,9 s; só visual); **vento** (16 rajadas; bola vx += direção × 5,5/s); **tornado** (27 blocos em espiral girando 8 rad/s, atravessa a quadra em 6 s com ±1,25 em x; atletas a 2,2 derrubados (4; 4; dir × 6) por 0,65 s; bola a 2,6 do centro ganha (5; 10; dir × 7)/s); **espinhos** (32 cones por borda, 0,6 fora da quadra; atleta no chão na faixa de 1,1 fica **preso 3 s**).
 
+## Animação dos eventos e poderes
+- **Onda:** quem é pego é varrido de costas e voa deitado; levanta já no chão.
+- **Tornado:** joga o atleta girando no ar (16 rad/s) e deitado; levanta no chão.
+- **Buraco:** cai com os braços para cima, acelerando como queda (0,42 s); volta pela linha de fundo caindo de 0,6 m e aterrissando, com anel no chão.
+- **Espinhos:** preso, agachado e se debatendo.
+- **Gelo:** braços abertos para equilibrar e o corpo balançando enquanto está no gelo.
+- **Vento:** os atletas no chão inclinam contra o vento (0,13 rad).
+- **Superataque, superdefesa, contra-ataque e defesa no alvo:** as mãos vão até a bola e a bola desenhada encosta nelas (como os toques normais); a superdefesa usa o levantamento quando há companheiro, senão a manchete.
+- **Replay:** tudo isso entra no replay (ver `volei-mecanicas.md` §9).
+
 ## Bola fora por cenário
 - Terraço/Caos: voa até a mureta e despenca 22 m; some até o próximo saque.
 - Praia: rola até a borda da ilha, respingo de 18 gotas e anel, afunda.
