@@ -4,6 +4,8 @@ extends Node3D
 ## simulation in game/volleyball/sim/ and the venues in venues/.
 ## Rules: design/gdd/volei-mecanicas.md · Chaos: design/gdd/volei-caos.md.
 
+const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+
 const CATALOG := preload("res://game/volleyball/catalog.gd")
 const ARENA := preload("res://game/volleyball/venues/arena.gd")
 const TABLE := preload("res://game/volleyball/venues/venue_table.gd")
@@ -21,7 +23,7 @@ const REPLAY := preload("res://game/volleyball/volley_replay.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
 const PROPS := preload("res://game/ui/recanto/sports_props.gd")
 const KIND := preload("res://game/volleyball/sim/flight.gd").Kind
-const COLORS := [Color("#37cda8"), Color("#fa715e")]
+const COLORS := [VISUAL.MINT, VISUAL.CORAL]
 const DT := 1.0 / 120.0
 
 enum Phase { SERVE_PREP, TOSSED, LIVE, DEAD, SET_BREAK, FINISHED }
@@ -416,7 +418,7 @@ func _ball_events(before: Vector3) -> void:
 	if ball.net_event != "":
 		arena.net_hit(ball.net_event_x, ball.net_event_y, ball.net_event_speed)
 		if ball.net_event == "antenna":
-			view.call_text(Vector3(ball.net_event_x, net_height + 0.6, 0), "antena", Color("#ffd77d"))
+			view.call_text(Vector3(ball.net_event_x, net_height + 0.6, 0), "antena", VISUAL.YELLOW)
 			referee.fault(referee.last_team if referee.last_team >= 0 else referee.serving_team, "antena")
 			return
 	if signf(before.z) != signf(ball.position.z) and before.z != 0.0 and not ball.frozen:
@@ -516,10 +518,10 @@ func _move_bodies(dt: float, frozen_id := -1) -> void:
 		if s.controller == "human":
 			s.intent.dive = false
 		if s.body.launched_full:
-			fx.ring(s.body.position, 1.1, Color(1, 1, 1, 0.7), 0.4)
+			fx.ring(s.body.position, 1.1, Color(VISUAL.CREAM, 0.7), 0.4)
 			if s.body.bam:
-				fx.ring(s.body.position, 1.8, Color("#ffd77d"), 0.5)
-				fx.speed_lines(s.body.position + Vector3.UP * 0.4, Color("#ffd77d"))
+				fx.ring(s.body.position, 1.8, VISUAL.YELLOW, 0.5)
+				fx.speed_lines(s.body.position + Vector3.UP * 0.4, VISUAL.YELLOW)
 		if was_air and not s.body.airborne:
 			s.action = "land"
 			s.action_time = 0.0
@@ -817,8 +819,8 @@ func _do_touch(s: Seat, kind: int, charge: float, target: Vector3, options := {}
 			var result := CONTACT.spike_power(charge, s.body.approach_speed, s.body.velocity.y, stick.y > 0.45, touch_number == 3)
 			power = float(result[0])
 			if bool(result[1]):
-				fx.ring(from, 1.2, Color("#fff3ad"), 0.35, -1.0)
-				fx.text(from + Vector3.UP * 0.4, "perfeito", Color("#fff3ad"), 40)
+				fx.ring(from, 1.2, VISUAL.YELLOW, 0.35, -1.0)
+				fx.text(from + Vector3.UP * 0.4, "perfeito", VISUAL.YELLOW, 40)
 			launch.finesse = options.get("finesse", false)
 			target = _opp_side(s.team, target)
 			# Always facing the attack: square to where the spike goes.
@@ -826,19 +828,19 @@ func _do_touch(s: Seat, kind: int, charge: float, target: Vector3, options := {}
 			s.action = "spike"
 			mark_spike(s, from)
 			if power > 0.65:
-				fx.big_spike(from, (target - from), Color("#fff1ca"))
+				fx.big_spike(from, (target - from), VISUAL.CREAM)
 		KIND.DUMP:
 			target = _opp_side(s.team, target)
 			s.body.face_toward(target)
 			s.action = "spike_light"
 	if referee.clock - _last_set_time <= float(t.rapido_janela) and _last_setter != s.id \
 			and (kind == KIND.SPIKE or kind == KIND.DUMP):
-		fx.text(from + Vector3.UP * 0.6, "rápido!", Color("#87f6ee"), 40)
+		fx.text(from + Vector3.UP * 0.6, "rápido!", VISUAL.MINT, 40)
 	# Bot personality errors.
 	if s.traits.has("set_miss") and (kind == KIND.SET or (kind == KIND.BUMP and touch_number == 2)) \
 			and rng.randf() < float(s.traits.set_miss) and not options.get("chaos", false):
 		ball.shank(rng)
-		fx.text(from + Vector3.UP * 0.5, "espirrou!", Color("#ffc768"), 38)
+		fx.text(from + Vector3.UP * 0.5, "espirrou!", VISUAL.YELLOW, 38)
 	elif options.get("net_miss", false):
 		ball.launch(KIND.SPIKE, from, Vector3(target.x, 0, -side(s.team) * 0.3), 1.0)
 		ball.velocity = (Vector3(target.x, net_height - 0.4, 0) - from).normalized() * 28.0
@@ -891,7 +893,7 @@ func _serve_touch(s: Seat, charge: float, target: Vector3, stick: Vector2) -> vo
 		else:
 			ball.launch(KIND.SPIKE, from, target, clampf(power, 0.35, 1.35), {"driven": true})
 			if power > 0.9:
-				fx.big_spike(from, target - from, Color("#ffd77d"))
+				fx.big_spike(from, target - from, VISUAL.YELLOW)
 		s.action = "spike"
 	else:
 		ball.launch(KIND.BUMP, from, target, clampf(charge, 0.3, 1.0), {"serve": true})
@@ -1082,8 +1084,8 @@ func _block_contact(s: Seat, offset: Vector3) -> void:
 		ball.power_through()
 		s.body.knock(Vector3(-incoming.x * 0.15, 2.2, side(s.team) * 2.4), 0.55, true)
 		referee.on_touch(s.id, s.team, KIND.BLOCK)
-		fx.text(ball.position + Vector3.UP * 0.5, "bloqueio quebrado!", Color("#ff8755"), 44)
-		fx.burst(ball.position, Color("#9fd8ff"), 18, 1.4)
+		fx.text(ball.position + Vector3.UP * 0.5, "bloqueio quebrado!", VISUAL.CORAL, 44)
+		fx.burst(ball.position, VISUAL.MINT, 18, 1.4)
 		fx.shake(0.4)
 		view.crowd("gasp")
 		return
@@ -1095,8 +1097,8 @@ func _block_contact(s: Seat, offset: Vector3) -> void:
 		aim += Vector3(cos(angle), 0.0, sin(angle)) * late * float(b.atraso_espalha)
 	var style := ball.block_deflect(center, aim, late, referee.last_kind)
 	if style == "stuff":
-		fx.text(ball.position + Vector3.UP * 0.4, "toco", Color("#ffd77d"), 42)
-		fx.ring(ball.position, 1.0, Color("#ffd77d"), 0.35, -1.0)
+		fx.text(ball.position + Vector3.UP * 0.4, "toco", VISUAL.YELLOW, 42)
+		fx.ring(ball.position, 1.0, VISUAL.YELLOW, 0.35, -1.0)
 	referee.on_touch(s.id, s.team, KIND.BLOCK)
 	s.action = "block_hit"
 	s.action_time = 0.0

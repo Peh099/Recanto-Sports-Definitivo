@@ -1,5 +1,7 @@
 extends Node3D
 
+const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+
 const CRATER = preload("res://game/volleyball/venues/chaos_impact_cracks.gdshader")
 
 func _ready() -> void:
@@ -16,7 +18,7 @@ func _ready() -> void:
 
 	var shard := PrismMesh.new()
 	shard.size = Vector3(0.13, 0.22, 0.07)
-	var colors: Array[Color] = [Color("#fff5ce"), Color("#ffc947"), Color("#ff7935"), Color("#e9eeff")]
+	var colors: Array[Color] = [VISUAL.CREAM, VISUAL.YELLOW, VISUAL.CORAL, VISUAL.CREAM]
 	var materials: Array[StandardMaterial3D] = []
 	for tint in colors:
 		var material := StandardMaterial3D.new()

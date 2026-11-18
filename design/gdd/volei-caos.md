@@ -18,7 +18,7 @@ Todos têm a cúpula de borda (24 × 14 × 32) e colisão em anel.
 ## Energia (só Modo Caos, rally em jogo, depois do saque)
 - Toque limpo do último a tocar (sem erro, não causado por poder): recepção vinda do outro lado **+0,07**; levantamento **+0,045**; ataque/largada fica "pendente" e vale **+0,10** se o adversário tocar depois ou o time ganhar o ponto sem falta.
 - **Bônus de virada:** ×(1 + min(desvantagem × 0,06; 0,60)). Teto 1,0. Usar um poder zera.
-- **Indicador** acima do peito: "Z / X · PRONTO" (jogador local) ou "PRONTO" em #ffd77d; senão "NN%" em #a6defa; o seu fica fixo 42 px abaixo do centro da tela.
+- **Indicador** (match_view._show_special, cores de recanto_theme): o seu é um medidor fixo no HUD, acima da barra de fôlego, "ESPECIAL NN%" em LAVENDER e "ESPECIAL · PRONTO Z / X" em YELLOW quando cheio. Sobre os outros atletas, só "PRONTO" (YELLOW, fonte DISPLAY), e só com a bola em jogo (lançada ou viva). Nada de porcentagem flutuando: some no replay, entre os pontos e no início da partida; no replay o fôlego também some.
 
 ## Poderes (Z = 1, X = 2; só na borda de apertar)
 Exigem rally em jogo, energia ≥ 1, atleta livre e bola não congelada (exceto contra).

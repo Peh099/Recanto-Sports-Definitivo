@@ -5,6 +5,8 @@ extends Node3D
 ## players and the ball. Visuals come from the user's venue files
 ## (venues/chaos_hazards.gd, chaos_weather.gd, chaos_super_impact.gd).
 
+const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+
 const TUNING := preload("res://game/volleyball/sim/tuning.gd")
 const HAZARDS := preload("res://game/volleyball/venues/chaos_hazards.gd")
 const IMPACT := preload("res://game/volleyball/venues/chaos_super_impact.gd")
@@ -28,7 +30,6 @@ var _trail_next := 0.0
 var _markers: Array = []
 ## Pending super attack requested on the ground (waits for the jump).
 var _pending_super := {}
-var _labels: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 
 func setup(owner_match: Node3D) -> void:
@@ -38,16 +39,6 @@ func setup(owner_match: Node3D) -> void:
 	hazards = HAZARDS.new()
 	add_child(hazards)
 	_wait = float(_c.espera_inicial)
-	var canvas := CanvasLayer.new()
-	canvas.layer = 4
-	add_child(canvas)
-	for s in m.seats:
-		var label := Label.new()
-		label.add_theme_font_size_override("font_size", 14)
-		label.add_theme_constant_override("outline_size", 5)
-		label.add_theme_color_override("font_outline_color", Color("#101827"))
-		canvas.add_child(label)
-		_labels[s.id] = label
 
 func blocks_rally() -> bool:
 	return flight_left > 0.0
@@ -141,12 +132,12 @@ func _super_attack(seat, aim: Vector3) -> bool:
 	_trail_next = 0.0
 	m.referee.on_touch(seat.id, seat.team, KIND.SPIKE)
 	m.mark_spike(seat, _flight_from)
-	_markers.append(m.fx.marker(_flight_to, 1.35, Color("#ff8c55"), flight_left))
-	_markers.append(m.fx.marker(_flight_to, 1.04, Color("#fff3ad"), flight_left))
-	m.fx.text(seat.body.position + Vector3.UP * 2.4, "SUPERATAQUE", Color("#ff8755"), 52)
+	_markers.append(m.fx.marker(_flight_to, 1.35, VISUAL.CORAL, flight_left))
+	_markers.append(m.fx.marker(_flight_to, 1.04, VISUAL.YELLOW, flight_left))
+	m.fx.text(seat.body.position + Vector3.UP * 2.4, "SUPERATAQUE", VISUAL.CORAL, 52)
 	for k in 3:
-		m.fx.ring(seat.body.position + Vector3.UP * (0.3 + k * 0.5), 1.0 + k * 0.4, Color("#ff9b40"), 0.45, -1.0)
-	m.fx.big_spike(_flight_from, _flight_to - _flight_from, Color("#ff9b40"))
+		m.fx.ring(seat.body.position + Vector3.UP * (0.3 + k * 0.5), 1.0 + k * 0.4, VISUAL.CORAL, 0.45, -1.0)
+	m.fx.big_spike(_flight_from, _flight_to - _flight_from, VISUAL.CORAL)
 	seat.action = "spike"
 	seat.action_time = 0.0
 	seat.contact = {"at": _flight_from, "kind": KIND.SPIKE, "clock": m.referee.clock}
@@ -172,9 +163,9 @@ func _super_defense(seat) -> void:
 		var pair: Array = _c.defesa_manchete
 		m.ball.launch(KIND.BUMP, from, Vector3(0, 0, -side * float(pair[1]) * m.half_length), float(pair[0]))
 		ref.on_touch(seat.id, seat.team, KIND.BUMP)
-	m.fx.text(seat.body.position + Vector3.UP * 2.4, "SUPERDEFESA", Color("#57e7ff"), 52)
-	m.fx.ring(from, 1.8, Color("#57e7ff"), 0.45, -1.0)
-	m.fx.speed_lines(seat.body.position + Vector3.UP * 0.6, Color("#57e7ff"))
+	m.fx.text(seat.body.position + Vector3.UP * 2.4, "SUPERDEFESA", VISUAL.LAVENDER, 52)
+	m.fx.ring(from, 1.8, VISUAL.LAVENDER, 0.45, -1.0)
+	m.fx.speed_lines(seat.body.position + Vector3.UP * 0.6, VISUAL.LAVENDER)
 	seat.action = "set" if mate != null else "recieve"
 	seat.action_time = 0.0
 	seat.contact = {"at": from, "kind": KIND.SET if mate != null else KIND.BUMP, "clock": m.referee.clock}
@@ -205,7 +196,7 @@ func _counter(seat) -> void:
 	seat.action = "recieve"
 	seat.action_time = 0.0
 	seat.contact = {"at": m.ball.position, "kind": KIND.BUMP, "clock": m.referee.clock}
-	m.fx.text(seat.body.position + Vector3.UP * 2.4, "CONTRA!", Color("#57e7ff"), 50)
+	m.fx.text(seat.body.position + Vector3.UP * 2.4, "CONTRA!", VISUAL.LAVENDER, 50)
 
 func _tick_flight(dt: float) -> void:
 	flight_left -= dt
@@ -223,7 +214,7 @@ func _tick_flight(dt: float) -> void:
 	m.ball.position = Vector3(flat.x, y, flat.z)
 	if t >= _trail_next:
 		_trail_next += 0.11
-		m.fx.ring(m.ball.position, 0.52, Color("#ffaf52"), 0.2, -1.0)
+		m.fx.ring(m.ball.position, 0.52, VISUAL.YELLOW, 0.2, -1.0)
 	# Catch on the target: a human holding Shift in the last 0.22 s.
 	if flight_left <= float(_c.defesa_janela):
 		var radius: Array = _c.defesa_raio
@@ -240,8 +231,8 @@ func _tick_flight(dt: float) -> void:
 				s.action = "recieve"
 				s.action_time = 0.0
 				s.contact = {"at": m.ball.position, "kind": KIND.BUMP, "clock": m.referee.clock}
-				m.fx.text(s.body.position + Vector3.UP * 2.3, "DEFESA NO ALVO", Color("#57e7ff"), 46)
-				m.fx.ring(s.body.position, 1.0, Color("#57e7ff"), 0.4)
+				m.fx.text(s.body.position + Vector3.UP * 2.3, "DEFESA NO ALVO", VISUAL.LAVENDER, 46)
+				m.fx.ring(s.body.position, 1.0, VISUAL.LAVENDER, 0.4)
 				return
 	if flight_left <= 0.0:
 		_impact()
@@ -251,11 +242,11 @@ func _impact() -> void:
 	var at := _flight_to
 	m.ball_node.visible = false
 	m.fx.spawn(IMPACT, Vector3(at.x, 0.02, at.z))
-	m.fx.big_spike(at + Vector3.UP * 0.3, Vector3.DOWN, Color("#ff9b40"))
-	m.fx.burst(at, Color("#ff9b40"), 24, 2.4)
+	m.fx.big_spike(at + Vector3.UP * 0.3, Vector3.DOWN, VISUAL.CORAL)
+	m.fx.burst(at, VISUAL.CORAL, 24, 2.4)
 	m.fx.floor_gust(at)
-	m.fx.ring(at, 3.6, Color("#ff9b40"), 0.6)
-	m.fx.ring(at, 2.65, Color("#fff1ca"), 0.5)
+	m.fx.ring(at, 3.6, VISUAL.CORAL, 0.6)
+	m.fx.ring(at, 2.65, VISUAL.CREAM, 0.5)
 	m.fx.shake(0.95)
 	m.view._play(m.view.SOUND_HARD, 0.0, 0.61)
 	m.referee.award(_flight_team, "superataque")
@@ -269,7 +260,6 @@ func _clear_markers() -> void:
 # --- Per tick ------------------------------------------------------------------
 
 func tick(dt: float) -> void:
-	_update_labels()
 	if m.phase != m.Phase.LIVE:
 		return
 	if flight_left > 0.0:
@@ -360,10 +350,10 @@ func _spikes_and_holes() -> void:
 		if hazards.weather.on_spikes(b.position):
 			b.chaos_trapped = float(_c.preso)
 			b.velocity = Vector3.ZERO
-			m.fx.text(b.position + Vector3.UP * 2.3, "Preso por 3 s", Color("#ffc768"), 40)
+			m.fx.text(b.position + Vector3.UP * 2.3, "Preso por 3 s", VISUAL.YELLOW, 40)
 		elif hazards.hole_open and Vector2(b.position.x - hazards.hole_center.x, b.position.z - hazards.hole_center.z).length() < HAZARDS.HOLE_RADIUS:
 			b.chaos_out = float(_c.fora)
-			m.fx.text(b.position + Vector3.UP * 2.3, "Fora por 3 s", Color("#ffc768"), 40)
+			m.fx.text(b.position + Vector3.UP * 2.3, "Fora por 3 s", VISUAL.YELLOW, 40)
 			_fall(s)
 
 func _fall(s) -> void:
@@ -378,7 +368,7 @@ func _fall(s) -> void:
 		b.position = Vector3(0, 0.6, m.side(s.team) * (m.half_length - 0.7))
 		b.velocity = Vector3.ZERO
 		b.airborne = true
-		m.fx.ring(b.position, 1.1, Color("#ffc768"), 0.4))
+		m.fx.ring(b.position, 1.1, VISUAL.YELLOW, 0.4))
 
 ## Ice and other slowdowns before the body steps.
 func apply_slow(s) -> void:
@@ -395,22 +385,6 @@ func _bot_powers() -> void:
 			_super_attack(s, Vector3(rng.randf_range(-3, 3), 0, -m.side(s.team) * 6.0))
 		elif m.referee.last_team != s.team and my_side and m.ball.velocity.y < 0.0 and m.ball.position.y < 1.35:
 			_super_defense(s)
-
-func _update_labels() -> void:
-	var cam: Camera3D = m.camera
-	var size := get_viewport().get_visible_rect().size
-	for s in m.seats:
-		var label: Label = _labels[s.id]
-		var ready: bool = s.energy >= 1.0
-		var mine: bool = s.id == m.local_id
-		label.text = ("Z / X · PRONTO" if mine else "PRONTO") if ready else "%d%%" % roundi(s.energy * 100.0)
-		label.add_theme_color_override("font_color", Color("#ffd77d") if ready else Color("#a6defa"))
-		var at: Vector3 = s.body.chest() + Vector3.UP * 0.85
-		label.visible = s.body.chaos_out <= 0.0 and not cam.is_position_behind(at)
-		var screen := cam.unproject_position(at)
-		if mine:
-			screen = size * 0.5 + Vector2(0, 42)
-		label.position = screen - label.size * 0.5
 
 # --- Replay ----------------------------------------------------------------------
 

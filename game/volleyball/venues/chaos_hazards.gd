@@ -1,5 +1,7 @@
 extends Node3D
 
+const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+
 const HOLE_RADIUS: float = 1.65
 const WARNING_TIME: float = 1.1
 const OPEN_TIME: float = 4.4
@@ -28,7 +30,7 @@ var _ice_left: float = 0.0
 
 func _ready() -> void:
 	add_child(weather)
-	_warning = _disc(Color("#eea132"), 0.018)
+	_warning = _disc(VISUAL.YELLOW, 0.018)
 	_pit = _disc(Color("#100d24"), 0.035)
 	_ice = _disc(Color("#a7e8fa"), 0.026, ICE_RADIUS)
 	var ice_material := ShaderMaterial.new()

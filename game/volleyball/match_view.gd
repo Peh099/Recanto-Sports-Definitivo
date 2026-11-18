@@ -20,9 +20,15 @@ const CAMERA_MODES := ["Transmissão", "Dinâmica", "Lateral", "Alta"]
 const ZOOM_PRESETS := [0.75, 1.0, 1.35]
 const ZOOM_LIMITS := Vector2(0.55, 1.7)
 const ZOOM_STEP := 0.08
-const JUMP_TINT := Color("#60e3bb")
-const JUMP_FULL := Color("#ffd45d")
-const JUMP_BAM := Color("#ff806d")
+const JUMP_TINT := VISUAL.MINT
+const JUMP_FULL := VISUAL.YELLOW
+const JUMP_BAM := VISUAL.CORAL
+## Modo Caos special: the local player's meter sits in the HUD (over the
+## stamina bar); over the others only a PRONTO tag, while the ball is in
+## play. Nothing floats over the court in the replay, between points or
+## while the match starts.
+const SPECIAL_TINT := VISUAL.LAVENDER
+const SPECIAL_READY := VISUAL.YELLOW
 ## Kept between matches of the session.
 static var camera_mode := 0
 static var camera_zoom := 1.0
@@ -53,6 +59,11 @@ var _jump_label: Label
 var _toast: Label
 var _toast_left := 0.0
 var _replay_tag: Label
+var _chaos_venue := false
+var _special: ProgressBar
+var _special_fill: StyleBoxFlat
+var _special_label: Label
+var _ready_tags: Dictionary = {}
 var _camera_look := Vector3.ZERO
 var _animator := ANIMATOR.new()
 ## Drawn ball = physics ball + this offset: on a touch the ball is drawn on
@@ -64,14 +75,15 @@ const BALL_SNAP_EASE := 0.09
 
 func setup(owner_match: Node3D) -> void:
 	match_node = owner_match
+	_chaos_venue = bool(match_node.TABLE.venue(match_node.map_index).get("chaos", false))
 	for i in 4:
 		var player := AudioStreamPlayer.new()
 		add_child(player)
 		_audio.append(player)
 	_build_hud()
-	_marker = _ring(Color("#fff3da"))
+	_marker = _ring(VISUAL.CREAM)
 	_marker.visible = false
-	_reticle = _ring(Color("#ffd45d"))
+	_reticle = _ring(VISUAL.YELLOW)
 	_aim_marker = AIM.new()
 	match_node.add_child(_aim_marker)
 	for s in match_node.seats:
@@ -81,10 +93,22 @@ func setup(owner_match: Node3D) -> void:
 		plate.outline_size = 8
 		plate.pixel_size = 0.006
 		plate.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		plate.modulate = match_node.COLORS[s.team].lightened(0.3)
+		VISUAL.world_label(plate, match_node.COLORS[s.team].lightened(0.3))
 		plate.position.y = 2.25
 		s.node.add_child(plate)
 		_plates[s.id] = plate
+		if _chaos_venue and s.id != match_node.local_id:
+			var tag := Label3D.new()
+			tag.text = "PRONTO"
+			tag.font_size = 30
+			tag.outline_size = 8
+			tag.pixel_size = 0.006
+			tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			VISUAL.world_label(tag, SPECIAL_READY)
+			tag.position.y = 2.5
+			tag.visible = false
+			s.node.add_child(tag)
+			_ready_tags[s.id] = tag
 	_camera_focus = Vector3.ZERO
 
 func _ring(tint: Color) -> MeshInstance3D:
@@ -161,6 +185,23 @@ func _build_hud() -> void:
 	_jump_label.offset_top = 74
 	_jump_label.offset_bottom = 94
 	_jump_label.hide()
+	if _chaos_venue:
+		_special = ProgressBar.new()
+		_special_fill = VISUAL.meter(_special, SPECIAL_TINT, 12)
+		_special.max_value = 1.0
+		ui.add_child(_special)
+		_special.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+		_special.offset_left = 26
+		_special.offset_top = -66
+		_special.offset_right = 246
+		_special.offset_bottom = -54
+		_special_label = _label(ui, "ESPECIAL", 16, VISUAL.CREAM)
+		_special_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+		_special_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_special_label.offset_left = 26
+		_special_label.offset_top = -90
+		_special_label.offset_right = 360
+		_special_label.offset_bottom = -68
 	_toast = _label(ui, "", 20, VISUAL.CREAM)
 	_toast.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	_toast.offset_left = -320
@@ -223,6 +264,7 @@ func refresh() -> void:
 	_toast_left -= dt
 	_toast.visible = _toast_left > 0.0
 	if m.replay.playing:
+		_show_special(false)
 		_show_replay(dt)
 		return
 	_place_athletes(dt)
@@ -247,6 +289,30 @@ func refresh() -> void:
 	_reticle.visible = not m.ball.frozen and m.phase == m.Phase.LIVE
 	_reticle.position = Vector3(landing.x, 0.03, landing.z)
 	_reticle.scale = Vector3.ONE * 1.6
+	_show_special(true)
+
+## The Modo Caos special (seat energy, 0..1): the local player's HUD meter
+## (hidden when [param live] is false: the replay) and the PRONTO tags of
+## the others, shown only with the ball in play.
+func _show_special(live: bool) -> void:
+	var m := match_node
+	if not _chaos_venue:
+		return
+	var me = m.seat_by_id(m.local_id)
+	var hud: bool = live and me != null and m.phase != m.Phase.FINISHED
+	_special.visible = hud
+	_special_label.visible = hud
+	if hud:
+		var energy: float = clampf(me.energy, 0.0, 1.0)
+		var ready := energy >= 1.0
+		_special.value = energy
+		_special_fill.bg_color = SPECIAL_READY if ready else SPECIAL_TINT
+		_special_label.text = "ESPECIAL · PRONTO  Z / X" if ready else "ESPECIAL  %d%%" % roundi(energy * 100.0)
+		_special_label.add_theme_color_override("font_color", SPECIAL_READY if ready else VISUAL.CREAM)
+	var in_play: bool = live and (m.phase == m.Phase.TOSSED or m.phase == m.Phase.LIVE)
+	for id in _ready_tags:
+		var s = m.seat_by_id(id)
+		(_ready_tags[id] as Label3D).visible = in_play and s.energy >= 1.0 and s.body.chaos_out <= 0.0
 
 func _place_athletes(dt: float) -> void:
 	var m := match_node
@@ -372,6 +438,7 @@ func _show_toast(text: String) -> void:
 
 func replay_started() -> void:
 	_replay_tag.show()
+	_stamina.hide()
 	_reticle.visible = false
 	_marker.visible = false
 	_aim_marker.visible = false
@@ -382,6 +449,7 @@ func replay_started() -> void:
 
 func replay_ended() -> void:
 	_replay_tag.hide()
+	_stamina.show()
 
 ## Draws the replay frame: ball and athletes from the recording, a slow
 ## orbit around the spike, and the REPLAY tag blinking.
@@ -453,7 +521,7 @@ func land_marker(at: Vector3, landed_in: bool, after_block: bool) -> void:
 	_marker.position = Vector3(at.x, 0.03, at.z)
 	_marker.scale = Vector3.ONE * 1.4
 	var text := "dentro" if landed_in else ("bloqueio para fora" if after_block else "fora")
-	call_text(at + Vector3.UP * 0.6, text, Color("#87f6ee") if landed_in else Color("#ff8755"))
+	call_text(at + Vector3.UP * 0.6, text, VISUAL.MINT if landed_in else VISUAL.CORAL)
 	_play(SOUND_BOUNCE, -4.0)
 
 func call_text(at: Vector3, text: String, tint: Color) -> void:
@@ -483,7 +551,7 @@ func callout(seat, index: int) -> void:
 	if seat.callouts.size() >= 4:
 		return
 	seat.callouts.append(now)
-	match_node.fx.text(seat.body.position + Vector3.UP * 2.6, CALLOUTS[clampi(index, 0, CALLOUTS.size() - 1)], Color("#fff3da"), 36, 0.4, 1.3)
+	match_node.fx.text(seat.body.position + Vector3.UP * 2.6, CALLOUTS[clampi(index, 0, CALLOUTS.size() - 1)], VISUAL.CREAM, 36, 0.4, 1.3)
 
 func _play(stream: AudioStream, volume_db: float, pitch := 1.0) -> void:
 	if DisplayServer.get_name() == "headless":

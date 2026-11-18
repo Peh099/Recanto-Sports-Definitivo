@@ -3,6 +3,8 @@ extends Node3D
 ## volei-caos.md): floor rings, bursts, a big-spike flash, floor gust,
 ## speed lines, floating text, camera shake and slow motion.
 
+const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+
 var camera: Camera3D
 var _shake := 0.0
 var _camera_base := Transform3D.IDENTITY
@@ -110,7 +112,7 @@ func big_spike(at: Vector3, direction: Vector3, tint: Color) -> void:
 	burst(at, tint, 16, 1.2)
 
 ## Dust gust on the floor.
-func floor_gust(at: Vector3, tint := Color(0.95, 0.92, 0.85)) -> void:
+func floor_gust(at: Vector3, tint := VISUAL.CREAM) -> void:
 	_log("floor_gust", [at, tint])
 	for k in 3:
 		ring(at, 1.2 + k * 0.6, Color(tint, 0.55), 0.5 + k * 0.1)
@@ -137,8 +139,7 @@ func text(at: Vector3, value: String, tint: Color, size := 46, rise := 0.9, seco
 	label.text = value
 	label.font_size = size
 	label.outline_size = 10
-	label.modulate = tint
-	label.outline_modulate = Color("#101827")
+	VISUAL.world_label(label, tint)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.no_depth_test = true
 	label.pixel_size = 0.006

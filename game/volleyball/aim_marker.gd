@@ -1,19 +1,21 @@
 extends Node3D
 ## Ground aim ring under the mouse (where the next touch is sent) and the
 ## serve zone behind the end line. The ring pulses, takes the colour of the
-## half it points at and turns white outside the court; the zone glows green
+## half it points at and turns cream outside the court; the zone glows green
 ## while the server stands inside it and red outside.
 ## While a serve toss is charged, a dotted arc shows the toss for the
 ## current charge and a ring marks where the ball would come down.
+
+const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 
 const PULSE_HZ := 1.5
 const PULSE_DEPTH := 0.06
 const RING_RADIUS := 0.55
 const TINT_BLEND := 14.0
-const ZONE_IN := Color(0.17, 0.96, 0.38, 0.32)
-const ZONE_OUT := Color(1.0, 0.19, 0.2, 0.32)
+const ZONE_IN := Color(VISUAL.MINT, 0.32)
+const ZONE_OUT := Color(VISUAL.CORAL, 0.32)
 const TRAIL_DOTS := 26
-const TRAIL_TINT := Color(1.0, 0.86, 0.3, 0.9)
+const TRAIL_TINT := Color(VISUAL.YELLOW, 0.9)
 
 var _ring: MeshInstance3D
 var _dot: MeshInstance3D
@@ -23,8 +25,8 @@ var _zone_mat: StandardMaterial3D
 var _zone_edges: Array[MeshInstance3D] = []
 var _trail: Array[MeshInstance3D] = []
 var _trail_end: MeshInstance3D
-var _tint := Color.WHITE
-var _tint_want := Color.WHITE
+var _tint := VISUAL.CREAM
+var _tint_want := VISUAL.CREAM
 var _t := 0.0
 
 func _ready() -> void:
@@ -33,7 +35,7 @@ func _ready() -> void:
 	torus.outer_radius = RING_RADIUS
 	torus.rings = 40
 	torus.ring_segments = 6
-	_ring_mat = _material(Color.WHITE)
+	_ring_mat = _material(VISUAL.CREAM)
 	_ring = _mesh(torus, _ring_mat)
 	_ring.scale = Vector3(1, 0.08, 1)
 	var disc := CylinderMesh.new()
@@ -76,7 +78,7 @@ func _ready() -> void:
 ## white when the point is outside the court.
 func aim_at(point: Vector3, color: Color, in_bounds: bool) -> void:
 	position = Vector3(point.x, 0.03, point.z)
-	_tint_want = color if in_bounds else Color.WHITE
+	_tint_want = color if in_bounds else VISUAL.CREAM
 
 ## Shows the serve zone for the side [param side] (+1 home), sized from the
 ## court and the zone rules, green when [param inside].

@@ -1,5 +1,7 @@
 extends Node3D
 
+const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+
 var kind: String = ""
 var left: float = 0.0
 var direction: float = 1.0
@@ -90,7 +92,7 @@ func _spikes(at: Vector3) -> void:
 	cone.radial_segments = 5
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_color = Color("#ef846b")
+	material.albedo_color = VISUAL.CORAL
 	var spike := MeshInstance3D.new()
 	spike.mesh = cone
 	spike.material_override = material
