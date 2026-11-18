@@ -28,3 +28,56 @@ static func bot_look(name: String, shirt: Color) -> Dictionary:
 			look[key] = traits[key]
 	look.skin = Color(traits.skin)
 	return look
+
+## Shown for a bot that may be any of them (the setup screen's first option).
+const RANDOM := "Aleatório"
+## Trait descriptions, in the order they are listed (catalog keys -> text).
+const TRAIT_WORDS := [["chase", "corre atrás de toda bola"], ["endurance", "não cansa"],
+	["receiver", "boa recepção"], ["safe_serve", "saque seguro"], ["hold_position", "segura a posição"],
+	["talk", "conversa em quadra"], ["attack_speed", "ataque forte"], ["jump_serve_miss", "saque viagem arriscado"],
+	["set_miss", "levantamento irregular"], ["attack_net_miss", "ataque arriscado"]]
+
+## A short description of bot [param name]: speed and reach, then traits.
+static func describe(name: String) -> String:
+	var traits: Dictionary = BOTS.get(name, {})
+	var words: Array[String] = []
+	var speed := float(traits.get("speed", 1.0))
+	if speed >= 1.1:
+		words.append("muito rápido")
+	elif speed <= 0.6:
+		words.append("lento")
+	elif speed <= 0.85:
+		words.append("pouco veloz")
+	if float(traits.get("reach", 1.0)) >= 1.04:
+		words.append("bom alcance")
+	for entry in TRAIT_WORDS:
+		if traits.has(entry[0]):
+			words.append(entry[1])
+	return ", ".join(words) if not words.is_empty() else "equilibrado"
+
+## Bot names per team for a match of [param team_size] a side, the human
+## taking the home team's first place: [param allies] and [param rivals] are
+## the names picked for the home team's other places and the visitors'
+## (RANDOM, unknown names or ones already used are drawn at random from the
+## bots left). [param shuffled] is every bot's name in a random order.
+## Returns [home bot names, visitor bot names].
+static func lineup(team_size: int, allies: Array, rivals: Array, shuffled: Array) -> Array:
+	var used: Array = []
+	var teams := [[], []]
+	var wanted := [allies, rivals]
+	var places := [team_size - 1, team_size]
+	for team in 2:
+		for slot in places[team]:
+			var pick: String = String(wanted[team][slot]) if slot < wanted[team].size() else RANDOM
+			if pick == RANDOM or not BOTS.has(pick) or used.has(pick):
+				pick = ""
+			teams[team].append(pick)
+			if pick != "":
+				used.append(pick)
+	var spare := shuffled.filter(func(name): return not used.has(name))
+	for team in 2:
+		for slot in teams[team].size():
+			if teams[team][slot] == "":
+				# More places than bots (never with 8 bots and 3 a side): repeat.
+				teams[team][slot] = spare.pop_front() if not spare.is_empty() else String(shuffled[slot % shuffled.size()])
+	return teams

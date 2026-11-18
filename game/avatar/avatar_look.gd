@@ -19,6 +19,8 @@ const SPORTS_UNIFORMS := {
 	"uniform_basket_sunset": {"name": "Basquete · Pôr do sol", "slot": "roupa", "price": 110, "base": Color("#79304f"), "accent": Color("#ffbf58"), "pattern": 2},
 	"uniform_tennis_club": {"name": "Tênis · Clube clássico", "slot": "roupa", "price": 105, "base": Color("#f3efe2"), "accent": Color("#268660"), "pattern": 3},
 	"uniform_tennis_court": {"name": "Tênis · Quadra azul", "slot": "roupa", "price": 110, "base": Color("#2362a4"), "accent": Color("#b5e9d8"), "pattern": 4},
+	"uniform_volley_beach": {"name": "Vôlei · Praia", "slot": "roupa", "price": 105, "base": Color("#f08a4b"), "accent": Color("#2f3f6e"), "pattern": 2},
+	"uniform_volley_night": {"name": "Vôlei · Ginásio neon", "slot": "roupa", "price": 110, "base": Color("#443f77"), "accent": Color("#78edfa"), "pattern": 1},
 }
 
 ## Shop catalog. Every item: display name, slot, price, the mesh part of the

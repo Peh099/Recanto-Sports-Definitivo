@@ -23,7 +23,7 @@ Sobre fora do escopo: "ainda não".
 
 **Pitch:** Amigos se juntam online em times de até 3×3 para partidas rápidas de vários esportes cartunescos.
 
-**Genre:** esporte arcade multijogador (basquete, tênis)
+**Genre:** esporte arcade multijogador (basquete, tênis, vôlei)
 
 **Controls:** teclado e mouse; basquete: mover, arremesso e passe com carga, E rouba, Q protege a bola *(inferred (strong))*
 
@@ -36,7 +36,7 @@ Sobre fora do escopo: "ainda não".
 - View: 3D · Camera: terceira pessoa atrás do atleta *(inferred (strong))*
 
 ## Core loop
-- Entra numa partida com amigos (ou bots) e joga basquete ou tênis
+- Entra numa partida com amigos (ou bots) e joga basquete, tênis ou vôlei
 - Ganha XP e créditos (vitória 120 XP + 60 ¢, derrota 50 XP + 20 ¢; `design/progressao-atleta.md`)
 - Compra visual na loja e volta para a próxima partida
 
@@ -47,6 +47,7 @@ Sobre fora do escopo: "ainda não".
 ## Features
 - [x] Basquete 1×1 a 3×3 com bots, 3 quadras (urbana/favela, selva, órbita)
 - [x] Tênis 1v1 e 2v2 com bots, golpes especiais e energia
+- [x] Vôlei 2×2 e 3×3 com bots escolhidos (aliados e adversários), 5 quadras, Modo Caos
 - [x] LAN nos dois esportes
 - [x] Atleta personalizável, loja e inventário
 - [x] Progressão: XP, nível, recompensa diária

@@ -3,6 +3,8 @@ extends Control
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const BASKET_ART := preload("res://game/ui/recanto/basquete.png")
 const TENNIS_ART := preload("res://game/ui/recanto/tenis.png")
+## Volleyball key art (tools/render_arte_volei.gd), in the cards' style.
+const VOLLEYBALL_ART := preload("res://game/ui/recanto/volei.png")
 const WARDROBE := preload("res://game/avatar/wardrobe.tscn")
 const HUB_SETTINGS := preload("res://game/ui/recanto/hub_settings.gd")
 const CHOICES := preload("res://game/ui/recanto/choice_buttons.gd")
@@ -330,12 +332,12 @@ func _build_sport_cards() -> void:
 		VISUAL.CORAL, func(): _show(_basketball_modes))
 	_sport_card(cards, "TÊNIS", TENNIS_ART,
 		VISUAL.MINT, func(): _show(_tennis_modes))
-	_sport_card(cards, "VÔLEI", PROPS.volleyball_art(),
-		VISUAL.LAVENDER, func(): _show(_volleyball_setup), true)
+	_sport_card(cards, "VÔLEI", VOLLEYBALL_ART,
+		VISUAL.LAVENDER, func(): _show(_volleyball_setup))
 	_sport_choose.set_meta("focus", first)
 
 func _sport_card(row: HBoxContainer, title: String, art: Texture2D, accent: Color,
-		callback: Callable, show_volleyball := false) -> Button:
+		callback: Callable) -> Button:
 	var button := Button.new()
 	button.tooltip_text = title
 	VISUAL.button(button, "secondary", accent)
@@ -353,10 +355,6 @@ func _sport_card(row: HBoxContainer, title: String, art: Texture2D, accent: Colo
 	image.offset_top = 12
 	image.offset_right = -12
 	image.offset_bottom = -64
-	if show_volleyball:
-		var mark := PROPS.VolleyballMark.new()
-		image.add_child(mark)
-		mark.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var label := VISUAL.label(title, 34, accent, VISUAL.DISPLAY)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -426,7 +424,7 @@ func _apply_page(page: Control, focus := true) -> void:
 		MusicManager.play("recanto_menu", 0.8)
 	_backdrop.texture = _basketball_map_art if page == _basketball_page else (TENNIS_ART if tennis else BASKET_ART)
 	if volleyball:
-		_backdrop.texture = PROPS.volleyball_art()
+		_backdrop.texture = VOLLEYBALL_ART
 	_backdrop.modulate = Color.WHITE if page == _home else Color("#69718c")
 	_shade.texture = _gradient(PackedColorArray([
 		Color("#14172b"), Color("#14172bd9"), Color("#14172b45"), Color("#14172b10"),
@@ -582,24 +580,62 @@ func _build_volleyball_setup() -> void:
 		if index == 4:
 			format.select(0)
 		format.set_disabled(index == 4))
-	var teammate := OptionButton.new()
-	for name in VOLLEYBALL.BOTS:
-		teammate.add_item(name)
-	teammate.select(VOLLEYBALL.BOTS.keys().find("Hian"))
-	var partner_row := HBoxContainer.new()
-	box.add_child(partner_row)
-	partner_row.add_child(VISUAL.label("Parceiro", 17, VISUAL.MUTED))
-	partner_row.add_child(teammate)
+	# The bots of each team: up to 2 allies and 3 rivals (3 × 3), one less
+	# each in 2 × 2. "Aleatório" draws a bot not picked elsewhere.
+	var allies := _bot_pickers(box, "Aliados", 2, VISUAL.MINT, ["Hian"])
+	var rivals := _bot_pickers(box, "Adversários", 3, VISUAL.CORAL, [])
+	var fit_teams := func():
+		var size := format.selected + 2
+		for i in allies.size():
+			allies[i].visible = i < size - 1
+		for i in rivals.size():
+			rivals[i].visible = i < size
+	format.item_selected.connect(func(_index: int): fit_teams.call())
+	map.item_selected.connect(func(_index: int): fit_teams.call())
+	fit_teams.call()
+	var pick := func(pickers: Array) -> Array:
+		return pickers.filter(func(p: OptionButton): return p.visible).map(
+			func(p: OptionButton): return String(p.get_item_metadata(p.selected)))
 	var play := _menu_btn("Jogar", "primary", func():
 		GameConfig.set_meta("recanto_volleyball", {
 			"map": map.selected,
 			"team_size": format.selected + 2,
 			"points": [7, 15, 25][points.selected],
-			"partner": teammate.get_item_text(teammate.selected),
+			"allies": pick.call(allies),
+			"rivals": pick.call(rivals),
 		})
 		GameConfig.goto_scene("res://game/volleyball/volleyball.tscn"))
 	_action_icon(play, "right", true, 22)
 	box.add_child(play)
+
+
+## A row titled [param title] with [param count] bot pickers ("Aleatório"
+## or a named bot, its traits as the tooltip); [param picks] preselects the
+## first ones. Returns the pickers.
+func _bot_pickers(box: VBoxContainer, title: String, count: int, accent: Color, picks: Array) -> Array:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	box.add_child(row)
+	var label := VISUAL.label(title, 17, accent)
+	label.custom_minimum_size.x = 120
+	row.add_child(label)
+	var pickers: Array = []
+	for i in count:
+		var picker := OptionButton.new()
+		picker.custom_minimum_size.x = 190
+		picker.add_item(VOLLEYBALL.RANDOM)
+		picker.set_item_metadata(0, VOLLEYBALL.RANDOM)
+		picker.set_item_tooltip(0, "Um bot sorteado entre os que não foram escolhidos")
+		for name in VOLLEYBALL.BOTS:
+			picker.add_item(name)
+			var index := picker.item_count - 1
+			picker.set_item_metadata(index, name)
+			picker.set_item_tooltip(index, "%s: %s" % [name, VOLLEYBALL.describe(name)])
+		picker.select(VOLLEYBALL.BOTS.keys().find(picks[i]) + 1 if i < picks.size() else 0)
+		picker.tooltip_text = "Escolha o bot desta vaga"
+		row.add_child(picker)
+		pickers.append(picker)
+	return pickers
 
 
 func _open_tennis_setup(kind: String) -> void:
