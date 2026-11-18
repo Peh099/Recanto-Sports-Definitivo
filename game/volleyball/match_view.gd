@@ -308,7 +308,7 @@ func arms_of(s) -> Array:
 func _replay_arms(motion, arms: Array) -> void:
 	if motion == null or motion.experimental_skeleton == null:
 		return
-	motion.stretch_limit = 2.0
+	motion.stretch_limit = ANIMATOR.REACH_STRETCH
 	for arm in arms:
 		var side: float = arm.side
 		var shoulder: Vector3 = motion.experimental_shoulder(side)

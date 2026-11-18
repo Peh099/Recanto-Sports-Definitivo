@@ -165,9 +165,11 @@ var preferred_hand := 1.0
 const DRIBBLE_WIDTH := 0.42
 ## Dribble width in the local player's first-person view (no legs drawn).
 const FIRST_PERSON_DRIBBLE_WIDTH := 0.30
-## The short chibi arm stretches up to this much to keep the palm on a ball
-## bounced clear of the legs (rubber-hose stretch, as in the jump shot).
-const DRIBBLE_STRETCH := 1.40
+## The arm stretches up to this much (on top of the model's arm length,
+## athlete_motion.arm_length_scale()) to keep the palm on a ball bounced
+## clear of the legs (rubber-hose stretch). Total ~1.31 of the sculpted arm
+## (was 1.40), so the arm stays bent more of the time.
+const DRIBBLE_STRETCH := 1.05
 ## Third-person dribble: a real bounce (dribble_path.gd) timed to the steps.
 ## Tuning in game/data/movimento_basquete.json ("drible_*").
 const DRIBBLE_PATH := preload("res://game/basketball/dribble_path.gd")
@@ -241,11 +243,12 @@ const BALL_PASS_Y := 0.74
 ## Dip: the ball at the chest, in front of the body, elbows down. Set point:
 ## the ball over the forehead on the shooting side, clear of the face and the
 ## hair, so the shooting hand sits under it with the elbow below. The short
-## chibi arms stretch up to SHOT_STRETCH times to reach it (athlete_motion.gd
-## rubber-hose stretch), and the athlete hops SHOT_HOP meters on the release.
+## arm (lengthened by athlete_motion.arm_length_scale()) reaches it without
+## stretching (SHOT_STRETCH 1 = never; it was 1.2 on the shorter arm), and
+## the athlete hops SHOT_HOP meters on the release.
 const SHOT_DIP := Vector3(0.04, 0.76, -0.45)
 const SHOT_SET := Vector3(0.06, 1.24, -0.42)
-const SHOT_STRETCH := 1.2
+const SHOT_STRETCH := 1.0
 const SHOT_HOP := 0.22
 const SHOT_RELEASE_TIME := 0.38
 ## Head tilt back at the set point (radians, about 22°): the head goes back
@@ -2633,14 +2636,14 @@ func _update_court_hands(dt: float) -> void:
 	for i in roster.size():
 		var shot_animator := MOTION.from_rig(rigs[i]) as MOTION
 		if shot_animator != null:
-			# Only the jump shot stretches the chibi arms; elbow bent at the set
-			# point, straight on the follow-through.
+			# Only the dribble may stretch the arms (a little); the shot reaches
+			# with the model's own arm, elbow bent at the set point.
 			var charging_shot := _charging_shot(i)
 			var releasing := _shot_release(i) >= 0.0
 			var dribbling := owner_index == i and not ball_gathered and not _riding_vine(i) and not (last_vine.has(i) and _air_carry(i))
 			shot_animator.stretch_limit = SHOT_STRETCH if charging_shot or releasing else (DRIBBLE_STRETCH if dribbling else 1.0)
-			# A lower fold at the set point lets the 1.2 stretch keep the elbow
-			# bent under the ball instead of locking the arm straight.
+			# A lower fold keeps the elbow bent under the ball should the shot
+			# stretch again (SHOT_STRETCH > 1).
 			shot_animator.stretch_fold = 0.82 if charging_shot else 0.98
 			shot_animator.forearm_roll = false
 		for j in range(2):

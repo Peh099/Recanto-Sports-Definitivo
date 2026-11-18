@@ -1,0 +1,16 @@
+
+manchete       23 toques · bola desenhada à palma: média 0.013 m, maior 0.019 m · mãos à bola real: média 0.20 m · braço 1.28× (maior 1.41×)
+levantamento    2 toques · bola desenhada à palma: média 0.020 m, maior 0.027 m · mãos à bola real: média 0.19 m · braço 1.37× (maior 1.47×)
+ataque          2 toques · bola desenhada à palma: média 0.012 m, maior 0.012 m · mãos à bola real: média 0.11 m · braço 1.42× (maior 1.48×)
+braço x corpo, pior folga +0.000 m (Você, braço.L na cabeça, clipe idle)
+
+0 basquete                 folga mínima +0.002 m (vinheta 4.68, antebraço.R na cabeça)
+1 basquete                 folga mínima +0.040 m (vinheta 4.70, punho.L na barriga/tronco)
+2 basquete                 folga mínima +0.044 m (vinheta 4.70, punho.L na barriga/tronco)
+3 tênis                    folga mínima +0.036 m (vinheta 4.70, punho.L na barriga/tronco)
+4 tênis                    folga mínima +0.036 m (vinheta 4.70, punho.L na barriga/tronco)
+5 tênis                    folga mínima +0.036 m (vinheta 4.70, punho.L na barriga/tronco)
+6 vôlei                    folga mínima +0.020 m (t 1.51, braço.L na cabeça)
+7 vôlei                    folga mínima +0.036 m (vinheta 4.70, punho.L na barriga/tronco)
+8 vôlei                    folga mínima +0.008 m (vinheta 4.24, braço.R na cabeça)
+carregamento vôlei         folga mínima +0.024 m (quadro 55, punho.R na cabeça)

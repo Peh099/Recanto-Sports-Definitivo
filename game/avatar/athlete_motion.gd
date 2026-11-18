@@ -36,7 +36,8 @@ var _stance_width := 0.0
 var _stance_hinge := 1.0
 ## Cartoon arm stretch for moves the chibi arm cannot reach (basketball shot):
 ## the most an arm may lengthen (1 = never) and how bent the elbow stays while
-## stretched (reach as a fraction of the stretched arm length).
+## stretched (reach as a fraction of the stretched arm length). Both are on
+## top of the model's own arm length (arm_length_scale()).
 var stretch_limit := 1.0
 ## Head tilt back about the neck (radians, 0 = upright, positive = chin up and
 ## head back), e.g. under the ball at a jump shot's set point. Eased per pose call.
@@ -210,11 +211,23 @@ const SKELETON_TO_WORLD := 0.82 * 1.72
 static func neck_lift() -> float:
 	return NECK_LIFT + NECK_LIFT_PER_SHRINK * maxf(0.0, NECK_LIFT_FROM - head_scale())
 
+## Length of the athlete's arms relative to the sculpted model (project
+## setting recanto/avatar/comprimento_braco). The sculpted chibi arm is short
+## (shoulder to wrist 0.22 skeleton units against 0.30 for the leg), so every
+## reach had to stretch it; a longer resting arm keeps the stretch for the
+## cartoon moments only.
+static func arm_length_scale() -> float:
+	return maxf(1.0, float(ProjectSettings.get_setting("recanto/avatar/comprimento_braco", 1.0)))
+
 ## The imported body's weighted neck stretches with the head offset. Headwear
-## and facial features still follow the same Head bone.
+## and facial features still follow the same Head bone. The arms take their
+## length (arm_length_scale()).
 func apply_head_proportions() -> void:
 	if experimental_skeleton == null:
 		return
+	_stretch.clear()
+	for suffix in [".R", ".L"]:
+		_place_arm_joints(suffix, 1.0)
 	var bone := experimental_skeleton.find_bone("Head")
 	if bone >= 0:
 		experimental_skeleton.set_bone_pose_scale(bone, Vector3.ONE * head_scale())
@@ -739,8 +752,8 @@ func reach_experimental_arm(side: float, world_target: Vector3, world_pole: Vect
 		return
 	var start := rig.get_bone_global_pose(upper).origin
 	var target := rig.to_local(world_target)
-	var a := rig.get_bone_rest(lower).origin.length()
-	var b := rig.get_bone_rest(hand).origin.length()
+	var a := rig.get_bone_rest(lower).origin.length() * arm_length_scale()
+	var b := rig.get_bone_rest(hand).origin.length() * arm_length_scale()
 	var axis := start.direction_to(target)
 	if axis.is_zero_approx():
 		return
@@ -917,7 +930,7 @@ func experimental_arm_length(side: float) -> float:
 	var hand := rig.find_bone("Hand" + suffix)
 	if lower < 0 or hand < 0:
 		return 0.3
-	var scale := rig.global_basis.get_scale().x
+	var scale := rig.global_basis.get_scale().x * arm_length_scale()
 	return (rig.get_bone_rest(lower).origin.length() + rig.get_bone_rest(hand).origin.length()) * scale
 
 ## Middle of the palm and the forearm direction (wrist → fingers), world space.
@@ -967,20 +980,24 @@ func _roll_forearm(lower: int, along: Vector3, desired: Vector3, side := 1.0) ->
 
 ## Moves the elbow and wrist joints (and their blend helpers) out along the
 ## arm by [param factor]: the skinned arm stretches like a rubber hose, keeping
-## its thickness and the hand's size. Returns the factor applied.
+## its thickness and the hand's size. [param factor] is on top of the model's
+## arm length (arm_length_scale()). Returns the factor applied.
 func _set_arm_stretch(suffix: String, factor: float) -> float:
-	var rig := experimental_skeleton
 	factor = maxf(factor, 1.0)
 	if absf(factor - 1.0) < 0.002:
 		factor = 1.0
 	if is_equal_approx(float(_stretch.get(suffix, 1.0)), factor) and factor == 1.0:
 		return 1.0
 	_stretch[suffix] = factor
+	_place_arm_joints(suffix, factor)
+	return factor
+
+func _place_arm_joints(suffix: String, factor: float) -> void:
+	var rig := experimental_skeleton
 	for name in ["Forearm", "ElbowBlend", "Hand", "WristBlend"]:
 		var bone := rig.find_bone(name + suffix)
 		if bone >= 0:
-			rig.set_bone_pose_position(bone, rig.get_bone_rest(bone).origin * factor)
-	return factor
+			rig.set_bone_pose_position(bone, rig.get_bone_rest(bone).origin * factor * arm_length_scale())
 
 ## Current stretch of one arm (1 = normal length).
 func arm_stretch(side: float) -> float:

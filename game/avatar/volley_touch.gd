@@ -10,15 +10,28 @@ const SKIN := 0.012
 ## The chibi's head as a sphere (centre this far up the Head bone, radius)
 ## and the trunk as a capsule from the hips to the neck (radius), world m
 ## (the same shapes tools/captura_abertura.gd checks the rackets against).
+## The head's are measured at HEAD_SIZES_AT head scale and scale with the
+## current one (head_rise(), head_radius()): the sphere of a 75% head around
+## a 50% head sent the hands far off the real head and stretched the arms.
 const HEAD_RISE := 0.22
 const HEAD_RADIUS := 0.25
+const HEAD_SIZES_AT := 0.75
 const TORSO_RADIUS := 0.14
 ## The trunk is flatter front to back than across (chibi): half-depth (m).
 const TORSO_DEPTH := 0.1
-## Arms that must reach over the big head stretch, cartoon style, up to this.
-const OVERHEAD_STRETCH := 1.6
+## Arms that must reach over the head stretch, cartoon style, up to this
+## (on top of athlete_motion.arm_length_scale(); total 1.44, was 1.6).
+const OVERHEAD_STRETCH := 1.15
 ## Overhead hands sit this far outside the head's surface.
-const OVERHEAD_CLEAR := 0.07
+const OVERHEAD_CLEAR := 0.11
+
+## Head sphere radius (m) for the current head scale.
+static func head_radius() -> float:
+	return HEAD_RADIUS * MOTION.head_scale() / HEAD_SIZES_AT
+
+## Head sphere centre rise up the Head bone (m) for the current head scale.
+static func head_rise() -> float:
+	return HEAD_RISE * MOTION.head_scale() / HEAD_SIZES_AT
 
 ## Middle of the palms of [param sides] (> 0 = ".R"), world space.
 static func palms(motion: MOTION, sides: Array) -> Vector3:
@@ -72,13 +85,13 @@ static func head_gap(motion: MOTION, point: Vector3) -> float:
 	var neck := trunk(motion)[1] as Vector3
 	if point.y < neck.y + 0.04:
 		return INF
-	return point.distance_to(head_center(motion)) - HEAD_RADIUS
+	return point.distance_to(head_center(motion)) - head_radius()
 
 ## Centre of the head sphere (world).
 static func head_center(motion: MOTION) -> Vector3:
 	var rig := motion.experimental_skeleton
 	var head := rig.global_transform * rig.get_bone_global_pose(rig.find_bone("Head"))
-	return head.origin + head.basis.y.normalized() * HEAD_RISE
+	return head.origin + head.basis.y.normalized() * head_rise()
 
 ## Gap from [param point] to the trunk: an elliptic cylinder from the hips to
 ## the neck, TORSO_RADIUS across and TORSO_DEPTH front to back.
@@ -104,7 +117,7 @@ static func trunk(motion: MOTION) -> Array:
 ## facing), [param apart] m to that side, [param lift] m further out.
 static func overhead_wrist(motion: MOTION, basis: Basis, side: float, apart: float, lift := 0.0, ahead := 1.1) -> Vector3:
 	var out := (basis * Vector3(0.0, 1.0, ahead)).normalized()
-	return head_center(motion) + out * (HEAD_RADIUS + OVERHEAD_CLEAR + lift) + basis * Vector3(side * apart, 0.0, 0.0)
+	return head_center(motion) + out * (head_radius() + OVERHEAD_CLEAR + lift) + basis * Vector3(side * apart, 0.0, 0.0)
 
 ## Smallest gap (m) between the arms (elbows, forearms, wrists, palms) and
 ## the head sphere or the trunk capsule: below 0 an arm is inside the body.
@@ -137,7 +150,7 @@ static func arm_clearance_detail(motion: MOTION) -> Array:
 ## Point on a shell [param extra] m outside the head, along [param direction]
 ## (world): arm paths are swept on it so a hand never goes through the head.
 static func around_head(motion: MOTION, direction: Vector3, extra: float) -> Vector3:
-	return head_center(motion) + direction.normalized() * (HEAD_RADIUS + extra)
+	return head_center(motion) + direction.normalized() * (head_radius() + extra)
 
 ## Back to normal arm length once an overhead pose is over.
 static func release_stretch(motion: MOTION) -> void:
@@ -175,7 +188,7 @@ static func keep_arms_out(motion: MOTION, basis: Basis, margin := 0.02) -> void:
 		var wrist := rig.to_global(rig.get_bone_global_pose(rig.find_bone("Hand" + suffix)).origin)
 		var palm: Array = motion.palm_surface(side)
 		var head := head_center(motion)
-		var reach := HEAD_RADIUS + margin + 0.04
+		var reach := head_radius() + margin + 0.04
 		if wrist.distance_to(head) < reach:
 			wrist = head + (wrist - head).normalized() * reach
 		var ends := trunk(motion)

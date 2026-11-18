@@ -253,6 +253,7 @@ common/physics_interpolation=true
 [recanto]
 
 avatar/escala_cabeca=0.5
+avatar/comprimento_braco=1.25
 
 [rendering]
 

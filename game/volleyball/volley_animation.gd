@@ -13,17 +13,19 @@ const TOUCH := preload("res://game/avatar/volley_touch.gd")
 const KIND := preload("res://game/volleyball/sim/flight.gd").Kind
 ## After a touch the hands stay on the ball's contact point this long (s).
 const CONTACT_HOLD := 0.16
-## Arms reaching for the ball may stretch this much (cartoon): the game
-## plays a touch with the ball up to toque.alcance from the chest, much
-## farther than the chibi's arm; overhead poses stretch less.
-const REACH_STRETCH := 2.6
-const POSE_STRETCH := 1.5
+## Arms reaching for the ball may stretch this much (cartoon, on top of the
+## model's arm length, athlete_motion.arm_length_scale()): the game plays a
+## touch with the ball up to toque.alcance from the chest, farther than the
+## arm; the body lunges toward it (LUNGE_*) so the arm needs less. Overhead
+## poses stretch less. Totals 1.69 / 1.38 of the sculpted arm (were 2.6 / 1.5).
+const REACH_STRETCH := 1.35
+const POSE_STRETCH := 1.1
 ## Hands go to the ball once it is this much past the playing reach.
 const REACH_AHEAD := 0.4
 ## Reaching for the ball, the drawn body also leans out toward it (at most
 ## this far flat / up, m) and comes back after the touch (LUNGE_RATE 1/s).
-const LUNGE_FLAT := 0.6
-const LUNGE_UP := 0.3
+const LUNGE_FLAT := 0.75
+const LUNGE_UP := 0.35
 const LUNGE_RATE := 10.0
 ## Hands get ready for a ball coming within this distance of the chest (m).
 const READY_RANGE := 2.2

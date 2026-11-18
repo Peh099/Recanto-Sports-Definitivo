@@ -2,7 +2,9 @@ extends SceneTree
 ## Plays a 3×3 volleyball match with bots (the local player idle) and measures
 ## the animation against the ball: at every touch, the gap between the drawn
 ## ball's surface and the palms that touched it (0 = on the skin), and over
-## the whole run the worst arm-inside-body gap (volley_touch.arm_clearance).
+## the whole run the worst arm-inside-body gap (volley_touch.arm_clearance),
+## and how long the arms were at the touch (1 = the sculpted arm; includes
+## athlete_motion.arm_length_scale() and the cartoon stretch).
 ## Saves a few frames right at touches.
 ##
 ##   tools/rodar_oculto.sh tools/medir_volei_contatos.gd <pasta-de-saida> [segundos]
@@ -52,8 +54,12 @@ func _process(delta: float) -> bool:
 		_seen[snap.seat] = float(snap.clock)
 		var name: String = KIND_NAMES[clampi(int(snap.kind), 0, KIND_NAMES.size() - 1)]
 		var list: Array = _gaps.get(name, [])
-		list.append([float(snap.gap), float(snap.raw)])
 		var who = _match.seat_by_id(int(snap.seat))
+		var length := 0.0
+		if who.motion != null:
+			for side in [-1.0, 1.0]:
+				length = maxf(length, who.motion.arm_stretch(side) * who.motion.arm_length_scale())
+		list.append([float(snap.gap), float(snap.raw), length])
 		if int(snap.kind) == 2 and _debug < 6:
 			_debug += 1
 			var at: Vector3 = who.contact.at
@@ -70,11 +76,15 @@ func _process(delta: float) -> bool:
 			var total := 0.0
 			var top := 0.0
 			var raw := 0.0
+			var arm := 0.0
+			var arm_top := 0.0
 			for g in list:
 				total += g[0]
 				top = maxf(top, g[0])
 				raw += g[1]
-			print("%-13s %3d toques · bola desenhada à palma: média %.3f m, maior %.3f m · mãos à bola real: média %.2f m" % [name, list.size(), total / list.size(), top, raw / list.size()])
+				arm += g[2]
+				arm_top = maxf(arm_top, g[2])
+			print("%-13s %3d toques · bola desenhada à palma: média %.3f m, maior %.3f m · mãos à bola real: média %.2f m · braço %.2f× (maior %.2f×)" % [name, list.size(), total / list.size(), top, raw / list.size(), arm / list.size(), arm_top])
 		print("braço x corpo, pior folga %+.3f m (%s)" % [_arm[0], _arm[1]])
 		quit(0)
 		return true
