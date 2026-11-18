@@ -267,6 +267,10 @@ func bind(height: float) -> void:
 	if gear != null:
 		_bind[gear] = gear.transform
 
+## Authored length (seconds) of [param clip], 0 when the library lacks it.
+func clip_length(clip: String) -> float:
+	return float(_clips[clip].length) if _clips.has(clip) else 0.0
+
 func animate(clip: String, delta: float, pace := 1.0, repeat := false, phase := -1.0, grounded := false, cycle := Vector2(-1.0, 0.0), contact_gait := false, stride_direction := Vector2(0.0, 1.0)) -> void:
 	_basketball_stance_weight = 0.0
 	_life_time += delta
