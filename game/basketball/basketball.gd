@@ -248,6 +248,11 @@ const BALL_PASS_Y := 0.74
 ## the athlete hops SHOT_HOP meters on the release.
 const SHOT_DIP := Vector3(0.04, 0.76, -0.45)
 const SHOT_SET := Vector3(0.06, 1.24, -0.42)
+## SHOT_DIP and SHOT_SET are set for a head at SHOT_HEAD_AT scale; a bigger
+## head (athlete_motion.head_scale()) moves the ball this much further out
+## (up and ahead) per unit of scale, so it stays clear of the face and hair.
+const SHOT_HEAD_AT := 0.5
+const SHOT_HEAD_SHIFT := Vector3(0.0, 0.25, -0.45)
 const SHOT_STRETCH := 1.0
 const SHOT_HOP := 0.22
 const SHOT_RELEASE_TIME := 0.38
@@ -282,7 +287,7 @@ static func _rig_hand_side(side: float) -> float:
 ## by SHOT_PATH_BOW at mid-rise, then comes back over the forehead.
 func _shot_ball(hand: float, lift: float) -> Vector3:
 	var t := smoothstep(0.0, 1.0, lift)
-	var at := SHOT_DIP.lerp(SHOT_SET, t)
+	var at := SHOT_DIP.lerp(SHOT_SET, t) + SHOT_HEAD_SHIFT * (MOTION.head_scale() - SHOT_HEAD_AT)
 	at.z -= SHOT_PATH_BOW * sin(t * PI)
 	at.x *= signf(hand) if hand != 0.0 else 1.0
 	return at

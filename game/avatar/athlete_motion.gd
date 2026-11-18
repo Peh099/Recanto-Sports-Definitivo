@@ -195,7 +195,7 @@ func _init(avatar: Node3D) -> void:
 ## everything bound to it together: face (drawn on the head skin), hair cuts,
 ## hats, glasses and earrings.
 static func head_scale() -> float:
-	return float(ProjectSettings.get_setting("recanto/avatar/escala_cabeca", 0.5))
+	return float(ProjectSettings.get_setting("recanto/avatar/escala_cabeca", 0.65))
 
 ## The head scales about the base of the neck, so a smaller head would sink
 ## its chin into the collar: it rides this much higher (skeleton units, along

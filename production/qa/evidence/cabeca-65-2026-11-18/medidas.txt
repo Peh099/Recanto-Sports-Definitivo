@@ -1,0 +1,29 @@
+
+0 basquete                 folga mínima +0.000 m (vinheta 4.72, antebraço.R na cabeça)
+1 basquete                 folga mínima +0.035 m (vinheta 4.72, punho.L na barriga/tronco)
+2 basquete                 folga mínima +0.039 m (vinheta 4.72, punho.L na barriga/tronco)
+3 tênis                    folga mínima +0.028 m (vinheta 4.72, punho.L na cabeça)
+4 tênis                    folga mínima +0.031 m (vinheta 4.72, punho.L na barriga/tronco)
+5 tênis                    folga mínima +0.031 m (vinheta 4.72, punho.L na barriga/tronco)
+6 vôlei                    folga mínima +0.000 m (t 6.08, braço.L na cabeça)
+7 vôlei                    folga mínima +0.031 m (vinheta 4.72, punho.L na barriga/tronco)
+8 vôlei                    folga mínima +0.003 m (vinheta 4.29, braço.R na cabeça)
+carregamento vôlei         folga mínima +0.000 m (quadro 25, antebraço.R na cabeça)
+
+ataque          2 toques · bola desenhada à palma: média 0.012 m, maior 0.012 m · mãos à bola real: média 0.11 m · braço 1.32× (maior 1.37×)
+manchete       22 toques · bola desenhada à palma: média 0.013 m, maior 0.025 m · mãos à bola real: média 0.20 m · braço 1.28× (maior 1.40×)
+levantamento    1 toques · bola desenhada à palma: média 0.018 m, maior 0.018 m · mãos à bola real: média 0.29 m · braço 1.49× (maior 1.49×)
+braço x corpo, pior folga +0.000 m (Luis, palma.R na barriga/tronco, clipe idle)
+maior folga bola-palma, levantamento: 0.012 m
+maior folga bola-palma, cortada: 0.012 m
+maior folga bola-palma, carga: 0.012 m
+[1-preparacao] cabeça -14° (+ = para trás)
+  folga bola-cabeça 0.016 m  bola-tronco 0.043 m
+[2-subida] cabeça -6° (+ = para trás)
+  folga bola-cabeça 0.069 m  bola-tronco 0.136 m
+[2b-subida] cabeça +2° (+ = para trás)
+  folga bola-cabeça 0.052 m  bola-tronco 0.158 m
+[2c-subida] cabeça +10° (+ = para trás)
+  folga bola-cabeça 0.003 m  bola-tronco 0.130 m
+[3-ponto-de-arremesso] cabeça +13° (+ = para trás)
+  folga bola-cabeça 0.007 m  bola-tronco 0.127 m

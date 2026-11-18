@@ -198,9 +198,10 @@ de significado; índices antigos são mapeados para as peças novas.
 
 Capturas em `production/qa/evidence/`, uma pasta por etapa.
 
-## Cabeça reduzida (2026-11-15, 50% em 2026-11-17)
+## Cabeça reduzida (2026-11-15, 50% em 2026-11-17, 65% em 2026-11-18)
 
-A cabeça do atleta-base é exibida a **50%** do tamanho esculpido (era 75% até 2026-11-17),
+A cabeça do atleta-base é exibida a **65%** do tamanho esculpido (75% até 2026-11-17; 50% em
+2026-11-17, que deixou a cabeça pequena demais),
 escalando o osso `Head` (`athlete_motion.gd`, configuração de projeto
 `recanto/avatar/escala_cabeca`). Rosto, cortes de cabelo, chapéus, óculos e brincos acompanham,
 pois estão presos a esse osso. Como a cabeça escala em torno da base do pescoço, quanto menor,
@@ -210,8 +211,18 @@ folgas das mãos em volta da cabeça (`ATHLETE_ARM.head_rise()/head_clear()`) se
 subida. A área de colisão de passe na cabeça do basquete (`HEAD_CONTACT_RADIUS`, a 1,73 m) é de
 jogabilidade, nas medidas maiores da física do jogo, e não foi alterada.
 
+O que acompanha a escala da cabeça (medido a 75% e escalado): a esfera da cabeça das cenas e do
+vôlei (`volley_touch.head_radius()/head_rise()`, usada para pôr as mãos acima da cabeça e manter os
+braços fora dela) e o caminho da bola no arremesso do basquete (`SHOT_HEAD_SHIFT`: a bola vai mais à
+frente e mais alto por unidade de escala acima de 50%). Os ícones da loja são refeitos com
+`tools/render_icones_loja.gd` a cada mudança de escala.
+
+Braços: o braço do modelo é 25% maior que o esculpido (`recanto/avatar/comprimento_braco`,
+`athlete_motion.arm_length_scale()`), e o alongamento de desenho animado fica por cima disso, com
+tetos menores (vôlei, cenas, drible; o arremesso não estica).
+
 Conferência visual: `tools/captura_cabeca.gd <pasta> [escala]` (cabelos, itens, rostos, perfil);
-evidência em `production/qa/evidence/cabeca-50-2026-11-17/`.
+evidência em `production/qa/evidence/cabeca-50-2026-11-17/` e `cabeca-65-2026-11-18/`.
 
 ## Itens de cabeça e rosto refeitos (2026-11-17)
 
@@ -230,7 +241,7 @@ saíram do modelo do corpo para malhas próprias (como os cortes de cabelo):
 - Cabelo: chapéus cortam o cabelo acima da aba (`hair_clip`); faixa e viseira abrem o cabelo na altura da
   faixa (`hair_band`, `spatial_athlete_hair.gdshader`), e sob faixa o afro esculpido dá lugar ao corte
   "Afro arredondado". Nenhum item de cabeça some no cabelo (`tests/unit/loja/loja_itens_cabeca_test.gd`).
-- Ícones da loja: `tools/render_icones_loja.gd` enquadra pela pose do osso (cabeça a 50%).
+- Ícones da loja: `tools/render_icones_loja.gd` enquadra pela pose do osso (cabeça na escala atual, 65%).
 - Copas regulares: chapéus, bonés, gorros, faixas e durag são moldados numa cabeça lisa e simétrica
   (`SmoothHead`: o elipsoide do crânio ampliado 7,4% para envolver a escultura acima da linha de aba mais
   baixa), não colados na pele esculpida, que varia até 16 mm em volta da cabeça.

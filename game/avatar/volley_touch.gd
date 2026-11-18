@@ -20,10 +20,10 @@ const TORSO_RADIUS := 0.14
 ## The trunk is flatter front to back than across (chibi): half-depth (m).
 const TORSO_DEPTH := 0.1
 ## Arms that must reach over the head stretch, cartoon style, up to this
-## (on top of athlete_motion.arm_length_scale(); total 1.44, was 1.6).
-const OVERHEAD_STRETCH := 1.15
+## (on top of athlete_motion.arm_length_scale(); total 1.5, was 1.6).
+const OVERHEAD_STRETCH := 1.2
 ## Overhead hands sit this far outside the head's surface.
-const OVERHEAD_CLEAR := 0.11
+const OVERHEAD_CLEAR := 0.05
 
 ## Head sphere radius (m) for the current head scale.
 static func head_radius() -> float:

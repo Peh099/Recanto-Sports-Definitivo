@@ -1,17 +1,18 @@
 extends GdUnitTestSuite
 ## Unit tests for the head size (recanto/avatar/escala_cabeca) in
-## game/avatar/athlete_motion.gd and athlete_arm.gd: a smaller head rides up
-## the neck so its chin stays above the collar, and the hands' room around
-## the head follows its size and place.
+## game/avatar/athlete_motion.gd, athlete_arm.gd and volley_touch.gd: a
+## smaller head rides up the neck so its chin stays above the collar, and the
+## hands' room around the head follows its size and place.
 
 const MOTION := preload("res://game/avatar/athlete_motion.gd")
 const ARM := preload("res://game/avatar/athlete_arm.gd")
+const TOUCH := preload("res://game/avatar/volley_touch.gd")
 const SETTING := "recanto/avatar/escala_cabeca"
 
 var _saved: Variant
 
 func before_test() -> void:
-	_saved = ProjectSettings.get_setting(SETTING, 0.5)
+	_saved = ProjectSettings.get_setting(SETTING, 0.65)
 
 func after_test() -> void:
 	ProjectSettings.set_setting(SETTING, _saved)
@@ -41,6 +42,19 @@ func test_hands_room_follows_the_smaller_head() -> void:
 	assert_float(ARM.head_rise()).is_less(rise_three_quarters)
 	assert_float(ARM.head_rise()).is_greater(ARM.NECK_RISE)
 
-func test_project_uses_half_size_head() -> void:
-	# project.godot sets the head to 50% of the sculpted size.
-	assert_float(float(_saved)).is_equal_approx(0.5, 0.001)
+func test_project_uses_65_percent_head() -> void:
+	# project.godot sets the head to 65% of the sculpted size.
+	assert_float(float(_saved)).is_equal_approx(0.65, 0.001)
+
+func test_volley_head_sphere_follows_the_head_size() -> void:
+	# Arrange: the sphere was measured on the 75% head.
+	ProjectSettings.set_setting(SETTING, 0.75)
+	var radius_at_75 := TOUCH.head_radius()
+	var rise_at_75 := TOUCH.head_rise()
+	# Act
+	ProjectSettings.set_setting(SETTING, 0.65)
+	# Assert: a smaller head, a proportionally smaller sphere, lower on the neck.
+	assert_float(radius_at_75).is_equal_approx(TOUCH.HEAD_RADIUS, 0.0001)
+	assert_float(rise_at_75).is_equal_approx(TOUCH.HEAD_RISE, 0.0001)
+	assert_float(TOUCH.head_radius()).is_equal_approx(TOUCH.HEAD_RADIUS * 0.65 / 0.75, 0.0001)
+	assert_float(TOUCH.head_rise()).is_equal_approx(TOUCH.HEAD_RISE * 0.65 / 0.75, 0.0001)
