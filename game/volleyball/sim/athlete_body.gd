@@ -13,8 +13,9 @@ class Intent:
 	var jump_held := false
 	var sprint := false
 	var strafe := false
-	var dive := false               ## edge: dive (ground) / block (air)
-	var lane := 0.0                 ## block lane, -1..1 (stick x)
+	var dive := false               ## edge: dive (on the ground)
+	var block_held := false         ## block button held: arms up while in the air
+	var lane := 0.0                 ## block lane: −1 left, 0 centre, +1 right (A/D)
 	var stick := Vector2.ZERO       ## raw stick for curve / float / drive
 	var dive_to := Vector3.INF      ## dive toward this point instead of the aim
 
@@ -39,7 +40,6 @@ var _charge_time := 0.0
 var _full_time := 0.0
 var airborne := false
 var used_touch_this_jump := false
-var _air_presses := 0
 var bam := false
 ## Plant (hard direction change).
 var _plant_left := 0.0
@@ -48,13 +48,21 @@ var _plant_cooldown := 0.0
 var diving := 0.0
 var _dive_dir := Vector3.ZERO
 var _dive_power := 1.0
+## Lateral dive: 0 ahead, 1 to the right, 2 to the left (animation).
+var dive_side := 0
 var down := 0.0               ## knocked down / getting up, seconds left
+## Spin (rad/s) of a body thrown by a tornado, for the animation.
+var spin := 0.0
 var on_back := false
 ## Block.
 var blocking := false
 var block_time := 0.0
-var block_lane := 0.0
-var _lane_shift_left := 0.0
+## Block lane (base game): −1, 0 or +1 × bloqueio.faixa to the blocker's
+## right, picked at take-off; one change allowed, sliding over bloqueio.troca
+## (the block is not live while it slides).
+var block_lane := 0
+var _shift_from := 0
+var _shift_progress := 1.0
 var _lane_shifted := false
 var block_cooldown := 0.0
 ## Last grounded z (foot faults) and lock after touching.
@@ -97,6 +105,13 @@ func jump_rise(speed: float) -> Vector2:
 	var time := (speed - ease_from) / g + ease_from / slow
 	var height := (speed * speed - ease_from * ease_from) / (2.0 * g) + ease_from * ease_from / (2.0 * slow)
 	return Vector2(time, height)
+
+## Jump meter for the HUD: charging (Space held on the ground), charge 0..1,
+## and whether releasing now gives the BAM jump (atleta.bam window).
+func jump_meter() -> Dictionary:
+	var window: Array = _a.bam
+	var bam_now := not is_bot and jump_charge >= 1.0 and _full_time >= float(window[0]) and _full_time <= float(window[1])
+	return {"charging": _charge_time > 0.0 and not airborne, "charge": jump_charge, "bam": bam_now}
 
 func is_free() -> bool:
 	return down <= 0.0 and diving <= 0.0 and chaos_out <= 0.0 and chaos_trapped <= 0.0
@@ -231,32 +246,62 @@ func _take_off() -> void:
 	velocity.y = speed
 	airborne = true
 	used_touch_this_jump = false
-	_air_presses = 0
 	_charge_time = 0.0
 	_full_time = 0.0
 	jump_charge = 0.0
 
 func _air_step(dt: float, intent: Intent) -> void:
-	if intent.jump_held and _charge_time == 0.0:
-		pass
-	if intent.dive:
-		if not blocking and not used_touch_this_jump and touch_lock <= 0.0:
-			blocking = true
-			block_time = 0.0
-			block_lane = clampf(intent.lane, -1.0, 1.0) * float(TUNING.get_section("bloqueio").faixa)
-			_lane_shifted = false
-		_air_presses += 1
-		if _air_presses >= 3:
-			knock(Vector3.ZERO, 0.55)
+	_face_attack(dt, intent)
+	var b: Dictionary = TUNING.get_section("bloqueio")
+	# Block (base game, held): the arms go up while the button is held in the
+	# air and come down when it is let go; it can start any time in the jump
+	# (held already at take-off, too) until a block has touched the ball.
+	if not intent.block_held:
+		blocking = false
+	elif not blocking and not used_touch_this_jump and touch_lock <= 0.0:
+		blocking = true
+		block_time = 0.0
+		block_lane = _lane_of(intent.lane)
+		_shift_from = block_lane
+		_shift_progress = 1.0
+		_lane_shifted = false
 	if blocking:
 		block_time += dt
-		var wanted := clampf(intent.lane, -1.0, 1.0) * float(TUNING.get_section("bloqueio").faixa)
-		if not _lane_shifted and absf(wanted - block_lane) > 0.4:
-			_lane_shifted = true
-			_lane_shift_left = float(TUNING.get_section("bloqueio").troca)
-		if _lane_shift_left > 0.0:
-			_lane_shift_left -= dt
-			block_lane = move_toward(block_lane, wanted, absf(wanted - block_lane) * dt / maxf(_lane_shift_left + dt, 0.01))
+		if _shift_progress < 1.0:
+			_shift_progress = minf(1.0, _shift_progress + dt / float(b.troca))
+		elif not _lane_shifted:
+			var wanted := _lane_of(intent.lane)
+			if wanted != 0 and wanted != block_lane:
+				_shift_from = block_lane
+				block_lane = wanted
+				_lane_shifted = true
+				_shift_progress = 0.0
+
+## In the air the athlete turns to face the attack: toward the net, or for a
+## human toward the aim when it is across the net (atleta.giro_ar rad/s).
+func _face_attack(dt: float, intent: Intent) -> void:
+	var net_dir := Vector3(0.0, 0.0, -1.0 if team == 0 else 1.0)
+	var want := net_dir
+	var to_aim := Vector3(intent.aim.x - position.x, 0.0, intent.aim.z - position.z)
+	if not is_bot and to_aim.length() > 0.5 and to_aim.normalized().dot(net_dir) > 0.2:
+		want = to_aim.normalized()
+	var angle := facing.signed_angle_to(want, Vector3.UP)
+	var step := float(_a.giro_ar) * dt
+	facing = facing.rotated(Vector3.UP, clampf(angle, -step, step)).normalized()
+
+## Faces [param target] (flat) at once: the moment of a spike.
+func face_toward(target: Vector3) -> void:
+	var flat := Vector3(target.x - position.x, 0.0, target.z - position.z)
+	if flat.length() > 0.1:
+		facing = flat.normalized()
+
+static func _lane_of(value: float) -> int:
+	return 1 if value > 0.4 else (-1 if value < -0.4 else 0)
+
+## The block ends after it touched the ball: no second block in this jump.
+func end_block() -> void:
+	blocking = false
+	used_touch_this_jump = true
 
 func _integrate(dt: float, gravity: float) -> void:
 	if airborne or position.y > 0.0:
@@ -285,6 +330,7 @@ func start_dive(direction: Vector3, distance := INF) -> void:
 		direction = facing
 	direction = direction.normalized()
 	var side := rad_to_deg(facing.angle_to(direction)) > float(_d.lateral_graus)
+	dive_side = 0 if not side else (1 if direction.dot(facing.cross(Vector3.UP)) > 0.0 else 2)
 	var cost := float(_d.custo)
 	if side and not endless_stamina and stamina - cost < float(_d.lateral_minima):
 		return
@@ -315,10 +361,14 @@ func _dive_step(dt: float, gravity: float) -> void:
 	if diving <= 0.0:
 		diving = 0.0
 		down = float(_d.levantar[0])
+		# The dive ends on the floor: no skid while getting up.
+		velocity.x = 0.0
+		velocity.z = 0.0
 
 ## Knocked down by [param push] (velocity) for [param seconds].
 func knock(push: Vector3, seconds: float, back := false) -> void:
 	velocity = push
+	spin = 0.0
 	if push.y > 0.0:
 		airborne = true
 	down = seconds
@@ -329,12 +379,13 @@ func knock(push: Vector3, seconds: float, back := false) -> void:
 ## Centre of the block for contact tests.
 func block_center(net_dir: float) -> Vector3:
 	var b: Dictionary = TUNING.get_section("bloqueio")
-	var right := Vector3(-facing.z, 0.0, facing.x)
-	return position + right * block_lane + Vector3(0.0, float(b.altura), net_dir * float(b.frente))
+	# The blocker faces the net: its right is +x at home, −x away.
+	var lane := lerpf(float(_shift_from), float(block_lane), _shift_progress) * float(b.faixa)
+	return position + Vector3(-net_dir * lane, float(b.altura), net_dir * float(b.frente))
 
 ## Block counts only after the activation delay.
 func block_live() -> bool:
-	return blocking and block_time >= float(TUNING.get_section("bloqueio").ativa)
+	return blocking and block_time >= float(TUNING.get_section("bloqueio").ativa) and _shift_progress >= 1.0
 
 ## Reach test: can the ball at [param ball_pos] be played now?
 func can_reach(ball_pos: Vector3, attacking: bool, setting: bool) -> bool:

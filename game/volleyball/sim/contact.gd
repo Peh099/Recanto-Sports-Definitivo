@@ -79,14 +79,3 @@ static func block_breaks(power: float, alignment: float, live_time: float, attac
 	var late := (live_time - float(b.janela)) / float(b.quebra_atraso)
 	var offline := 1.0 - alignment
 	return (late + float(b.quebra_desvio) * offline) * run >= float(b.quebra_limite)
-
-## Kind of normal deflection: "stuff", "tool" or "soft" (spec §5).
-## [param offset] = ball position relative to the block centre.
-static func block_style(offset: Vector3, incoming_kind: int, power: float) -> String:
-	var tool: Array = TUNING.get_section("bloqueio").explorado
-	if absf(offset.x) > float(tool[0]) or offset.y > float(tool[1]):
-		return "tool"
-	var soft: Array = TUNING.get_section("bloqueio").morta
-	if incoming_kind == KIND.DUMP or (power >= float(soft[0]) and power <= float(soft[1])):
-		return "soft"
-	return "stuff"

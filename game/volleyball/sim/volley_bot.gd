@@ -127,7 +127,7 @@ func _think(world: Dictionary) -> void:
 			var dive_gap := 0.85 if traits.get("chase", false) else 1.25
 			var skip := 0.0 if traits.get("chase", false) else float(_diff.pular_mergulho)
 			plan.dive = (not can_run or (traits.get("chase", false) and gap > dive_gap)) and gap >= dive_gap \
-				and gap < 1.15 + 2.6 + 1.5 and m.body.stamina >= 45.0 and rng.randf() >= skip
+				and gap < 1.15 + dive_length() + 1.5 and m.body.stamina >= 45.0 and rng.randf() >= skip
 			plan.sprint = traits.get("chase", false) or gap > float(_diff.disparar)
 		elif m.id == attacker:
 			plan.mode = Mode.ATTACK
@@ -185,6 +185,9 @@ func touch_choice(touch_number: int, me: Dictionary, world: Dictionary) -> Dicti
 		var x := mate.x if mate != Vector3.INF else 0.0
 		return {"kind": KIND.BUMP, "target": Vector3(x, 0, side() * 1.4) + jitter(clock) * 0.4, "power": 0.55}
 	if touch_number == 2:
+		var human := _human_mate(me, world)
+		if not human.is_empty():
+			return set_for_player(human.body, world)
 		var x := rng.randf_range(-0.8, 0.8)
 		var depth := 1.4 + rng.randf_range(0.0, 0.4)
 		var quick := persona == "agressivo" and rng.randf() < 0.35
@@ -196,6 +199,28 @@ func touch_choice(touch_number: int, me: Dictionary, world: Dictionary) -> Dicti
 		target = Vector3(target.x, 0, -side() * 0.4)
 		return {"kind": KIND.SPIKE, "target": target, "power": 1.2, "options": {"net_miss": true}}
 	return {"kind": KIND.SPIKE, "target": target + jitter(clock), "power": power}
+
+## The free human teammate of [param me] (empty when there is none).
+func _human_mate(me: Dictionary, world: Dictionary) -> Dictionary:
+	for m in world.members:
+		if m.id != me.id and m.get("human", false) and m.body.is_free():
+			return m
+	return {}
+
+## Set for a human attacker: lands on where the player is going to be
+## (position + velocity × levantamento_jogador.antecipa), kept on the own
+## side between profundidade[0] and [1] from the net, arriving at altura
+## after a fixed tempo so the player has time to charge and jump.
+func set_for_player(body, world: Dictionary) -> Dictionary:
+	var cfg: Dictionary = _bots.levantamento_jogador
+	var depth: Array = cfg.profundidade
+	var half_w := float(world.half_width)
+	var spot: Vector3 = body.position + Vector3(body.velocity.x, 0.0, body.velocity.z) * float(cfg.antecipa)
+	spot.x = clampf(spot.x, -half_w + 0.5, half_w - 0.5)
+	spot.z = side() * clampf(side() * spot.z, float(depth[0]), float(depth[1]))
+	spot.y = 0.0
+	return {"kind": KIND.SET, "target": spot, "power": 0.5,
+		"options": {"set_time": float(cfg.tempo), "arrive": float(cfg.altura)}}
 
 func _nearest_mate(me: Dictionary, world: Dictionary) -> Vector3:
 	var best := INF
@@ -239,6 +264,11 @@ func serve_choice(me: Dictionary, world: Dictionary) -> Dictionary:
 	var target := Vector3(rng.randf_range(-(half_w - 0.8), half_w - 0.8), 0, -side() * rng.randf_range(2.5, half_l - 1.2))
 	var toss: Array = _bots.lancamento
 	return {"jump": jump, "floater": floater, "target": target + jitter(float(world.clock)) * 0.5, "power": rng.randf_range(0.7, 1.0), "toss": float(toss[1]) if jump else float(toss[0])}
+
+## Distance a full-strength dive slides (speed falls linearly to mergulho.fim).
+static func dive_length() -> float:
+	var d: Dictionary = TUNING.get_section("mergulho")
+	return float(d.velocidade) * float(d.duracao) * (1.0 + float(d.fim)) * 0.5
 
 ## Rise speed of a full bot jump at this difficulty.
 func jump_speed() -> float:

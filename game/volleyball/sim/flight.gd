@@ -30,6 +30,11 @@ var side := 1.0
 ## Beach venue: sideways drift once the ball has been hit.
 var beach_wind := false
 var touched_once := false
+## Dead ball (after the point): bounces off the arena's invisible walls
+## (bola.paredes: half width, half length, height) instead of leaving.
+var walls := false
+## Power of the last launch (block deflections read the attack's power).
+var last_power := 0.0
 ## Last net event this tick: "" | "pop" | "catch" | "antenna".
 var net_event := ""
 var net_event_x := 0.0
@@ -66,6 +71,7 @@ func hold(at: Vector3) -> void:
 	rolling = false
 	crossed_outside = false
 	touched_once = false
+	walls = false
 	side = signf(at.z) if at.z != 0.0 else 1.0
 
 ## Releases a frozen ball with [param launch] velocity.
@@ -97,6 +103,8 @@ func step(dt: float) -> void:
 	position += velocity * dt
 	_net_and_antennas(previous)
 	_floor(dt)
+	if walls:
+		_walls()
 	if position.z != 0.0:
 		side = signf(position.z)
 
@@ -124,6 +132,23 @@ func _floor(dt: float) -> void:
 		curve = 0.0
 		float_amount = 0.0
 		gravity_scale = 1.0
+
+## Bounces off the arena box (base game ball._bounce_walls).
+func _walls() -> void:
+	var box: Array = _ball.paredes
+	var keep := float(_ball.parede_quique)
+	var r := radius()
+	var half_x := float(box[0]) - r
+	var half_z := float(box[1]) - r
+	if absf(position.x) > half_x:
+		position.x = signf(position.x) * half_x
+		velocity.x = -signf(position.x) * absf(velocity.x) * keep
+	if absf(position.z) > half_z:
+		position.z = signf(position.z) * half_z
+		velocity.z = -signf(position.z) * absf(velocity.z) * keep
+	if position.y > float(box[2]) - r:
+		position.y = float(box[2]) - r
+		velocity.y = -absf(velocity.y) * keep
 
 ## Net crossing between [param previous] and the new position.
 func _net_and_antennas(previous: Vector3) -> void:
@@ -221,6 +246,7 @@ func launch(kind: int, from: Vector3, target: Vector3, power: float, options := 
 	float_amount = 0.0
 	gravity_scale = 1.0
 	touched_once = true
+	last_power = power
 	position = from
 	target = past_net(from, target)
 	# The ball touches the floor when its centre is one radius up.
@@ -245,6 +271,10 @@ func launch(kind: int, from: Vector3, target: Vector3, power: float, options := 
 				arrive = float(_voo.rapido_altura)
 			elif options.get("tower", false):
 				time = TUNING.pick(_voo.torre_t, clampf(power, 0.0, 1.0))
+			elif options.has("set_time"):
+				# Set for the human attacker: a fixed, longer hang time.
+				time = float(options.set_time)
+				arrive = float(options.get("arrive", arrive))
 			elif options.get("finesse", false):
 				time = float(_voo.levantamento_leve_t)
 			else:
@@ -309,6 +339,71 @@ func launch(kind: int, from: Vector3, target: Vector3, power: float, options := 
 				velocity.z = flat.y
 	if options.has("curve"):
 		curve = float(options.curve)
+
+## Block deflection (base game ball.block_deflect, spec §5): off the
+## centre the ball is "tooled" (keeps some speed, smears sideways, pops up);
+## otherwise it is stuffed toward [param aim], blended toward a dead drop by
+## how soft the attack was (a tip, or a spike of power bloqueio.morta.potencia).
+## [param late] (0..1) is how late the block was. [param incoming_kind] is the
+## kind of the touch being blocked. Returns "tool", "soft" or "stuff".
+func block_deflect(center: Vector3, aim: Vector3, late: float, incoming_kind: int) -> String:
+	var b: Dictionary = TUNING.get_section("bloqueio")
+	var tool: Dictionary = b.explorado
+	var dead: Dictionary = b.morta
+	var soft := 0.0
+	if incoming_kind == Kind.SPIKE:
+		var band: Array = dead.potencia
+		soft = 1.0 - clampf((last_power - float(band[0])) / (float(band[1]) - float(band[0])), 0.0, 1.0)
+	elif incoming_kind == Kind.DUMP:
+		soft = 1.0
+	spike_lock = 0.0
+	var style := "stuff"
+	var off := position - center
+	if absf(off.x) > float(tool.limite_x) or off.y > float(tool.limite_y):
+		var flat_in := Vector2(velocity.x, velocity.z)
+		var speed_in := flat_in.length()
+		var keep := clampf(float(tool.mantem) - speed_in * float(tool.perde), float(tool.minimo), float(tool.mantem))
+		var dir := flat_in.normalized() if speed_in > 0.01 else Vector2(0.0, signf(velocity.z))
+		var out := dir * (speed_in * keep) + Vector2(off.x * float(tool.espalha), 0.0)
+		if out.length() > float(tool.max):
+			out = out.normalized() * float(tool.max)
+		velocity = Vector3(out.x, absf(velocity.y) * 0.35 + float(tool.sobe) + speed_in * float(tool.sobe_ganho), out.y)
+		style = "tool"
+	else:
+		var speed_in := velocity.length()
+		var toco_v: Array = b.toco_v
+		var toco_t: Array = b.toco_t
+		var speed := maxf(speed_in * float(toco_v[0]), float(toco_v[1]))
+		var flat := Vector3(aim.x - position.x, 0.0, aim.z - position.z)
+		var t := clampf(flat.length() / speed, float(toco_t[0]), float(toco_t[1]))
+		var g := gravity()
+		var stuff := flat / t
+		stuff.y = (radius() - position.y + 0.5 * g * t * t) / t
+		stuff.x += off.x * float(b.toco_lado)
+		if soft > 0.0:
+			var vy_pair: Array = dead.vy
+			var vy := lerpf(float(vy_pair[0]), float(vy_pair[1]), clampf(late, 0.0, 1.0))
+			var t_land := (vy + sqrt(vy * vy + 2.0 * g * maxf(position.y, 0.0))) / g
+			var flat_speed := minf(flat.length() / maxf(t_land, 0.05), minf(speed_in * float(dead.mantem), float(dead.max)))
+			var dir := flat.normalized() if flat.length() > 0.01 else Vector3(0.0, 0.0, -signf(velocity.z))
+			var drop := dir * flat_speed
+			drop.y = vy
+			stuff = stuff.lerp(drop, soft)
+			if soft >= 0.5:
+				style = "soft"
+		velocity = stuff
+	curve = 0.0
+	float_amount = 0.0
+	gravity_scale = 1.0
+	return style
+
+## A spike through a broken block keeps 82% of its flat speed and dives
+## (base game ball.power_through).
+func power_through() -> void:
+	var b: Dictionary = TUNING.get_section("bloqueio")
+	velocity.x *= float(b.quebra_mantem)
+	velocity.z *= float(b.quebra_mantem)
+	velocity.y = minf(velocity.y, 0.0) + float(b.quebra_desce)
 
 ## Finesse spike: rises a little, then drops quickly onto the target.
 func _tip(from: Vector3, target: Vector3) -> void:

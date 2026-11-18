@@ -7,9 +7,44 @@ var camera: Camera3D
 var _shake := 0.0
 var _camera_base := Transform3D.IDENTITY
 var _slow_left := 0.0
+## Effects log for the instant replay: {t: rally clock, name, args}, the last
+## log_keep seconds; the replay calls them again at their time (replay()).
+var effect_log: Array = []
+var log_keep := 5.0
+var logging := true
+## Rally clock source (the match's referee.clock); null = no log.
+var clock: Callable
+
+func _log(name: String, args: Array) -> void:
+	if not logging or not clock.is_valid():
+		return
+	var now: float = clock.call()
+	effect_log.append({"t": now, "name": name, "args": args})
+	while effect_log.size() > 0 and now - float(effect_log[0].t) > log_keep:
+		effect_log.pop_front()
+
+## Plays the logged effects with t in ([param from], [param to]] again
+## (replay), without logging them.
+func replay(from: float, to: float) -> void:
+	logging = false
+	for entry in effect_log:
+		var t := float(entry.t)
+		if t > from and t <= to:
+			callv(String(entry.name), entry.args)
+	logging = true
+
+## A one-off scene effect (e.g. the super attack crater): an instance of
+## [param script] at [param at], logged for the replay.
+func spawn(script: Script, at: Vector3) -> Node3D:
+	_log("spawn", [script, at])
+	var node: Node3D = script.new()
+	add_child(node)
+	node.position = at
+	return node
 
 ## Expanding floor ring at [param at] (radius in metres).
 func ring(at: Vector3, radius: float, tint: Color, seconds := 0.45, height := 0.03) -> void:
+	_log("ring", [at, radius, tint, seconds, height])
 	var torus := TorusMesh.new()
 	torus.inner_radius = 0.9
 	torus.outer_radius = 1.0
@@ -25,6 +60,7 @@ func ring(at: Vector3, radius: float, tint: Color, seconds := 0.45, height := 0.
 
 ## Ring held in place for [param seconds] (target markers).
 func marker(at: Vector3, radius: float, tint: Color, seconds: float) -> MeshInstance3D:
+	_log("marker", [at, radius, tint, seconds])
 	var torus := TorusMesh.new()
 	torus.inner_radius = 0.92
 	torus.outer_radius = 1.0
@@ -39,6 +75,7 @@ func marker(at: Vector3, radius: float, tint: Color, seconds: float) -> MeshInst
 
 ## Burst of small sparks.
 func burst(at: Vector3, tint: Color, amount := 14, spread := 1.6) -> void:
+	_log("burst", [at, tint, amount, spread])
 	var speck := SphereMesh.new()
 	speck.radius = 0.05
 	speck.height = 0.1
@@ -56,6 +93,7 @@ func burst(at: Vector3, tint: Color, amount := 14, spread := 1.6) -> void:
 
 ## Bright flash streak along [param direction] for strong spikes.
 func big_spike(at: Vector3, direction: Vector3, tint: Color) -> void:
+	_log("big_spike", [at, direction, tint])
 	var beam := CylinderMesh.new()
 	beam.top_radius = 0.02
 	beam.bottom_radius = 0.18
@@ -73,11 +111,13 @@ func big_spike(at: Vector3, direction: Vector3, tint: Color) -> void:
 
 ## Dust gust on the floor.
 func floor_gust(at: Vector3, tint := Color(0.95, 0.92, 0.85)) -> void:
+	_log("floor_gust", [at, tint])
 	for k in 3:
 		ring(at, 1.2 + k * 0.6, Color(tint, 0.55), 0.5 + k * 0.1)
 
 ## Speed lines around a point (short streaks).
 func speed_lines(at: Vector3, tint: Color) -> void:
+	_log("speed_lines", [at, tint])
 	var streak := BoxMesh.new()
 	streak.size = Vector3(0.03, 0.03, 0.9)
 	for i in 8:
@@ -92,6 +132,7 @@ func speed_lines(at: Vector3, tint: Color) -> void:
 
 ## Floating text above [param at].
 func text(at: Vector3, value: String, tint: Color, size := 46, rise := 0.9, seconds := 1.0) -> void:
+	_log("text", [at, value, tint, size, rise, seconds])
 	var label := Label3D.new()
 	label.text = value
 	label.font_size = size
@@ -110,6 +151,7 @@ func text(at: Vector3, value: String, tint: Color, size := 46, rise := 0.9, seco
 
 ## Camera shake of [param strength] (0..1).
 func shake(strength: float) -> void:
+	_log("shake", [strength])
 	_shake = maxf(_shake, strength)
 
 ## Slow motion for [param seconds] real time.

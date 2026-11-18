@@ -11,7 +11,22 @@ const SOUND_HARD := preload("res://game/basketball/audio/score.ogg")
 const SOUND_BOUNCE := preload("res://game/basketball/audio/bounce.ogg")
 const SOUND_WHISTLE := preload("res://game/basketball/audio/steal.ogg")
 const AIM := preload("res://game/volleyball/aim_marker.gd")
+const ANIMATOR := preload("res://game/volleyball/volley_animation.gd")
 const CALLOUTS := ["Minha!", "Sua!", "Levanta!", "Pra cima!", "Cuidado!", "Boa!", "Um toque!"]
+## Camera modes (C cycles), as in the base game's camera rig: broadcast
+## behind the own court, dynamic behind the player, TV side line, high fixed.
+const CAMERA_MODES := ["Transmissão", "Dinâmica", "Lateral", "Alta"]
+## Zoom presets (V cycles); the mouse wheel moves between the limits.
+const ZOOM_PRESETS := [0.75, 1.0, 1.35]
+const ZOOM_LIMITS := Vector2(0.55, 1.7)
+const ZOOM_STEP := 0.08
+const JUMP_TINT := Color("#60e3bb")
+const JUMP_FULL := Color("#ffd45d")
+const JUMP_BAM := Color("#ff806d")
+## Kept between matches of the session.
+static var camera_mode := 0
+static var camera_zoom := 1.0
+static var _zoom_preset := 1
 
 var match_node: Node3D
 var _score: Label
@@ -32,6 +47,20 @@ var _plates: Dictionary = {}
 var _camera_focus := Vector3.ZERO
 var _aim_marker: Node3D
 var _charge: ProgressBar
+var _jump: ProgressBar
+var _jump_fill: StyleBoxFlat
+var _jump_label: Label
+var _toast: Label
+var _toast_left := 0.0
+var _replay_tag: Label
+var _camera_look := Vector3.ZERO
+var _animator := ANIMATOR.new()
+## Drawn ball = physics ball + this offset: on a touch the ball is drawn on
+## the palms that met it, then eases back onto its real flight (BALL_SNAP_EASE s).
+var ball_offset := Vector3.ZERO
+var _contact_seen := {}
+var last_snap := {}
+const BALL_SNAP_EASE := 0.09
 
 func setup(owner_match: Node3D) -> void:
 	match_node = owner_match
@@ -113,7 +142,40 @@ func _build_hud() -> void:
 	_charge.offset_bottom = 70
 	_charge.max_value = 1.0
 	_charge.hide()
-	_hints = _label(ui, "WASD mover · mouse mirar · Espaço pular · botão esq. tocar (segure) · E levantar · botão dir. mergulho/bloqueio · R saque · Shift lado · Ctrl correr" + ("  ·  Z superataque · X superdefesa" if match_node.TABLE.venue(match_node.map_index).get("chaos", false) else ""), 14, VISUAL.CREAM)
+	# Jump meter: fills while Space is held; gold when full, coral in the BAM window.
+	_jump = ProgressBar.new()
+	_jump_fill = VISUAL.meter(_jump, JUMP_TINT, 12)
+	_jump.custom_minimum_size.x = 200
+	_jump.max_value = 1.0
+	ui.add_child(_jump)
+	_jump.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_jump.offset_left = -100
+	_jump.offset_right = 100
+	_jump.offset_top = 96
+	_jump.offset_bottom = 108
+	_jump.hide()
+	_jump_label = _label(ui, "PULO", 16, VISUAL.CREAM)
+	_jump_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_jump_label.offset_left = -100
+	_jump_label.offset_right = 100
+	_jump_label.offset_top = 74
+	_jump_label.offset_bottom = 94
+	_jump_label.hide()
+	_toast = _label(ui, "", 20, VISUAL.CREAM)
+	_toast.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_toast.offset_left = -320
+	_toast.offset_right = -24
+	_toast.offset_top = -64
+	_toast.offset_bottom = -36
+	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_replay_tag = _label(ui, "● REPLAY", 30, VISUAL.CORAL)
+	_replay_tag.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	_replay_tag.offset_left = 28
+	_replay_tag.offset_top = 22
+	_replay_tag.offset_right = 300
+	_replay_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_replay_tag.hide()
+	_hints = _label(ui, "WASD mover · mouse mirar · Espaço pular · botão esq. tocar (segure) · E levantar · botão dir. mergulho/bloqueio · R saque · Shift lado · Ctrl correr · C câmera · V/roda zoom" + ("  ·  Z superataque · X superdefesa" if match_node.TABLE.venue(match_node.map_index).get("chaos", false) else ""), 14, VISUAL.CREAM)
 	_hints.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_hints.offset_top = -26
 	_pause = _panel(ui, "VÔLEI", [["Continuar", func(): match_node.paused = false; set_paused(false)],
@@ -158,10 +220,16 @@ func set_paused(on: bool) -> void:
 func refresh() -> void:
 	var m := match_node
 	var dt := get_process_delta_time()
-	m.ball_node.position = m.ball.position
+	_toast_left -= dt
+	_toast.visible = _toast_left > 0.0
+	if m.replay.playing:
+		_show_replay(dt)
+		return
+	_place_athletes(dt)
+	ball_offset *= exp(-dt / BALL_SNAP_EASE)
+	m.ball_node.position = m.ball.position + ball_offset
 	if not m.ball.frozen:
 		m.ball_node.rotate_x(dt * 9.0)
-	_place_athletes(dt)
 	_update_camera(dt)
 	var ref = m.referee
 	_score.text = "%d  ×  %d" % [ref.score[0], ref.score[1]]
@@ -182,48 +250,179 @@ func refresh() -> void:
 
 func _place_athletes(dt: float) -> void:
 	var m := match_node
+	var env := {}
+	if m.chaos != null:
+		var weather = m.chaos.hazards.weather
+		if weather.kind == "wind" and weather.left > 0.0:
+			env.wind = weather.direction
 	for s in m.seats:
 		s.node.position = s.body.position
 		s.node.visible = s.body.chaos_out <= 0.0 or s.body.position.y > -2.0
-		var face: Vector3 = s.body.facing
-		# Avatars from avatar_look face +Z in their own space.
-		s.node.rotation.y = atan2(face.x, face.z)
-		if s.motion == null:
-			continue
-		var clip := _clip_for(s)
-		var once := clip in ["spike", "spike_light", "set", "set_air", "recieve", "serve", "block_hit", "dive", "land", "getup_front", "getup_back"]
-		var phase_t := clampf(s.action_time / 0.6, 0.0, 1.0) if once else -1.0
-		var grounded: bool = not s.body.airborne and s.body.position.y <= 0.01
-		s.motion.animate(clip, dt, 1.0, not once, phase_t, grounded)
+		_animator.animate(s, dt, m.ball.position, m.referee.clock, m.ball.velocity, env)
+		_snap_ball_to_hands(s)
 
-func _clip_for(s) -> String:
-	var b = s.body
-	if b.down > 0.0:
-		return "getup_back" if b.on_back else "getup_front"
-	if b.diving > 0.0:
-		return "dive"
-	if s.action != "" and s.action_time < 0.6:
-		return s.action
-	if b.airborne:
-		if b.blocking:
-			return "block"
-		return "jump_rise" if b.velocity.y > 0.0 else "jump_fall"
-	var speed := Vector2(b.velocity.x, b.velocity.z).length()
-	if speed > b.max_speed() * 1.05:
-		return "sprint"
-	if speed > 0.4:
-		return "jog"
-	return "idle"
+## A new touch by seat [param s]: the drawn ball jumps onto the palms that
+## met it (its hands are already there, see volley_animation._hands_at).
+func _snap_ball_to_hands(s) -> void:
+	var contact: Dictionary = s.contact
+	if contact.is_empty() or float(_contact_seen.get(s.id, -INF)) == float(contact.clock):
+		return
+	_contact_seen[s.id] = float(contact.clock)
+	if s.motion == null or s.motion.experimental_skeleton == null:
+		return
+	var sides: Array = ANIMATOR.touch_sides(int(contact.kind))
+	var palms: Vector3 = ANIMATOR.TOUCH.palms(s.motion, sides)
+	var out: Vector3 = match_node.ball.position - palms
+	if out.length() < 0.01:
+		out = Vector3.UP
+	var on_hands: Vector3 = ANIMATOR.TOUCH.ball_on_palms(s.motion, sides, out, match_node.ball.radius(), match_node.ball.position)
+	ball_offset = on_hands - match_node.ball.position
+	# For tools/medir_volei_contatos.gd: how far the hands were from the real
+	# ball, and the drawn ball's gap to the palms, at this touch.
+	var gap := 0.0
+	for side in sides:
+		gap = maxf(gap, absf(on_hands.distance_to(s.motion.palm_surface(side)[0]) - match_node.ball.radius()))
+	if sides.size() == 2:
+		# Held by one palm when the hands are apart: the nearer one counts.
+		gap = minf(absf(on_hands.distance_to(s.motion.palm_surface(-1.0)[0]) - match_node.ball.radius()),
+			absf(on_hands.distance_to(s.motion.palm_surface(1.0)[0]) - match_node.ball.radius())) if gap > 0.05 else gap
+	last_snap = {"seat": s.id, "kind": int(contact.kind), "raw": ball_offset.length(), "gap": gap, "clock": float(contact.clock)}
+
+## The seat's arms as posed now (world): per side {side, wrist, elbow,
+## fingers, palm}; the replay poses them again (_replay_arms).
+func arms_of(s) -> Array:
+	var arms: Array = []
+	if s.motion == null or s.motion.experimental_skeleton == null:
+		return arms
+	var rig: Skeleton3D = s.motion.experimental_skeleton
+	for side in [-1.0, 1.0]:
+		var suffix := ".R" if side > 0.0 else ".L"
+		var palm: Array = s.motion.palm_surface(side)
+		arms.append({"side": side,
+			"wrist": rig.to_global(rig.get_bone_global_pose(rig.find_bone("Hand" + suffix)).origin),
+			"elbow": rig.to_global(rig.get_bone_global_pose(rig.find_bone("Forearm" + suffix)).origin),
+			"fingers": palm[2], "palm": palm[1]})
+	return arms
+
+## Poses the arms recorded by arms_of() again, the elbow bending the same way.
+func _replay_arms(motion, arms: Array) -> void:
+	if motion == null or motion.experimental_skeleton == null:
+		return
+	motion.stretch_limit = 2.0
+	for arm in arms:
+		var side: float = arm.side
+		var shoulder: Vector3 = motion.experimental_shoulder(side)
+		var pole: Vector3 = arm.elbow - (shoulder + arm.wrist) * 0.5
+		motion.reach_experimental_arm(side, arm.wrist, pole, arm.fingers, arm.palm)
+
+## Animation pose of a seat now: [clip, phase (−1 = by time), grounded].
+## Also what the replay records.
+func pose_of(s) -> Array:
+	return _animator.pose(s)
 
 func _update_camera(dt: float) -> void:
 	var m := match_node
 	var me = m.seat_by_id(m.local_id)
 	var home_side: float = m.side(me.team) if me != null else 1.0
-	var focus := Vector3(m.ball.position.x * 0.35, 0.8, m.ball.position.z * 0.25)
+	var bp: Vector3 = m.ball.position
+	var player: Vector3 = me.body.position if me != null else Vector3.ZERO
+	var focus: Vector3
+	var eye: Vector3
+	match camera_mode:
+		1:  # Dynamic: behind the player, leaning toward the ball.
+			var anchor := player.lerp(Vector3(bp.x, 0.0, bp.z), 0.3)
+			focus = Vector3(anchor.x, clampf(lerpf(1.2, bp.y, 0.3), 0.8, 3.5), anchor.z - home_side * 1.5)
+			eye = Vector3(anchor.x * 0.8, 0.0, anchor.z) + Vector3(0.0, 4.6, home_side * 7.4) * camera_zoom
+		2:  # Side line, like a TV broadcast.
+			focus = Vector3(0.0, 1.2, 0.0).lerp(Vector3(bp.x, clampf(bp.y, 0.5, 3.0), bp.z), 0.4)
+			eye = Vector3(14.5 * camera_zoom + 2.0, 8.5 * camera_zoom, bp.z * 0.3)
+		3:  # High and fixed behind the own court: the whole court in view.
+			focus = Vector3(0.0, 0.6, -home_side * 1.0)
+			eye = Vector3(0.0, 15.0 * camera_zoom, home_side * 17.0 * camera_zoom)
+		_:  # Broadcast behind the own court (the original volleyball camera).
+			focus = Vector3(bp.x * 0.35, 0.8, bp.z * 0.25)
+			eye = focus + Vector3(0, 9.5, home_side * 15.5) * camera_zoom
 	_camera_focus = _camera_focus.lerp(focus, 1.0 - exp(-3.0 * dt))
-	var eye := _camera_focus + Vector3(0, 9.5, home_side * 15.5)
+	if camera_mode == 0:
+		eye = _camera_focus + Vector3(0, 9.5, home_side * 15.5) * camera_zoom
 	m.camera.position = m.camera.position.lerp(eye, 1.0 - exp(-4.0 * dt)) if m.camera.position != Vector3.ZERO else eye
 	m.camera.look_at(_camera_focus, Vector3.UP)
+
+## Next camera mode (C).
+func cycle_camera() -> void:
+	camera_mode = (camera_mode + 1) % CAMERA_MODES.size()
+	_show_toast("Câmera: " + String(CAMERA_MODES[camera_mode]))
+
+## Next zoom preset (V).
+func cycle_zoom() -> void:
+	_zoom_preset = (_zoom_preset + 1) % ZOOM_PRESETS.size()
+	camera_zoom = float(ZOOM_PRESETS[_zoom_preset])
+	_show_toast("Zoom %d%%" % roundi(100.0 / camera_zoom))
+
+## Mouse wheel: [param direction] −1 comes closer, +1 moves away.
+func zoom(direction: float) -> void:
+	camera_zoom = clampf(camera_zoom + direction * ZOOM_STEP, ZOOM_LIMITS.x, ZOOM_LIMITS.y)
+	_show_toast("Zoom %d%%" % roundi(100.0 / camera_zoom))
+
+func _show_toast(text: String) -> void:
+	_toast.text = text
+	_toast_left = 1.4
+
+# --- Replay ----------------------------------------------------------------------
+
+func replay_started() -> void:
+	_replay_tag.show()
+	_reticle.visible = false
+	_marker.visible = false
+	_aim_marker.visible = false
+	_charge.hide()
+	_jump.hide()
+	_jump_label.hide()
+	_camera_look = match_node.replay.focus
+
+func replay_ended() -> void:
+	_replay_tag.hide()
+
+## Draws the replay frame: ball and athletes from the recording, a slow
+## orbit around the spike, and the REPLAY tag blinking.
+func _show_replay(dt: float) -> void:
+	var m := match_node
+	var frame: Dictionary = m.replay.current()
+	if frame.is_empty():
+		return
+	m.ball_node.position = frame.ball
+	m.ball_node.rotate_x(dt * 9.0 * m.replay.speed())
+	var extra: Dictionary = frame.get("extra", {})
+	m.ball_node.visible = bool(extra.get("ball_visible", true))
+	if m.chaos != null and extra.has("chaos"):
+		m.chaos.show_snapshot(extra.chaos)
+	for i in m.seats.size():
+		if i >= frame.seats.size():
+			break
+		var s = m.seats[i]
+		var pose: Dictionary = frame.seats[i]
+		s.node.position = pose.pos + (pose.get("offset", Vector3.ZERO) as Vector3)
+		var face: Vector3 = pose.facing
+		s.node.rotation.y = atan2(face.x, face.z)
+		var tilt: Vector2 = pose.get("tilt", Vector2.ZERO)
+		s.node.rotation.x = tilt.x
+		s.node.rotation.z = tilt.y
+		if s.motion != null:
+			# The replay has no live stride: the clips carry the legs.
+			s.motion.gait_weight = 0.0
+			s.motion.gait_slide = 0.0
+			s.motion.lean = 0.0
+			var phase: float = pose.phase
+			s.motion.animate(pose.clip, dt * m.replay.speed(), 1.0, phase < 0.0, phase, pose.grounded)
+			_replay_arms(s.motion, pose.get("arms", []))
+	var center: Vector3 = m.replay.focus
+	center.y = 1.4
+	var angle := lerpf(-0.6, 0.6, m.replay.progress())
+	var eye := center + Vector3(7.5, 2.6, 0.0).rotated(Vector3.UP, angle) * camera_zoom
+	_camera_look = _camera_look.lerp(frame.ball, 1.0 - exp(-6.0 * dt))
+	m.camera.position = m.camera.position.lerp(eye, 1.0 - exp(-5.0 * dt))
+	m.camera.look_at(_camera_look.lerp(center, 0.35), Vector3.UP)
+	_replay_tag.visible = fmod(m.replay.progress() * 6.0, 1.0) < 0.75
 
 # --- Events from the match ------------------------------------------------------
 
@@ -311,6 +510,13 @@ func _update_aim(me) -> void:
 		_aim_marker.toss_trail(m.toss_preview(me, me.hold / float(TUNING.get_section("toque").carga_max)))
 	else:
 		_aim_marker.toss_trail(PackedVector3Array())
+	var meter: Dictionary = me.body.jump_meter()
+	_jump.visible = meter.charging
+	_jump_label.visible = meter.charging
+	if meter.charging:
+		_jump.value = float(meter.charge)
+		_jump_fill.bg_color = JUMP_BAM if meter.bam else (JUMP_FULL if float(meter.charge) >= 1.0 else JUMP_TINT)
+		_jump_label.text = "PULO · BAM!" if meter.bam else ("PULO · MÁXIMO" if float(meter.charge) >= 1.0 else "PULO")
 	var holding: bool = me.holding_hit or me.holding_set
 	_charge.visible = holding
 	if holding:
