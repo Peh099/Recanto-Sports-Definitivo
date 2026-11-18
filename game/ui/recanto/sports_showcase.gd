@@ -6,6 +6,16 @@ const MOTION := preload("res://game/avatar/athlete_motion.gd")
 const ARM := preload("res://game/avatar/athlete_arm.gd")
 const HAND := preload("res://game/avatar/athlete_hand.gd")
 const PROPS := preload("res://game/ui/recanto/sports_props.gd")
+const TOUCH := preload("res://game/avatar/volley_touch.gd")
+## Volleyball warm-up: overhead sets in place, one every SET_PERIOD s; the
+## hands (actor space) catch at SET_CATCH, give SET_GIVE and push to
+## SET_PUSH, the ball rising SET_RISE m over them.
+const SET_PERIOD := 0.8
+const SET_CATCH := 1.40
+const SET_GIVE := 0.08
+const SET_PUSH := 1.54
+const SET_RISE := 0.6
+const SET_APART := 0.1
 const MENU := "res://game/ui/menu.tscn"
 const LOGO_CUE := preload("res://game/ui/boot/recanto_logo_intro.ogg")
 const LOGO_CUE_AT := 1.75
@@ -341,7 +351,7 @@ func _set_sport(use_tennis: bool) -> void:
 	_sport_label.add_theme_color_override("font_color", accent)
 	_art.texture = preload("res://game/ui/recanto/tenis.png") if tennis else preload("res://game/ui/recanto/basquete.png")
 	if volleyball:
-		_art.texture = PROPS.volleyball_art()
+		_art.texture = preload("res://game/ui/recanto/volei.png")
 	(_platform.material_override as StandardMaterial3D).albedo_color = accent.darkened(0.38)
 	_basket.visible = not tennis
 	_tennis_ball.visible = tennis
@@ -364,8 +374,7 @@ func _animate_warmup(delta: float) -> void:
 	if _motion != null:
 		_motion.animate("serve" if tennis else "idle", delta, 1.0, false, phase / 1.6 if tennis else -1.0, true)
 	if volleyball:
-		_basket.position = _actor.to_global(Vector3(0.25, 1.22 + sin(_time * 3.6) * 0.23, 0.46))
-		_basket.rotate_x(delta * 2.0)
+		_volleyball_sets(delta)
 		return
 	var bounce := 1.0 - pow(absf(fposmod(_time / 0.54 + 0.5, 1.0) * 2.0 - 1.0), 2.0)
 	# Dribble at the side of the hip, peaking at the waist of the athlete body.
@@ -392,6 +401,29 @@ func _animate_warmup(delta: float) -> void:
 		_racket.position = _hands[1].position
 		_racket.rotation = Vector3(-0.35 + swing * 0.62, 0.14, -0.35 - swing * 0.38 + recovery * 0.32)
 
+
+## Overhead sets in place: both hands catch the ball up and ahead of the
+## forehead, just outside the big head (the arms stretch to get there), give
+## and push it up; while held it rests on the real palms (volley_touch.gd).
+func _volleyball_sets(delta: float) -> void:
+	var cycle := TOUCH.set_cycle(_time / SET_PERIOD, SET_CATCH, SET_GIVE, SET_PUSH)
+	_basket.rotate_x(delta * 2.0)
+	if _motion == null or _motion.experimental_skeleton == null:
+		_basket.position = _actor.to_global(Vector3(0.0, SET_CATCH + 0.3, 0.14))
+		return
+	var basis := _actor.global_basis.orthonormalized()
+	var out := (basis * Vector3(0.0, 1.0, 1.1)).normalized()
+	_motion.stretch_limit = TOUCH.OVERHEAD_STRETCH
+	for i in _hands.size():
+		var side := -1.0 if i == 0 else 1.0
+		var shoulder := ARM.shoulder(_actor, _actor, side, _look.height, _look.weight)
+		var wrist := TOUCH.overhead_wrist(_motion, basis, side, SET_APART, float(cycle.hand) - SET_CATCH)
+		_arms[i].pose(_hands[i], shoulder, _actor.to_local(wrist), Vector3(side, -0.1, 0.5),
+			1.31, delta, Vector3.ZERO, Vector3.BACK, Vector3.ZERO, Vector3(0.0, 1.0, 0.3), Vector3(0.0, 1.0, 1.1), 0.50, true)
+	TOUCH.keep_arms_out(_motion, basis)
+	var held := TOUCH.ball_on_palms(_motion, [-1.0, 1.0], out, 0.23)
+	var v := float(cycle.flight)
+	_basket.global_position = held + Vector3.UP * SET_RISE * 4.0 * v * (1.0 - v)
 
 func _play_opening(delta: float) -> void:
 	if not _impacted and _time >= LOGO_CUE_AT:

@@ -4,9 +4,10 @@ extends CanvasLayer
 ## The opening uses a 120 BPM clock for cuts and flashes.
 ## The menu music starts after startup loading.
 ##
-##   bar 0  cold open: one close-up per beat, basketball and tennis in turn
-##   bar 1  split screen: the basketball trio against the tennis trio
-##   bar 2  wide shot of all six; the two balls fly in and collide on bar 3
+##   bar 0  cold open: one close-up per beat: basketball, tennis, volleyball
+##   bar 1  split screen: the basketball trio, the tennis trio, then the
+##          volleyball trio between them at the back, then all three sports
+##   bar 2  wide shot of all nine; the two balls fly in and collide on bar 3
 ##   bar 3  logo slam (LOGO_AT) with the voice cue "Recanto Sports, to the
 ##          game", cut before its "dan dan dan"; the cast grooves on the beat;
 ##          a beat later the prompt shows and only then a press is taken
@@ -15,13 +16,16 @@ extends CanvasLayer
 ##          first "dan", the tennis smash lands on the second, everyone
 ##          celebrates on the third, then the curtain opens the menu
 ##
-## The cast mixes six athletes (skin, hair, uniform and gear differ), three
-## per sport, from avatar_look.gd's catalog.
+## The cast mixes nine athletes (skin, hair, uniform and gear differ), three
+## per sport, from avatar_look.gd's catalog; the volleyball trio stands at the
+## back between the other two, its lead player keeping a volleyball up on the
+## beat with overhead sets.
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
 const MOTION := preload("res://game/avatar/athlete_motion.gd")
 const PROPS := preload("res://game/ui/recanto/sports_props.gd")
+const TOUCH := preload("res://game/avatar/volley_touch.gd")
 const FX := preload("res://game/ui/recanto/menu_fx.gd")
 const MENU := "res://game/ui/menu.tscn"
 const LOGO_CUE := preload("res://game/ui/boot/recanto_logo_intro.ogg")
@@ -47,6 +51,7 @@ const DAN_FROM := 3.2
 ## the straight line to the rim (meters).
 const SHOT_RELEASE := 3.55
 const SHOT_ARC := 1.1
+const SHOT_BALL_RADIUS := 0.23
 ## After the last "dan": a pause, then the curtain closes.
 const DAN_HOLD := 0.30
 const CURTAIN_TIME := 0.35
@@ -87,7 +92,43 @@ const GRIP_TURN := PI * 0.5 - atan(GRIP_ALONG / GRIP_ACROSS)
 const PRESS_READY_AT := LOGO_AT + BEAT
 
 ## Cold-open close-ups (one per beat of bar 0): cast index and caption.
-const COLD_OPEN := [[0, "BASQUETE"], [3, "TÊNIS"], [1, "AMIGOS"], [4, "RECANTO"]]
+const COLD_OPEN := [[0, "BASQUETE"], [3, "TÊNIS"], [6, "VÔLEI"], [4, "RECANTO"]]
+## Caption color of each cold-open close-up.
+const COLD_TINTS := [VISUAL.CORAL, VISUAL.MINT, VISUAL.LAVENDER, VISUAL.CREAM]
+## The volleyball setter (cast index) and how high the ball rises over the
+## hands on each beat (m).
+const SETTER := 6
+const SET_RISE := 0.55
+## Overhead set: hands (athlete space, m) catch at this height, give down by
+## this much and push up to the release; half-width between the hands.
+const SET_CATCH := 1.30
+const SET_GIVE := 0.08
+const SET_PUSH := 1.42
+const SET_HANDS_APART := 0.09
+const VOLLEYBALL_RADIUS := 0.2
+## Action: the setter sets the volleyball to HITTER, who spikes it on the
+## second "dan" (with the tennis smash). The set leaves the hands at SET_AT
+## (cue seconds); the hitter's jump rises for SPIKE_RISE s to SPIKE_LIFT m.
+const HITTER := 8
+const SET_AT := 3.42
+const SET_ARC := 0.75
+const SPIKE_RISE := 0.36
+const SPIKE_LIFT := 0.42
+## Hitting arm (athlete space directions from the head's centre, + x = the
+## ".R" arm): cocked back over the shoulder, up and ahead at the contact, then
+## down past the hitting side; the hand travels on a shell outside the head.
+const SPIKE_COCK := Vector3(0.9, 0.45, -0.45)
+const SPIKE_CONTACT := Vector3(0.75, 1.0, 0.55)
+const SPIKE_THROUGH := Vector3(1.0, -0.7, 0.25)
+## Between the contact and the follow-through the hand goes out to the
+## hitting side (not across the face).
+const SPIKE_OUT := Vector3(1.0, 0.45, 0.35)
+const SPIKE_SHELL := 0.1
+const SPIKE_STRETCH := 2.2
+## The spiked ball: speed (m/s) and direction (athlete space), floor bounce.
+const SPIKE_SPEED := 13.0
+const SPIKE_DIRECTION := Vector3(-0.15, -0.55, 1.0)
+const BOUNCE_KEEP := 0.5
 
 ## The six athletes: sport, look, place on the stage (x, z) and idle clip.
 const CAST := [
@@ -109,6 +150,15 @@ const CAST := [
 	{"sport": "tênis", "x": 3.2, "z": -0.6, "clip": "idle", "racket": true,
 		"look": {"skin": Color("#f1c7a5"), "hair_style": 6, "hair": Color("#d6a34a"), "height": 0.3,
 			"equipped": {"camisa": "top_polo", "calça": "bottom_short_short", "cabeça": "cap", "pulsos": "watch", "meias": "socks_low"}}},
+	{"sport": "vôlei", "x": 0.0, "z": -1.7, "clip": "idle", "setter": true,
+		"look": {"skin": Color("#7a4a33"), "hair_style": 14, "hair": Color("#1b1b24"), "height": 0.4,
+			"equipped": {"roupa": "uniform_volley_beach", "cabeça": "headband", "joelhos": "pads"}}},
+	{"sport": "vôlei", "x": -0.95, "z": -2.15, "clip": "idle",
+		"look": {"skin": Color("#c58a62"), "hair_style": 9, "hair": Color("#3a2416"), "height": 0.1,
+			"equipped": {"roupa": "uniform_volley_night", "rosto": "glasses_sport", "joelhos": "pads_white"}}},
+	{"sport": "vôlei", "x": 0.95, "z": -2.15, "clip": "idle",
+		"look": {"skin": Color("#e2b08b"), "hair_style": 7, "hair": Color("#d9a441"), "height": 0.6,
+			"equipped": {"roupa": "uniform_volley_night", "cabeça": "cap", "pulsos": "wristbands"}}},
 ]
 
 var _surface: Control
@@ -134,6 +184,8 @@ var _press: Label
 var _caption: Label
 var _left_word: Label
 var _right_word: Label
+var _center_word: Label
+var _volleyball: MeshInstance3D
 var _curtain: FX.Curtain
 var _logo_voice: AudioStreamPlayer
 var _clock := 0.0
@@ -148,6 +200,13 @@ var _dan_voice: AudioStreamPlayer
 var cue_clock := 0.0
 var dans_done := 0
 var _shot_from := Vector3.ZERO
+## Volleyball in the action: where it was at "press start", where the set
+## left the setter's hands, and where the spike struck it.
+var _volley_from := Vector3.ZERO
+var _set_from := Vector3.INF
+var _spike_from := Vector3.INF
+var _volley_velocity := Vector3.ZERO
+var _volley_last := -1.0
 var _toss_from := Vector3.ZERO
 var _swish := 0.0
 
@@ -276,7 +335,14 @@ func _build_ui() -> void:
 	_right_word.offset_left = -760
 	_right_word.offset_right = -60
 	_right_word.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	for word in [_caption, _left_word, _right_word]:
+	_center_word = _big_label("VÔLEI", 110, VISUAL.LAVENDER)
+	_surface.add_child(_center_word)
+	_center_word.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_center_word.offset_left = -400
+	_center_word.offset_right = 400
+	_center_word.offset_top = 90
+	_center_word.offset_bottom = 230
+	for word in [_caption, _left_word, _right_word, _center_word]:
 		word.modulate.a = 0.0
 
 	_brand = VBoxContainer.new()
@@ -348,13 +414,13 @@ func _build_stage() -> void:
 	key.light_energy = 1.25
 	key.shadow_enabled = true
 	stage.add_child(key)
-	# Rim lights in the two sports' colors, from behind each half.
-	for side in [-1.0, 1.0]:
+	# Rim lights in the three sports' colors, from behind each group.
+	for side in [-1.0, 0.0, 1.0]:
 		var rim := OmniLight3D.new()
-		rim.position = Vector3(side * 3.0, 2.6, -2.4)
-		rim.omni_range = 7.0
-		rim.light_energy = 2.4
-		rim.light_color = VISUAL.CORAL if side < 0.0 else VISUAL.MINT
+		rim.position = Vector3(side * 3.0, 2.6, -2.4 if side != 0.0 else -3.4)
+		rim.omni_range = 7.0 if side != 0.0 else 4.5
+		rim.light_energy = 2.4 if side != 0.0 else 2.0
+		rim.light_color = VISUAL.CORAL if side < 0.0 else (VISUAL.MINT if side > 0.0 else VISUAL.LAVENDER)
 		stage.add_child(rim)
 	# A dark floor for the shadows, tinted per half.
 	for side in [-1.0, 1.0]:
@@ -376,7 +442,7 @@ func _build_stage() -> void:
 		stage.add_child(athlete)
 		athlete.position = Vector3(entry.x, 0.0, entry.z)
 		# Each faces the camera, turned a little toward the middle.
-		athlete.rotation.y = -signf(entry.x) * 0.22
+		athlete.rotation.y = -signf(entry.x) * 0.22 if entry.x != 0.0 else 0.0
 		var look := LOOK.clean(entry.look)
 		var avatar := LOOK.attach(athlete, look)
 		var motion: MOTION = avatar.get_meta("motion") if avatar != null else null
@@ -402,6 +468,7 @@ func _build_stage() -> void:
 	_tennis_ball = _ball(stage, 0.085, felt)
 	_dribble_ball = _ball(stage, 0.23, _basketball.material_override)
 	_racket_ball = _ball(stage, 0.085, felt)
+	_volleyball = _ball(stage, 0.2, PROPS.volleyball_material())
 	_camera = Camera3D.new()
 	_camera.fov = 34.0
 	stage.add_child(_camera)
@@ -528,7 +595,7 @@ func cue_time(delta: float) -> float:
 func _on_beat(beat: int, t: float) -> void:
 	if beat < 4:
 		# Cold open: a caption and a soft dip per close-up.
-		_pop_caption(COLD_OPEN[beat][1], VISUAL.CORAL if beat % 2 == 0 else VISUAL.MINT)
+		_pop_caption(COLD_OPEN[beat][1], COLD_TINTS[beat])
 		_dip(0.22)
 		FX.play(self, SWING_SOUND, -12.0, 1.0 + beat * 0.05)
 	elif beat < 8:
@@ -536,15 +603,17 @@ func _on_beat(beat: int, t: float) -> void:
 		_caption.modulate.a = 0.0
 		_backdrop.fields = 1.0
 		_backdrop.lean = 0.12 * (1.0 if beat % 2 == 0 else -1.0)
-		var word := _left_word if beat % 2 == 0 else _right_word
-		word.modulate.a = 1.0
-		word.pivot_offset = word.size * 0.5
-		word.scale = Vector2.ONE * 1.18
-		create_tween().tween_property(word, "scale", Vector2.ONE, BEAT * 0.5).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+		# One sport per beat (basketball, tennis, volleyball), then all three.
+		var words: Array = [[_left_word], [_right_word], [_center_word], [_left_word, _right_word, _center_word]][beat - 4]
+		for word in words:
+			word.modulate.a = 1.0
+			word.pivot_offset = word.size * 0.5
+			word.scale = Vector2.ONE * 1.18
+			create_tween().tween_property(word, "scale", Vector2.ONE, BEAT * 0.5).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
 		_dip(0.12)
 	elif beat < 12:
 		# Wide shot: the words leave, the balls are on their way.
-		for word in [_left_word, _right_word]:
+		for word in [_left_word, _right_word, _center_word]:
 			create_tween().tween_property(word, "modulate:a", 0.0, BEAT * 0.5)
 		if beat == 8:
 			_dip(0.26)
@@ -680,6 +749,13 @@ func _pose_cast(t: float, ct: float, delta: float, pulse: float) -> void:
 			elif i == SMASHER:
 				# A little jump into the smash on the second "dan".
 				lift = 0.22 * sin(clampf((ct - (DANS[1] - 0.25)) / 0.5, 0.0, 1.0) * PI)
+			elif i == HITTER:
+				# Up into the spike: the top of the jump is the second "dan".
+				var jump := clampf((ct - (DANS[1] - SPIKE_RISE)) / (2.0 * SPIKE_RISE), 0.0, 1.0)
+				lift = SPIKE_LIFT * sin(jump * PI)
+				if jump > 0.0:
+					clip = "spike"
+					phase = clampf((ct - (DANS[1] - SPIKE_RISE - 0.15)) / 0.98, 0.0, 1.0)
 			if i == SMASHER or i == RALLY_PARTNER:
 				_turn(athlete, -signf(athlete.position.x) * 0.22, delta)
 			if ct >= DANS[2]:
@@ -703,6 +779,12 @@ func _pose_cast(t: float, ct: float, delta: float, pulse: float) -> void:
 		if _rackets[i] != null:
 			# The racket hand stays closed around the handle in every pose.
 			motion.set_hand_wrap(1.0, GRIP_WRAP)
+		if entry.get("setter", false) and not action:
+			_set_volleyball(athlete, motion, t)
+		if action and entry.get("setter", false) and ct < DANS[2]:
+			_action_set(athlete, motion, ct)
+		if action and i == HITTER and ct < DANS[2]:
+			_spike(athlete, motion, ct)
 		if entry.get("dribble", false):
 			if action:
 				_shoot_arms(athlete, motion, ct)
@@ -723,9 +805,127 @@ func _pose_cast(t: float, ct: float, delta: float, pulse: float) -> void:
 			elif i == SMASHER:
 				# The smash is a serve onto the toss, hit on the second "dan".
 				_swing(athlete, motion, ct, DANS[1], SERVE)
+		# No arm through the body: an arm inside the head or the trunk is
+		# taken out (volley_touch.keep_arms_out), before the racket is gripped.
+		TOUCH.keep_arms_out(motion, athlete.global_basis.orthonormalized())
 		if _rackets[i] != null:
 			grip(_rackets[i], motion)
 
+
+## The volleyball setter keeps the ball up on the beat: overhead sets, the
+## ball leaving the hands on each beat and coming back on the next. The hands
+## catch it over the forehead, give a little and push it up; while held the
+## ball rests on the real palms (volley_touch.gd), so they always touch it.
+func _set_volleyball(athlete: Node3D, motion: MOTION, t: float) -> void:
+	var cycle := TOUCH.set_cycle(t / BEAT, SET_CATCH, SET_GIVE, SET_PUSH)
+	_volleyball.visible = true
+	_volleyball.rotate_x(0.08)
+	if motion == null:
+		_volleyball.global_position = athlete.to_global(Vector3(0.0, SET_CATCH + 0.2, 0.12))
+		return
+	_set_hands(athlete, motion, float(cycle.hand))
+	var held := TOUCH.ball_on_palms(motion, [-1.0, 1.0], _set_out(athlete), VOLLEYBALL_RADIUS)
+	_volleyball.global_position = held + Vector3.UP * SET_RISE * 4.0 * float(cycle.flight) * (1.0 - float(cycle.flight))
+
+## Both hands up and ahead of the forehead, just outside the big head (the
+## arms stretch to get there), [param height] − SET_CATCH further out; palms
+## facing the ball.
+func _set_hands(athlete: Node3D, motion: MOTION, height: float) -> void:
+	var basis := athlete.global_basis.orthonormalized()
+	motion.stretch_limit = TOUCH.OVERHEAD_STRETCH
+	for side in [-1.0, 1.0]:
+		var wrist := TOUCH.overhead_wrist(motion, basis, side, SET_HANDS_APART, height - SET_CATCH)
+		motion.reach_experimental_arm(side, wrist, basis * Vector3(side, -0.1, 0.5), basis * Vector3(0.0, 1.0, 0.3), _set_out(athlete))
+	TOUCH.keep_arms_out(motion, basis)
+
+## Way the set pushes the ball: up and a little ahead (away from the head).
+static func _set_out(athlete: Node3D) -> Vector3:
+	return (athlete.global_basis.orthonormalized() * Vector3(0.0, 1.0, 1.1)).normalized()
+
+## Action, setter: catches the volleyball from wherever it was at "press
+## start" and sets it to the hitter at SET_AT; after that the clip carries
+## the arms (they drop into the celebration).
+func _action_set(athlete: Node3D, motion: MOTION, ct: float) -> void:
+	if motion == null:
+		return
+	if ct > SET_AT + 0.2:
+		TOUCH.release_stretch(motion)
+		return
+	# Hands come to the catch, give, and push the set away.
+	var into := clampf((ct - DAN_FROM) / (SET_AT - DAN_FROM), 0.0, 1.0)
+	var height := lerpf(SET_CATCH, SET_CATCH - SET_GIVE, smoothstep(0.0, 0.6, into))
+	if into >= 0.6:
+		height = lerpf(SET_CATCH - SET_GIVE, SET_PUSH, smoothstep(0.6, 1.0, into))
+	if ct > SET_AT:
+		height = lerpf(SET_PUSH, SET_CATCH, smoothstep(SET_AT, SET_AT + 0.2, ct))
+	_set_hands(athlete, motion, height)
+	if ct <= SET_AT:
+		var held := TOUCH.ball_on_palms(motion, [-1.0, 1.0], _set_out(athlete), VOLLEYBALL_RADIUS)
+		# The ball comes down onto the hands from where it was.
+		_volleyball.visible = true
+		_volleyball.global_position = _volley_from.lerp(held, smoothstep(0.0, 0.5, into)) if into < 0.5 else held
+		_set_from = held
+
+## Action, hitter: the arm cocks back over the shoulder, swings up into the
+## ball at the top of the jump (DANS[1]) and follows through; the other arm
+## points at the set and pulls down. The set flies from the setter's hands
+## to the hitting palm, landing exactly on it at the contact; the spike then
+## sends the ball down onto the floor in front, where it bounces.
+func _spike(athlete: Node3D, motion: MOTION, ct: float) -> void:
+	if motion == null:
+		return
+	if ct > DANS[1] + 0.3:
+		TOUCH.release_stretch(motion)
+		if _spike_from != Vector3.INF:
+			_fly_spiked(ct)
+		return
+	var basis := athlete.global_basis.orthonormalized()
+	var s := ct - DANS[1]
+	var way: Vector3
+	if s < 0.0:
+		way = (basis * SPIKE_COCK).normalized().slerp((basis * SPIKE_CONTACT).normalized(), smoothstep(-0.14, 0.0, s))
+	else:
+		var follow := smoothstep(0.0, 0.22, s)
+		var out := (basis * SPIKE_OUT).normalized()
+		way = (basis * SPIKE_CONTACT).normalized().slerp(out, minf(follow * 2.0, 1.0)) if follow < 0.5 \
+			else out.slerp((basis * SPIKE_THROUGH).normalized(), follow * 2.0 - 1.0)
+	motion.stretch_limit = SPIKE_STRETCH
+	var palm_way := (basis * Vector3(0.0, 0.2, 1.0)).normalized()
+	motion.reach_experimental_arm(1.0, TOUCH.around_head(motion, way, SPIKE_SHELL),
+		basis * Vector3(1.0, -0.2, -0.3), way, palm_way)
+	# The other arm points up at the set, then pulls down beside the body.
+	var aim_way := (basis * Vector3(-0.55, 1.0, 0.6)).normalized() if s < 0.0 else (basis * Vector3(-1.0, -0.5, 0.35)).normalized()
+	motion.reach_experimental_arm(-1.0, TOUCH.around_head(motion, aim_way, SPIKE_SHELL),
+		basis * Vector3(-1.0, -0.3, -0.2), aim_way, palm_way)
+	TOUCH.keep_arms_out(motion, basis)
+	var contact := TOUCH.ball_on_palms(motion, [1.0], palm_way, VOLLEYBALL_RADIUS)
+	if ct > SET_AT and s < 0.0 and _set_from != Vector3.INF:
+		# The set: an arc from the setter's hands that lands on the palm.
+		var v := clampf((ct - SET_AT) / (DANS[1] - SET_AT), 0.0, 1.0)
+		_volleyball.visible = true
+		_volleyball.global_position = _set_from.lerp(contact, v) + Vector3.UP * SET_ARC * 4.0 * v * (1.0 - v)
+		_volleyball.rotate_x(0.1)
+	elif s >= 0.0:
+		if _spike_from == Vector3.INF:
+			_spike_from = contact
+			_volleyball.global_position = contact
+			_volley_velocity = (basis * SPIKE_DIRECTION).normalized() * SPIKE_SPEED
+			_volley_last = ct
+		_fly_spiked(ct)
+
+## The spiked volleyball under gravity, bouncing on the floor.
+func _fly_spiked(ct: float) -> void:
+	var dt := maxf(ct - _volley_last, 0.0)
+	_volley_last = ct
+	_volley_velocity.y -= 9.8 * dt
+	var at := _volleyball.global_position + _volley_velocity * dt
+	if at.y < VOLLEYBALL_RADIUS and _volley_velocity.y < 0.0:
+		at.y = VOLLEYBALL_RADIUS
+		_volley_velocity.y = -_volley_velocity.y * BOUNCE_KEEP
+		_volley_velocity.x *= 0.8
+		_volley_velocity.z *= 0.8
+	_volleyball.global_position = at
+	_volleyball.rotate_x(-0.3)
 
 ## The lead basketball player dribbles on the beat: the ball hits the floor on
 ## each beat and the hand rides its top. The ball is his own (_dribble_ball):
@@ -892,16 +1092,30 @@ func _shoot_arms(athlete: Node3D, motion: MOTION, ct: float) -> void:
 	var toward := (HOOP - athlete.global_position)
 	toward.y = 0.0
 	toward = toward.normalized()
+	var basis := athlete.global_basis.orthonormalized()
+	if ct < SHOT_RELEASE:
+		# Gather: both hands bring the ball up from the dribble, in front of
+		# the chest, to the set point up and ahead of the head (outside it);
+		# each hand on its own side of the ball, palms on it.
+		var gather := smoothstep(DAN_FROM, SHOT_RELEASE, ct)
+		var chest := athlete.to_global(Vector3(0.0, 0.9, 0.0)) + basis * Vector3(0.0, 0.0, TOUCH.TORSO_RADIUS + SHOT_BALL_RADIUS + 0.08)
+		var set_point := TOUCH.around_head(motion, basis * Vector3(0.25, 0.85, 0.6), SHOT_BALL_RADIUS + 0.05)
+		var a := _shot_from.lerp(chest, gather)
+		var b := chest.lerp(set_point, gather)
+		var center := a.lerp(b, gather)
+		for side in [1.0, -1.0]:
+			var across: Vector3 = basis.x * side
+			motion.reach_experimental_arm(side, center + across * (SHOT_BALL_RADIUS + 0.03) + Vector3.DOWN * 0.04,
+				basis * Vector3(side, -0.5, -0.1), Vector3.UP, -across)
+		TOUCH.keep_arms_out(motion, basis)
+		# The ball between the palms.
+		_dribble_ball.global_position = TOUCH.palms(motion, [-1.0, 1.0])
+		return
 	var up_reach := athlete.global_position + Vector3.UP * (athlete.position.y + 1.55) + toward * 0.35
 	for side in [1.0, -1.0]:
-		var across: Vector3 = athlete.global_basis.x * side
-		var target: Vector3
-		if ct < SHOT_RELEASE:
-			target = _dribble_ball.global_position - across * 0.2 + Vector3.DOWN * 0.08
-		else:
-			target = up_reach + across * (0.10 if side > 0.0 else 0.22)
-		motion.reach_experimental_arm(side, target, athlete.global_basis * Vector3(side * 0.5, -0.6, -0.3),
-			Vector3.UP, -across)
+		var across: Vector3 = basis.x * side
+		motion.reach_experimental_arm(side, up_reach + across * (0.10 if side > 0.0 else 0.22),
+			basis * Vector3(side * 0.5, -0.6, -0.3), Vector3.UP, -across)
 
 
 ## The balls in the action: the shot is gathered, released and drops through
@@ -909,14 +1123,17 @@ func _shoot_arms(athlete: Node3D, motion: MOTION, ct: float) -> void:
 ## on the second.
 func _action_balls(ct: float) -> void:
 	_dribble_ball.visible = false
+	# The volleyball is the setter's and the hitter's (_action_set, _spike);
+	# after the spike it keeps bouncing through the celebration.
+	if _spike_from != Vector3.INF and ct >= DANS[2]:
+		_fly_spiked(ct)
 	_racket_ball.visible = false
 	_dribble_ball.visible = true
 	_racket_ball.visible = true
 	var shooter := _cast[SHOOTER]
 	var hold := shooter.to_global(Vector3(0.0, 1.45 - shooter.position.y * 0.0, 0.24))
 	if ct < SHOT_RELEASE:
-		var gather := smoothstep(DAN_FROM, SHOT_RELEASE, ct)
-		_dribble_ball.global_position = _shot_from.lerp(hold, gather)
+		# The hands carry it (_shoot_arms); the shot leaves from there.
 		_dribble_ball.set_meta("release", _dribble_ball.global_position)
 	elif ct < DANS[0]:
 		var from: Vector3 = _dribble_ball.get_meta("release", hold)
@@ -981,9 +1198,11 @@ func _place_camera(t: float, beat: int, in_beat: float, ct: float) -> void:
 		look = chest + Vector3(0, 0.05, 0)
 		fov = 32.0
 	elif t < BAR * 2.0:
-		var group_x := -2.2 if beat % 2 == 0 else 2.2
-		eye = Vector3(group_x * 0.7, 1.3, 5.2 - in_beat * 0.3)
-		look = Vector3(group_x, 1.0, -0.1)
+		# Basketball, tennis, volleyball at the back, then all three.
+		var group: Vector3 = [Vector3(-2.2, 1.0, -0.1), Vector3(2.2, 1.0, -0.1), Vector3(0.0, 1.0, -1.9), Vector3(0.0, 1.0, -0.6)][clampi(beat - 4, 0, 3)]
+		var back := 5.2 if beat < 7 else 7.0
+		eye = Vector3(group.x * 0.7, 1.3, group.z + back - in_beat * 0.3)
+		look = group
 		fov = 36.0
 	elif t < LOGO_AT:
 		var u := smoothstep(BAR * 2.0, LOGO_AT, t)
@@ -1024,6 +1243,7 @@ func start_action() -> void:
 	action = true
 	_cut_logo_cue()
 	_shot_from = _dribble_ball.global_position
+	_volley_from = _volleyball.global_position
 	_toss_from = _racket_ball.global_position if _racket_ball.visible else _cast[SMASHER].to_global(Vector3(0.2, 1.0, 0.3))
 	_dan_voice = AudioStreamPlayer.new()
 	_dan_voice.stream = LOGO_CUE
