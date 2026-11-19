@@ -50,5 +50,7 @@
 	"caos": {"recepcao": 0.07, "levantamento": 0.045, "ataque": 0.1, "virada": [0.06, 0.6], "espera_pulo": 0.22,
 		"voo": 1.25, "apice": 1.75, "apice_t": 0.68, "queda": 1.35, "defesa_janela": 0.22, "defesa_raio": [0.52, 0.65],
 		"defesa_set": 0.38, "defesa_manchete": [0.22, 0.56], "espera_inicial": 3.0, "espera": [2.0, 4.0],
-		"fora": 3.0, "preso": 3.0, "gelo_acel": 0.32}
+		"fora": 3.0, "preso": 3.0, "gelo_acel": 0.32, "preparo": 0.2,
+		"arrancada": {"velocidade": 14.0, "alcance": 0.55, "max": 0.6, "baixa": 0.3, "alta": 2.55, "mergulho": 0.8,
+			"pulo": 1.45, "pulo_tempo": 0.4, "acima_cabeca": 1.25, "mergulho_antes": 0.22, "folga": 0.08}}
 }

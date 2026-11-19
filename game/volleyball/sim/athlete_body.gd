@@ -74,6 +74,9 @@ var planted := 0.0
 ## Chaos states.
 var chaos_out := 0.0
 var chaos_trapped := 0.0
+## Modo Caos: dashing to the ball on a super defense or counter (chaos_rules
+## drives the body; it plays no other touch meanwhile).
+var chaos_dash := false
 var on_ice := false
 var slow_accel := 1.0
 var slow_speed := 1.0
@@ -125,7 +128,7 @@ func jump_meter() -> Dictionary:
 	return {"charging": _charge_time > 0.0 and not airborne, "charge": jump_charge, "bam": bam_now}
 
 func is_free() -> bool:
-	return down <= 0.0 and diving <= 0.0 and chaos_out <= 0.0 and chaos_trapped <= 0.0
+	return down <= 0.0 and diving <= 0.0 and chaos_out <= 0.0 and chaos_trapped <= 0.0 and not chaos_dash
 
 ## Advances the body by [param dt] with [param intent].
 func step(dt: float, intent: Intent, gravity: float) -> void:

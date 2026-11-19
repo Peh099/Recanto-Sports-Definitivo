@@ -57,6 +57,10 @@ class Seat:
 	## Last contact with the ball, for the animation (hands to the ball):
 	## {at: ball centre, kind: flight Kind, clock: rally clock}.
 	var contact := {}
+	## Modo Caos super attack swing, for the animation: {from: rally clock
+	## of the press (the wind-up starts), hit: clock of the contact, at:
+	## ball centre}. Empty when there is none.
+	var power_swing := {}
 
 var seats: Array[Seat] = []
 var ball := FLIGHT.new()
@@ -541,6 +545,9 @@ func _move_bodies(dt: float, frozen_id := -1) -> void:
 		if s.controller == "bot":
 			_bot_intent(s)
 		var was_air: bool = s.body.airborne
+		if chaos != null and chaos.drive_dash(s, dt):
+			s.action_time += dt
+			continue
 		if chaos != null:
 			chaos.apply_slow(s)
 		if map_index == 4:
@@ -788,9 +795,16 @@ func _try_pending_touches() -> void:
 			continue
 		_try_seat_touch(s)
 
+## True while a Modo Caos dash (super defense, counter) has the ball
+## reserved: nobody plays it first, the dashing athlete included (its touch
+## is the power's, chaos_rules._tick_dash). [param _s] keeps the call sites
+## per seat.
+func _ball_reserved(_s: Seat) -> bool:
+	return chaos != null and chaos.reserved_by() >= 0
+
 ## Tries the pending touch of a human/remote seat. True when it happened.
 func _try_seat_touch(s: Seat) -> bool:
-	if s.pending.is_empty() or ball.frozen and phase != Phase.TOSSED:
+	if s.pending.is_empty() or ball.frozen and phase != Phase.TOSSED or s.body.chaos_dash or _ball_reserved(s):
 		return false
 	var setting: bool = s.pending.get("set", false)
 	var my_side := REFEREE.team_of_side(ball.position.z) == s.team
@@ -1072,7 +1086,7 @@ func _bot_touches() -> void:
 	if phase != Phase.LIVE:
 		return
 	for s in seats:
-		if s.controller != "bot" or not s.body.is_free():
+		if s.controller != "bot" or not s.body.is_free() or _ball_reserved(s):
 			continue
 		var brain = bots[s.team]
 		var my_side := REFEREE.team_of_side(ball.position.z) == s.team
@@ -1121,7 +1135,7 @@ func _blocks() -> void:
 		return
 	var b: Dictionary = TUNING.get_section("bloqueio")
 	for s in seats:
-		if not s.body.block_live() or s.body.block_cooldown > 0.0:
+		if not s.body.block_live() or s.body.block_cooldown > 0.0 or _ball_reserved(s):
 			continue
 		var toward := ball.velocity.z * side(s.team) > 0.0
 		var on_side := REFEREE.team_of_side(ball.position.z) == s.team or (absf(ball.position.z) <= float(b.disputa) and ball.position.y > net_height)
@@ -1189,7 +1203,7 @@ func _caroms() -> void:
 	if phase != Phase.LIVE or ball.velocity.y >= 0.0 or ball.position.y > 0.55:
 		return
 	for s in seats:
-		if s.body.airborne or not s.body.is_free() or s.body.velocity.length() > 0.5:
+		if s.body.airborne or not s.body.is_free() or s.body.velocity.length() > 0.5 or _ball_reserved(s):
 			continue
 		var feet: Vector3 = s.body.position
 		if Vector2(ball.position.x - feet.x, ball.position.z - feet.z).length() > 0.6:
@@ -1237,7 +1251,7 @@ func _dive_receives() -> void:
 		return
 	var reach: Array = TUNING.get_section("mergulho").alcance
 	for s in seats:
-		if (s.body.diving <= 0.0 and s.body.down <= 0.0) or s.body.airborne or REFEREE.team_of_side(ball.position.z) != s.team:
+		if (s.body.diving <= 0.0 and s.body.down <= 0.0) or s.body.airborne or REFEREE.team_of_side(ball.position.z) != s.team or _ball_reserved(s):
 			continue
 		if referee.last_toucher == s.id and referee.touch_team == s.team:
 			continue

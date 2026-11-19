@@ -27,6 +27,15 @@ const REACH_AHEAD := 0.4
 const LUNGE_FLAT := 0.25
 const LUNGE_UP := 0.35
 const LUNGE_RATE := 10.0
+## Modo Caos super attack swing (seat.power_swing): the arm stays cocked
+## behind the head until SWING_WHIP of the wind-up, then whips to the ball;
+## after the contact it follows through across the body to the far hip
+## over SWING_FOLLOW s. The body arches back to SWING_ARCH (radians) and
+## jackknifes forward to SWING_CRUNCH on the hit.
+const SWING_WHIP := 0.55
+const SWING_FOLLOW := 0.32
+const SWING_ARCH := -0.24
+const SWING_CRUNCH := 0.32
 ## Hands get ready for a ball coming within this distance of the chest (m).
 const READY_RANGE := 2.2
 const BALL_RADIUS := 0.26
@@ -178,7 +187,11 @@ func animate(s, dt: float, ball: Vector3, clock := 0.0, ball_velocity := Vector3
 	else:
 		st.spin_angle = lerp_angle(float(st.get("spin_angle", 0.0)), 0.0, 1.0 - exp(-10.0 * dt))
 	var air_pitch := clampf(-b.velocity.y * 0.016, -0.14, 0.14)
-	st.pitch = lerpf(float(st.get("pitch", 0.0)), 0.0 if grounded else air_pitch, weight)
+	var swing_pitch := _swing_pitch(s, clock)
+	if swing_pitch != INF:
+		st.pitch = lerpf(float(st.get("pitch", 0.0)), swing_pitch, 1.0 - exp(-30.0 * dt))
+	else:
+		st.pitch = lerpf(float(st.get("pitch", 0.0)), 0.0 if grounded else air_pitch, weight)
 	var tilt := -clampf(corner * CORNER_LEAN, -CORNER_LEAN_MAX, CORNER_LEAN_MAX) if grounded else 0.0
 	if b.airborne and b.blocking:
 		tilt = -float(b.block_lane) * BLOCK_LANE_LEAN * _team_right_sign(b, face)
@@ -259,6 +272,11 @@ func _reach_arms(s, motion, node: Node3D, clip: String, ball: Vector3, ball_velo
 	var contact: Dictionary = s.contact
 	var since := clock - float(contact.get("clock", -INF))
 	motion.stretch_limit = POSE_STRETCH
+	var swing: Dictionary = s.power_swing
+	if not swing.is_empty() and clock < float(swing.hit) + SWING_FOLLOW:
+		_swing_arms(s, motion, basis, swing, clock)
+		TOUCH.keep_arms_out(motion, basis)
+		return
 	if b.airborne and b.blocking:
 		_hands_at(motion, basis, ball if ball.distance_to(TOUCH.head_center(motion)) < 1.4 else Vector3.INF, KIND.BLOCK)
 	elif b.on_ice and not b.airborne and since > CONTACT_HOLD:
@@ -276,6 +294,63 @@ func _reach_arms(s, motion, node: Node3D, clip: String, ball: Vector3, ball_velo
 	else:
 		_ready_hands(s, motion, basis, ball, ball_velocity)
 	TOUCH.keep_arms_out(motion, basis)
+
+## Body pitch of the super attack swing at [param clock] (+ = forward), or
+## INF when there is none: arched back through the wind-up, jackknifing
+## forward on the hit and easing back over the follow-through.
+func _swing_pitch(s, clock: float) -> float:
+	var swing: Dictionary = s.power_swing
+	if swing.is_empty():
+		return INF
+	var from := float(swing.from)
+	var hit := float(swing.hit)
+	if clock < hit:
+		return SWING_ARCH * smoothstep(0.0, 0.6, (clock - from) / maxf(hit - from, 0.01))
+	var after := (clock - hit) / SWING_FOLLOW
+	if after >= 1.0:
+		return INF
+	return lerpf(SWING_CRUNCH, 0.0, smoothstep(0.35, 1.0, after)) * smoothstep(0.0, 0.25, after) \
+		+ SWING_ARCH * (1.0 - smoothstep(0.0, 0.25, after))
+
+## Arms of the super attack swing: the hitting arm (+x side, as in
+## _hands_at) cocked behind the head with the elbow high, whipping to the
+## ball and through to the far hip; the other arm points at the ball, then
+## pulls down to the waist.
+func _swing_arms(s, motion, basis: Basis, swing: Dictionary, clock: float) -> void:
+	var at: Vector3 = swing.at
+	var from := float(swing.from)
+	var hit := float(swing.hit)
+	var feet: Vector3 = s.node.global_position
+	var shoulder: Vector3 = motion.experimental_shoulder(1.0)
+	var way := (at - shoulder).normalized()
+	var contact := at - way * (BALL_RADIUS + 0.06)
+	var cocked: Vector3 = TOUCH.around_head(motion, basis * Vector3(0.95, 0.55, -0.7), 0.12)
+	var follow := node_point(basis, feet, Vector3(-0.22, 0.62, 0.32), 1.0)
+	var front := node_point(basis, feet, Vector3(0.18, 1.05, 0.55), 1.0)
+	var wrist: Vector3
+	var pole: Vector3
+	var fingers: Vector3
+	var off_wrist: Vector3
+	motion.stretch_limit = REACH_STRETCH
+	if clock < hit:
+		var u := clampf((clock - from) / maxf(hit - from, 0.01), 0.0, 1.0)
+		var whip := pow(smoothstep(SWING_WHIP, 1.0, u), 2.0)
+		wrist = cocked.lerp(contact, whip)
+		pole = (basis * Vector3(1.0, 0.7, -0.6)).lerp(basis * Vector3(1.0, -0.2, -0.3), whip)
+		fingers = (basis * Vector3(0.2, 0.9, -0.5)).normalized().lerp(way, whip)
+		var off_shoulder: Vector3 = motion.experimental_shoulder(-1.0)
+		off_wrist = TOUCH.reach_point(motion, -1.0, (at - off_shoulder).normalized(), 0.95)
+	else:
+		var t := clampf((clock - hit) / SWING_FOLLOW, 0.0, 1.0)
+		var e := 1.0 - pow(1.0 - t, 2.0)
+		# Contact → in front of the chest → across to the far hip.
+		wrist = contact.lerp(front, e).lerp(front.lerp(follow, e), e)
+		pole = (basis * Vector3(1.0, -0.2, -0.3)).lerp(basis * Vector3(1.0, -0.6, -0.1), e)
+		fingers = way.lerp((follow - front).normalized(), e)
+		off_wrist = node_point(basis, feet, Vector3(0.3, 0.72, 0.05), -1.0)
+	motion.reach_experimental_arm(1.0, wrist, pole, fingers, way)
+	motion.reach_experimental_arm(-1.0, off_wrist, basis * Vector3(-1.0, -0.4, -0.2), basis * Vector3(0, -0.2, 1).normalized(), basis * Vector3(0, 0, 1))
+	_seat_state(s.id).reaching = Vector3.INF
 
 ## The drawn body leans out toward the ball the hands are reaching for
 ## (st.reaching), so they get to it; back to the body when not reaching.
