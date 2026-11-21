@@ -36,6 +36,11 @@ var _slide_lead := 0.0
 ## (0..1 each); advance() uses them.
 var slide_weight := 0.0
 var backpedal_weight := 0.0
+## Defending bots stay square to the ball instead of turning into a sprint.
+var defensive := false
+var _frequency := -1.0
+var _delta := 1.0 / 60.0
+var _has_weights := false
 ## Transitions, set by the court before feet() (movimento_basquete.json,
 ## frenagem_*, arranque_*, corte_*):
 ## braking (0..1, fading after a hard stop): the next foot plants ahead,
@@ -116,7 +121,10 @@ static func stride_cadence(tuning: Dictionary, speed: float, back: float) -> flo
 
 ## Advances the cycle by [param dt] at [param speed].
 func advance(tuning: Dictionary, dt: float, speed: float) -> void:
-	phase = fposmod(phase + dt / current_cycle(tuning, speed), 1.0)
+	_delta = maxf(dt, 0.0)
+	var wanted := 1.0 / current_cycle(tuning, speed)
+	_frequency = wanted if _frequency < 0.0 else lerpf(_frequency, wanted, 1.0 - exp(-12.0 * _delta))
+	phase = fposmod(phase + _delta * _frequency, 1.0)
 
 ## Seconds of this athlete's cycle now (a stride's two steps or a slide's
 ## step and close), at [param speed].
@@ -132,6 +140,8 @@ func release() -> void:
 		_slide[side].fresh = true
 	slide_weight = 0.0
 	backpedal_weight = 0.0
+	_has_weights = false
+	_frequency = -1.0
 
 ## Ankle targets for both feet this frame. [param body] is the floor point
 ## under the athlete (world), [param right] the athlete's +x (world, flat),
@@ -143,9 +153,20 @@ func feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: Vector3, 
 	var speed := velocity.length()
 	var sideways := absf(velocity.dot(right)) / speed if speed > 0.05 else 0.0
 	var share := slide_share(tuning, speed, sideways)
-	slide_weight = share
+	if defensive:
+		share = smoothstep(0.35, 0.7, sideways) * smoothstep(0.1, 0.3, speed)
+	var previous_slide := slide_weight
+	var previous_back := backpedal_weight
 	var forward := Vector3.UP.cross(right)
 	backpedal_weight = backpedal_share(tuning, speed, -velocity.dot(forward) / speed if speed > 0.05 else 0.0)
+	if defensive and speed > 0.05:
+		backpedal_weight = smoothstep(0.5, 0.85, -velocity.dot(forward) / speed)
+	if _has_weights:
+		var blend := 1.0 - exp(-16.0 * _delta)
+		share = lerpf(previous_slide, share, blend)
+		backpedal_weight = lerpf(previous_back, backpedal_weight, blend)
+	slide_weight = share
+	_has_weights = true
 	if share <= 0.0:
 		for side in _slide:
 			_slide[side].planted = false
