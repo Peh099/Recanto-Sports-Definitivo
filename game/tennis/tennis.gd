@@ -790,7 +790,20 @@ func _reset_point() -> void:
 	_update_hud()
 
 func _ball_to_server() -> void:
-	ball.position = athletes[server].position + Vector3(0.4, 1.15, -_side(server) * 0.15)
+	ball.position = _serve_hold_position(server)
+
+func _serve_hold_position(actor: int) -> Vector3:
+	var look := arm_looks[actor]
+	var shoulder := ATHLETE_ARM.shoulder(athletes[actor], rigs[actor], 1.0, look.height, look.weight)
+	var animator := MOTION.from_rig(rigs[actor]) as MOTION
+	if animator != null and animator.experimental_skeleton != null:
+		var side: float = court_arms[actor][1]._rig_side(athletes[actor], shoulder)
+		shoulder = athletes[actor].to_local(animator.experimental_shoulder(side))
+	return athletes[actor].to_global(shoulder + Vector3(0.06, -0.08, 0.22))
+
+func _toss_position() -> Vector3:
+	var airborne := athletes[server].position + Vector3(TOSS_LATERAL * _side(server), TOSS_HEIGHT + TOSS_SPEED*toss - 0.5*TOSS_GRAVITY*toss*toss, -_side(server)*0.3)
+	return _serve_hold_position(server).lerp(airborne, smoothstep(0.0, 0.16, toss))
 
 func _message(text: String) -> void:
 	if is_instance_valid(notice):
@@ -1071,7 +1084,7 @@ func _serve(kind: int) -> void:
 	var quality := clampf(1.0 - timing / 0.53, 0.12, 1.0)
 	serve_grade = "NICE!" if timing <= 0.065 else "GOOD!" if timing <= 0.17 else "SAQUE"
 	serve_pose[server] = 0.38
-	ball.position = athletes[server].position + Vector3(TOSS_LATERAL * side, TOSS_HEIGHT + TOSS_SPEED*toss - 0.5*TOSS_GRAVITY*toss*toss, -side*0.3)
+	ball.position = _toss_position()
 	_launch(server, mini(kind, 2), target, quality, true)
 	serve_speed = roundi(Vector2(velocity.x, velocity.z).length() * 3.6)
 	_message(serve_grade)
@@ -1350,7 +1363,7 @@ func _physics_process(delta: float) -> void:
 		_ball_to_server()
 	elif state == "toss":
 		toss += dt
-		ball.position = athletes[server].position + Vector3(TOSS_LATERAL * _side(server), TOSS_HEIGHT + TOSS_SPEED*toss - 0.5*TOSS_GRAVITY*toss*toss, -_side(server)*0.3)
+		ball.position = _toss_position()
 		if serve_pending and toss >= serve_hit_at:
 			_serve(serve_kind)
 		elif toss > 1.35:
@@ -1978,12 +1991,17 @@ func _update_racket(i: int, delta := 0.0) -> void:
 			wrist = Vector3(-0.07 * side, 0.04, 0.08) * sin(follow * PI)
 		var hand: MeshInstance3D = palms[i][j]
 		var striking: bool = state == "toss" and server == i or serve_pose[i] > 0.0 or swing_time[i] > 0.0 or trick_left[i] > 0.0
-		if animator != null and animator.stride.x >= 0.0 and not charging[i] and not striking:
+		if animator != null and animator.stride.x >= 0.0 and not charging[i] and not striking and not (state == "serve" and server == i):
 			arm.walk(hand, shoulder, side, animator.stride, Vector3.BACK, look.height)
 			continue
+		var holding_serve := server == i and not racket_arm and (state == "serve" or (state == "toss" and toss < 0.10))
+		if holding_serve:
+			goal = athletes[i].to_local(_toss_position() if state == "toss" else _serve_hold_position(i)) - Vector3.UP * (R + 0.005)
+			bend = Vector3(side * 0.35, -0.8, -0.12)
 		var target := arm.track(goal, delta, 30.0)
 		arm.pose(hand, shoulder, target, bend, 1.14 + float(look.height) * 0.13, delta, wrist, Vector3.BACK,
-			ATHLETE_ARM.sport_glide(shoulder, target, side, Vector3.BACK))
+			ATHLETE_ARM.sport_glide(shoulder, target, side, Vector3.BACK), Vector3.BACK if holding_serve else Vector3.ZERO,
+			Vector3.UP if holding_serve else Vector3.ZERO, 0.5, holding_serve)
 	_hold_racket(i, animator, blend)
 
 ## Racket length is scaled to the athlete's short chibi arm (the prop is
@@ -2006,7 +2024,11 @@ func _hold_racket(i: int, animator: MOTION, blend: float) -> void:
 	var face := racket_side
 	var ready := false
 	var walking: bool = animator != null and animator.stride.x >= 0.0 and not charging[i]
-	if state == "toss" and server == i:
+	if state == "serve" and server == i:
+		# Keep the racket on its own side, below the ball hand during setup.
+		handle = (Vector3.DOWN * 0.75 + racket_side * 0.55 + forward * 0.15).normalized()
+		face = forward
+	elif state == "toss" and server == i:
 		# Trophy position: racket up behind the head.
 		var load := clampf(toss / TOSS_PEAK, 0.0, 1.0)
 		handle = (Vector3.UP * 0.8 - forward * lerpf(0.2, 0.6, load) + racket_side * 0.25).normalized()
@@ -2045,7 +2067,7 @@ func _hold_racket(i: int, animator: MOTION, blend: float) -> void:
 	var turned := racket.quaternion.slerp(aim, blend) if racket.scale.x > RACKET_SCALE * 0.99 else aim
 	racket.basis = Basis(turned).scaled_local(Vector3.ONE * RACKET_SCALE)
 	racket.position = palm.position - Basis(turned).y * 0.03
-	if ready and court_arms[i].size() > 0:
+	if ready and court_arms[i].size() > 0 and not (state == "serve" and server == i):
 		# Free hand on the throat of the racket.
 		var throat := racket.position + Basis(turned).y * 0.25 * RACKET_SCALE
 		var look := arm_looks[i]
@@ -2507,7 +2529,7 @@ func _prepare_players(count: int) -> void:
 			piece.position.x = float(piece.get_meta("net_original_x"))*width_factor
 			if piece.mesh.size.x > 5: piece.scale.x = float(piece.get_meta("net_original_scale"))*width_factor
 
-const LAN_VISUAL_FIELDS := ["state","winner_team","finish_reason","time","pause","server","first_server","points","games","sets","tiebreak","faults","velocity","last_hit","incoming_kind","incoming_power","bounces","crossed","service_flight","energy","durability","spare","charging","held","charge_value","shot_kind","shown_charge","shown_shot","charge_display","motion","stroke_side","swing_time","serve_pose","trick_left","trick_dir","recoil","stun","special_slow_scale","zone_owner","zone_phase","zone_base","zone_time","break_slot","break_serial","aim","zone_target","power_target_visible","serve_speed","toss","serve_pending","chance_owner","chance_position"]
+const LAN_VISUAL_FIELDS := ["state","winner_team","finish_reason","time","pause","server","first_server","points","games","sets","tiebreak","faults","velocity","last_hit","incoming_kind","incoming_power","bounces","crossed","service_flight","energy","durability","spare","charging","held","charge_value","shot_kind","shown_charge","shown_shot","charge_display","motion","stroke_side","swing_time","serve_pose","trick_left","trick_dir","trick_duration","trick_origin","trick_target","trick_recovery","recoil","stun","special_slow_scale","zone_owner","zone_phase","zone_base","zone_time","break_slot","break_serial","aim","zone_target","power_target_visible","serve_speed","toss","serve_pending","chance_owner","chance_position"]
 
 func _lan_snapshot() -> Dictionary:
 	var data := {}

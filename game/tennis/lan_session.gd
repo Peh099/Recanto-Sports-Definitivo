@@ -48,6 +48,8 @@ var last_point_sound := -1
 var commands_received := 0
 var auto_test := false
 var test_action_clock := 0.0
+var test_dash_sent := false
+var test_dash_actors: Dictionary = {}
 var test_started := 0
 var test_finishing := false
 var dropped_clients := 0
@@ -584,7 +586,7 @@ func slow_for(slot: int) -> bool:
 	return court._local_slow(0) if slot == local_slot else bool(slow_inputs.get(slot,false))
 
 func send_action(kind: int, down: bool, powerful: bool) -> void:
-	_send_command({"kind":"shot","shot":kind,"down":down,"power":powerful})
+	_send_command({"kind":"shot","shot":kind,"down":down,"power":powerful,"direction":court._local_move(0) * court._side(local_slot)})
 
 func send_stick(direction: Vector2) -> void:
 	_send_command({"kind":"stick","direction":direction.limit_length()})
@@ -622,7 +624,14 @@ func _apply_command(slot: int, data: Dictionary) -> void:
 			if not held_keys.has(slot): held_keys[slot] = {}
 			if bool(data.get("down",false)):
 				if shot < 5: held_keys[slot][shot] = true
-				court._press(slot,shot,bool(data.get("power",false)))
+				if shot == 7:
+					var direction: Variant = data.get("direction", Vector2.ZERO)
+					if direction is Vector2 and direction.is_finite():
+						court._trick(slot, direction.limit_length())
+						if auto_test and court.trick_left[slot] > 0:
+							test_dash_actors[slot] = true
+				else:
+					court._press(slot,shot,bool(data.get("power",false)))
 			else: held_keys[slot].erase(shot)
 			court.held[slot] = not held_keys[slot].is_empty()
 		"stick":
@@ -872,6 +881,10 @@ func _test_commands(delta: float) -> void:
 		send_action(0,true,false)
 		send_action(0,false,false)
 	elif court.state == "rally" and court.last_hit != local_slot%2:
+		if not test_dash_sent:
+			send_action(7, true, false)
+			send_action(7, false, false)
+			test_dash_sent = true
 		send_action(0,true,false)
 		send_action(0,false,false)
 
@@ -902,5 +915,5 @@ func _save_test_report() -> void:
 	for actor in court.athletes: positions.append([snappedf(actor.position.x,0.001),snappedf(actor.position.z,0.001)])
 	var core := {"points":court.points,"games":court.games,"sets":court.sets,"server":court.server,"energy":court.energy,"ball":[snappedf(court.ball.position.x,0.001),snappedf(court.ball.position.y,0.001),snappedf(court.ball.position.z,0.001)],"players":positions,"state":court.state}
 	var file := FileAccess.open(test_report_path,FileAccess.WRITE)
-	file.store_string(JSON.stringify({"host":hosting,"slot":local_slot,"count":court.player_count,"peers":seats.size(),"snapshots":snapshots_received,"commands":commands_received,"dropped":dropped_clients,"bots":range(court.player_count).filter(func(slot): return is_bot(slot)),"state":core,"errors":last_error}))
+	file.store_string(JSON.stringify({"dash_sent":test_dash_sent,"dash_actors":test_dash_actors.keys(),"host":hosting,"slot":local_slot,"count":court.player_count,"peers":seats.size(),"snapshots":snapshots_received,"commands":commands_received,"dropped":dropped_clients,"bots":range(court.player_count).filter(func(slot): return is_bot(slot)),"state":core,"errors":last_error}))
 	print("TENNIS_LAN_TEST ",JSON.stringify(core))
