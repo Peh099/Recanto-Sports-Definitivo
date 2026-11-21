@@ -78,6 +78,7 @@ var map_index := 0
 var team_size := 3
 var difficulty := "normal"
 var paused := false
+var _effects_ready := true
 var local_id := 0
 var rng := RandomNumberGenerator.new()
 var _accum := 0.0
@@ -149,6 +150,8 @@ func _ready() -> void:
 		chaos = CHAOS.new()
 		add_child(chaos)
 		chaos.setup(self)
+		_effects_ready = false
+		_prepare_chaos_effects.call_deferred()
 	referee.point_scored.connect(_on_point)
 	referee.set_won.connect(func(winner): view.banner("SET " + ("CASA" if winner == 0 else "VISITANTE"), COLORS[winner]))
 	referee.match_won.connect(_on_match_won)
@@ -156,6 +159,30 @@ func _ready() -> void:
 	_start_rally(false)
 
 # --- Setup -------------------------------------------------------------------
+
+func _prepare_chaos_effects() -> void:
+	var overlay := CanvasLayer.new()
+	overlay.layer = 100
+	add_child(overlay)
+	var shade := ColorRect.new()
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.color = VISUAL.NIGHT
+	overlay.add_child(shade)
+	var label := Label.new()
+	label.text = "PREPARANDO MODO CAOS"
+	label.add_theme_font_override("font", VISUAL.DISPLAY)
+	label.add_theme_font_size_override("font_size", 28)
+	label.add_theme_color_override("font_color", VISUAL.CREAM)
+	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	shade.add_child(label)
+	await get_tree().process_frame
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+	await preload("res://game/volleyball/venues/chaos_warmup.gd").run(chaos.hazards, half_width, half_length)
+	overlay.queue_free()
+	_effects_ready = true
 
 ## Seats for both teams: the human first at home, then the bots picked
 ## ([param allies] for home, [param rivals] for visitors; the rest drawn).
@@ -307,6 +334,8 @@ func _hands(seat: Seat) -> Vector3:
 	return seat.body.position + Vector3(0.0, 0.96, 0.0) + seat.body.facing * 0.53
 
 func _physics_process(delta: float) -> void:
+	if not _effects_ready:
+		return
 	if lan != null and not lan.started:
 		return
 	if paused or phase == Phase.FINISHED:
@@ -709,6 +738,8 @@ func _in_serve_zone(s: Seat) -> bool:
 		and absf(s.body.position.x) <= half_width + float(sv.zona_lado)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not _effects_ready:
+		return
 	if event.is_action_pressed("ui_cancel"):
 		if lan != null:
 			lan.request_command("pause")

@@ -38,10 +38,31 @@ var _systems: Array[GPUParticles3D] = []
 var _spikes_list: Array[MeshInstance3D] = []
 var _funnels: Array[MeshInstance3D] = []
 var _strike := -1
+var _bolts: Array[ArrayMesh] = []
+var _pool: Dictionary = {}
+
+## Allocate both directions before play. Nodes and instance IDs remain stable
+## across activations, including replay and LAN snapshots.
+func prepare(width: float, length: float) -> void:
+	for event in ["rain", "wind", "tornado", "spikes"]:
+		for side in [-1.0, 1.0]:
+			start(event, side, width, length)
+	stop()
+
+func stop() -> void:
+	if is_instance_valid(_effect):
+		_effect.hide()
+	for system in _systems:
+		system.emitting = false
+	if is_instance_valid(_gloom):
+		_gloom.get_parent().hide()
+	if is_instance_valid(_flash):
+		_flash.light_energy = 0.0
+	left = 0.0
+	kind = ""
 
 func start(event: String, side: float, width: float, length: float) -> void:
-	if _effect != null and is_instance_valid(_effect):
-		_effect.queue_free()
+	stop()
 	kind = event
 	direction = side
 	half_length = length
@@ -49,9 +70,44 @@ func start(event: String, side: float, width: float, length: float) -> void:
 	left = SECONDS
 	_elapsed = 0.0
 	_strike = -1
+	var key := "%s:%s:%s:%s" % [event, side, width, length]
+	if _pool.has(key):
+		var cached: Dictionary = _pool[key]
+		_effect = cached.effect
+		_systems.assign(cached.systems)
+		_spikes_list.assign(cached.spikes)
+		_funnels.assign(cached.funnels)
+		_bolts.assign(cached.bolts)
+		_bolt = cached.bolt
+		_flash = cached.flash
+		_gloom = cached.gloom
+		_ripples = cached.ripples
+	else:
+		_build_event()
+		_pool[key] = {"effect": _effect, "systems": _systems.duplicate(),
+			"spikes": _spikes_list.duplicate(), "funnels": _funnels.duplicate(),
+			"bolts": _bolts.duplicate(), "bolt": _bolt, "flash": _flash,
+			"gloom": _gloom, "ripples": _ripples}
+	_effect.position = Vector3.ZERO if event != "tornado" else Vector3(0, 0, -side * length)
+	_effect.show()
+	if is_instance_valid(_gloom):
+		_gloom.color.a = 0.0
+		_gloom.get_parent().show()
+	if is_instance_valid(_bolt):
+		_bolt.hide()
+	for system in _systems:
+		system.restart()
+		system.emitting = true
+
+func _build_event() -> void:
 	_systems.clear()
 	_spikes_list.clear()
 	_funnels.clear()
+	_bolts.clear()
+	_bolt = null
+	_flash = null
+	_gloom = null
+	_ripples = null
 	_effect = Node3D.new()
 	add_child(_effect)
 	match kind:
@@ -59,8 +115,6 @@ func start(event: String, side: float, width: float, length: float) -> void:
 		"wind": _build_wind()
 		"tornado": _build_tornado()
 		"spikes": _build_spikes()
-	for system in _systems:
-		system.emitting = true
 
 # --- Rain ----------------------------------------------------------------------
 
@@ -111,6 +165,11 @@ func _build_rain() -> void:
 	_gloom.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_gloom.color = Color(VISUAL.NIGHT, 0.0)
 	layer.add_child(_gloom)
+	for beat in 4:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 400 + beat
+		_bolts.append(_bolt_mesh(rng))
+	_bolt.mesh = _bolts[0]
 
 ## A forked bolt from the clouds down to a rooftop, as thin ribbons.
 func _bolt_mesh(rng: RandomNumberGenerator) -> ArrayMesh:
@@ -140,9 +199,7 @@ func _update_rain(strength: float) -> void:
 	var lit := fposmod(_elapsed, LIGHTNING_EVERY)
 	if beat != _strike and _elapsed > 0.5:
 		_strike = beat
-		var rng := RandomNumberGenerator.new()
-		rng.seed = 400 + beat
-		_bolt.mesh = _bolt_mesh(rng)
+		_bolt.mesh = _bolts[beat % _bolts.size()]
 	var on := lit < LIGHTNING_LIT and _elapsed > 0.5
 	# Two quick pulses, as lightning flickers.
 	var flicker := 1.0 if lit < 0.05 or (lit > 0.08 and lit < LIGHTNING_LIT) else 0.25
@@ -315,9 +372,7 @@ func _process(delta: float) -> void:
 	left = maxf(left - delta, 0.0)
 	_elapsed += delta
 	if left <= 0.0:
-		_effect.queue_free()
-		_effect = null
-		kind = ""
+		stop()
 		return
 	var strength := smoothstep(0.0, FADE, _elapsed) * smoothstep(0.0, FADE, left)
 	if left < FADE:

@@ -8,6 +8,7 @@ extends Node3D
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const KIT := preload("res://game/volleyball/venues/chaos_fx_kit.gd")
+const TUNING := preload("res://game/volleyball/sim/tuning.gd")
 
 const HOLE_RADIUS: float = 1.65
 const WARNING_TIME: float = 1.1
@@ -353,6 +354,8 @@ func _build_wave() -> void:
 	_wave.hide()
 	_wave_body = MeshInstance3D.new()
 	_wave_body.material_override = KIT.shaded(preload("res://game/volleyball/venues/chaos_wave.gdshader"))
+	_wave_half = float(TUNING.get_section("quadra").meia_largura) + 2.0
+	_wave_body.mesh = _wave_mesh(_wave_half)
 	_wave.add_child(_wave_body)
 	var foam := PlaneMesh.new()
 	foam.size = Vector2(2.0, 3.5)
@@ -395,8 +398,9 @@ func start_wave(direction: float, half_width: float, half_length: float) -> void
 		_wave_tween.kill()
 	wave_direction = direction
 	var edge := half_length + 3.0
-	_wave_half = half_width + 2.0
-	_wave_body.mesh = _wave_mesh(_wave_half)
+	if not is_equal_approx(_wave_half, half_width + 2.0):
+		_wave_half = half_width + 2.0
+		_wave_body.mesh = _wave_mesh(_wave_half)
 	_foam.scale = Vector3(_wave_half, 1.0, 1.0)
 	(_spray.process_material as ParticleProcessMaterial).emission_box_extents = Vector3(_wave_half * 0.9, 0.1, 0.2)
 	_wave.position.z = -direction * edge
