@@ -71,11 +71,18 @@ func _environment() -> void:
 	env.fog_depth_begin = float(venue.fog_begin)
 	env.fog_depth_end = float(venue.fog_end)
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	var quality := get_node_or_null("/root/GameConfig")
+	if RenderingServer.get_current_rendering_method() == "forward_plus" and (quality == null or int(quality.shadows) >= 2):
+		env.ssao_enabled = true
+		env.ssao_radius = 0.28
+		env.ssao_intensity = 1.15
+		env.ssao_detail = 1.5
+		env.ssao_light_affect = 0.12
 	if venue.bloom:
 		env.glow_enabled = true
-		env.glow_intensity = 0.6
-		env.glow_strength = 0.9
-		env.glow_hdr_threshold = 1.0
+		env.glow_intensity = 0.25
+		env.glow_strength = 0.65
+		env.glow_hdr_threshold = 1.4
 		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	var world := WorldEnvironment.new()
 	world.environment = env
@@ -84,8 +91,13 @@ func _environment() -> void:
 	sun.rotation_degrees = Vector3(-50, -30, 0)
 	sun.light_color = venue.sun_color
 	sun.light_energy = float(venue.sun)
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 60.0
+	sun.shadow_enabled = quality == null or int(quality.shadows) > 0
+	sun.directional_shadow_max_distance = 45.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_blend_splits = true
+	sun.shadow_normal_bias = 0.8
+	sun.shadow_bias = 0.04
+	sun.shadow_blur = 1.2
 	add_child(sun)
 
 func _court() -> void:

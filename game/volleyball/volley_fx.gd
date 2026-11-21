@@ -166,12 +166,13 @@ func text(at: Vector3, value: String, tint: Color, size := 46, rise := 0.9, seco
 		old.queue_free()
 	var label := Label3D.new()
 	label.text = value.to_upper()
-	label.font_size = mini(size, 32)
+	label.font_size = mini(size, 26)
 	VISUAL.world_label(label, tint)
-	label.outline_size = 3
+	label.outline_size = 5
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.no_depth_test = false
-	label.pixel_size = 0.0045
+	label.no_depth_test = true
+	label.fixed_size = true
+	label.pixel_size = 0.0011
 	label.position = at
 	add_child(label)
 	var float_up := create_tween().set_parallel(true)

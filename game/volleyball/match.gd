@@ -142,6 +142,14 @@ func _ready() -> void:
 	add_child(camera)
 	camera.fov = 58.0
 	camera.make_current()
+	var athlete_fill := DirectionalLight3D.new()
+	athlete_fill.name = "AthleteFill"
+	athlete_fill.light_cull_mask = 2
+	athlete_fill.light_color = Color("#f3f5fa")
+	athlete_fill.light_energy = 0.14
+	athlete_fill.light_specular = 0.0
+	athlete_fill.shadow_enabled = false
+	camera.add_child(athlete_fill)
 	fx.camera = camera
 	view = VIEW.new()
 	add_child(view)
@@ -1014,7 +1022,7 @@ func _serve_touch(s: Seat, charge: float, target: Vector3, stick: Vector2) -> vo
 		ball.launch(KIND.BUMP, from, target, clampf(charge, 0.3, 1.0), {"serve": true})
 		s.action = "serve"
 	ball.touched_once = true
-	s.contact = {"at": from, "kind": KIND.SPIKE if s.body.airborne else KIND.BUMP, "clock": referee.clock}
+	s.contact = {"at": from, "kind": KIND.SPIKE, "clock": referee.clock}
 	referee.on_serve(s.id)
 	s.body.touch_lock = 0.12
 	s.action_time = 0.0

@@ -218,6 +218,10 @@ func _ground_step(dt: float, intent: Intent) -> void:
 	approach_speed = flat.length()
 	# Facing: toward the aim when strafing, else toward the run.
 	var look := (intent.aim - position) if intent.strafe else flat
+	# Short defensive steps keep the chest facing the net. A longer sprint
+	# still turns into the run so recovery across court remains unrestricted.
+	if not intent.strafe and not intent.sprint and flat.length() < 3.6 and _charge_time <= 0.0:
+		look = Vector3(0.0, 0.0, -1.0 if team == 0 else 1.0)
 	look.y = 0.0
 	if look.length() > 0.3:
 		var target_dir := look.normalized()
