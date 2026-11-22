@@ -879,15 +879,14 @@ static func _reference_hair(avatar: Node3D, look: Dictionary, clip: Array = [], 
 		rig.remove_child(previous)
 		previous.queue_free()
 	var cut: String = REFERENCE_HAIR[clampi(int(look.hair_style), 0, REFERENCE_HAIR.size() - 1)]
-	# The sculpted afro cannot open for a band: the rounded afro cut, alike,
-	# takes its place then.
-	var sculpted := cut.is_empty()
-	if sculpted and not band.is_empty():
+	# "Volumoso clássico" always uses the rounded afro cut, with or without a
+	# head item, so it looks the same whatever is worn (the cut opens for bands
+	# and is cut at a hat's brim like the others). The base body's sculpted
+	# afro is never shown.
+	if cut.is_empty():
 		cut = BAND_AFRO
-	# The big sculpted afro cannot fit under a hat: it hides. Other cuts are
-	# cut at the hat's brim line by the hair shader.
 	for part in avatar.find_children("CabeloAfro", "MeshInstance3D", true, false):
-		part.visible = sculpted and clip.is_empty() and band.is_empty()
+		part.visible = false
 	if cut.is_empty():
 		return
 	if not reference_hair_meshes.has(cut):
