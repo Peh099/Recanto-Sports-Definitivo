@@ -2,7 +2,8 @@ extends SceneTree
 ## QA: play the compressed film, capture shots and enter the menu.
 ## godot --path . -s res://tools/captura_abertura.gd -- <existing-output-folder>
 const INTRO := "res://game/ui/recanto/sports_intro.tscn"
-const SHOTS := [0.85,2.4,3.8,4.9,6.4,7.5,8.1]
+## Stage banner, basket pop, tennis cut, tennis pop, volleyball banner, title slam, title.
+const SHOTS := [0.6,2.5,3.68,5.0,6.3,7.45,8.1]
 func _initialize() -> void:
 	_run.call_deferred()
 func _run() -> void:
@@ -44,6 +45,9 @@ func _run() -> void:
 		return
 	assert(next == SHOTS.size(), "The venue montage and the title must play")
 	print("INTRO_PLAYBACK_PASS shots=",next," end_card=OK")
+	await create_timer(1.6).timeout
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(output.path_join("titulo.png"))
 	intro._leave()
 	start = Time.get_ticks_msec()
 	while (current_scene == null or current_scene == intro) and Time.get_ticks_msec()-start < 45000:
