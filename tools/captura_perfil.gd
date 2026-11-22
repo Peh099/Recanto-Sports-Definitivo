@@ -20,8 +20,7 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	_out = args[0] if args.size() > 0 else OS.get_environment("TEMP")
 	DirAccess.make_dir_recursive_absolute(_out)
-	if FileAccess.file_exists(SAVE):
-		DirAccess.copy_absolute(ProjectSettings.globalize_path(SAVE), ProjectSettings.globalize_path(BACKUP))
+	load("res://tools/save_seguro.gd").protect(self, BACKUP)
 	_menu = load("res://game/ui/menu.tscn").instantiate()
 	root.add_child(_menu)
 	_run.call_deferred()
@@ -76,7 +75,7 @@ func _run() -> void:
 			# Style, specialties and the effect in volleyball, further down.
 			var screen: Node = wardrobe.get("profile_screen")
 			var scroll: ScrollContainer = screen.get("_scroll")
-			for step in [1, 2]:
+			for step in [1, 2, 3]:
 				scroll.scroll_vertical = 330 * step
 				await _wait(0.4)
 				_shot("perfil_ficha_%d" % step)
@@ -96,6 +95,8 @@ func _run() -> void:
 	quit(1 if _failed else 0)
 
 func _restore() -> void:
-	if FileAccess.file_exists(BACKUP):
-		DirAccess.copy_absolute(ProjectSettings.globalize_path(BACKUP), ProjectSettings.globalize_path(SAVE))
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(BACKUP))
+	load("res://tools/save_seguro.gd").restore(BACKUP)
+
+## The real save comes back however the tool ends.
+func _finalize() -> void:
+	_restore()

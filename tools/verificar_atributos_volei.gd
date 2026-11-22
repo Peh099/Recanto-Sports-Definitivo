@@ -21,13 +21,7 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	_out = args[0] if args.size() > 0 else OS.get_environment("TEMP")
 	DirAccess.make_dir_recursive_absolute(_out)
-	if FileAccess.file_exists(SAVE):
-		DirAccess.copy_absolute(ProjectSettings.globalize_path(SAVE), ProjectSettings.globalize_path(BACKUP))
-	# Watchdog: whatever happens, the real save comes back and the tool ends.
-	create_timer(90.0, true, false, true).timeout.connect(func():
-		printerr("FALHOU: tempo esgotado")
-		_restore()
-		quit(1))
+	load("res://tools/save_seguro.gd").protect(self, BACKUP)
 	_run.call_deferred()
 
 func _wait(seconds: float) -> void:
@@ -91,6 +85,8 @@ func _run() -> void:
 	quit(1 if _failed else 0)
 
 func _restore() -> void:
-	if FileAccess.file_exists(BACKUP):
-		DirAccess.copy_absolute(ProjectSettings.globalize_path(BACKUP), ProjectSettings.globalize_path(SAVE))
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(BACKUP))
+	load("res://tools/save_seguro.gd").restore(BACKUP)
+
+## The real save comes back however the tool ends.
+func _finalize() -> void:
+	_restore()
