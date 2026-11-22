@@ -154,10 +154,7 @@ static func finish_match(won: bool, info := {}) -> Dictionary:
 	var tree := Engine.get_main_loop() as SceneTree
 	if tree != null and tree.root.has_node("MusicManager"):
 		var music := tree.root.get_node("MusicManager")
-		if won:
-			music.call("stinger", "vitoria")
-		else:
-			music.call("stop", 1.5)
+		music.call("stinger", "vitoria" if won else "derrota")
 	if DisplayServer.get_name() == "headless":
 		return {}
 	var reward := award_match(won, info)

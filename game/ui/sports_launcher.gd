@@ -36,6 +36,8 @@ var _shade: TextureRect
 var _system: Control
 var _controls: Control
 var _wardrobe_page: MarginContainer
+## Section open on the wardrobe page: 0 profile, 1 inventory, 2 shop.
+var _wardrobe_section := 0
 var _wardrobe: Control
 var _header_back: Button
 var _player_chip: WIDGETS.PlayerChip
@@ -245,7 +247,19 @@ func _open_wardrobe(index: int) -> void:
 		_wardrobe.connect("credits_changed", func(_credits: int): _player_chip.roll_credits())
 		_wardrobe.connect("profile_renamed", func(_name: String): _player_chip.refresh())
 	_wardrobe.call("open_section", index)
+	_wardrobe_section = index
 	_show(_wardrobe_page)
+	# Already on the page (switching section): pick the music now.
+	_pick_page_music(_wardrobe_page)
+
+## Shop and inventory have their own track; the profile and the rest of the
+## menu play the main menu track.
+func _pick_page_music(page: Control) -> void:
+	if page == _wardrobe_page and _wardrobe_section != 0:
+		if MusicManager.current() != "vestiario":
+			MusicManager.play("vestiario", 0.8)
+	elif MusicManager.current() == "vestiario":
+		MusicManager.play("recanto_menu", 0.8)
 
 func _page_margin() -> MarginContainer:
 	var page := MarginContainer.new()
@@ -425,10 +439,7 @@ func _apply_page(page: Control, focus := true) -> void:
 		_player_chip.refresh()
 		if page == _main_menu:
 			_daily.refresh()
-	if page == _wardrobe_page:
-		MusicManager.play("vestiario", 0.8)
-	elif MusicManager.current() == "vestiario":
-		MusicManager.play("recanto_menu", 0.8)
+	_pick_page_music(page)
 	_backdrop.texture = _basketball_map_art if page == _basketball_page else (TENNIS_ART if tennis else BASKET_ART)
 	if volleyball:
 		_backdrop.texture = VOLLEYBALL_ART

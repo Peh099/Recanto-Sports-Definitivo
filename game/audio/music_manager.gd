@@ -57,16 +57,22 @@ const TRACKS: = {
 	"tenis": {"node": "tenis", "loop": true},
 	"vestiario": {"node": "vestiario", "loop": true},
 	"vitoria": {"node": "vitoria", "loop": false},
+	"volei": {"node": "volei", "loop": true},
+	"derrota": {"node": "derrota", "loop": false},
 }
 
-## CC0 tracks from OpenGameArt (credits: game/audio/musica/CREDITOS.md).
-## Players are built in code; volume_db evens out their loudness.
+## Original electro-funk soundtrack composed in code for the game
+## (tools/musica/compor_eletrofunk.gd; credits: game/audio/musica/CREDITOS.md).
+## Players are built in code; every track is mastered to about -16 LUFS, so
+## one trim keeps them even.
 const RECANTO_MUSIC := {
-	"recanto_menu": ["res://game/audio/musica/menu_house_groove.ogg", 1.5],
-	"basquete": ["res://game/audio/musica/basquete_160bpm.ogg", -6.5],
-	"tenis": ["res://game/audio/musica/tenis_action_loop.ogg", 2.0],
-	"vestiario": ["res://game/audio/musica/vestiario_beat.ogg", -1.5],
-	"vitoria": ["res://game/audio/musica/vitoria_happy.ogg", 0.5],
+	"recanto_menu": ["res://game/audio/musica/eletrofunk_menu.ogg", 2.0],
+	"basquete": ["res://game/audio/musica/eletrofunk_basquete.ogg", 2.0],
+	"tenis": ["res://game/audio/musica/eletrofunk_tenis.ogg", 2.0],
+	"volei": ["res://game/audio/musica/eletrofunk_volei.ogg", 2.0],
+	"vestiario": ["res://game/audio/musica/eletrofunk_vestiario.ogg", 2.0],
+	"vitoria": ["res://game/audio/musica/eletrofunk_vitoria.ogg", 3.0],
+	"derrota": ["res://game/audio/musica/eletrofunk_derrota.ogg", 3.0],
 }
 
 const BUS: = "music"
@@ -442,6 +448,8 @@ func _on_scene_changed() -> void:
 		play("basquete")
 	elif path.begins_with("res://game/tennis/"):
 		play("tenis")
+	elif path.begins_with("res://game/volleyball/"):
+		play("volei")
 	elif path == "res://game/ui/menu.tscn" and not GameConfig.startup_loading:
 		if _primary != "recanto_menu":
 			play("recanto_menu")
