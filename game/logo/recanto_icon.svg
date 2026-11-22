@@ -11,4 +11,6 @@
 <circle cx="125" cy="53" r="4" fill="#14172B"/>
 <circle cx="177" cy="141" r="18" fill="#60E3BB" stroke="#14172B" stroke-width="4"/>
 <path d="M160 142q18-14 31 6" fill="none" stroke="#14172B" stroke-width="3"/>
+<circle cx="151" cy="177" r="25" fill="#B7A2FF" stroke="#14172B" stroke-width="4"/>
+<path d="M151 177c-7-6-10-14-8-23m8 23c9-3 17-3 24 2m-24-2c-1 9-6 16-14 20m9-32c6 1 11 4 15 10m4 1c-3 6-8 12-15 15m-4-2c-4-5-9-8-17-9" fill="none" stroke="#14172B" stroke-width="3" stroke-linecap="round"/>
 </svg>

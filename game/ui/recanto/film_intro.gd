@@ -2,6 +2,7 @@ extends CanvasLayer
 ## Startup only decodes the finished film; no sports simulation is loaded.
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const VIDEO := "res://game/ui/boot/films/recanto_sports_intro.ogv"
+const TITLE_AT := 7.33
 const MENU := "res://game/ui/menu.tscn"
 var _video: VideoStreamPlayer
 var _root: Control
@@ -11,6 +12,7 @@ var _end_card: Control
 var _leaving := false
 var _ready_for_input := false
 var _finished := false
+var _title_shown := false
 
 func _ready() -> void:
 	layer = 115
@@ -66,6 +68,10 @@ func _ready() -> void:
 	_ready_for_input = true
 	if not _finished: create_tween().tween_property(_skip, "modulate:a", 0.75, 0.25)
 
+func _process(_delta: float) -> void:
+	if not _title_shown and not _leaving and _video.is_playing() and _video.stream_position >= TITLE_AT:
+		_show_title()
+
 func _fit_video() -> void:
 	if _video == null: return
 	var screen := get_viewport().get_visible_rect().size
@@ -74,20 +80,31 @@ func _fit_video() -> void:
 	_video.position = (screen-_video.size)*0.5
 	if _end_card != null:
 		for label in _end_card.find_children("*", "Label", true, false):
-			var pixels := clampi(roundi(screen.x*0.054),24,74) if label.name == "FilmTitle" else clampi(roundi(screen.x*0.017),12,22)
+			var pixels := clampi(roundi(screen.x*0.036),18,66)
 			label.add_theme_font_size_override("font_size",pixels)
 
 func _build_end_card() -> void:
 	_end_card = Control.new()
 	_root.add_child(_end_card)
 	_end_card.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var background := ColorRect.new()
-	background.color = VISUAL.NIGHT
+	var background := TextureRect.new()
+	background.texture = preload("res://game/ui/boot/films/recanto_intro_final.png")
+	background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	background.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_end_card.add_child(background)
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var shade := ColorRect.new()
+	shade.color = Color(0.04, 0.06, 0.12, 0.24)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_end_card.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var center := CenterContainer.new()
 	_end_card.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.anchor_right = 0.43
+	center.anchor_top = 0.17
+	center.anchor_bottom = 0.91
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 20)
 	center.add_child(stack)
@@ -101,11 +118,8 @@ func _build_end_card() -> void:
 	title.name = "FilmTitle"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	stack.add_child(title)
-	var subtitle := VISUAL.label("BASQUETE  ·  VÔLEI  ·  TÊNIS", 22, VISUAL.MINT)
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	stack.add_child(subtitle)
 	var play := Button.new()
-	play.text = "JOGAR  ›"
+	play.text = "PRESSIONE PARA INICIAR  ›"
 	VISUAL.button(play, "primary")
 	play.custom_minimum_size.y = 58
 	play.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -116,6 +130,11 @@ func _build_end_card() -> void:
 func _end_film() -> void:
 	if _leaving or _finished: return
 	_finished = true
+	_show_title()
+
+func _show_title() -> void:
+	if _title_shown: return
+	_title_shown = true
 	_skip.hide()
 	_end_card.modulate.a = 0
 	_end_card.show()

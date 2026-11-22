@@ -2,7 +2,7 @@ extends SceneTree
 ## QA: play the compressed film, capture shots and enter the menu.
 ## godot --path . -s res://tools/captura_abertura.gd -- <existing-output-folder>
 const INTRO := "res://game/ui/recanto/sports_intro.tscn"
-const SHOTS := [1.0,4.5,8.3,11.2,14.0]
+const SHOTS := [0.85,2.4,3.8,4.9,6.4,7.5,8.1]
 func _initialize() -> void:
 	_run.call_deferred()
 func _run() -> void:
@@ -24,15 +24,15 @@ func _run() -> void:
 		intro._skip.pressed.emit()
 		assert(intro._leaving, "Skip button must start the transition")
 		var skip_start := Time.get_ticks_msec()
-		while current_scene == intro and Time.get_ticks_msec()-skip_start < 35000:
+		while (current_scene == null or current_scene == intro) and Time.get_ticks_msec()-skip_start < 45000:
 			await process_frame
-		assert(current_scene != intro and current_scene.scene_file_path == "res://game/ui/menu.tscn")
+		assert(current_scene != null and current_scene != intro and current_scene.scene_file_path == "res://game/ui/menu.tscn")
 		print("INTRO_SKIP_AND_ASPECT_PASS")
 		quit()
 		return
 	var next := 0
 	var start := Time.get_ticks_msec()
-	while is_instance_valid(intro) and not intro._finished and Time.get_ticks_msec()-start < 35000:
+	while is_instance_valid(intro) and not intro._finished and Time.get_ticks_msec()-start < 45000:
 		await process_frame
 		if next < SHOTS.size() and intro._video.stream_position >= SHOTS[next]:
 			next += 1
@@ -42,12 +42,12 @@ func _run() -> void:
 		printerr("INTRO_PLAYBACK_TIMEOUT")
 		quit(1)
 		return
-	assert(next == SHOTS.size(), "All three sports and the title must play")
+	assert(next == SHOTS.size(), "The venue montage and the title must play")
 	print("INTRO_PLAYBACK_PASS shots=",next," end_card=OK")
 	intro._leave()
 	start = Time.get_ticks_msec()
-	while current_scene == intro and Time.get_ticks_msec()-start < 35000:
+	while (current_scene == null or current_scene == intro) and Time.get_ticks_msec()-start < 45000:
 		await process_frame
-	assert(current_scene != intro and current_scene.scene_file_path == "res://game/ui/menu.tscn", "Intro must enter the menu")
+	assert(current_scene != null and current_scene != intro and current_scene.scene_file_path == "res://game/ui/menu.tscn", "Intro must enter the menu")
 	print("INTRO_MENU_TRANSITION_PASS")
 	quit()
