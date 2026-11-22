@@ -9,6 +9,10 @@ var _root: Control
 var _cover: ColorRect
 var _skip: Button
 var _end_card: Control
+var _title_layout: Control
+var _brand: VBoxContainer
+var _mark: TextureRect
+var _play: Button
 var _leaving := false
 var _ready_for_input := false
 var _finished := false
@@ -78,10 +82,18 @@ func _fit_video() -> void:
 	var factor := minf(screen.x/1920.0, screen.y/1080.0)
 	_video.size = Vector2(1920,1080) * factor
 	_video.position = (screen-_video.size)*0.5
-	if _end_card != null:
-		for label in _end_card.find_children("*", "Label", true, false):
-			var pixels := clampi(roundi(screen.x*0.036),18,66)
-			label.add_theme_font_size_override("font_size",pixels)
+	if _title_layout == null: return
+	_title_layout.position = _video.position
+	_title_layout.size = _video.size
+	var width := _video.size.x
+	var title_size := clampi(roundi(width * 0.058), 19, 110)
+	for title in _brand.get_children():
+		if title is Label:
+			title.add_theme_font_size_override("font_size", title_size)
+	var mark_size := clampf(width * 0.074, 28.0, 142.0)
+	_mark.custom_minimum_size = Vector2(mark_size, mark_size)
+	_play.add_theme_font_size_override("font_size", clampi(roundi(width * 0.020), 11, 32))
+	_play.custom_minimum_size.y = clampf(width * 0.046, 28.0, 82.0)
 
 func _build_end_card() -> void:
 	_end_card = Control.new()
@@ -94,37 +106,56 @@ func _build_end_card() -> void:
 	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_end_card.add_child(background)
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var shade := ColorRect.new()
-	shade.color = Color(0.04, 0.06, 0.12, 0.24)
+
+	_title_layout = Control.new()
+	_end_card.add_child(_title_layout)
+	var tint := Gradient.new()
+	tint.offsets = PackedFloat32Array([0.0, 0.28, 0.55, 1.0])
+	tint.colors = PackedColorArray([
+		Color(VISUAL.NIGHT, 0.96), Color(VISUAL.NIGHT, 0.82),
+		Color(VISUAL.NIGHT, 0.15), Color(VISUAL.NIGHT, 0.0)
+	])
+	var gradient := GradientTexture2D.new()
+	gradient.gradient = tint
+	gradient.width = 512
+	gradient.height = 1
+	var shade := TextureRect.new()
+	shade.texture = gradient
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_end_card.add_child(shade)
+	_title_layout.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
 	var center := CenterContainer.new()
-	_end_card.add_child(center)
+	_title_layout.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.anchor_right = 0.43
-	center.anchor_top = 0.17
-	center.anchor_bottom = 0.91
 	var stack := VBoxContainer.new()
-	stack.add_theme_constant_override("separation", 20)
+	stack.add_theme_constant_override("separation", 14)
 	center.add_child(stack)
-	var mark := TextureRect.new()
-	mark.texture = preload("res://game/logo/recanto_icon.svg")
-	mark.custom_minimum_size = Vector2(88,88)
-	mark.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	mark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	stack.add_child(mark)
-	var title := VISUAL.label("RECANTO SPORTS", 74, VISUAL.CREAM, VISUAL.DISPLAY)
-	title.name = "FilmTitle"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	stack.add_child(title)
-	var play := Button.new()
-	play.text = "PRESSIONE PARA INICIAR  ›"
-	VISUAL.button(play, "primary")
-	play.custom_minimum_size.y = 58
-	play.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	play.pressed.connect(_leave)
-	stack.add_child(play)
+	_mark = TextureRect.new()
+	_mark.texture = preload("res://game/logo/recanto_icon.svg")
+	_mark.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_mark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_mark.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	stack.add_child(_mark)
+
+	_brand = VBoxContainer.new()
+	_brand.add_theme_constant_override("separation", -15)
+	stack.add_child(_brand)
+	var name_top := VISUAL.label("RECANTO", 74, VISUAL.CREAM, VISUAL.DISPLAY)
+	var name_bottom := VISUAL.label("SPORTS", 74, VISUAL.YELLOW, VISUAL.DISPLAY)
+	for title in [name_top, name_bottom]:
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_brand.add_child(title)
+
+	_play = Button.new()
+	_play.text = "PRESSIONE PARA INICIAR  ›"
+	VISUAL.button(_play, "primary")
+	_play.add_theme_font_override("font", VISUAL.DISPLAY)
+	_play.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_play.pressed.connect(_leave)
+	stack.add_child(_play)
 	_end_card.hide()
 
 func _end_film() -> void:
@@ -138,7 +169,10 @@ func _show_title() -> void:
 	_skip.hide()
 	_end_card.modulate.a = 0
 	_end_card.show()
-	create_tween().tween_property(_end_card, "modulate:a", 1.0, 0.35)
+	var reveal := create_tween().set_parallel(true)
+	reveal.tween_property(_end_card, "modulate:a", 1.0, 0.32)
+	_play.modulate.a = 0.0
+	reveal.tween_property(_play, "modulate:a", 1.0, 0.24).set_delay(0.18)
 	_ready_for_input = true
 	for button in _end_card.find_children("*", "Button", true, false):
 		button.grab_focus.call_deferred()
