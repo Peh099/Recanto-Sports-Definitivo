@@ -80,8 +80,29 @@ Exemplos (valores atuais):
 | Alcance | `reach_scale` (toque e ataque) e raio do bloqueio × m(Alcance, "bloqueio") |
 | Fôlego | `stamina_scale` (corrida e mergulho) |
 
-**Basquete (fase 2) e tênis (fase 3)**: a definir com o mesmo formato
-(velocidade de corrida, salto e toco, precisão do arremesso e do golpe).
+**Basquete (fase 2):** `m` é `_attr(slot, atributo, contexto)` em
+`game/basketball/basketball.gd`.
+
+| Atributo | Onde entra |
+|---|---|
+| Velocidade | corrida, caminhada e marcação × m(Velocidade) (`_run_speed`) |
+| Alcance | impulso do pulo × √m(Alcance), ou seja, a altura do pulo × m; braço do toco + 0,8·(m(Alcance, "bloqueio") − 1) m |
+| Técnica | humano: puxada do arremesso para o arco ideal `0,15 + 2·(m − 1)` (0 a 0,5); bot: dispersão × (2 − m); roubo: alcance da mão + 0,5·(m(Técnica, "recepcao") − 1) m |
+| Força | janela da enterrada × m(Força); posse: a mão do ladrão perde 0,3·(m(Força do dono) − 1) m; bola de 3: puxada + (m(Força, "saque") − 1) |
+| Fôlego | gasto da corrida e das ações × custo de estamina |
+
+Ex.: Saltador alto (Alcance 9,75): impulso 7,1·√1,143 = 7,59 (pulo 14% mais
+alto); corrida 6,1·0,959 = 5,85. Velocista baixo com Arranque: corrida
+6,1·1,154 = 7,04.
+
+Estados: "ponto seu" = cesta de quem arremessou ou enterrou (rebote/tapinha
+sem arremessador não conta para ninguém); DECISIVO no último minuto da partida
+com tempo, ou com um time a 2 pontos do alvo na partida sem tempo. O nome do
+atleta fica amarelo EM CHAMAS e creme na VIRADA. Bots do basquete têm ficha do
+corpo + um estilo por vaga (sem especialidades).
+
+**Tênis (fase 3):** a definir (deslocamento, alcance da raquete, potência e
+precisão do golpe).
 
 ## 5. Casos de borda
 
@@ -134,5 +155,9 @@ Exemplos (valores atuais):
       estamina; dois pontos acendem EM CHAMAS (`tools/verificar_atributos_volei.gd`).
 - [x] Aba FICHA mostra radar, barras, estilo, especialidades e efeito no vôlei
       (captura em `production/qa/evidence/`).
-- [ ] Basquete e tênis usando a ficha (fases 2 e 3).
+- [x] No basquete, Saltador alto pula mais alto (impulso > 7,1·1,03) e corre
+      menos; Muralha aumenta o braço do toco; bots têm estilo próprio; duas
+      cestas acendem EM CHAMAS; Velocista baixo corre > 6,1·1,1, pula menos e
+      gasta menos estamina (`tools/verificar_atributos_basquete.gd`).
+- [ ] Tênis usando a ficha (fase 3).
 - [ ] Partida LAN com duas máquinas conferindo fichas e estados.

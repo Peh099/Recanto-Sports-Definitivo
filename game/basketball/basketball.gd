@@ -105,6 +105,13 @@ const FAVELA := preload("res://game/basketball/favela_builder.gd")
 const VERSUS := preload("res://game/ui/recanto/versus_intro.gd")
 ## True while the pre-match presentation is on screen (play is on hold).
 var presenting := false
+const ATTR := preload("res://game/core/atributos_atleta.gd")
+## Play styles given to bots by slot (people use their profile card).
+const BOT_STYLES := ["equilibrado", "velocista", "potencia", "tecnico", "defensor", "saltador"]
+## Athlete card in play per slot (game/core/atributos_atleta.gd Live).
+var athlete_attrs: Array = []
+## Slot of the last shot taken (-1 when nobody in particular: tip, putback).
+var shot_shooter := -1
 ## Reward of the finished match ({} until it ends, see PROGRESS.finish_match).
 var match_reward := {}
 var match_rewarded := false
@@ -1033,6 +1040,7 @@ func _award_basket() -> void:
 	_basket_sound(SCORE_AUDIO)
 	score[shot_team] += shot_value
 	message = "Cesta de %d pontos!" % shot_value
+	_attributes_on_basket(shot_team)
 	basket_display_left = BASKET_DISPLAY_TIME
 	ball_velocity = Vector3(ball_velocity.x * 0.28, clampf(ball_velocity.y * 0.26, -2.0, -0.8), ball_velocity.z * 0.28)
 	flight_kind = "scored"
@@ -1647,6 +1655,7 @@ func _ready() -> void:
 		label.modulate = color.lightened(0.35)
 		athlete.add_child(label)
 		lan_labels.append(label)
+	_build_athlete_attrs()
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.23
 	sphere.height = 0.46
@@ -1697,6 +1706,71 @@ func _ready() -> void:
 	_update_view()
 	_present_match.call_deferred()
 
+# --- Athlete card (game/core/atributos_atleta.gd) ------------------------------
+
+## One card in play per slot: people use their profile card (the look's ficha,
+## height and build); bots their body and a style by slot.
+func _build_athlete_attrs() -> void:
+	athlete_attrs.clear()
+	for i in roster.size():
+		var look: Dictionary = AVATAR_LOOK.clean(lan_looks[i].avatar) if i < lan_looks.size() else {}
+		var card: Dictionary = look.get("ficha", {})
+		if not _human_slot(i) and i != local_slot:
+			card = {"estilo": BOT_STYLES[(i * 2 + 1) % BOT_STYLES.size()]}
+		var live := ATTR.live(ATTR.compute(float(look.get("height", 0.0)), float(look.get("weight", 0.0)), card), card)
+		live.triggered.connect(_on_attribute_trigger.bind(i))
+		athlete_attrs.append(live)
+
+## Multiplier of an attribute of slot [param index] now (1.0 without a card).
+func _attr(index: int, stat: String, context := "") -> float:
+	return athlete_attrs[index].mult(stat, context) if index >= 0 and index < athlete_attrs.size() else 1.0
+
+## Per physics frame on the simulating machine: timers, fatigue, the decisive
+## minute and the name tag glow of EM CHAMAS / VIRADA.
+func _tick_attributes(dt: float) -> void:
+	var decisive := (timed_match and match_seconds <= 60.0) or (not timed_match and maxi(score[0], score[1]) >= GOAL - 2)
+	for i in athlete_attrs.size():
+		var live = athlete_attrs[i]
+		live.tick(dt)
+		live.set_stamina(float(stamina[i]))
+		live.set_decisive(decisive and not opening_tip)
+		if i < lan_labels.size():
+			var base_tint: Color = (VISUAL.CORAL if _team(i) == 0 else VISUAL.MINT).lightened(0.35)
+			lan_labels[i].modulate = VISUAL.YELLOW if live.on_fire() else (VISUAL.CREAM if live.comeback() else base_tint)
+
+## A basket: the shooter scores; the rest of the team won the point, the
+## other team lost it.
+func _attributes_on_basket(team: int) -> void:
+	for i in athlete_attrs.size():
+		if _team(i) != team:
+			athlete_attrs[i].team_lost_point()
+		elif i == shot_shooter:
+			athlete_attrs[i].scored()
+		else:
+			athlete_attrs[i].team_won_point()
+
+func _on_attribute_trigger(kind: String, index: int) -> void:
+	var words := {"chamas": ["EM CHAMAS!", VISUAL.CORAL], "virada": ["VIRADA!", VISUAL.MINT], "decisivo": ["DECISIVO!", VISUAL.YELLOW]}
+	var entry: Array = words.get(kind, [kind.to_upper(), VISUAL.CREAM])
+	var pop := Label3D.new()
+	pop.text = String(entry[0])
+	pop.font = VISUAL.DISPLAY
+	pop.font_size = 96
+	pop.outline_size = 22
+	pop.modulate = entry[1]
+	pop.outline_modulate = VISUAL.NIGHT
+	pop.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	pop.no_depth_test = true
+	pop.position = Vector3.UP * 2.5
+	roster[index].add_child(pop)
+	var rise := pop.create_tween()
+	rise.tween_property(pop, "position:y", 3.2, 1.6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	rise.parallel().tween_property(pop, "modulate:a", 0.0, 0.5).set_delay(1.1)
+	rise.tween_callback(pop.queue_free)
+	if index == local_slot:
+		var specialty: String = {"chamas": "mao_quente", "virada": "resiliente", "decisivo": "decisivo"}.get(kind, kind)
+		message = "%s  ·  %s" % [String(entry[0]).trim_suffix("!"), ATTR.specialty_name(specialty).to_upper()]
+
 ## Pre-match presentation (game/ui/recanto/versus_intro.gd). The host keeps
 ## the simulation on hold until it ends; LAN guests only show it.
 func _present_match() -> void:
@@ -1710,11 +1784,14 @@ func _present_match() -> void:
 		{"label": "VISITANTE", "color": VISUAL.MINT, "athletes": []}]
 	for i in roster.size():
 		var look: Dictionary = lan_looks[i].avatar if i < lan_looks.size() else {}
-		var athlete := {"look": look, "tag": "CPU", "info": VERSUS.physique(look)}
+		var live = athlete_attrs[i] if i < athlete_attrs.size() else null
+		var athlete := {"look": look, "tag": "CPU", "info": "",
+			"stats": live.base if live != null else {},
+			"style": ATTR.style_name(String(live.ficha.get("estilo", ""))) if live != null else ""}
 		if i == local_slot:
 			athlete.tag = "VOCÊ"
 			athlete.name = VERSUS.player_name()
-			athlete.info = "NV %d  ·  %s" % [int(PROGRESS.snapshot().level), athlete.info]
+			athlete.info = "NV %d" % int(PROGRESS.snapshot().level)
 		elif lan_names.has(i):
 			athlete.tag = "LAN"
 			athlete.name = String(lan_names[i])
@@ -1822,6 +1899,7 @@ func _physics_process(dt: float) -> void:
 	if presenting:
 		_update_view(dt)
 		return
+	_tick_attributes(dt)
 	for vine in vine_riders.size():
 		if vine_riders[vine] < 0:
 			_swing_vine(vine, dt, Vector2.ZERO)
@@ -2046,7 +2124,7 @@ func _bots(dt: float) -> void:
 			&"jump":
 				if airtime[i] <= 0.0 and roster[i].position.y <= 0.04 and _spend_energy(i, 0.10):
 					airtime[i] = 1.12
-					air_speed[i] = 7.1 if opening_tip else 6.8
+					air_speed[i] = (7.1 if opening_tip else 6.8) * sqrt(_attr(i, "alcance"))
 			&"steal":
 				_request_steal(i)
 			&"shoot":
@@ -2115,7 +2193,7 @@ func _spend_energy(index: int, cost: float) -> bool:
 		if index == 0:
 			message = "Sem estamina · pare ou caminhe para recuperar"
 		return false
-	stamina[index] -= cost
+	stamina[index] -= cost * _stamina_cost(index)
 	return true
 
 func _request_boost_support(index: int) -> void:
@@ -2141,8 +2219,10 @@ func _request_boost_support(index: int) -> void:
 
 func _jump_with_support(index: int) -> float:
 	boosted_jump[index] = false
+	# Alcance raises the jump: height grows with the multiplier (speed with its root).
+	var takeoff := 7.1 * sqrt(_attr(index, "alcance"))
 	if owner_index != index:
-		return 7.1
+		return takeoff
 	for mate in roster.size():
 		if mate == index or _team(mate) != _team(index) or boost_support[mate] <= 0.0:
 			continue
@@ -2151,14 +2231,20 @@ func _jump_with_support(index: int) -> float:
 			boosted_jump[index] = true
 			message = "Impulso do aliado! Mire para enterrar."
 			return sqrt(2.0 * _jump_gravity() * 2.85)
-	return 7.1
+	return takeoff
 
 func _run_speed(index: int, dt: float, wants_run: bool, guarding: bool) -> float:
 	var running: bool = wants_run and not guarding and not _riding_vine(index) and knock_time[index] <= 0.0
+	# Velocidade (and fatigue, Arranque) scales every pace; fôlego the drain.
+	var pace := _attr(index, "velocidade")
 	if running and stamina[index] > 0.07:
-		stamina[index] = maxf(0.0, stamina[index] - dt * 0.43)
-		return RUN_SPEED
-	return 2.65 if guarding else WALK_SPEED
+		stamina[index] = maxf(0.0, stamina[index] - dt * 0.43 * _stamina_cost(index))
+		return RUN_SPEED * pace
+	return (2.65 if guarding else WALK_SPEED) * pace
+
+## Multiplier of the stamina slot [param index] spends (fôlego, Pulmão de aço).
+func _stamina_cost(index: int) -> float:
+	return athlete_attrs[index].stamina_cost() if index >= 0 and index < athlete_attrs.size() else 1.0
 
 func _move(index: int, direction: Vector3, dt: float, speed: float) -> void:
 	if knock_time[index] > 0.0 or _riding_vine(index) or boost_support[index] > 0.0:
@@ -2566,8 +2652,10 @@ func _shoot(index: int, duration: float, aim: Vector3) -> void:
 	var from := _held_position() if index == local_slot else ball.position
 	var distance := _flat_distance(from, rim)
 	var dunk := _can_dunk(index)
-	if dunk and not last_vine.has(index) and aerial_finish != index and absf(duration - DUNK_RELEASE) > DUNK_TOLERANCE:
+	# Força widens the dunk timing window.
+	if dunk and not last_vine.has(index) and aerial_finish != index and absf(duration - DUNK_RELEASE) > DUNK_TOLERANCE * _attr(index, "forca"):
 		var miss_target := rim + Vector3(0.66 if duration > DUNK_RELEASE else -0.66, 0.0, 0.22)
+		shot_shooter = index
 		shot_team = _team(index)
 		shot_value = 2
 		_begin_flight(from, miss_target, 0.42, "loose")
@@ -2580,11 +2668,13 @@ func _shoot(index: int, duration: float, aim: Vector3) -> void:
 		for other in roster.size():
 			if _team(other) != _team(index):
 				nearest = minf(nearest, _flat_distance(roster[other].position, roster[index].position))
-		var spread := BOT_ROLES.shot_spread(BOT_ROLES.tuning(), distance, Vector2(bot_motion.x, bot_motion.z).length(), nearest)
+		# Técnica tightens the bot's aim (spread shrinks as the multiplier grows).
+		var spread := BOT_ROLES.shot_spread(BOT_ROLES.tuning(), distance, Vector2(bot_motion.x, bot_motion.z).length(), nearest) * maxf(0.4, 2.0 - _attr(index, "tecnica"))
 		var angle := randf_range(0.0, TAU)
 		var miss := sqrt(randf()) * spread
 		target += Vector3(cos(angle), 0.0, sin(angle)) * miss
 	if dunk:
+		shot_shooter = index
 		shot_team = _team(index)
 		shot_value = 2
 		dunk_actor = index
@@ -2595,6 +2685,7 @@ func _shoot(index: int, duration: float, aim: Vector3) -> void:
 		court_release_left = 0.64
 		message = "Enterrada!"
 		return
+	shot_shooter = index
 	shot_team = _team(index)
 	shot_value = 3 if _is_three_point(roster[index].position, rim) else 2
 	var force := clampf(duration / SHOT_FULL_CHARGE, 0.0, 1.0)
@@ -2613,7 +2704,12 @@ func _shoot(index: int, duration: float, aim: Vector3) -> void:
 		if flat_direction.dot(Vector3(toward.x, 0, toward.z).normalized()) > 0.985 and not _air_carry(index):
 			var t := clampf(distance / maxf(launch_speed * Vector2(arc_direction.x, arc_direction.z).length(), 1.0), 0.3, 2.0)
 			var ideal := (toward + Vector3.UP * (0.5 * _gravity() * t * t)).normalized()
-			arc_direction = arc_direction.slerp(ideal, 0.15)
+			# Técnica pulls the shot toward the ideal arc (0.15 at the base);
+			# on threes Força (Canhão) helps too.
+			var assist := 0.15 + (_attr(index, "tecnica") - 1.0) * 2.0
+			if shot_value == 3:
+				assist += (_attr(index, "forca", "saque") - 1.0) * 1.0
+			arc_direction = arc_direction.slerp(ideal, clampf(assist, 0.0, 0.5))
 		var airborne := _air_carry(index)
 		var carry := lerpf(0.30, 0.04, supported)
 		if airborne:
@@ -3091,7 +3187,9 @@ func _tick_steal_attempts(dt: float) -> void:
 		var start := athlete.to_global(_block_hand(side, phase_before) if airborne else _swipe_hand(index, phase_before))
 		var end := athlete.to_global(_block_hand(side, phase_after) if airborne else _swipe_hand(index, phase_after))
 		var touch := Geometry3D.get_closest_point_to_segment(ball.position, start, end)
-		if touch.distance_squared_to(ball.position) > pow(BALL_RADIUS + 0.10, 2.0):
+		# Técnica (Defensor nato) of the thief against Força of the ball handler.
+		var steal_reach := BALL_RADIUS + 0.10 + (_attr(index, "tecnica", "recepcao") - 1.0) * 0.5 - (_attr(owner_index, "forca") - 1.0) * 0.3
+		if touch.distance_squared_to(ball.position) > pow(maxf(BALL_RADIUS, steal_reach), 2.0):
 			continue
 		if not airborne:
 			# A successful grounded steal controls the exposed ball. Leaving it
@@ -3638,7 +3736,8 @@ func _block_shot(previous: Vector3) -> bool:
 		var elbow := Vector3(side * 0.26, 1.17, -0.04).lerp(hand, 0.47)
 		var arm := Geometry3D.get_closest_points_between_segments(previous, ball.position,
 			athlete.to_global(elbow), athlete.to_global(hand))
-		var arm_radius := BALL_RADIUS + 0.10
+		# Alcance (Saltador, Muralha) lengthens the blocking arm.
+		var arm_radius := BALL_RADIUS + 0.10 + maxf(0.0, (_attr(i, "alcance", "bloqueio") - 1.0) * 0.8)
 		var arm_distance := previous.distance_squared_to(arm[0])
 		if arm[0].distance_squared_to(arm[1]) <= arm_radius * arm_radius and arm_distance <= best_distance:
 			best_contact = arm
@@ -3682,6 +3781,7 @@ func _take(index: int, restart := false) -> void:
 	if _team(index) != shot_team:
 		clock = POSSESSION_SECONDS
 	shot_team = _team(index)
+	shot_shooter = -1
 	owner_index = index
 	dribble_contact = -1
 	if aerial_target != index:
@@ -3944,7 +4044,7 @@ func _update_hud() -> void:
 	charge_meter.visible = charging and owner_index == local_slot and not finished
 	if charge_meter.visible:
 		var ideal := (DUNK_RELEASE if dunk_ready else 0.36) if shot_charge >= 0.0 else 0.35
-		var tolerance := DUNK_TOLERANCE if dunk_ready and shot_charge >= 0.0 else (0.045 if shot_charge >= 0.0 else 0.065)
+		var tolerance := DUNK_TOLERANCE * _attr(local_slot, "forca") if dunk_ready and shot_charge >= 0.0 else (0.045 if shot_charge >= 0.0 else 0.065)
 		var held := maxf(shot_charge, pass_charge)
 		var force := clampf(held / (0.72 if shot_charge < 0.0 else (SHOT_FULL_CHARGE if not dunk_ready else ideal * 1.45)), 0.0, 1.0)
 		var good := (dunk_ready and shot_charge >= 0.0) or absf(held - ideal) <= tolerance

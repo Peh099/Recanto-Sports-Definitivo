@@ -26,6 +26,9 @@ const ATTR := preload("res://game/core/atributos_atleta.gd")
 const STAT_COLORS := {"velocidade": VISUAL.MINT, "forca": VISUAL.CORAL, "tecnica": VISUAL.LAVENDER,
 	"alcance": VISUAL.YELLOW, "folego": Color("#6fc3ff")}
 ## What each attribute does in volleyball (shown on the FICHA section).
+## What each attribute does in basketball (game/basketball/basketball.gd).
+const BASKET_EFFECTS := [["velocidade", "Corrida"], ["forca", "Enterrada e posse de bola"], ["tecnica", "Arremesso e roubo"],
+	["alcance", "Pulo e toco"], ["folego", "Estamina"]]
 const VOLLEY_EFFECTS := [["velocidade", "Deslocamento"], ["forca", "Ataque e saque"], ["tecnica", "Recepção"],
 	["alcance", "Bloqueio e alcance"], ["folego", "Estamina"]]
 const SKIN := ["#f6d7c3", "#eac3a1", "#d9a27e", "#c58c65", "#a76a48", "#89573e", "#6b3f2a", "#4a2a1c"]
@@ -530,8 +533,15 @@ func _build_ficha() -> void:
 	for id in known:
 		grid.add_child(_specialty_card(id, known[id], id in chosen, card, most))
 	# What it means in each sport.
-	var volley := _slot("NO VÔLEI")
-	for entry in VOLLEY_EFFECTS:
+	_sport_effects("NO VÔLEI", VOLLEY_EFFECTS, stats)
+	var basket := _sport_effects("NO BASQUETE", BASKET_EFFECTS, stats)
+	var soon := VISUAL.label("O tênis passa a usar a ficha na próxima fase.", 13, VISUAL.MUTED)
+	basket.add_child(soon)
+
+## One sport's list: what each attribute changes and by how much.
+func _sport_effects(title: String, effects: Array, stats: Dictionary) -> VBoxContainer:
+	var box := _slot(title)
+	for entry in effects:
 		var stat: String = entry[0]
 		var effect := ATTR.multiplier(float(stats[stat]))
 		if stat == "folego":
@@ -539,14 +549,13 @@ func _build_ficha() -> void:
 		var percent := roundi((effect - 1.0) * 100.0)
 		var good := percent < 0 if stat == "folego" else percent > 0
 		var item := HBoxContainer.new()
-		volley.add_child(item)
+		box.add_child(item)
 		var label := VISUAL.label(String(entry[1]) + (" (gasto)" if stat == "folego" else ""), 15, VISUAL.CREAM)
 		label.size_flags_horizontal = SIZE_EXPAND_FILL
 		item.add_child(label)
 		item.add_child(VISUAL.label("%+d%%" % percent if percent != 0 else "±0%", 16,
 			VISUAL.MUTED if percent == 0 else (VISUAL.MINT if good else VISUAL.CORAL), VISUAL.NUMBERS))
-	var soon := VISUAL.label("Basquete e tênis passam a usar a ficha nas próximas fases.", 13, VISUAL.MUTED)
-	volley.add_child(soon)
+	return box
 
 func _specialty_card(id: String, info: Dictionary, on: bool, card: Dictionary, most: int) -> Button:
 	var button := Button.new()
