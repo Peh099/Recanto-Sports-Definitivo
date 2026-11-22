@@ -3850,7 +3850,8 @@ func _update_hud() -> void:
 	if finished and not match_rewarded and not shooting_practice:
 		match_rewarded = true
 		var mine := _team(local_slot)
-		match_reward = PROGRESS.finish_match(score[mine] > score[1 - mine])
+		match_reward = PROGRESS.finish_match(score[mine] > score[1 - mine],
+			{"sport": "basquete", "mine": score[mine], "theirs": score[1 - mine], "unit": "pontos"})
 	if finished:
 		var winner := "CASA" if score[0] > score[1] else "VISITANTE"
 		result_overlay.text = "%s VENCEU!" % winner

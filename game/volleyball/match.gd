@@ -555,7 +555,9 @@ func _on_match_won(winner: int) -> void:
 	if Engine.get_main_loop().root.has_node("GameConfig"):
 		var progress := load("res://game/core/progresso_atleta.gd")
 		if progress != null:
-			progress.finish_match(winner == seat_by_id(local_id).team)
+			var own: int = seat_by_id(local_id).team
+			progress.finish_match(winner == own, {"sport": "volei", "mine": int(referee.sets[own]),
+				"theirs": int(referee.sets[1 - own]), "unit": "sets"})
 
 func _switch_sides() -> void:
 	for s in seats:

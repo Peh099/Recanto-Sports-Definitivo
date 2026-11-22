@@ -1759,7 +1759,8 @@ func _update_scoreboard(own_team: int, own_name: String, other_name: String) -> 
 
 	if finished and not match_rewarded and not smoke:
 		match_rewarded = true
-		match_reward = PROGRESS.finish_match(winner_team == own_team)
+		match_reward = PROGRESS.finish_match(winner_team == own_team,
+			{"sport": "tenis", "mine": sets[own_team], "theirs": sets[1 - own_team], "unit": "sets"})
 	result_panel.visible = finished
 	for widget in result_setup:
 		widget.visible = not finished

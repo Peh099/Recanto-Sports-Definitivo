@@ -243,6 +243,7 @@ func _open_wardrobe(index: int) -> void:
 		_wardrobe_page.add_child(_wardrobe)
 		# Spending in the shop updates the header's credits right away.
 		_wardrobe.connect("credits_changed", func(_credits: int): _player_chip.roll_credits())
+		_wardrobe.connect("profile_renamed", func(_name: String): _player_chip.refresh())
 	_wardrobe.call("open_section", index)
 	_show(_wardrobe_page)
 

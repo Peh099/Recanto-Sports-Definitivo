@@ -10,5 +10,6 @@
 	"nivel_maximo": 99,
 	"diaria_base": 50,
 	"diaria_passo": 25,
-	"diaria_dias_max": 7
+	"diaria_dias_max": 7,
+	"historico_max": 10
 }

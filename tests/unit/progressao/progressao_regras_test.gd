@@ -69,3 +69,30 @@ func test_daily_streak_caps_at_max_days() -> void:
 func test_daily_month_boundary_counts_as_consecutive() -> void:
 	_expect(PROGRESS.daily_state(T, "2026-10-31", 1, "2026-11-01").streak, 2, "virada de mês")
 
+func test_history_entry_keeps_sport_score_and_reward() -> void:
+	# Arrange
+	var info := {"sport": "tenis", "mine": 2, "theirs": 1, "unit": "sets"}
+	var reward := {"xp": 120, "credits": 60}
+	# Act
+	var entry := PROGRESS.history_entry(info, true, reward, 1700000000)
+	# Assert
+	_expect(entry, {"sport": "tenis", "won": true, "mine": 2, "theirs": 1, "unit": "sets",
+		"xp": 120, "credits": 60, "at": 1700000000}, "linha do histórico")
+
+func test_history_push_puts_newest_first() -> void:
+	# Arrange
+	var old := [{"at": 1}, {"at": 2}]
+	# Act
+	var history := PROGRESS.push_history(old, {"at": 3}, 10)
+	# Assert
+	_expect(history.map(func(e): return e.at), [3, 1, 2], "mais recente primeiro")
+	_expect(old.size(), 2, "histórico original intacto")
+
+func test_history_push_drops_oldest_beyond_limit() -> void:
+	# Arrange
+	var old := [{"at": 3}, {"at": 2}, {"at": 1}]
+	# Act
+	var history := PROGRESS.push_history(old, {"at": 4}, 3)
+	# Assert
+	_expect(history.map(func(e): return e.at), [4, 3, 2], "limite de 3 partidas")
+

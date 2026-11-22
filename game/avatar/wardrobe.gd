@@ -6,8 +6,11 @@ const ARM := preload("res://game/avatar/athlete_arm.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
 const LOJA := preload("res://game/avatar/loja_ui.gd")
 const FX := preload("res://game/ui/recanto/menu_fx.gd")
+const PERFIL := preload("res://game/avatar/perfil_ui.gd")
 ## A purchase saved a new credit balance (the menu's header shows it at once).
 signal credits_changed(credits: int)
+## The athlete was renamed on the profile card (the menu's header shows it).
+signal profile_renamed(new_name: String)
 var data: Dictionary
 var avatar: Node3D
 var camera: Camera3D
@@ -15,8 +18,7 @@ var angle := 0.28
 var pitch := 0.13
 var distance := 3.7
 var orbiting := false
-var fields := {}
-var profiles := OptionButton.new()
+var profile_screen: PERFIL
 var balance := Label.new()
 var status := Label.new()
 var inventory: LOJA
@@ -30,7 +32,6 @@ var motion_arms: Array[ARM] = []
 var embedded := false
 var _tabs: TabContainer
 var _heading: Label
-var _profile_controls: Array[Control] = []
 var _purse: PanelContainer
 var _shown_credits := -1
 
@@ -98,58 +99,25 @@ func _ready() -> void:
 	panel.size_flags_horizontal = SIZE_EXPAND_FILL
 	panel.custom_minimum_size.x = 355
 	split.add_child(panel)
-	var profile_row := HBoxContainer.new()
-	panel.add_child(profile_row)
-	_profile_controls.append(profile_row)
-	profile_row.add_child(_label("Perfil", 18))
-	profiles.size_flags_horizontal = SIZE_EXPAND_FILL
-	profile_row.add_child(profiles)
-	profiles.item_selected.connect(_switch_profile)
-	var new_profile := LineEdit.new()
-	new_profile.placeholder_text = "Nome do novo perfil"
-	new_profile.max_length = 24
-	new_profile.size_flags_horizontal = SIZE_EXPAND_FILL
-	var create := _button("Criar perfil", func():
-		var display_name := new_profile.text.strip_edges()
-		if display_name.is_empty():
-			status.text = "Digite o nome do novo perfil."
-			return
-		_flush_save()
-		var profile := ProfileStore.create_profile(display_name, false)
-		if profile == null:
-			status.text = "O limite de perfis foi atingido."
-			return
-		ProfileStore.switch_to(ProfileStore.profiles.find(profile))
-		new_profile.clear()
-		_load_profile())
-	var add_row := HBoxContainer.new()
-	add_row.add_child(new_profile)
-	add_row.add_child(create)
-	panel.add_child(add_row)
-	_profile_controls.append(add_row)
 	var tabs := TabContainer.new()
 	_tabs = tabs
 	tabs.tabs_visible = not embedded
 	tabs.size_flags_vertical = SIZE_EXPAND_FILL
 	panel.add_child(tabs)
-	var custom := _tab(tabs, "Aparência")
-	_color(custom, "Cor da pele", "skin")
-	_color(custom, "Cor dos olhos", "eyes")
-	_color(custom, "Cor das sobrancelhas", "brow_color")
-	_choice(custom, "Estilo das sobrancelhas", "brow_style", LOOK.BROW_STYLES)
-	_choice(custom, "Estilo dos olhos", "eye_style", LOOK.EYE_STYLES)
-	_color(custom, "Cor do cabelo", "hair")
-	_choice(custom, "Corte de cabelo", "hair_style", LOOK.HAIR_STYLES)
-	_choice(custom, "Barba", "beard", LOOK.BEARD_STYLES)
-	_color(custom, "Cor da barba", "beard_color")
-	_choice(custom, "Estilo da boca", "mouth", LOOK.MOUTH_STYLES)
-	_slider(custom, "Tamanho dos olhos", "eye_size")
-	_slider(custom, "Tamanho do nariz", "nose_size")
-	_slider(custom, "Sobrancelhas", "brow_size")
-	_slider(custom, "Formato do rosto", "face")
-	_slider(custom, "Tamanho da orelha", "ears")
-	_slider(custom, "Altura", "height")
-	_slider(custom, "Porte físico", "weight")
+	# One athlete per player: the profile tab is the athlete card and editor.
+	profile_screen = PERFIL.new()
+	profile_screen.name = "Perfil"
+	tabs.add_child(profile_screen)
+	profile_screen.changed.connect(_change)
+	profile_screen.randomized.connect(func(patch: Dictionary):
+		for key in patch:
+			data.look[key] = patch[key]
+		angle = 0.18
+		_update_camera()
+		_apply_look()
+		save_timer.start()
+		profile_screen.show_profile(data))
+	profile_screen.athlete_renamed.connect(func(new_name: String): profile_renamed.emit(new_name))
 	inventory = _shop_screen(tabs, "Inventário", "inventario")
 	shop = _shop_screen(tabs, "Loja", "loja")
 	tabs.tab_changed.connect(func(index):
@@ -169,8 +137,9 @@ func open_section(index: int) -> void:
 	_refresh_items()
 	_tabs.current_tab = index
 	_heading.text = ["PERFIL DO ATLETA", "INVENTÁRIO", "LOJA"][index]
-	for control in _profile_controls:
-		control.visible = index == 0
+	if index == 0:
+		# Level and match history change after every match.
+		profile_screen.show_profile(data)
 
 func close_section() -> void:
 	_flush_save()
@@ -335,18 +304,6 @@ func _button(value: String, action: Callable, kind := "secondary") -> Button:
 	button.pressed.connect(action)
 	return button
 
-func _tab(parent: TabContainer, title: String) -> VBoxContainer:
-	var scroll := ScrollContainer.new()
-	scroll.name = title
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.follow_focus = true
-	parent.add_child(scroll)
-	var list := VBoxContainer.new()
-	list.size_flags_horizontal = SIZE_EXPAND_FILL
-	list.add_theme_constant_override("separation", 10)
-	scroll.add_child(list)
-	return list
-
 ## Shop or inventory screen as a tab (game/avatar/loja_ui.gd).
 func _shop_screen(parent: TabContainer, title: String, screen_mode: String) -> LOJA:
 	var screen := LOJA.new()
@@ -363,67 +320,14 @@ func _shop_screen(parent: TabContainer, title: String, screen_mode: String) -> L
 	screen.open_shop.connect(func(): open_section(2))
 	return screen
 
-func _row(parent: VBoxContainer, title: String, field: Control) -> void:
-	var row := HBoxContainer.new()
-	row.custom_minimum_size.y = 34
-	var label := _label(title, 17)
-	label.custom_minimum_size.x = 172
-	row.add_child(label)
-	field.size_flags_horizontal = SIZE_EXPAND_FILL
-	row.add_child(field)
-	parent.add_child(row)
-
-func _color(parent: VBoxContainer, title: String, key: String) -> void:
-	var field := ColorPickerButton.new()
-	field.edit_alpha = false
-	field.color_changed.connect(_change_color.bind(key))
-	fields[key] = field
-	_row(parent, title, field)
-
-func _change_color(value: Color, key: String) -> void:
-	_change(key, value)
-
-func _choice(parent: VBoxContainer, title: String, key: String, options: Array) -> void:
-	var field := OptionButton.new()
-	for option in options:
-		field.add_item(option)
-	field.item_selected.connect(func(index): _change(key, index))
-	fields[key] = field
-	_row(parent, title, field)
-
-func _slider(parent: VBoxContainer, title: String, key: String) -> void:
-	var slider := HSlider.new()
-	slider.min_value = -1.0
-	slider.max_value = 1.0
-	slider.step = 0.05
-	slider.value_changed.connect(func(value): _change(key, value))
-	fields[key] = slider
-	_row(parent, title, slider)
-
 func _load_profile() -> void:
 	preview_item = ""
 	preview_label.hide()
 	data = LOOK.read_profile()
-	profiles.clear()
-	for profile in ProfileStore.profiles:
-		profiles.add_item(profile.name)
-	profiles.select(ProfileStore.active_index)
-	for key in fields:
-		var field: Control = fields[key]
-		if field is ColorPickerButton:
-			field.color = data.look[key]
-		elif field is OptionButton:
-			field.select(data.look[key])
-		else:
-			field.set_value_no_signal(data.look[key])
 	_apply_look()
 	_refresh_items()
+	profile_screen.show_profile(data)
 	status.text = ""
-
-func _switch_profile(index: int) -> void:
-	_flush_save()
-	ProfileStore.switch_to(index)
-	_load_profile()
 
 func _change(key: String, value: Variant) -> void:
 	if key in ["hair", "hair_style", "eyes", "eye_style", "brow_color", "brow_style", "beard", "beard_color", "mouth"]:
@@ -458,6 +362,8 @@ func _refresh_items() -> void:
 	_show_credits(int(data.credits))
 	shop.refresh(data, preview_item)
 	inventory.refresh(data, preview_item)
+	if profile_screen != null and profile_screen.is_inside_tree():
+		profile_screen.update_card(data)
 
 ## Updates the coin pill: a spend rolls the number down with a "-N" popup.
 func _show_credits(credits: int) -> void:

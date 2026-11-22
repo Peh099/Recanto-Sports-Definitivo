@@ -91,16 +91,41 @@ static func snapshot() -> Dictionary:
 		int(file.get_value(key, "daily_streak", 0)), today())
 	return result
 
-## Grants a finished match to the active profile. Returns the reward
-## (see match_reward) or {} if the save could not be written.
-static func award_match(won: bool) -> Dictionary:
+## One line of the match history. [param info] comes from the sport:
+## {sport: "basquete"|"tenis"|"volei", mine: int, theirs: int, unit: "pontos"|"sets"}.
+static func history_entry(info: Dictionary, won: bool, reward: Dictionary, unix: int) -> Dictionary:
+	return {"sport": String(info.get("sport", "")), "won": won, "mine": int(info.get("mine", 0)),
+		"theirs": int(info.get("theirs", 0)), "unit": String(info.get("unit", "pontos")),
+		"xp": int(reward.get("xp", 0)), "credits": int(reward.get("credits", 0)), "at": unix}
+
+## History with [param entry] first, keeping at most [param limit] matches.
+static func push_history(history: Array, entry: Dictionary, limit: int) -> Array:
+	var result: Array = [entry]
+	result.append_array(history)
+	return result.slice(0, maxi(limit, 1))
+
+## Latest matches of the active profile, newest first.
+static func history() -> Array:
+	var file := ConfigFile.new()
+	file.load(_look().SAVE)
+	return file.get_value(_look().profile_key(), "historico", [])
+
+## Grants a finished match to the active profile and, when [param info] says
+## which sport and score, records it in the history (see history_entry).
+## Returns the reward (see match_reward) or {} if the save could not be written.
+static func award_match(won: bool, info := {}) -> Dictionary:
 	var file := ConfigFile.new()
 	file.load(_look().SAVE)
 	var key: String = _look().profile_key()
 	var xp := int(file.get_value(key, "xp", 0))
-	var reward := match_reward(tuning(), xp, won)
+	var t := tuning()
+	var reward := match_reward(t, xp, won)
 	file.set_value(key, "xp", xp + int(reward.xp))
 	file.set_value(key, "credits", int(file.get_value(key, "credits", _look().START_CREDITS)) + int(reward.credits))
+	if not info.is_empty():
+		var entry := history_entry(info, won, reward, int(Time.get_unix_time_from_system()))
+		file.set_value(key, "historico", push_history(file.get_value(key, "historico", []), entry,
+			int(t.get("historico_max", 10))))
 	if file.save(_look().SAVE) != OK:
 		return {}
 	reward.won = won
@@ -124,7 +149,8 @@ static func claim_daily() -> Dictionary:
 ## Called once when a match ends: grants the reward, plays the result music
 ## and leaves the reward for the menu (GameConfig meta "recanto_reward").
 ## Headless runs (tests, smoke checks) never touch the saved profile.
-static func finish_match(won: bool) -> Dictionary:
+## [param info] (sport and score) goes to the match history, see award_match.
+static func finish_match(won: bool, info := {}) -> Dictionary:
 	var tree := Engine.get_main_loop() as SceneTree
 	if tree != null and tree.root.has_node("MusicManager"):
 		var music := tree.root.get_node("MusicManager")
@@ -134,7 +160,7 @@ static func finish_match(won: bool) -> Dictionary:
 			music.call("stop", 1.5)
 	if DisplayServer.get_name() == "headless":
 		return {}
-	var reward := award_match(won)
+	var reward := award_match(won, info)
 	if not reward.is_empty() and tree != null and tree.root.has_node("GameConfig"):
 		tree.root.get_node("GameConfig").set_meta("recanto_reward", reward)
 	return reward
