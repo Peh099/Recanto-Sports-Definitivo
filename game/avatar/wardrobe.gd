@@ -5,6 +5,7 @@ const MOTION := preload("res://game/avatar/athlete_motion.gd")
 const ARM := preload("res://game/avatar/athlete_arm.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
 const LOJA := preload("res://game/avatar/loja_ui.gd")
+const FX := preload("res://game/ui/recanto/menu_fx.gd")
 ## A purchase saved a new credit balance (the menu's header shows it at once).
 signal credits_changed(credits: int)
 var data: Dictionary
@@ -30,6 +31,8 @@ var embedded := false
 var _tabs: TabContainer
 var _heading: Label
 var _profile_controls: Array[Control] = []
+var _purse: PanelContainer
+var _shown_credits := -1
 
 func _ready() -> void:
 	theme = VISUAL.build()
@@ -57,12 +60,26 @@ func _ready() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_heading = title
 	header.add_child(title)
-	# Credit counter as a gold pill, like a game currency.
-	balance.add_theme_stylebox_override("normal", VISUAL.surface(VISUAL.NIGHT, 22, 10, VISUAL.YELLOW))
+	# Credit counter as a gold coin pill; the number rolls when it changes.
+	_purse = PanelContainer.new()
+	var purse_style := VISUAL.surface(VISUAL.NIGHT, 22, 8, VISUAL.YELLOW)
+	purse_style.set_border_width_all(2)
+	purse_style.border_width_bottom = 4
+	purse_style.content_margin_left = 12
+	purse_style.content_margin_right = 18
+	_purse.add_theme_stylebox_override("panel", purse_style)
+	_purse.size_flags_vertical = SIZE_SHRINK_CENTER
+	var purse_row := HBoxContainer.new()
+	purse_row.add_theme_constant_override("separation", 8)
+	_purse.add_child(purse_row)
+	var coin := LOJA.coin(24)
+	coin.size_flags_vertical = SIZE_SHRINK_CENTER
+	purse_row.add_child(coin)
 	balance.add_theme_font_override("font", VISUAL.NUMBERS)
-	balance.add_theme_font_size_override("font_size", 19)
+	balance.add_theme_font_size_override("font_size", 22)
 	balance.add_theme_color_override("font_color", VISUAL.YELLOW)
-	header.add_child(balance)
+	purse_row.add_child(balance)
+	header.add_child(_purse)
 	var split := HSplitContainer.new()
 	split.size_flags_vertical = SIZE_EXPAND_FILL
 	layout.add_child(split)
@@ -438,9 +455,26 @@ func _save() -> void:
 		status.text = "Não foi possível salvar a personalização."
 
 func _refresh_items() -> void:
-	balance.text = "%d créditos" % int(data.credits)
+	_show_credits(int(data.credits))
 	shop.refresh(data, preview_item)
 	inventory.refresh(data, preview_item)
+
+## Updates the coin pill: a spend rolls the number down with a "-N" popup.
+func _show_credits(credits: int) -> void:
+	if _shown_credits < 0 or credits == _shown_credits or not is_inside_tree():
+		balance.text = str(credits)
+		_shown_credits = credits
+		return
+	var before := _shown_credits
+	_shown_credits = credits
+	FX.count_up(balance, before, credits, 0.7)
+	_purse.pivot_offset = _purse.size * 0.5
+	var bump := _purse.create_tween()
+	bump.tween_property(_purse, "scale", Vector2.ONE * 1.12, 0.1)
+	bump.tween_property(_purse, "scale", Vector2.ONE, 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if credits < before:
+		var at := _purse.global_position + Vector2(_purse.size.x * 0.3, _purse.size.y)
+		FX.float_text(self, "-%d" % (before - credits), at, at + Vector2(0, 60), VISUAL.CORAL)
 
 func _preview(id: String) -> void:
 	preview_item = id
