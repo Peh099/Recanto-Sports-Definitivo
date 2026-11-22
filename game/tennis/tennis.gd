@@ -185,6 +185,13 @@ var winner_team := -1
 var finish_reason := ""
 const PROGRESS := preload("res://game/core/progresso_atleta.gd")
 const VERSUS := preload("res://game/ui/recanto/versus_intro.gd")
+const ATTR := preload("res://game/core/atributos_atleta.gd")
+## Play styles given to CPU players by slot (people use their profile card).
+const BOT_STYLES := ["equilibrado", "velocista", "potencia", "tecnico", "defensor", "saltador"]
+## Athlete card in play per slot (game/core/atributos_atleta.gd Live).
+var athlete_attrs: Array = []
+## Slot of the last stroke (last_hit is only its team).
+var last_hitter := -1
 ## True while the pre-match presentation is on screen (play is on hold).
 var presenting := false
 ## Reward of the finished match ({} until it ends, see PROGRESS.finish_match).
@@ -713,8 +720,85 @@ func _start_match() -> void:
 	menu.hide()
 	get_viewport().gui_release_focus()
 	_reset_point()
+	_build_athlete_attrs()
 	if lan == null or not lan.active:
 		_present_match.call_deferred()
+
+# --- Athlete card (game/core/atributos_atleta.gd) ------------------------------
+
+## One card in play per slot: people use their profile card (look.ficha with
+## height and build); CPU players their body and a style by slot.
+## lan_session.gd calls it again once the LAN looks are in place.
+func _build_athlete_attrs() -> void:
+	athlete_attrs.clear()
+	var on_lan: bool = lan != null and lan.active
+	var own: int = int(lan.local_slot) if on_lan else local_primary_slot
+	for i in range(player_count):
+		var look: Dictionary = arm_looks[i] if i < arm_looks.size() else {}
+		var person: bool = i == own or (on_lan and not lan.is_bot(i))
+		var card: Dictionary = look.get("ficha", {}) if person else {"estilo": BOT_STYLES[(i * 2 + 1) % BOT_STYLES.size()]}
+		var live := ATTR.live(ATTR.compute(float(look.get("height", 0.0)), float(look.get("weight", 0.0)), card), card)
+		live.triggered.connect(_on_attribute_trigger.bind(i))
+		athlete_attrs.append(live)
+
+## Multiplier of an attribute of slot [param i] now (1.0 without a card).
+func _attr(i: int, stat: String, context := "") -> float:
+	return athlete_attrs[i].mult(stat, context) if i >= 0 and i < athlete_attrs.size() else 1.0
+
+## Per physics frame on the simulating machine: timers and the name tag glow
+## of EM CHAMAS / VIRADA (tennis has no stamina, so no fatigue).
+func _tick_attributes(delta: float) -> void:
+	for i in athlete_attrs.size():
+		var live = athlete_attrs[i]
+		live.tick(delta)
+		if i < actor_tags.size():
+			var tag := actor_tags[i]
+			if not tag.has_meta("base_tint"):
+				tag.set_meta("base_tint", tag.modulate)
+			tag.modulate = VISUAL.YELLOW if live.on_fire() else (VISUAL.MINT if live.comeback() else tag.get_meta("base_tint"))
+
+## A point: the last striker of the winning team made it; the rest of the
+## team won it and the other team lost it. Game point at 5+ games (set
+## point) or a tie-break is the decisive moment.
+func _attributes_on_point(winner: int) -> void:
+	var scorer := last_hitter if last_hit == winner else -1
+	for i in athlete_attrs.size():
+		if _team(i) != winner:
+			athlete_attrs[i].team_lost_point()
+		elif i == scorer:
+			athlete_attrs[i].scored()
+		else:
+			athlete_attrs[i].team_won_point()
+	var decisive := tiebreak
+	for team in 2:
+		if int(games[team]) >= 5 and int(points[team]) >= 3 and int(points[team]) > int(points[1 - team]):
+			decisive = true
+	for live in athlete_attrs:
+		live.set_decisive(decisive)
+
+func _on_attribute_trigger(kind: String, i: int) -> void:
+	var words := {"chamas": ["EM CHAMAS!", VISUAL.CORAL], "virada": ["VIRADA!", VISUAL.MINT], "decisivo": ["DECISIVO!", VISUAL.YELLOW]}
+	var entry: Array = words.get(kind, [kind.to_upper(), VISUAL.CREAM])
+	if i < athletes.size() and DisplayServer.get_name() != "headless":
+		var pop := Label3D.new()
+		pop.text = String(entry[0])
+		pop.font = VISUAL.DISPLAY
+		pop.font_size = 110
+		pop.outline_size = 24
+		pop.modulate = entry[1]
+		pop.outline_modulate = VISUAL.NIGHT
+		pop.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		pop.no_depth_test = true
+		pop.position = Vector3.UP * 2.6
+		athletes[i].add_child(pop)
+		var rise := pop.create_tween()
+		rise.tween_property(pop, "position:y", 3.4, 1.6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		rise.parallel().tween_property(pop, "modulate:a", 0.0, 0.5).set_delay(1.1)
+		rise.tween_callback(pop.queue_free)
+	var own: int = int(lan.local_slot) if lan != null and lan.active else local_primary_slot
+	if i == own:
+		var specialty: String = {"chamas": "mao_quente", "virada": "resiliente", "decisivo": "decisivo"}.get(kind, kind)
+		_message("%s • %s" % [String(entry[0]).trim_suffix("!"), ATTR.specialty_name(specialty).to_upper()])
 
 ## Pre-match presentation (game/ui/recanto/versus_intro.gd): both teams with
 ## their looks and names, then a countdown. The host (or the local game)
@@ -730,11 +814,14 @@ func _present_match() -> void:
 		{"label": "TIME B", "color": VISUAL.MINT, "athletes": []}]
 	for i in range(player_count):
 		var look: Dictionary = arm_looks[i] if i < arm_looks.size() else {}
-		var athlete := {"look": look, "tag": "CPU", "info": VERSUS.physique(look)}
+		var live = athlete_attrs[i] if i < athlete_attrs.size() else null
+		var athlete := {"look": look, "tag": "CPU", "info": "",
+			"stats": live.base if live != null else {},
+			"style": ATTR.style_name(String(live.ficha.get("estilo", ""))) if live != null else ""}
 		if i == own:
 			athlete.tag = "VOCÊ"
 			athlete.name = VERSUS.player_name()
-			athlete.info = "NV %d  ·  %s" % [int(PROGRESS.snapshot().level), athlete.info]
+			athlete.info = "NV %d" % int(PROGRESS.snapshot().level)
 		elif on_lan and not lan.is_bot(i):
 			athlete.tag = "LAN"
 			athlete.name = String(lan._actor_name(i)).trim_suffix(" • VOCÊ")
@@ -743,7 +830,9 @@ func _present_match() -> void:
 			athlete.name = "Jogador 2"
 		else:
 			var bot: Dictionary = local_bot_looks[i] if not on_lan and i < local_bot_looks.size() and local_bot_looks[i] is Dictionary else {}
-			athlete.name = String(bot.get("name", "CPU %d" % (i + 1)))
+			# Bot configs carry an empty "name"; fall back to "CPU n" then.
+			var bot_name := String(bot.get("name", "")).strip_edges()
+			athlete.name = bot_name if not bot_name.is_empty() else "CPU %d" % (i + 1)
 		teams[_team(i)].athletes.append(athlete)
 	var length := "Torneio" if tournament else ("1 set" if sets_to_win == 1 else "Melhor de 3 sets")
 	var details := ["Simples" if player_count <= 2 else "Duplas", length]
@@ -1230,13 +1319,16 @@ func _target(i: int, kind: int, direction: Vector2) -> Vector3:
 	elif kind == 4:
 		depth = 2.2
 	depth = clampf(depth - direction.y * _side(i) * 1.6, 1.4, L - 0.3)
-	var x := clampf(athletes[i].position.x * 0.15 + direction.x * (_court_width()-0.45), -_court_width() + 0.2, _court_width() - 0.2)
+	# Técnica takes the aim closer to the sidelines (safety margin 0.45 m at the base).
+	var margin := 0.45 * clampf(2.0 - _attr(i, "tecnica"), 0.5, 1.5)
+	var x := clampf(athletes[i].position.x * 0.15 + direction.x * (_court_width() - margin), -_court_width() + 0.2, _court_width() - 0.2)
 	return Vector3(x, R, -_side(i) * depth)
 
 func _launch(i: int, kind: int, target: Vector3, charge: float, serving: bool = false, restore_energy: bool = true) -> void:
 	_end_slow(i)
 	stroke_side[i] = 1.0 if (ball.position.x - athletes[i].position.x) * cos(athletes[i].rotation.y) >= 0 else -1.0
 	last_hit = _team(i)
+	last_hitter = i
 	incoming_kind = kind
 	incoming_power = charge
 	bounces = 0
@@ -1256,6 +1348,8 @@ func _launch(i: int, kind: int, target: Vector3, charge: float, serving: bool = 
 	speed *= 0.88 + charge * 0.22
 	if powered[i]:
 		speed *= 1.12
+	# Força (Canhão on the serve) puts pace on the ball.
+	speed *= _attr(i, "forca", "saque" if serving else "")
 	var duration := Vector2(target.x - start.x, target.z - start.z).length() / speed
 	if kind == 3:
 		duration = maxf(duration, 1.8)
@@ -1277,7 +1371,8 @@ func _launch(i: int, kind: int, target: Vector3, charge: float, serving: bool = 
 	shown_shot[i] = kind
 	charge_display[i] = 0.35
 	if not simple and kind < 5 and not serving and not slow_used[i] and restore_energy:
-		_change_energy(i, 3.0 + charge * 7.0)
+		# Fôlego: tennis has no stamina, so it fills the special energy faster.
+		_change_energy(i, (3.0 + charge * 7.0) * _attr(i, "folego"))
 	chance_owner = -1
 	chance.hide()
 	if not serving and (kind == 3 or (charge < 0.2 and velocity.y > 8.0)):
@@ -1313,6 +1408,7 @@ func _physics_process(delta: float) -> void:
 	for i in range(player_count): charge_display[i] = maxf(0, charge_display[i] - delta)
 	if pause or presenting or state in ["setup", "finished"]:
 		return
+	_tick_attributes(delta)
 	time += delta
 	if state == "point":
 		wait -= delta
@@ -1366,9 +1462,11 @@ func _physics_process(delta: float) -> void:
 				return
 		else:
 			dir = _move(i)
-		var speed := movement_speed
+		# Velocidade (Arranque) scales both the run and the charging walk.
+		var pace := _attr(i, "velocidade")
+		var speed := movement_speed * pace
 		if held[i] and charging[i]:
-			speed = charge_movement_speed
+			speed = charge_movement_speed * pace
 			charge_value[i] = minf(1.0, charge_value[i] + delta / 0.9)
 		if stun[i] > 0:
 			speed = 1.2
@@ -1501,9 +1599,11 @@ func _try_hit(i: int) -> void:
 		return
 	if service_flight and bounces == 0:
 		return
-	var reach := 2.3 if trick_pending[i] else 1.65
+	# Alcance widens the racket's reach and how high a ball can be played.
+	var long_arm := _attr(i, "alcance")
+	var reach := (2.3 if trick_pending[i] else 1.65) * long_arm
 	var flat := Vector2(ball.position.x - athletes[i].position.x, ball.position.z - athletes[i].position.z)
-	if flat.length() > reach or ball.position.y > 2.75 or ball.position.y < 0.23:
+	if flat.length() > reach or ball.position.y > 2.75 * long_arm or ball.position.y < 0.23:
 		return
 	var special_flight := incoming_kind == 6 and not simple
 	var swing_ready: bool = charging[i] or (time - pressed_at[i] <= 0.18 and time - buffer[i] <= 0.35)
@@ -1550,7 +1650,8 @@ func _try_hit(i: int) -> void:
 		var contact_time := time
 		if special_flight and travel.length_squared() > 1.0:
 			contact_time -= (along + SPECIAL_CONTACT_LEAD) / (travel.length() * special_slow_scale)
-		var perfect := absf(contact_time - pressed_at[i]) <= (SPECIAL_BLOCK_WINDOW if special_flight else 0.085)
+		# Técnica (Defensor nato) widens the perfect block window.
+		var perfect := absf(contact_time - pressed_at[i]) <= (SPECIAL_BLOCK_WINDOW if special_flight else 0.085) * _attr(i, "tecnica", "recepcao")
 		if not perfect:
 			durability[i] -= 3 if incoming_kind == 6 else 1
 			_message("RAQUETE DANIFICADA")
@@ -1669,6 +1770,7 @@ func _award_point(winner: int, reason: String) -> void:
 	smoke_points += 1
 	faults = 0
 	points[winner] += 1
+	_attributes_on_point(winner)
 	state = "point"
 	wait = 2.0
 	zone_owner = -1

@@ -26,6 +26,10 @@ const ATTR := preload("res://game/core/atributos_atleta.gd")
 const STAT_COLORS := {"velocidade": VISUAL.MINT, "forca": VISUAL.CORAL, "tecnica": VISUAL.LAVENDER,
 	"alcance": VISUAL.YELLOW, "folego": Color("#6fc3ff")}
 ## What each attribute does in volleyball (shown on the FICHA section).
+## What each attribute does in tennis (game/tennis/tennis.gd). Fôlego there
+## fills the special energy faster (no stamina), so it shows as a gain.
+const TENNIS_EFFECTS := [["velocidade", "Deslocamento"], ["forca", "Velocidade da bola e saque"], ["tecnica", "Mira e bloqueio perfeito"],
+	["alcance", "Alcance da raquete"], ["folego_energia", "Energia do especial"]]
 ## What each attribute does in basketball (game/basketball/basketball.gd).
 const BASKET_EFFECTS := [["velocidade", "Corrida"], ["forca", "Enterrada e posse de bola"], ["tecnica", "Arremesso e roubo"],
 	["alcance", "Pulo e toco"], ["folego", "Estamina"]]
@@ -534,16 +538,16 @@ func _build_ficha() -> void:
 		grid.add_child(_specialty_card(id, known[id], id in chosen, card, most))
 	# What it means in each sport.
 	_sport_effects("NO VÔLEI", VOLLEY_EFFECTS, stats)
-	var basket := _sport_effects("NO BASQUETE", BASKET_EFFECTS, stats)
-	var soon := VISUAL.label("O tênis passa a usar a ficha na próxima fase.", 13, VISUAL.MUTED)
-	basket.add_child(soon)
+	_sport_effects("NO BASQUETE", BASKET_EFFECTS, stats)
+	_sport_effects("NO TÊNIS", TENNIS_EFFECTS, stats)
 
 ## One sport's list: what each attribute changes and by how much.
 func _sport_effects(title: String, effects: Array, stats: Dictionary) -> VBoxContainer:
 	var box := _slot(title)
 	for entry in effects:
 		var stat: String = entry[0]
-		var effect := ATTR.multiplier(float(stats[stat]))
+		# "folego_energia": fôlego as a gain (tennis), not as stamina spent.
+		var effect := ATTR.multiplier(float(stats["folego" if stat == "folego_energia" else stat]))
 		if stat == "folego":
 			effect = 2.0 - effect   # stamina spent
 		var percent := roundi((effect - 1.0) * 100.0)

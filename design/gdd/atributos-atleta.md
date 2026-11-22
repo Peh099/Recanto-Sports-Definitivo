@@ -101,8 +101,25 @@ com tempo, ou com um time a 2 pontos do alvo na partida sem tempo. O nome do
 atleta fica amarelo EM CHAMAS e creme na VIRADA. Bots do basquete têm ficha do
 corpo + um estilo por vaga (sem especialidades).
 
-**Tênis (fase 3):** a definir (deslocamento, alcance da raquete, potência e
-precisão do golpe).
+**Tênis (fase 3):** `m` é `_attr(slot, atributo, contexto)` em
+`game/tennis/tennis.gd`.
+
+| Atributo | Onde entra |
+|---|---|
+| Velocidade | deslocamento correndo e carregando o golpe × m(Velocidade) |
+| Alcance | alcance da raquete (1,65 m, 2,3 m no trick) × m; altura máxima jogável 2,75 m × m |
+| Força | velocidade da bola × m(Força); no saque × m(Força, "saque") (Canhão) |
+| Técnica | margem da mira até a linha lateral 0,45 m × clamp(2 − m, 0,5, 1,5); janela do bloqueio perfeito × m(Técnica, "recepcao") (Defensor nato) |
+| Fôlego | o tênis não tem estamina: a energia do especial ganha por golpe × m(Fôlego). Sem fadiga. |
+
+Ex.: Saltador alto: raquete 1,65·1,143 = 1,89 m; deslocamento 6,3·0,959 =
+6,04. Técnico baixo: margem 0,45·0,891 = 0,40 m (mira mais perto da linha).
+
+Estados: "ponto seu" = o último a bater do time que fez o ponto (dupla falta
+do adversário conta para quem recebeu, se foi o último a bater; senão para
+ninguém). DECISIVO em ponto de game com 5+ games ou no tie-break. Nome do
+atleta amarelo EM CHAMAS e menta na VIRADA. CPUs têm ficha do corpo + um estilo
+por vaga. Na LAN a ficha é recalculada quando os visuais LAN chegam.
 
 ## 5. Casos de borda
 
@@ -159,5 +176,9 @@ precisão do golpe).
       menos; Muralha aumenta o braço do toco; bots têm estilo próprio; duas
       cestas acendem EM CHAMAS; Velocista baixo corre > 6,1·1,1, pula menos e
       gasta menos estamina (`tools/verificar_atributos_basquete.gd`).
-- [ ] Tênis usando a ficha (fase 3).
+- [x] No tênis, Saltador alto tem raquete > ×1,05 e anda menos; Canhão
+      aumenta o saque mais que o golpe; CPU tem estilo próprio; dois pontos
+      acendem EM CHAMAS e a partida segue; Técnico baixo anda mais, tem raquete
+      menor, mira mais perto da linha e Defensor nato aumenta a janela do
+      bloqueio perfeito (`tools/verificar_atributos_tenis.gd`).
 - [ ] Partida LAN com duas máquinas conferindo fichas e estados.
