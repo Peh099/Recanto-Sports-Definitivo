@@ -26,6 +26,7 @@ signal finished
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const FX := preload("res://game/ui/recanto/menu_fx.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
+const ATTR := preload("res://game/core/atributos_atleta.gd")
 const SPORTS := {"basquete": ["BASQUETE", VISUAL.CORAL], "tenis": ["TÊNIS", VISUAL.MINT], "volei": ["VÔLEI", VISUAL.LAVENDER]}
 const TAGS := {"VOCÊ": VISUAL.YELLOW, "P2": VISUAL.YELLOW, "LAN": VISUAL.MINT, "CPU": VISUAL.MUTED}
 ## Seconds of each beat; the whole presentation lasts DURATION.
@@ -288,6 +289,19 @@ func _plate(athlete: Dictionary, tint: Color) -> PanelContainer:
 	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	stack.add_child(name)
 	var info := String(athlete.get("info", ""))
+	if not String(athlete.get("style", "")).is_empty():
+		info = String(athlete.style) + ("  ·  " + info if not info.is_empty() else "")
+	var stats: Dictionary = athlete.get("stats", {})
+	if not stats.is_empty():
+		# Athlete card: the five attributes as short colored numbers.
+		var card := HBoxContainer.new()
+		card.alignment = BoxContainer.ALIGNMENT_CENTER
+		card.add_theme_constant_override("separation", 8)
+		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var colors := {"velocidade": VISUAL.MINT, "forca": VISUAL.CORAL, "tecnica": VISUAL.LAVENDER, "alcance": VISUAL.YELLOW, "folego": Color("#6fc3ff")}
+		for stat in ATTR.STATS:
+			card.add_child(VISUAL.label("%s %d" % [ATTR.SHORT[stat], roundi(float(stats.get(stat, 5.0)))], 13, colors[stat], VISUAL.NUMBERS))
+		stack.add_child(card)
 	if not info.is_empty():
 		var line := VISUAL.label(info, 13, VISUAL.MUTED)
 		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

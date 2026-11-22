@@ -1,0 +1,46 @@
+{
+	"_comentario": "Ficha do atleta: atributos de 1 a 10 vindos do corpo, do estilo de jogo e das especialidades. Lidos por game/core/atributos_atleta.gd. Fórmulas e motivos em design/gdd/atributos-atleta.md.",
+	"base": 5.0,
+	"minimo": 1.0,
+	"maximo": 10.0,
+	"efeito_maximo": 0.15,
+	"corpo": {
+		"altura": {"alcance": 2.5, "velocidade": -1.25, "tecnica": -1.25},
+		"porte": {"forca": 2.5, "velocidade": -1.25, "folego": -1.25}
+	},
+	"estilos": {
+		"equilibrado": {"nome": "Equilibrado", "desc": "Sem pontos fracos: rende bem em qualquer função.", "pontos": {}},
+		"velocista": {"nome": "Velocista", "desc": "Chega em todas as bolas e cansa pouco.", "pontos": {"velocidade": 2.0, "folego": 1.0, "forca": -1.5, "alcance": -1.5}},
+		"potencia": {"nome": "Potência", "desc": "Ataques, saques e arremessos fortes.", "pontos": {"forca": 2.5, "velocidade": -1.0, "tecnica": -1.5}},
+		"tecnico": {"nome": "Técnico", "desc": "Precisão e controle acima de tudo.", "pontos": {"tecnica": 2.5, "forca": -1.5, "alcance": -1.0}},
+		"defensor": {"nome": "Defensor", "desc": "Lê o jogo, recebe bem e aguenta o ritmo.", "pontos": {"tecnica": 1.0, "folego": 1.5, "alcance": 0.5, "forca": -1.5, "velocidade": -1.5}},
+		"saltador": {"nome": "Saltador", "desc": "Domina o alto: bloqueio, toco e rebote.", "pontos": {"alcance": 2.5, "forca": 0.5, "folego": -1.5, "tecnica": -1.5}}
+	},
+	"especialidades_max": 2,
+	"especialidades": {
+		"mao_quente": {"nome": "Mão quente", "desc": "Dois pontos seus seguidos: fica EM CHAMAS (+2 força e técnica) por 12 s."},
+		"decisivo": {"nome": "Decisivo", "desc": "Em ponto de set ou de jogo (ou no último minuto): +1,5 força e técnica."},
+		"muralha": {"nome": "Muralha", "desc": "+2 alcance no bloqueio e no toco."},
+		"pulmao_de_aco": {"nome": "Pulmão de aço", "desc": "Gasta 30% menos estamina e não perde atributos ao cansar."},
+		"arranque": {"nome": "Arranque", "desc": "+1,5 velocidade: primeiro passo explosivo."},
+		"defensor_nato": {"nome": "Defensor nato", "desc": "+2 técnica na recepção, no roubo e na devolução de saque."},
+		"canhao": {"nome": "Canhão", "desc": "+2 força no saque e nos arremessos de longe."},
+		"resiliente": {"nome": "Resiliente", "desc": "Seu time perdeu 2 pontos seguidos: VIRADA! (+1,5 em tudo) por 10 s."}
+	},
+	"dinamica": {
+		"chamas_acertos": 2,
+		"chamas_duracao": 12.0,
+		"chamas_bonus": 2.0,
+		"decisivo_bonus": 1.5,
+		"muralha_bonus": 2.0,
+		"pulmao_gasto": 0.7,
+		"arranque_bonus": 1.5,
+		"defensor_bonus": 2.0,
+		"canhao_bonus": 2.0,
+		"virada_derrotas": 2,
+		"virada_duracao": 10.0,
+		"virada_bonus": 1.5,
+		"fadiga_inicio": 0.35,
+		"fadiga_maxima": 1.5
+	}
+}

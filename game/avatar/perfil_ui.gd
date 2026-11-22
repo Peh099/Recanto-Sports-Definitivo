@@ -21,7 +21,13 @@ const LOJA := preload("res://game/avatar/loja_ui.gd")
 const PROGRESS := preload("res://game/core/progresso_atleta.gd")
 const WIDGETS := preload("res://game/ui/recanto/progress_widgets.gd")
 
-const SECTIONS := [["rosto", "ROSTO"], ["cabelo", "CABELO"], ["corpo", "CORPO"], ["partidas", "PARTIDAS"]]
+const SECTIONS := [["rosto", "ROSTO"], ["cabelo", "CABELO"], ["corpo", "CORPO"], ["ficha", "FICHA"], ["partidas", "PARTIDAS"]]
+const ATTR := preload("res://game/core/atributos_atleta.gd")
+const STAT_COLORS := {"velocidade": VISUAL.MINT, "forca": VISUAL.CORAL, "tecnica": VISUAL.LAVENDER,
+	"alcance": VISUAL.YELLOW, "folego": Color("#6fc3ff")}
+## What each attribute does in volleyball (shown on the FICHA section).
+const VOLLEY_EFFECTS := [["velocidade", "Deslocamento"], ["forca", "Ataque e saque"], ["tecnica", "Recepção"],
+	["alcance", "Bloqueio e alcance"], ["folego", "Estamina"]]
 const SKIN := ["#f6d7c3", "#eac3a1", "#d9a27e", "#c58c65", "#a76a48", "#89573e", "#6b3f2a", "#4a2a1c"]
 const HAIR := ["#1d1a1d", "#3b2a20", "#593d2b", "#8a5a35", "#c8914f", "#e8c77a", "#d8d8d8", "#b83a2e", "#2f5fd0", "#6a3fb8"]
 const EYES := ["#3b2a20", "#5b3a1e", "#2f6f3e", "#3a6fb0", "#6aa6d8", "#7a5ab8", "#8a8f99", "#c08a2e"]
@@ -34,6 +40,7 @@ const SPORTS := {"basquete": ["BASQUETE", VISUAL.CORAL], "tenis": ["TÊNIS", VIS
 
 var _data: Dictionary = {}
 var _section := "rosto"
+var _mini: VBoxContainer
 var _card := PanelContainer.new()
 var _chips := HBoxContainer.new()
 var _scroll := ScrollContainer.new()
@@ -180,7 +187,8 @@ func _build_chips() -> void:
 		var chip := Button.new()
 		chip.text = entry[1]
 		var on: bool = entry[0] == _section
-		FX.sport_button(chip, VISUAL.LAVENDER if entry[0] != "partidas" else VISUAL.YELLOW, 18, on)
+		var tint: Color = {"partidas": VISUAL.YELLOW, "ficha": VISUAL.CORAL}.get(entry[0], VISUAL.LAVENDER)
+		FX.sport_button(chip, tint, 18, on)
 		chip.custom_minimum_size.y = 40
 		chip.size_flags_horizontal = SIZE_EXPAND_FILL
 		chip.pressed.connect(func():
@@ -214,12 +222,16 @@ func _build_body() -> void:
 			_carousel("BARBA", "beard", LOOK.BEARD_STYLES)
 			_swatches("COR DA BARBA", "beard_color", HAIR)
 		"corpo":
+			_mini = _slot("ATRIBUTOS · ALTURA E PORTE MUDAM A FICHA")
+			_refresh_mini()
+			_meter("ALTURA", "height", "baixo · mais rápido e técnico", "alto · mais alcance")
+			_meter("PORTE FÍSICO", "weight", "esguio · mais rápido e fôlego", "robusto · mais força")
 			_swatches("PELE", "skin", SKIN)
-			_meter("ALTURA", "height", "baixo", "alto")
-			_meter("PORTE FÍSICO", "weight", "esguio", "robusto")
+		"ficha":
+			_build_ficha()
 		"partidas":
 			_build_history()
-	if _section != "partidas":
+	if _section not in ["partidas", "ficha"]:
 		var dice := Button.new()
 		dice.text = "ALEATÓRIO"
 		FX.sport_button(dice, VISUAL.YELLOW, 20)
@@ -349,7 +361,10 @@ func _meter(title: String, key: String, low: String, high: String) -> void:
 		track.content_margin_bottom = 5
 		slider.add_theme_stylebox_override(part[0], track)
 	slider.set_value_no_signal(float(_data.look.get(key, 0.0)))
-	slider.value_changed.connect(func(v: float): changed.emit(key, v))
+	slider.value_changed.connect(func(v: float):
+		changed.emit(key, v)
+		if key in ["height", "weight"]:
+			_refresh_mini())
 	row.add_child(slider)
 	row.add_child(VISUAL.label(high, 13, VISUAL.MUTED))
 
@@ -365,6 +380,225 @@ func _randomize(button: Button) -> void:
 	FX.play(self, FX.SFX_SUCCESS, -6.0)
 	FX.confetti(self, button.global_position - global_position + Vector2(button.size.x * 0.5, 0), 50, 520.0)
 	randomized.emit(patch)
+
+
+# ------------------------------------------------------------- athlete card ---
+func _ficha() -> Dictionary:
+	return ATTR.clean_ficha(_data.look.get("ficha", {}))
+
+## Saves a new card and redraws the section where it was, keeping the scroll.
+func _set_card(card: Dictionary) -> void:
+	var keep := _scroll.scroll_vertical
+	changed.emit("ficha", card)
+	_build_body()
+	_restore_scroll.call_deferred(keep)
+
+func _restore_scroll(value: int) -> void:
+	_scroll.scroll_vertical = value
+
+## Ten pips per attribute, half pips for .5 (like a sports game's stat bars).
+static func pips(value: float, tint: Color) -> Control:
+	var bar := Control.new()
+	bar.custom_minimum_size = Vector2(170, 16)
+	bar.size_flags_horizontal = SIZE_EXPAND_FILL
+	bar.mouse_filter = MOUSE_FILTER_IGNORE
+	bar.draw.connect(func():
+		var gap := 3.0
+		var w := (bar.size.x - gap * 9.0) / 10.0
+		for i in 10:
+			var rect := Rect2(Vector2(i * (w + gap), 2.0), Vector2(w, bar.size.y - 4.0))
+			bar.draw_rect(rect, Color(VISUAL.CREAM, 0.10))
+			var fill := clampf(value - i, 0.0, 1.0)
+			if fill > 0.0:
+				bar.draw_rect(Rect2(rect.position, Vector2(rect.size.x * fill, rect.size.y)), tint))
+	return bar
+
+## One row per attribute: name, pips and the value.
+func _stat_rows(parent: Container, stats: Dictionary) -> void:
+	for stat in ATTR.STATS:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		parent.add_child(row)
+		var caption := VISUAL.label(String(ATTR.NAMES[stat]).to_upper(), 15, STAT_COLORS[stat], VISUAL.DISPLAY)
+		caption.custom_minimum_size.x = 92
+		row.add_child(caption)
+		var bar := pips(float(stats[stat]), STAT_COLORS[stat])
+		bar.size_flags_vertical = SIZE_SHRINK_CENTER
+		row.add_child(bar)
+		var number := VISUAL.label("%.1f" % float(stats[stat]), 15, VISUAL.CREAM, VISUAL.NUMBERS)
+		number.custom_minimum_size.x = 38
+		number.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(number)
+
+func _refresh_mini() -> void:
+	if _mini == null or not is_instance_valid(_mini):
+		return
+	for child in _mini.get_children():
+		if not (child is Label):
+			child.queue_free()
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 4)
+	_mini.add_child(rows)
+	_stat_rows(rows, ATTR.of_look(_data.look))
+
+## Pentagon chart of the five attributes.
+func _radar(stats: Dictionary) -> Control:
+	var chart := Control.new()
+	chart.custom_minimum_size = Vector2(210, 200)
+	chart.mouse_filter = MOUSE_FILTER_IGNORE
+	chart.draw.connect(func():
+		var c := chart.size * 0.5 + Vector2(0, 6)
+		var r := minf(chart.size.x, chart.size.y) * 0.38
+		var corner := func(i: int, k: float) -> Vector2:
+			return c + Vector2.from_angle(-PI * 0.5 + TAU * i / 5.0) * r * k
+		for ring in [0.2, 0.4, 0.6, 0.8, 1.0]:
+			var outline := PackedVector2Array()
+			for i in 6:
+				outline.append(corner.call(i % 5, ring))
+			chart.draw_polyline(outline, Color(VISUAL.CREAM, 0.12 if ring < 1.0 else 0.3), 1.5, true)
+		var shape := PackedVector2Array()
+		for i in 5:
+			var stat: String = ATTR.STATS[i]
+			chart.draw_line(c, corner.call(i, 1.0), Color(VISUAL.CREAM, 0.12), 1.0, true)
+			shape.append(corner.call(i, float(stats[stat]) / 10.0))
+		chart.draw_colored_polygon(shape, Color(VISUAL.CORAL, 0.35))
+		shape.append(shape[0])
+		chart.draw_polyline(shape, VISUAL.CORAL, 2.5, true)
+		for i in 5:
+			var stat: String = ATTR.STATS[i]
+			chart.draw_circle(shape[i], 4.0, STAT_COLORS[stat])
+			var at: Vector2 = corner.call(i, 1.22)
+			chart.draw_string(VISUAL.DISPLAY, at - Vector2(20, -6), ATTR.SHORT[stat], HORIZONTAL_ALIGNMENT_CENTER, 40, 15, STAT_COLORS[stat]))
+	return chart
+
+func _build_ficha() -> void:
+	var card := _ficha()
+	var stats := ATTR.of_look(_data.look)
+	var t := ATTR.tuning()
+	# Attributes: radar and pips.
+	var top := _slot("ATRIBUTOS")
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	top.add_child(row)
+	row.add_child(_radar(stats))
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 8)
+	rows.size_flags_horizontal = SIZE_EXPAND_FILL
+	rows.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(rows)
+	_stat_rows(rows, stats)
+	var hint := VISUAL.label("Altura e porte (aba CORPO) também mudam os atributos: alto ganha alcance, baixo ganha velocidade e técnica.", 13, VISUAL.MUTED)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	top.add_child(hint)
+	# Play style.
+	var styles: Array = (t.get("estilos", {}) as Dictionary).keys()
+	var style_box := _slot("ESTILO DE JOGO")
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 10)
+	style_box.add_child(line)
+	var back := _arrow("‹")
+	line.add_child(back)
+	var middle := VBoxContainer.new()
+	middle.size_flags_horizontal = SIZE_EXPAND_FILL
+	middle.add_theme_constant_override("separation", -2)
+	line.add_child(middle)
+	var index := styles.find(card.estilo)
+	var style_title := VISUAL.label(ATTR.style_name(card.estilo).to_upper(), 24, VISUAL.CREAM, VISUAL.DISPLAY)
+	style_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	middle.add_child(style_title)
+	var desc := VISUAL.label(String(t.estilos[card.estilo].get("desc", "")), 14, VISUAL.MUTED)
+	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	middle.add_child(desc)
+	var next := _arrow("›")
+	line.add_child(next)
+	for step in [-1, 1]:
+		(back if step < 0 else next).pressed.connect(func():
+			var changed_card := card.duplicate(true)
+			changed_card.estilo = styles[posmod(index + step, styles.size())]
+			_set_card(changed_card))
+	# Specialties: pick up to especialidades_max.
+	var most := int(t.get("especialidades_max", 2))
+	var chosen: Array = card.especialidades
+	var specs := _slot("ESPECIALIDADES  ·  %d/%d  ·  ATIVAM DURANTE A PARTIDA" % [chosen.size(), most])
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	specs.add_child(grid)
+	var known: Dictionary = t.get("especialidades", {})
+	for id in known:
+		grid.add_child(_specialty_card(id, known[id], id in chosen, card, most))
+	# What it means in each sport.
+	var volley := _slot("NO VÔLEI")
+	for entry in VOLLEY_EFFECTS:
+		var stat: String = entry[0]
+		var effect := ATTR.multiplier(float(stats[stat]))
+		if stat == "folego":
+			effect = 2.0 - effect   # stamina spent
+		var percent := roundi((effect - 1.0) * 100.0)
+		var good := percent < 0 if stat == "folego" else percent > 0
+		var item := HBoxContainer.new()
+		volley.add_child(item)
+		var label := VISUAL.label(String(entry[1]) + (" (gasto)" if stat == "folego" else ""), 15, VISUAL.CREAM)
+		label.size_flags_horizontal = SIZE_EXPAND_FILL
+		item.add_child(label)
+		item.add_child(VISUAL.label("%+d%%" % percent if percent != 0 else "±0%", 16,
+			VISUAL.MUTED if percent == 0 else (VISUAL.MINT if good else VISUAL.CORAL), VISUAL.NUMBERS))
+	var soon := VISUAL.label("Basquete e tênis passam a usar a ficha nas próximas fases.", 13, VISUAL.MUTED)
+	volley.add_child(soon)
+
+func _specialty_card(id: String, info: Dictionary, on: bool, card: Dictionary, most: int) -> Button:
+	var button := Button.new()
+	button.custom_minimum_size = Vector2(0, 88)
+	button.size_flags_horizontal = SIZE_EXPAND_FILL
+	button.focus_mode = FOCUS_ALL
+	var tint: Color = VISUAL.YELLOW if on else VISUAL.LINE
+	var normal := VISUAL.surface(Color("#2a2550") if on else VISUAL.NIGHT, 12, 8, tint)
+	normal.set_border_width_all(2 if on else 1)
+	normal.border_width_bottom = 4
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.border_color = VISUAL.YELLOW
+	for state in ["normal", "focus"]:
+		button.add_theme_stylebox_override(state, normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", hover)
+	var stack := VBoxContainer.new()
+	stack.mouse_filter = MOUSE_FILTER_IGNORE
+	stack.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	stack.offset_left = 10
+	stack.offset_right = -10
+	stack.offset_top = 6
+	stack.offset_bottom = -6
+	stack.add_theme_constant_override("separation", 0)
+	button.add_child(stack)
+	var title := VISUAL.label(String(info.get("nome", id)).to_upper(), 17, VISUAL.YELLOW if on else VISUAL.CREAM, VISUAL.DISPLAY)
+	title.mouse_filter = MOUSE_FILTER_IGNORE
+	stack.add_child(title)
+	var desc := VISUAL.label(String(info.get("desc", "")), 12, VISUAL.MUTED)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.mouse_filter = MOUSE_FILTER_IGNORE
+	stack.add_child(desc)
+	button.pressed.connect(func():
+		var picked: Array = card.especialidades.duplicate()
+		if id in picked:
+			picked.erase(id)
+		elif picked.size() >= most:
+			# Full: shake and say so instead of dropping one silently.
+			FX.play(self, preload("res://game/sfx/Ui/cozy/Negative/Error_06.ogg"), -6.0)
+			var origin := button.position.x
+			var shake := button.create_tween()
+			for offset in [8.0, -6.0, 4.0, 0.0]:
+				shake.tween_property(button, "position:x", origin + offset, 0.04)
+			return
+		else:
+			picked.append(id)
+			FX.play(self, FX.SFX_SUCCESS, -8.0)
+		var changed_card := card.duplicate(true)
+		changed_card.especialidades = picked
+		_set_card(changed_card))
+	FX.juice(button, 1.03)
+	return button
 
 
 # ----------------------------------------------------------------- history ---

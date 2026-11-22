@@ -28,6 +28,9 @@ var facing := Vector3.FORWARD
 var move_scale := 1.0
 var reach_scale := 1.0
 var endless_stamina := false
+## Multiplier of the stamina spent sprinting and diving (athlete card fôlego,
+## game/core/atributos_atleta.gd).
+var stamina_scale := 1.0
 var is_bot := false
 var stamina := 100.0
 var burned_out := false
@@ -166,7 +169,7 @@ func _stamina_step(dt: float, intent: Intent) -> void:
 	if endless_stamina:
 		stamina = float(_a.estamina)
 	elif sprinting:
-		stamina = maxf(0.0, stamina - float(_a.disparada_gasto) * dt)
+		stamina = maxf(0.0, stamina - float(_a.disparada_gasto) * stamina_scale * dt)
 		_idle_time = 0.0
 	else:
 		_idle_time += dt
@@ -349,7 +352,7 @@ func start_dive(direction: Vector3, distance := INF) -> void:
 	direction = direction.normalized()
 	var side := rad_to_deg(facing.angle_to(direction)) > float(_d.lateral_graus)
 	dive_side = 0 if not side else (1 if direction.dot(facing.cross(Vector3.UP)) > 0.0 else 2)
-	var cost := float(_d.custo)
+	var cost := float(_d.custo) * stamina_scale
 	if side and not endless_stamina and stamina - cost < float(_d.lateral_minima):
 		return
 	_dive_power = 1.0 if (endless_stamina or stamina >= cost) else lerpf(0.55, 1.0, stamina / cost)

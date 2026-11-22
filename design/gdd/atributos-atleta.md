@@ -1,0 +1,138 @@
+# Ficha do Atleta (atributos e especialidades)
+
+> Código: `game/core/atributos_atleta.gd` · Valores: `game/data/atributos.json` ·
+> Perfil: `game/avatar/perfil_ui.gd` (aba FICHA) · Testes: `tests/unit/atributos/`
+
+## 1. Visão geral
+
+Cada atleta tem uma **ficha** com cinco atributos de 1 a 10 (Velocidade, Força,
+Técnica, Alcance, Fôlego). Ela nasce do **corpo** (altura e porte, os sliders do
+perfil), de um **estilo de jogo** e de até **duas especialidades**. Em cada
+esporte os atributos viram multiplicadores pequenos (±15%) sobre o que o
+esporte já calcula, e as especialidades **ativam durante a partida** (EM CHAMAS,
+VIRADA, DECISIVO), junto com a fadiga. Referência de gênero: fichas de
+personagem dos jogos esportivos de arcade (velocidade × força × técnica).
+
+## 2. Fantasia do jogador
+
+"Meu atleta é diferente do seu." O alto domina a rede e o garrafão; o baixo é
+rápido, técnico e não cansa. Escolher o estilo e as especialidades é montar um
+personagem, e ver a especialidade acender no meio da partida é o momento de
+virada.
+
+## 3. Regras
+
+1. **Atributos-base** = `base` (5) + corpo + pontos do estilo, presos entre
+   `minimo` (1) e `maximo` (10).
+2. **Corpo** (sliders de −1 a 1): altura soma Alcance e tira Velocidade e
+   Técnica; porte soma Força e tira Velocidade e Fôlego. Mais baixo e mais
+   esguio fazem o contrário.
+3. **Estilo de jogo** (um entre seis: Equilibrado, Velocista, Potência,
+   Técnico, Defensor, Saltador): desloca pontos entre atributos.
+4. **Especialidades** (até `especialidades_max` = 2, sem repetir): bônus de
+   contexto ou estados temporários (tabela em `atributos.json`).
+5. **Na partida**, para cada atleta:
+   - EM CHAMAS (Mão quente): dois pontos seus seguidos, sem o time perder um
+     ponto no meio → +2 Força e Técnica por 12 s.
+   - VIRADA (Resiliente): o time perdeu 2 pontos seguidos → +1,5 em tudo por 10 s.
+   - DECISIVO: vôlei com um time a 1 ponto do set (basquete: último minuto) →
+     +1,5 Força e Técnica enquanto durar.
+   - Fadiga: com a estamina abaixo de 35%, Velocidade e Força caem até −1,5
+     (Pulmão de aço ignora).
+   - Os atributos em jogo podem passar de 10 por bônus (até 12).
+6. **Ponto "seu"**: o último toque do time que fez o ponto (ataque, saque,
+   bloqueio). Erro do adversário não conta como ponto de ninguém.
+7. **Bots do vôlei** mantêm os multiplicadores de velocidade e alcance do
+   catálogo; a ficha deles é derivada desses valores para exibição, bloqueio,
+   força, técnica e estamina. Não têm especialidades.
+8. A ficha vive no visual (`look.ficha`), então vai para o save e para a LAN
+   junto com a aparência. Na LAN a simulação (e os estados) roda no anfitrião.
+
+## 4. Fórmulas
+
+- Atributo: `A = clamp(base + Σ corpo[s]·slider + estilo[s], minimo, maximo)`
+- Corpo e estilos somam **zero** pontos: toda vantagem tem um custo.
+  Ex.: altura +1 → Alcance +2,5, Velocidade −1,25, Técnica −1,25.
+- Multiplicador em jogo: `m(A) = 1 + (A − base) / (maximo − base) · efeito_maximo`
+  → A = 10: ×1,15 · A = 5: ×1,00 · A = 1: ×0,88.
+- Gasto de estamina: `custo = (2 − m(Fôlego)) · (0,7 com Pulmão de aço)`.
+- Fadiga: `f = clamp((inicio − estamina%) / inicio, 0, 1)`; Velocidade e Força
+  perdem `f · fadiga_maxima`.
+
+Variáveis: `slider` ∈ [−1, 1]; `A` ∈ [1, 10] (base) ou [1, 12] (em jogo);
+`m` ∈ [0,88, 1,21]; `estamina%` ∈ [0, 1].
+
+Exemplos (valores atuais):
+- Alto (altura 0,9), porte 0,2, Saltador: Alcance = 5 + 2,5·0,9 + 2,5 = 9,75 →
+  m = 1,143; Velocidade = 5 − 1,25·0,9 − 1,25·0,2 = 3,63 → m = 0,959;
+  Técnica = 5 − 1,125 − 1,5 = 2,38. Com Muralha no bloqueio: 11,75 → m = 1,203.
+- Baixo (−0,9), esguio (−0,4), Velocista + Arranque: Velocidade = 5 + 1,125 +
+  0,5 + 2 = 8,63 (+1,5 em jogo = 10,13 → m = 1,154); Alcance = 5 − 2,25 − 1,5 = 1,25.
+- Estamina a 0% sem Pulmão de aço: Velocidade 5 → 3,5 (m = 0,955).
+
+**Vôlei (fase 1):**
+
+| Atributo | Onde entra |
+|---|---|
+| Velocidade | `move_scale` do corpo (deslocamento) |
+| Força | potência do ataque × m(Força); saque × m(Força, "saque") |
+| Técnica | qualidade da recepção × m(Técnica, "recepcao") (máx. 1) |
+| Alcance | `reach_scale` (toque e ataque) e raio do bloqueio × m(Alcance, "bloqueio") |
+| Fôlego | `stamina_scale` (corrida e mergulho) |
+
+**Basquete (fase 2) e tênis (fase 3)**: a definir com o mesmo formato
+(velocidade de corrida, salto e toco, precisão do arremesso e do golpe).
+
+## 5. Casos de borda
+
+- Ficha ausente ou inválida (save antigo, outro cliente LAN): estilo
+  Equilibrado, sem especialidades (`clean_ficha`).
+- Especialidade repetida, desconhecida ou além de duas: descartada.
+- Tentar marcar uma terceira especialidade no perfil: o cartão treme e nada
+  muda (não troca uma escolhida em silêncio).
+- Atributos que estouram a escala pelo corpo + estilo: presos em 1 e 10 (a
+  soma deixa de ser 25 só nesses casos).
+- EM CHAMAS ativo não reinicia ao marcar de novo; acaba pelo tempo.
+- Replays e pausas não contam o tempo dos estados (o passo fixo não roda).
+
+## 6. Dependências
+
+- `game/avatar/avatar_look.gd` (`clean()` guarda e valida a ficha).
+- `game/core/atributos_atleta.gd` (regras), `game/data/atributos.json` (valores).
+- Vôlei: `game/volleyball/match.gd`, `sim/athlete_body.gd` (`stamina_scale`).
+- Apresentação antes da partida (`game/ui/recanto/versus_intro.gd`) mostra a ficha.
+
+## 7. Ajustes (atributos.json)
+
+| Ajuste | Valor | Faixa segura | O que muda no jogo |
+|---|---|---|---|
+| `efeito_maximo` | 0,15 | 0,08–0,25 | Peso geral da ficha. Acima de 0,25 a montagem decide mais que a habilidade. |
+| `base` / `minimo` / `maximo` | 5 / 1 / 10 | fixos | Escala exibida; mudar exige revisar estilos e corpo. |
+| `corpo.altura.alcance` | 2,5 | 1,5–3,5 | Quanto a altura vale em bloqueio/toco; as perdas devem somar o mesmo valor. |
+| `corpo.porte.forca` | 2,5 | 1,5–3,5 | Quanto o porte vale em potência; idem. |
+| `estilos.*.pontos` | ±0,5 a ±2,5 | soma 0, cada um ≤ 2,5 | Identidade de cada estilo; soma diferente de zero cria estilo dominante. |
+| `especialidades_max` | 2 | 1–3 | Variedade de montagens; 3 começa a empilhar bônus demais. |
+| `chamas_bonus` / `chamas_duracao` | 2 / 12 s | 1–3 / 6–20 s | Recompensa da sequência; longo demais vira bola de neve. |
+| `chamas_acertos` | 2 | 2–4 | Frequência do EM CHAMAS. |
+| `virada_bonus` / `virada_duracao` | 1,5 / 10 s | 1–2,5 / 6–15 s | Ajuda de quem está perdendo (anti-bola de neve). |
+| `virada_derrotas` | 2 | 2–4 | Frequência da VIRADA. |
+| `decisivo_bonus` | 1,5 | 1–2,5 | Peso do fim de set/jogo. |
+| `muralha_bonus` / `defensor_bonus` / `canhao_bonus` | 2 | 1–3 | Força das especialidades de contexto. |
+| `arranque_bonus` | 1,5 | 1–2 | Velocidade fixa extra (sempre ativa, por isso menor). |
+| `pulmao_gasto` | 0,7 | 0,5–0,9 | Economia de estamina do Pulmão de aço. |
+| `fadiga_inicio` / `fadiga_maxima` | 0,35 / 1,5 | 0,2–0,5 / 0,5–2,5 | Quando e quanto o cansaço pesa. |
+
+## 8. Critérios de aceite
+
+- [x] Corpo médio + Equilibrado = todos os atributos 5 (teste unitário).
+- [x] Mais alto: mais Alcance, menos Velocidade e Técnica; a soma se mantém (testes).
+- [x] Ficha inválida é limpa para o padrão (teste).
+- [x] Mão quente, Resiliente, Muralha e fadiga/Pulmão de aço se comportam como
+      descrito (testes de `Live`).
+- [x] No vôlei, atleta alto Saltador tem alcance > 1,05 e bloqueio maior que o
+      alcance com Muralha; baixo Velocista tem velocidade > 1,1 e gasta menos
+      estamina; dois pontos acendem EM CHAMAS (`tools/verificar_atributos_volei.gd`).
+- [x] Aba FICHA mostra radar, barras, estilo, especialidades e efeito no vôlei
+      (captura em `production/qa/evidence/`).
+- [ ] Basquete e tênis usando a ficha (fases 2 e 3).
+- [ ] Partida LAN com duas máquinas conferindo fichas e estados.

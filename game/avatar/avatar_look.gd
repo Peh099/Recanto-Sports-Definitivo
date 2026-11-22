@@ -222,6 +222,8 @@ static func clean(source: Variant) -> Dictionary:
 			if items.get(slot) == id:
 				equipped[slot] = id
 	look["equipped"] = equipped
+	# Athlete card (style and specialties, game/core/atributos_atleta.gd).
+	look["ficha"] = preload("res://game/core/atributos_atleta.gd").clean_ficha(raw.get("ficha", {}))
 	return look
 
 static func bot_look(index: int, color: Color) -> Dictionary:

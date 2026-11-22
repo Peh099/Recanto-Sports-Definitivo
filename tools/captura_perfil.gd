@@ -1,7 +1,8 @@
 extends SceneTree
 ## QA: opens the menu's wardrobe on the athlete profile and saves a screenshot
-## of each section (ROSTO, CABELO, CORPO, PARTIDAS with a sample history) and
-## of the randomize button. Fails if the old profile picker is still there.
+## of each section (ROSTO, CABELO, CORPO, FICHA with attributes, style and
+## specialties, PARTIDAS with a sample history) and of the randomize button.
+## Fails if the old profile picker is still there.
 ## The saved inventory (user://atleta_inventario.cfg) is copied before and
 ## restored after, so the real profile keeps its look, items and history.
 ##
@@ -62,7 +63,7 @@ func _run() -> void:
 		if _button(wardrobe, old) != null:
 			printerr("FALHOU: '%s' ainda aparece no perfil" % old)
 			_failed = true
-	for section in ["CABELO", "CORPO", "PARTIDAS"]:
+	for section in ["CABELO", "CORPO", "FICHA", "PARTIDAS"]:
 		var chip := _button(wardrobe, section)
 		if chip == null:
 			printerr("FALHOU: seção %s não encontrada" % section)
@@ -71,6 +72,14 @@ func _run() -> void:
 		chip.pressed.emit()
 		await _wait(0.6)
 		_shot("perfil_" + section.to_lower())
+		if section == "FICHA":
+			# Style, specialties and the effect in volleyball, further down.
+			var screen: Node = wardrobe.get("profile_screen")
+			var scroll: ScrollContainer = screen.get("_scroll")
+			for step in [1, 2]:
+				scroll.scroll_vertical = 330 * step
+				await _wait(0.4)
+				_shot("perfil_ficha_%d" % step)
 	_button(wardrobe, "ROSTO").pressed.emit()
 	await _wait(0.4)
 	var dice := _button(wardrobe, "ALEATÓRIO")

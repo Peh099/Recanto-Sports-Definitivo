@@ -57,6 +57,12 @@ class Seat:
 	## Last contact with the ball, for the animation (hands to the ball):
 	## {at: ball centre, kind: flight Kind, clock: rally clock}.
 	var contact := {}
+	## Athlete card in play (game/core/atributos_atleta.gd Live).
+	var attr: RefCounted
+	## True when the card drives speed and reach (people; catalog bots keep
+	## their own tuned multipliers).
+	var carded := false
+	var aura_left := 0.0
 	## Modo Caos super attack swing, for the animation: {from: rally clock
 	## of the press (the wind-up starts), hit: clock of the contact, at:
 	## ball centre}. Empty when there is none.
@@ -82,6 +88,7 @@ var _effects_ready := true
 ## True while the pre-match presentation is on screen (play is on hold).
 var presenting := false
 const PAUSE_SCENE := preload("res://game/ui/pause_menu.tscn")
+const ATTR := preload("res://game/core/atributos_atleta.gd")
 var pause_menu: PauseMenu
 const VERSUS := preload("res://game/ui/recanto/versus_intro.gd")
 const PROGRESS := preload("res://game/core/progresso_atleta.gd")
@@ -220,14 +227,14 @@ func _present_match() -> void:
 	var teams := [{"label": "CASA", "color": COLORS[0], "athletes": []},
 		{"label": "VISITANTE", "color": COLORS[1], "athletes": []}]
 	for seat in seats:
-		var athlete := {"look": seat.look, "name": seat.name, "tag": "CPU", "info": ""}
+		var athlete := {"look": seat.look, "name": seat.name, "tag": "CPU", "info": "", "stats": seat.attr.base,
+			"style": ATTR.style_name(String(seat.attr.ficha.get("estilo", ""))) if seat.carded else ""}
 		if seat.controller == "human" and seat.id == local_id:
 			athlete.tag = "VOCÊ"
 			athlete.name = VERSUS.player_name() if lan == null else seat.name
-			athlete.info = "NV %d  ·  %s" % [int(PROGRESS.snapshot().level), VERSUS.physique(seat.look)]
+			athlete.info = "NV %d" % int(PROGRESS.snapshot().level)
 		elif seat.controller == "remote" or seat.controller == "human":
 			athlete.tag = "LAN"
-			athlete.info = VERSUS.physique(seat.look)
 		else:
 			var words := String(CATALOG.describe(seat.name)) if CATALOG.BOTS.has(seat.name) else ""
 			athlete.info = words.left(1).to_upper() + words.substr(1)
@@ -325,6 +332,7 @@ func _build_seats(allies: Array, rivals: Array) -> void:
 				seat.body.reach_scale = float(seat.traits.get("reach", 1.0))
 				seat.body.endless_stamina = seat.traits.get("endurance", false)
 			seat.look = look
+			_attach_attributes(seat)
 			seat.node = Node3D.new()
 			seat.node.name = "Atleta%d" % seat.id
 			add_child(seat.node)
@@ -438,6 +446,7 @@ func _physics_process(delta: float) -> void:
 func _tick(dt: float) -> void:
 	if _replay_tick(dt):
 		return
+	_tick_attributes(dt)
 	phase_time += dt
 	referee.clock += dt
 	_read_human(dt)
@@ -619,12 +628,72 @@ func _on_point(winner: int, reason: String) -> void:
 	if winner == _last_spike_team and referee.clock - _last_spike_time <= float(r.janela):
 		_replay_window = Vector2(_last_spike_time - float(r.antes), referee.clock)
 	view.point(winner, reason)
+	_attributes_on_point(winner)
 	if chaos != null:
 		chaos.on_point(winner, reason)
 	if referee.finished:
 		return
 	if referee.score[0] == 0 and referee.score[1] == 0 and (referee.sets[0] + referee.sets[1]) > 0:
 		phase = Phase.SET_BREAK
+
+# --- Athlete card (game/core/atributos_atleta.gd) ------------------------------
+
+## Gives seat [param seat] its card in play. People use their profile card
+## (look.ficha with height and build); catalog bots keep their tuned speed and
+## reach, and their card mirrors them for blocks, power, technique and stamina.
+func _attach_attributes(seat: Seat) -> void:
+	seat.carded = seat.controller != "bot"
+	var stats: Dictionary
+	var card: Dictionary = {}
+	if seat.carded:
+		stats = ATTR.of_look(seat.look)
+		card = seat.look.get("ficha", {})
+	else:
+		stats = ATTR.from_multipliers(float(seat.traits.get("speed", 1.0)), float(seat.traits.get("reach", 1.0)), seat.look)
+	seat.attr = ATTR.live(stats, card)
+	seat.attr.triggered.connect(_on_attribute_trigger.bind(seat))
+
+## Every tick: timers, fatigue from stamina, and the card into the body.
+func _tick_attributes(dt: float) -> void:
+	var full := float(TUNING.get_section("atleta").estamina)
+	for s in seats:
+		s.attr.tick(dt)
+		s.attr.set_stamina(s.body.stamina / maxf(full, 0.01))
+		s.body.stamina_scale = s.attr.stamina_cost()
+		if s.carded:
+			s.body.move_scale = s.attr.mult("velocidade")
+			s.body.reach_scale = s.attr.mult("alcance")
+		# A glow at the feet while EM CHAMAS or VIRADA lasts.
+		if s.attr.on_fire() or s.attr.comeback():
+			s.aura_left -= dt
+			if s.aura_left <= 0.0:
+				s.aura_left = 0.45
+				fx.ring(s.body.position, 0.85, VISUAL.CORAL if s.attr.on_fire() else VISUAL.MINT, 0.45)
+
+## Who scored the point (the winning team's last toucher) and the decisive
+## moment (a team one point from the set).
+func _attributes_on_point(winner: int) -> void:
+	var scorer := referee.last_toucher if referee.last_team == winner else -1
+	for s in seats:
+		if s.team != winner:
+			s.attr.team_lost_point()
+		elif s.id == scorer:
+			s.attr.scored()
+		else:
+			s.attr.team_won_point()
+	var decisive: bool = referee.score[0] >= referee.points_to_win - 1 or referee.score[1] >= referee.points_to_win - 1
+	for s in seats:
+		s.attr.set_decisive(decisive)
+
+func _on_attribute_trigger(kind: String, s: Seat) -> void:
+	var words := {"chamas": ["EM CHAMAS!", VISUAL.CORAL], "virada": ["VIRADA!", VISUAL.MINT], "decisivo": ["DECISIVO!", VISUAL.YELLOW]}
+	var entry: Array = words.get(kind, [kind.to_upper(), VISUAL.CREAM])
+	fx.text(s.body.position + Vector3.UP * 3.3, String(entry[0]), entry[1], 70, 1.4, 1.8)
+	# Your own athlete also gets the big banner across the screen.
+	if s.id == local_id:
+		view.banner("%s  ·  %s" % [String(entry[0]).trim_suffix("!"), ATTR.specialty_name({"chamas": "mao_quente", "virada": "resiliente", "decisivo": "decisivo"}.get(kind, kind)).to_upper()], entry[1])
+	fx.ring(s.body.position, 1.5, entry[1], 0.6)
+	fx.burst(s.body.position + Vector3.UP, entry[1], 22, 1.5)
 
 func _on_match_won(winner: int) -> void:
 	phase = Phase.FINISHED
@@ -985,6 +1054,8 @@ func _do_touch(s: Seat, kind: int, charge: float, target: Vector3, options := {}
 		KIND.BUMP:
 			power = CONTACT.receive_quality(Vector2(s.body.velocity.x, s.body.velocity.z).length(), s.body.max_speed(),
 				ball.velocity.length(), s.intent.strafe, s.body.diving > 0.0 or s.body.down > 0.0)
+			# Technique (and Defensor nato) cleans up the pass.
+			power = clampf(power * s.attr.mult("tecnica", "recepcao"), 0.0, 1.0)
 			var kick: bool = ball.position.y - s.body.position.y < float(t.chute) and s.body.airborne
 			if kick:
 				power = 0.2
@@ -1015,7 +1086,7 @@ func _do_touch(s: Seat, kind: int, charge: float, target: Vector3, options := {}
 				s.action = "set_air" if s.body.airborne else "set"
 		KIND.SPIKE:
 			var result := CONTACT.spike_power(charge, s.body.approach_speed, s.body.velocity.y, stick.y > 0.45, touch_number == 3)
-			power = float(result[0])
+			power = float(result[0]) * s.attr.mult("forca")
 			if bool(result[1]):
 				fx.ring(from, 1.2, VISUAL.YELLOW, 0.35, -1.0)
 				fx.text(from + Vector3.UP * 0.4, "perfeito", VISUAL.YELLOW, 40)
@@ -1085,7 +1156,7 @@ func _serve_touch(s: Seat, charge: float, target: Vector3, stick: Vector2) -> vo
 	if s.body.airborne:
 		s.body.face_toward(target)
 		var floater := stick.y < -0.45
-		var power := CONTACT.serve_power(maxf(charge, 0.35), s.body.approach_speed)
+		var power: float = CONTACT.serve_power(maxf(charge, 0.35), s.body.approach_speed) * s.attr.mult("forca", "saque")
 		if floater:
 			ball.launch(KIND.SPIKE, from, target, minf(power, float(sv.flutuante_max)), {"floater": true})
 		else:
@@ -1094,7 +1165,7 @@ func _serve_touch(s: Seat, charge: float, target: Vector3, stick: Vector2) -> vo
 				fx.big_spike(from, target - from, VISUAL.YELLOW)
 		s.action = "spike"
 	else:
-		ball.launch(KIND.BUMP, from, target, clampf(charge, 0.3, 1.0), {"serve": true})
+		ball.launch(KIND.BUMP, from, target, clampf(charge * s.attr.mult("forca", "saque"), 0.3, 1.0), {"serve": true})
 		s.action = "serve"
 	ball.touched_once = true
 	s.contact = {"at": from, "kind": KIND.SPIKE, "clock": referee.clock}
@@ -1257,7 +1328,8 @@ func _blocks() -> void:
 			continue
 		var center: Vector3 = s.body.block_center(-side(s.team))
 		var offset := ball.position - center
-		if offset.length() > float(b.raio) + ball.radius():
+		# Reach (height, Saltador, Muralha) widens the block.
+		if offset.length() > float(b.raio) * s.attr.mult("alcance", "bloqueio") + ball.radius():
 			continue
 		if referee.last_team == s.team:
 			continue
