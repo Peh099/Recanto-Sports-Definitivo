@@ -569,6 +569,7 @@ func _begin_match(data: Dictionary) -> void:
 	target_positions.clear()
 	roll_visuals.clear()
 	target_ball = court.ball.position
+	court._present_match()
 	print("TENNIS_LAN_STARTED ", api.get_unique_id(), " slot=", local_slot, " players=", court.player_count, " match=", match_id)
 
 func _actor_name(slot: int) -> String:

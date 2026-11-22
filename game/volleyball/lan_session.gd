@@ -303,11 +303,13 @@ func _try_go() -> void:
 			return
 	started = true
 	_go.rpc(generation)
+	court._present_match()
 
 @rpc("authority", "call_remote", "reliable", 0)
 func _go(match_id: int) -> void:
 	if match_id == generation and court != null:
 		started = true
+		court._present_match()
 
 func _process(delta: float) -> void:
 	if not connected:

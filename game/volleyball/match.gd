@@ -79,6 +79,10 @@ var team_size := 3
 var difficulty := "normal"
 var paused := false
 var _effects_ready := true
+## True while the pre-match presentation is on screen (play is on hold).
+var presenting := false
+const VERSUS := preload("res://game/ui/recanto/versus_intro.gd")
+const PROGRESS := preload("res://game/core/progresso_atleta.gd")
 var local_id := 0
 var rng := RandomNumberGenerator.new()
 var _accum := 0.0
@@ -165,6 +169,41 @@ func _ready() -> void:
 	referee.match_won.connect(_on_match_won)
 	referee.serving_team = rng.randi() % 2
 	_start_rally(false)
+	if lan == null:
+		_present_match.call_deferred()
+
+## Pre-match presentation (game/ui/recanto/versus_intro.gd), after the Modo
+## Caos warm-up. Play stays on hold until it ends; on LAN, lan_session.gd
+## calls it on every machine when the match starts and only the host's
+## simulation (the one that runs) is held.
+func _present_match() -> void:
+	if DisplayServer.get_name() == "headless" or presenting:
+		return
+	presenting = true
+	while not _effects_ready:
+		await get_tree().process_frame
+	var teams := [{"label": "CASA", "color": COLORS[0], "athletes": []},
+		{"label": "VISITANTE", "color": COLORS[1], "athletes": []}]
+	for seat in seats:
+		var athlete := {"look": seat.look, "name": seat.name, "tag": "CPU", "info": ""}
+		if seat.controller == "human" and seat.id == local_id:
+			athlete.tag = "VOCÊ"
+			athlete.name = VERSUS.player_name() if lan == null else seat.name
+			athlete.info = "NV %d  ·  %s" % [int(PROGRESS.snapshot().level), VERSUS.physique(seat.look)]
+		elif seat.controller == "remote" or seat.controller == "human":
+			athlete.tag = "LAN"
+			athlete.info = VERSUS.physique(seat.look)
+		else:
+			var words := String(CATALOG.describe(seat.name)) if CATALOG.BOTS.has(seat.name) else ""
+			athlete.info = words.left(1).to_upper() + words.substr(1)
+		teams[seat.team].athletes.append(athlete)
+	var details := ["%dx%d" % [team_size, team_size], String(TABLE.venue(map_index).get("title", "")),
+		"%d pontos" % referee.points_to_win, "%d set%s" % [referee.sets_to_win, "s" if referee.sets_to_win > 1 else ""]]
+	if lan != null:
+		details.append("LAN")
+	var intro := VERSUS.play(self, {"sport": "volei", "details": details, "teams": teams, "skippable": lan == null})
+	await intro.finished
+	presenting = false
 
 # --- Setup -------------------------------------------------------------------
 
@@ -345,6 +384,9 @@ func _physics_process(delta: float) -> void:
 	if not _effects_ready:
 		return
 	if lan != null and not lan.started:
+		return
+	if presenting:
+		view.refresh()
 		return
 	if paused or phase == Phase.FINISHED:
 		view.refresh()

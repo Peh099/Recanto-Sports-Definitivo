@@ -102,6 +102,9 @@ var finished: bool = false
 var result_left := 3.5
 const PROGRESS := preload("res://game/core/progresso_atleta.gd")
 const FAVELA := preload("res://game/basketball/favela_builder.gd")
+const VERSUS := preload("res://game/ui/recanto/versus_intro.gd")
+## True while the pre-match presentation is on screen (play is on hold).
+var presenting := false
 ## Reward of the finished match ({} until it ends, see PROGRESS.finish_match).
 var match_reward := {}
 var match_rewarded := false
@@ -1692,6 +1695,42 @@ func _ready() -> void:
 	flight_time = 0.0
 	message = "BOLA AO ALTO  ·  Corra para o círculo central."
 	_update_view()
+	_present_match.call_deferred()
+
+## Pre-match presentation (game/ui/recanto/versus_intro.gd). The host keeps
+## the simulation on hold until it ends; LAN guests only show it.
+func _present_match() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	presenting = true
+	await get_tree().process_frame
+	var lan_names: Dictionary = session.player_names if session != null else {}
+	var bots: Array = match_settings.get("bots", [])
+	var teams := [{"label": "CASA", "color": VISUAL.CORAL, "athletes": []},
+		{"label": "VISITANTE", "color": VISUAL.MINT, "athletes": []}]
+	for i in roster.size():
+		var look: Dictionary = lan_looks[i].avatar if i < lan_looks.size() else {}
+		var athlete := {"look": look, "tag": "CPU", "info": VERSUS.physique(look)}
+		if i == local_slot:
+			athlete.tag = "VOCÊ"
+			athlete.name = VERSUS.player_name()
+			athlete.info = "NV %d  ·  %s" % [int(PROGRESS.snapshot().level), athlete.info]
+		elif lan_names.has(i):
+			athlete.tag = "LAN"
+			athlete.name = String(lan_names[i])
+		else:
+			var chosen := String(bots[i]) if i < bots.size() else ""
+			athlete.name = chosen if chosen not in ["", "Automático", "Você"] else "Bot %d" % (i + 1)
+		teams[_team(i)].athletes.append(athlete)
+	var venue: String = {"street": "Quadra Urbana", "jungle": "Selva", "space": "Espaço"}.get(arena_kind, "Quadra")
+	var details := ["%dx%d" % [team_size, team_size], venue,
+		"%d min" % roundi(match_seconds / 60.0) if timed_match else "Sem tempo"]
+	if session != null:
+		details.append("LAN")
+	var intro := VERSUS.play(self, {"sport": "basquete", "details": details, "teams": teams,
+		"skippable": session == null})
+	await intro.finished
+	presenting = false
 
 func _build_pause_menu() -> void:
 	var overlay := CanvasLayer.new()
@@ -1779,6 +1818,9 @@ func _physics_process(dt: float) -> void:
 	shot_energy_notice.visible = shot_energy_notice_left > 0.0
 	if session != null and not session.hosting:
 		_render_lan(dt)
+		return
+	if presenting:
+		_update_view(dt)
 		return
 	for vine in vine_riders.size():
 		if vine_riders[vine] < 0:

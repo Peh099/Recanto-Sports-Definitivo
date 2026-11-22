@@ -184,6 +184,9 @@ var result_setup: Array[Control] = []
 var winner_team := -1
 var finish_reason := ""
 const PROGRESS := preload("res://game/core/progresso_atleta.gd")
+const VERSUS := preload("res://game/ui/recanto/versus_intro.gd")
+## True while the pre-match presentation is on screen (play is on hold).
+var presenting := false
 ## Reward of the finished match ({} until it ends, see PROGRESS.finish_match).
 var match_reward := {}
 var match_rewarded := false
@@ -710,6 +713,45 @@ func _start_match() -> void:
 	menu.hide()
 	get_viewport().gui_release_focus()
 	_reset_point()
+	if lan == null or not lan.active:
+		_present_match.call_deferred()
+
+## Pre-match presentation (game/ui/recanto/versus_intro.gd): both teams with
+## their looks and names, then a countdown. The host (or the local game)
+## keeps the point on hold until it ends; LAN guests only show it.
+## lan_session.gd calls it once the LAN names and looks are in place.
+func _present_match() -> void:
+	if smoke or DisplayServer.get_name() == "headless" or presenting:
+		return
+	presenting = true
+	var on_lan: bool = lan != null and lan.active
+	var own := int(lan.local_slot) if on_lan else local_primary_slot
+	var teams := [{"label": "TIME A", "color": VISUAL.CORAL, "athletes": []},
+		{"label": "TIME B", "color": VISUAL.MINT, "athletes": []}]
+	for i in range(player_count):
+		var look: Dictionary = arm_looks[i] if i < arm_looks.size() else {}
+		var athlete := {"look": look, "tag": "CPU", "info": VERSUS.physique(look)}
+		if i == own:
+			athlete.tag = "VOCÊ"
+			athlete.name = VERSUS.player_name()
+			athlete.info = "NV %d  ·  %s" % [int(PROGRESS.snapshot().level), athlete.info]
+		elif on_lan and not lan.is_bot(i):
+			athlete.tag = "LAN"
+			athlete.name = String(lan._actor_name(i)).trim_suffix(" • VOCÊ")
+		elif not on_lan and local_two and i == 1 - local_primary_slot:
+			athlete.tag = "P2"
+			athlete.name = "Jogador 2"
+		else:
+			var bot: Dictionary = local_bot_looks[i] if not on_lan and i < local_bot_looks.size() and local_bot_looks[i] is Dictionary else {}
+			athlete.name = String(bot.get("name", "CPU %d" % (i + 1)))
+		teams[_team(i)].athletes.append(athlete)
+	var length := "Torneio" if tournament else ("1 set" if sets_to_win == 1 else "Melhor de 3 sets")
+	var details := ["Simples" if player_count <= 2 else "Duplas", length]
+	if on_lan:
+		details.append("LAN")
+	var intro := VERSUS.play(self, {"sport": "tenis", "details": details, "teams": teams, "skippable": not on_lan})
+	await intro.finished
+	presenting = false
 
 func _resume() -> void:
 	if lan != null and lan.active and lan.started:
@@ -1269,7 +1311,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_update_camera(delta)
 	for i in range(player_count): charge_display[i] = maxf(0, charge_display[i] - delta)
-	if pause or state in ["setup", "finished"]:
+	if pause or presenting or state in ["setup", "finished"]:
 		return
 	time += delta
 	if state == "point":
