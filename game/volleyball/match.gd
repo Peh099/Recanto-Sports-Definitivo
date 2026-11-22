@@ -81,6 +81,8 @@ var paused := false
 var _effects_ready := true
 ## True while the pre-match presentation is on screen (play is on hold).
 var presenting := false
+const PAUSE_SCENE := preload("res://game/ui/pause_menu.tscn")
+var pause_menu: PauseMenu
 const VERSUS := preload("res://game/ui/recanto/versus_intro.gd")
 const PROGRESS := preload("res://game/core/progresso_atleta.gd")
 var local_id := 0
@@ -158,6 +160,7 @@ func _ready() -> void:
 	view = VIEW.new()
 	add_child(view)
 	view.setup(self)
+	_build_pause_menu()
 	if TABLE.venue(map_index).get("chaos", false):
 		chaos = CHAOS.new()
 		add_child(chaos)
@@ -171,6 +174,38 @@ func _ready() -> void:
 	_start_rally(false)
 	if lan == null:
 		_present_match.call_deferred()
+
+## The same pause menu as the other sports (game/ui/pause_menu.tscn, sports
+## style): continue, settings, how to play, back to menu and exit. It does not
+## pause the scene tree: volleyball has its own [member paused] flag, which on
+## LAN pauses every machine together (match_view.set_paused opens it there).
+func _build_pause_menu() -> void:
+	var overlay := CanvasLayer.new()
+	overlay.layer = 10
+	add_child(overlay)
+	pause_menu = PAUSE_SCENE.instantiate() as PauseMenu
+	pause_menu.sports_style = true
+	pause_menu.sport_label = "VÔLEI"
+	pause_menu.sport_color = VISUAL.LAVENDER
+	pause_menu.pauses_tree = false
+	pause_menu.leave_override = func(): GameConfig.goto_scene("res://game/ui/menu.tscn")
+	overlay.add_child(pause_menu)
+	pause_menu.set_teams_available(false)
+	pause_menu.set_controls_text("WASD: mover  •  Espaço: pular  •  Mouse esquerdo: tocar na bola  •  Mouse direito: defesa (mergulho)\nE: levantar  •  R: sacar  •  1 a 7: chamados para o time\nC: trocar câmera  •  V ou roda do mouse: zoom" + ("\nModo Caos: Z superataque  •  X superdefesa" if TABLE.venue(map_index).get("chaos", false) else ""))
+	pause_menu.opened.connect(func():
+		if not paused:
+			_set_pause(true))
+	pause_menu.closed.connect(func():
+		if paused:
+			_set_pause(false))
+
+## Pauses or resumes the match: locally at once, on LAN for everyone.
+func _set_pause(on: bool) -> void:
+	if lan != null:
+		lan.request_command("pause")
+	elif paused != on:
+		paused = on
+		view.set_paused(on)
 
 ## Pre-match presentation (game/ui/recanto/versus_intro.gd), after the Modo
 ## Caos warm-up. Play stays on hold until it ends; on LAN, lan_session.gd
@@ -792,12 +827,8 @@ func _in_serve_zone(s: Seat) -> bool:
 func _unhandled_input(event: InputEvent) -> void:
 	if not _effects_ready:
 		return
-	if event.is_action_pressed("ui_cancel"):
-		if lan != null:
-			lan.request_command("pause")
-		else:
-			paused = not paused
-			view.set_paused(paused)
+	if event.is_action_pressed("ui_cancel") and not event.is_echo():
+		pause_menu.set_open(true)
 		get_viewport().set_input_as_handled()
 		return
 	if paused:

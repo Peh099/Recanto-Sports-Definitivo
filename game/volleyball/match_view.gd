@@ -42,7 +42,6 @@ var _event: Label
 var _combo: Label
 var _stamina: ProgressBar
 var _hints: Label
-var _pause: PanelContainer
 var _end: PanelContainer
 var _end_title: Label
 var _marker: MeshInstance3D
@@ -268,8 +267,6 @@ func _build_hud() -> void:
 	_hints = _label(ui, "WASD mover · Espaço pulo · Esq. toque · Dir. defesa · E levantar · R saque · C/V câmera · Esc menu" + ("  ·  Z superataque · X superdefesa" if match_node.TABLE.venue(match_node.map_index).get("chaos", false) else ""), 14, VISUAL.CREAM)
 	_hints.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_hints.offset_top = -26
-	_pause = _panel(ui, "VÔLEI", [["Continuar", func(): match_node._request_command("pause") if match_node.lan != null else _resume_local()],
-		["Voltar ao menu", func(): GameConfig.goto_scene("res://game/ui/menu.tscn")]])
 	_end = _panel(ui, "", [["Voltar ao menu", func(): GameConfig.goto_scene("res://game/ui/menu.tscn")]])
 	_end_title = _end.get_child(0).get_child(0) as Label
 	if match_node.lan != null and match_node.lan.is_host():
@@ -308,18 +305,16 @@ func _panel(ui: Control, title: String, buttons: Array) -> PanelContainer:
 	panel.hide()
 	return panel
 
-func _resume_local() -> void:
-	match_node.paused = false
-	set_paused(false)
-
 func _network_event(kind: String, args: Array) -> void:
 	if match_node.lan != null:
 		match_node.lan.broadcast_event(kind, args)
 
+## Shows the match's pause menu (match.gd pause_menu) while paused, also when
+## another LAN player paused.
 func set_paused(on: bool) -> void:
-	_pause.visible = on
-	if on:
-		(_pause.find_children("*", "Button", true, false)[0] as Button).grab_focus()
+	var menu = match_node.get("pause_menu")
+	if menu != null and menu.is_open() != on:
+		menu.set_open(on)
 
 ## Called every frame by the match.
 func refresh() -> void:

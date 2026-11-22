@@ -18,6 +18,10 @@ signal seat_requested(side: int)
 @export var pauses_tree: = true
 var sports_style := false
 const SPORTS_VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+## Sport shown on the sports-style pause tag ("RECANTO SPORTS / <sport>") and
+## its color; set before the menu enters the tree.
+var sport_label := "BASQUETE"
+var sport_color := SPORTS_VISUAL.CORAL
 
 
 func set_teams_available(on: bool) -> void :
@@ -828,7 +832,7 @@ func _restyle_sports_pause() -> void:
 	_tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	move_child(_tint, 0)
 	var panel: PanelContainer = $PausePanel
-	panel.add_theme_stylebox_override("panel", SPORTS_VISUAL.surface(SPORTS_VISUAL.PANEL, 24, 24, SPORTS_VISUAL.CORAL))
+	panel.add_theme_stylebox_override("panel", SPORTS_VISUAL.surface(SPORTS_VISUAL.PANEL, 24, 24, sport_color))
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
 	panel.offset_left = 40
 	panel.offset_right = 428
@@ -837,7 +841,7 @@ func _restyle_sports_pause() -> void:
 	var box: VBoxContainer = $PausePanel/PauseBox
 	box.add_theme_constant_override("separation", 10)
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	var tag := SPORTS_VISUAL.label("RECANTO SPORTS  /  BASQUETE", 13, SPORTS_VISUAL.CORAL, SPORTS_VISUAL.NUMBERS)
+	var tag := SPORTS_VISUAL.label("RECANTO SPORTS  /  " + sport_label, 13, sport_color, SPORTS_VISUAL.NUMBERS)
 	box.add_child(tag)
 	box.move_child(tag, 0)
 	var title: Label = $PausePanel/PauseBox/PauseTitle
