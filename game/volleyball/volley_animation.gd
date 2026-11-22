@@ -74,6 +74,13 @@ const RUN_SPEED := 6.1
 const BLOCK_LANE_LEAN := 0.10
 ## Forearm pass ready: wrists together in front of the hips (athlete space).
 const BUMP_HANDS := Vector3(0.05, 0.72, 0.3)
+## Hitting arm (spike, serve, dump) in the model's side convention: +1 is the
+## ".R" bone, which on this athlete model is the LEFT hand; -1 = right-handed.
+const HIT_SIDE := -1.0
+
+## A point written for the +1 hitting arm, mirrored onto HIT_SIDE.
+static func hit_x(v: Vector3) -> Vector3:
+	return Vector3(v.x * HIT_SIDE, v.y, v.z)
 
 ## Per athlete id: {gait, share, settle, last_flat, brake_speed, lean,
 ## last_yaw, turn_rate, ankle, sprint_for, was_sprinting}.
@@ -360,12 +367,12 @@ func _swing_arms(s, motion, basis: Basis, swing: Dictionary, clock: float) -> vo
 	var from := float(swing.from)
 	var hit := float(swing.hit)
 	var feet: Vector3 = s.node.global_position
-	var shoulder: Vector3 = motion.experimental_shoulder(1.0)
+	var shoulder: Vector3 = motion.experimental_shoulder(HIT_SIDE)
 	var way := (at - shoulder).normalized()
 	var contact := at - way * (BALL_RADIUS + 0.06)
-	var cocked: Vector3 = TOUCH.around_head(motion, basis * Vector3(0.95, 0.55, -0.7), 0.12)
-	var follow := node_point(basis, feet, Vector3(-0.22, 0.62, 0.32), 1.0)
-	var front := node_point(basis, feet, Vector3(0.18, 1.05, 0.55), 1.0)
+	var cocked: Vector3 = TOUCH.around_head(motion, basis * hit_x(Vector3(0.95, 0.55, -0.7)), 0.12)
+	var follow := node_point(basis, feet, Vector3(-0.22, 0.62, 0.32), HIT_SIDE)
+	var front := node_point(basis, feet, Vector3(0.18, 1.05, 0.55), HIT_SIDE)
 	var wrist: Vector3
 	var pole: Vector3
 	var fingers: Vector3
@@ -375,20 +382,20 @@ func _swing_arms(s, motion, basis: Basis, swing: Dictionary, clock: float) -> vo
 		var u := clampf((clock - from) / maxf(hit - from, 0.01), 0.0, 1.0)
 		var whip := pow(smoothstep(SWING_WHIP, 1.0, u), 2.0)
 		wrist = cocked.lerp(contact, whip)
-		pole = (basis * Vector3(1.0, 0.7, -0.6)).lerp(basis * Vector3(1.0, -0.2, -0.3), whip)
-		fingers = (basis * Vector3(0.2, 0.9, -0.5)).normalized().lerp(way, whip)
-		var off_shoulder: Vector3 = motion.experimental_shoulder(-1.0)
-		off_wrist = TOUCH.reach_point(motion, -1.0, (at - off_shoulder).normalized(), 0.95)
+		pole = (basis * hit_x(Vector3(1.0, 0.7, -0.6))).lerp(basis * hit_x(Vector3(1.0, -0.2, -0.3)), whip)
+		fingers = (basis * hit_x(Vector3(0.2, 0.9, -0.5))).normalized().lerp(way, whip)
+		var off_shoulder: Vector3 = motion.experimental_shoulder(-HIT_SIDE)
+		off_wrist = TOUCH.reach_point(motion, -HIT_SIDE, (at - off_shoulder).normalized(), 0.95)
 	else:
 		var t := clampf((clock - hit) / SWING_FOLLOW, 0.0, 1.0)
 		var e := 1.0 - pow(1.0 - t, 2.0)
 		# Contact → in front of the chest → across to the far hip.
 		wrist = contact.lerp(front, e).lerp(front.lerp(follow, e), e)
-		pole = (basis * Vector3(1.0, -0.2, -0.3)).lerp(basis * Vector3(1.0, -0.6, -0.1), e)
+		pole = (basis * hit_x(Vector3(1.0, -0.2, -0.3))).lerp(basis * hit_x(Vector3(1.0, -0.6, -0.1)), e)
 		fingers = way.lerp((follow - front).normalized(), e)
-		off_wrist = node_point(basis, feet, Vector3(0.3, 0.72, 0.05), -1.0)
-	motion.reach_experimental_arm(1.0, wrist, pole, fingers, way)
-	motion.reach_experimental_arm(-1.0, off_wrist, basis * Vector3(-1.0, -0.4, -0.2), basis * Vector3(0, -0.2, 1).normalized(), basis * Vector3(0, 0, 1))
+		off_wrist = node_point(basis, feet, Vector3(0.3, 0.72, 0.05), -HIT_SIDE)
+	motion.reach_experimental_arm(HIT_SIDE, wrist, pole, fingers, way)
+	motion.reach_experimental_arm(-HIT_SIDE, off_wrist, basis * hit_x(Vector3(-1.0, -0.4, -0.2)), basis * Vector3(0, -0.2, 1).normalized(), basis * Vector3(0, 0, 1))
 	_seat_state(s.id).reaching = Vector3.INF
 
 ## The drawn body leans out toward the ball the hands are reaching for
@@ -424,7 +431,7 @@ func _hands_at(motion, basis: Basis, at: Vector3, kind: int) -> void:
 			motion.stretch_limit = REACH_STRETCH
 			# Palm above the ball, facing down and forward through the strike.
 			var way := attack_direction(basis)
-			_pose_palm(motion, basis, 1.0, at - way * (BALL_RADIUS + TOUCH.SKIN), way, basis.z)
+			_pose_palm(motion, basis, HIT_SIDE, at - way * (BALL_RADIUS + TOUCH.SKIN), way, basis.z)
 		KIND.BUMP, KIND.CAROM:
 			var chest := head + Vector3.DOWN * 0.45
 			var way := (at - chest).normalized()
@@ -464,7 +471,7 @@ func _pose_palm(motion, basis: Basis, side: float, at: Vector3, normal: Vector3,
 ## Serve preparation: the supporting hand cradles the bottom of the ball.
 func hold_serve(motion, basis: Basis, ball: Vector3) -> void:
 	motion.stretch_limit = POSE_STRETCH
-	_pose_palm(motion, basis, -1.0, ball + Vector3.DOWN * (BALL_RADIUS + TOUCH.SKIN), Vector3.UP, basis.z)
+	_pose_palm(motion, basis, -HIT_SIDE, ball + Vector3.DOWN * (BALL_RADIUS + TOUCH.SKIN), Vector3.UP, basis.z)
 	TOUCH.keep_arms_out(motion, basis)
 
 ## Ready for a ball coming close: forearm platform for a low ball, hands up
@@ -495,8 +502,8 @@ func _ready_hands(s, motion, basis: Basis, ball: Vector3, ball_velocity: Vector3
 	if to_ball.length() > READY_RANGE:
 		return
 	if b.airborne:
-		var cocked := TOUCH.around_head(motion, basis * Vector3(0.9, 0.45, -0.45), 0.1)
-		motion.reach_experimental_arm(1.0, cocked, basis * Vector3(1.0, -0.2, -0.3), basis * Vector3(0.9, 0.45, -0.45), basis * Vector3(0, 0.2, 1))
+		var cocked := TOUCH.around_head(motion, basis * hit_x(Vector3(0.9, 0.45, -0.45)), 0.1)
+		motion.reach_experimental_arm(HIT_SIDE, cocked, basis * hit_x(Vector3(1.0, -0.2, -0.3)), basis * hit_x(Vector3(0.9, 0.45, -0.45)), basis * Vector3(0, 0.2, 1))
 	elif to_ball.y > 0.0 or s.get("holding_set") == true:
 		for side in [-1.0, 1.0]:
 			var wrist := TOUCH.overhead_wrist(motion, basis, side, 0.1)
@@ -511,7 +518,7 @@ static func node_point(basis: Basis, origin: Vector3, local: Vector3, side: floa
 
 ## Palms that meet the ball on a touch of [param kind] (> 0 = ".R").
 static func touch_sides(kind: int) -> Array:
-	return [1.0] if kind == KIND.SPIKE or kind == KIND.DUMP else [-1.0, 1.0]
+	return [HIT_SIDE] if kind == KIND.SPIKE or kind == KIND.DUMP else [-1.0, 1.0]
 
 ## Stride transitions (basketball _transitions): a hard stop plants a
 ## braking step, a start from standing pushes off at once, a sharp turn at

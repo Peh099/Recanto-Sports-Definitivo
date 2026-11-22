@@ -3,6 +3,9 @@ extends CanvasLayer
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
 const MOTION := preload("res://game/avatar/athlete_motion.gd")
+## Hand that dribbles, serves and holds the racket, in athlete space: the
+## athlete faces +Z, so -X is the right hand.
+const MAIN_SIDE := -1.0
 const ARM := preload("res://game/avatar/athlete_arm.gd")
 const HAND := preload("res://game/avatar/athlete_hand.gd")
 const PROPS := preload("res://game/ui/recanto/sports_props.gd")
@@ -378,18 +381,21 @@ func _animate_warmup(delta: float) -> void:
 		return
 	var bounce := 1.0 - pow(absf(fposmod(_time / 0.54 + 0.5, 1.0) * 2.0 - 1.0), 2.0)
 	# Dribble at the side of the hip, peaking at the waist of the athlete body.
-	_basket.position = _actor.to_global(Vector3(0.34, lerpf(0.24, 0.58, bounce), 0.30))
+	# Every x below was written for the +X hand and is mirrored by MAIN_SIDE.
+	_basket.position = _actor.to_global(Vector3(0.34 * MAIN_SIDE, lerpf(0.24, 0.58, bounce), 0.30))
 	_basket.rotate_x(delta * 3.1)
 	var swing := smoothstep(0.48, 0.78, phase)
 	var recovery := smoothstep(0.91, 1.55, phase)
 	var serve_hand := Vector3(0.48, 1.03, 0.16).lerp(Vector3(0.43, 1.54, 0.36), swing)
 	serve_hand = serve_hand.lerp(Vector3(0.44, 1.00, 0.21), recovery)
-	_tennis_ball.position = _actor.to_global(Vector3(-0.12 + swing * 0.78, 1.14 + sin(clampf(phase / 1.34, 0, 1) * PI) * 1.18, 0.32 + swing * 1.42))
+	serve_hand.x *= MAIN_SIDE
+	_tennis_ball.position = _actor.to_global(Vector3((-0.12 + swing * 0.78) * MAIN_SIDE, 1.14 + sin(clampf(phase / 1.34, 0, 1) * PI) * 1.18, 0.32 + swing * 1.42))
+	var main_index := 1 if MAIN_SIDE > 0.0 else 0
 	for i in _hands.size():
 		var side := -1.0 if i == 0 else 1.0
 		var target := Vector3(side * 0.29, 0.80, 0.23)
-		var dribbling := i == 1 and not tennis
-		if i == 1:
+		var dribbling := i == main_index and not tennis
+		if i == main_index:
 			# The dribbling hand rides the top of the ball (an object contact).
 			var ball_top := _actor.to_local(_basket.global_position) + Vector3(0, 0.25, 0)
 			target = serve_hand if tennis else ball_top
@@ -398,8 +404,9 @@ func _animate_warmup(delta: float) -> void:
 		_arms[i].pose(_hands[i], shoulder, target, Vector3(side * 0.64, -0.76, -0.1),
 			1.31, delta, Vector3.ZERO, Vector3.BACK, Vector3.ZERO, Vector3.BACK, palm, 0.50, dribbling)
 	if _hands.size() > 1:
-		_racket.position = _hands[1].position
-		_racket.rotation = Vector3(-0.35 + swing * 0.62, 0.14, -0.35 - swing * 0.38 + recovery * 0.32)
+		_racket.position = _hands[main_index].position
+		# Mirroring across X flips the y and z turns.
+		_racket.rotation = Vector3(-0.35 + swing * 0.62, 0.14 * MAIN_SIDE, (-0.35 - swing * 0.38 + recovery * 0.32) * MAIN_SIDE)
 
 
 ## Overhead sets in place: both hands catch the ball up and ahead of the
