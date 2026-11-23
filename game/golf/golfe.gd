@@ -1,0 +1,1151 @@
+extends Node3D
+## Golfe arcade, phase 1: a round of 3 holes at the Morro do Recanto
+## (game/golf/campo_golfe.gd), the player against a friend bot, stroke play.
+## Original to Recanto Sports: our athletes, our course, the arcade golf
+## mechanics of the genre.
+##
+## A turn: aim (left/right), pick the club (the best one is chosen for the
+## distance), then the three-press swing (game/golf/regras_golfe.gd): start,
+## power, accuracy; spin held during the swing (forward topspin, back
+## backspin, left/right curve). The ball (game/golf/bola_golfe.gd) flies,
+## bounces and rolls by the ground and the slope; water and out of bounds
+## cost a stroke and the ball comes back. Who is farthest from the hole
+## plays next. Keys of every sport's list (game/core/teclas_esportes.gd
+## "golfe"), gamepad included; Esc / Start pause.
+##
+## Settings: GameConfig meta "golfe_settings" {rival: bot name or
+## "Aleatório"}.
+
+const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+const LOOK := preload("res://game/avatar/avatar_look.gd")
+const PROGRESS := preload("res://game/core/progresso_atleta.gd")
+const VERSUS := preload("res://game/ui/recanto/versus_intro.gd")
+const ATTR := preload("res://game/core/atributos_atleta.gd")
+const KEYS := preload("res://game/core/teclas_esportes.gd")
+const FRIENDS := preload("res://game/core/bots_amigos.gd")
+const CATALOG := preload("res://game/volleyball/catalog.gd")
+const RULES := preload("res://game/golf/regras_golfe.gd")
+const BALL := preload("res://game/golf/bola_golfe.gd")
+const COURSE := preload("res://game/golf/campo_golfe.gd")
+const MOVES := preload("res://game/avatar/movimentos_golfe.gd")
+const PAUSE_SCENE := preload("res://game/ui/pause_menu.tscn")
+const SOUND_HIT := preload("res://game/basketball/audio/pass.ogg")
+const SOUND_BOUNCE := preload("res://game/basketball/audio/bounce.ogg")
+const SOUND_CHEER := preload("res://game/sfx/Crowd/crowd_cheer.wav")
+
+const COLORS := [VISUAL.CORAL, VISUAL.MINT]
+const GOLF_GREEN := Color("#8fdc6a")
+## Visible ball radius (m): bigger than a real one, to be seen from afar.
+const BALL_SHOWN := 0.09
+## Aim turn speed (rad/s) and the club's length (m, from the hands).
+const AIM_SPEED := 0.9
+const CLUB_LENGTH := 0.95
+## Seconds a result stays on screen, and between holes.
+const RESULT_TIME := 1.7
+const HOLE_END_TIME := 3.2
+
+## One player of the round.
+class Golfer:
+	var name := ""
+	var own := false
+	var bot := false
+	var look: Dictionary = {}
+	var node: Node3D
+	var motion: RefCounted
+	var club_mesh: Node3D
+	var tag: Label3D
+	var attr: RefCounted
+	var ball: BALL
+	var ball_mesh: MeshInstance3D
+	var strokes := 0
+	var scores: Array = []
+	var holed := false
+	var safe := Vector3.ZERO      ## where the ball goes back after a penalty
+	var club := 0
+	var anim := "golfe_postura"
+	var anim_t := 0.0
+
+	func total() -> int:
+		var sum := 0
+		for s in scores:
+			sum += int(s)
+		return sum + (strokes if not holed else 0)
+
+var golfers: Array[Golfer] = []
+var hole_index := 0
+var hole_data: Dictionary = {}
+var hole_node: Node3D
+var ground: Callable
+var wind := Vector3.ZERO
+var current := -1
+## mira | forca | precisao | tacada | voo | resultado | bot | inicio | fim_buraco | fim
+var state := "inicio"
+var state_time := 0.0
+var aim := Vector3.FORWARD
+var mark := 0.0
+var power_mark := 0.0
+var accuracy_mark: Variant = null
+var spin := Vector2.ZERO
+var viewing := false
+var presenting := false
+## QA: the computer also plays the player's shots (tools/verificar_golfe.gd).
+var autoplay := false
+var camera: Camera3D
+var pause_menu: Control
+var _rng := RandomNumberGenerator.new()
+var _bot_plan: Dictionary = {}
+var _pending_launch: Dictionary = {}
+var _contact_left := -1.0
+## The predicted path of a full swing: a line from the ball to where it lands.
+var _landing_marker: MeshInstance3D
+var _landing_point := Vector3.ZERO
+var _slope_grid: MeshInstance3D
+var _camera_target := Vector3.ZERO
+# HUD
+var _hud: Control
+var _hole_label: Label
+var _score_label: Label
+var _club_label: Label
+var _wind_label: Label
+var _wind_arrow: Control
+var _info_label: Label
+var _message: Label
+var _message_left := 0.0
+var _meter: Meter
+var _hint: Label
+var _scorecard: PanelContainer
+var _result: PanelContainer
+
+
+func _ready() -> void:
+	_rng.randomize()
+	var settings: Dictionary = GameConfig.get_meta("golfe_settings", {}) if Engine.get_main_loop().root.has_node("GameConfig") else {}
+	_build_world()
+	_build_golfers(String(settings.get("rival", "Aleatório")))
+	camera = Camera3D.new()
+	camera.fov = 52.0
+	camera.far = 2000.0
+	add_child(camera)
+	camera.make_current()
+	_build_hud()
+	_build_pause_menu()
+	_start_hole(0)
+	if DisplayServer.get_name() != "headless":
+		_present_match.call_deferred()
+
+
+# ------------------------------------------------------------------- world ---
+func _build_world() -> void:
+	var env := WorldEnvironment.new()
+	var environment := Environment.new()
+	var sky := Sky.new()
+	var sky_material := ProceduralSkyMaterial.new()
+	sky_material.sky_top_color = Color("#3d6fb8")
+	sky_material.sky_horizon_color = Color("#f6c48a")
+	sky_material.ground_horizon_color = Color("#a8c79a")
+	sky_material.ground_bottom_color = Color("#4d7a4a")
+	sky.sky_material = sky_material
+	environment.background_mode = Environment.BG_SKY
+	environment.sky = sky
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	environment.ambient_light_energy = 0.8
+	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	# No fog: even a light one washes the whole course into the horizon's beige.
+	environment.fog_enabled = false
+	env.environment = environment
+	add_child(env)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-42, 35, 0)
+	sun.light_energy = 1.25
+	sun.light_color = Color("#fff1d8")
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 120.0
+	add_child(sun)
+	_landing_marker = MeshInstance3D.new()
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.vertex_color_use_as_albedo = true
+	glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glow.cull_mode = BaseMaterial3D.CULL_DISABLED
+	glow.no_depth_test = true
+	_landing_marker.material_override = glow
+	add_child(_landing_marker)
+	_slope_grid = MeshInstance3D.new()
+	var lines := StandardMaterial3D.new()
+	lines.albedo_color = Color(1, 1, 1, 0.75)
+	lines.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	lines.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	lines.vertex_color_use_as_albedo = true
+	_slope_grid.material_override = lines
+	add_child(_slope_grid)
+
+func _build_golfers(rival: String) -> void:
+	var you := Golfer.new()
+	you.own = true
+	you.name = VERSUS.player_name()
+	you.look = LOOK.local_look().duplicate(true)
+	var card: Dictionary = you.look.get("ficha", {})
+	you.attr = ATTR.live(ATTR.of_look(you.look), card)
+	golfers.append(you)
+	var names: Array = FRIENDS.STYLES.keys()
+	if not FRIENDS.is_friend(rival):
+		rival = String(names[_rng.randi() % names.size()])
+	var bot := Golfer.new()
+	bot.bot = true
+	bot.name = rival
+	bot.look = CATALOG.bot_look(rival, COLORS[1]) if CATALOG.BOTS.has(rival) else LOOK.bot_look(1, COLORS[1])
+	bot.attr = ATTR.live(FRIENDS.stats(rival), FRIENDS.card(rival))
+	golfers.append(bot)
+	for i in golfers.size():
+		var g := golfers[i]
+		g.attr.triggered.connect(_on_attribute_trigger.bind(g))
+		g.node = Node3D.new()
+		g.node.name = "Golfista%d" % i
+		add_child(g.node)
+		var avatar := LOOK.attach(g.node, g.look)
+		if avatar != null:
+			g.motion = avatar.get_meta("motion")
+		g.club_mesh = _club_model()
+		add_child(g.club_mesh)
+		g.tag = Label3D.new()
+		g.tag.text = "VOCÊ" if g.own else g.name
+		VISUAL.world_label(g.tag, (COLORS[i] as Color).lightened(0.35))
+		g.tag.font_size = 64
+		g.tag.outline_size = 12
+		g.tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		g.tag.no_depth_test = true
+		g.tag.position = Vector3.UP * 2.0
+		g.node.add_child(g.tag)
+		g.ball = BALL.new()
+		g.ball_mesh = MeshInstance3D.new()
+		var sphere := SphereMesh.new()
+		sphere.radius = BALL_SHOWN
+		sphere.height = BALL_SHOWN * 2.0
+		g.ball_mesh.mesh = sphere
+		var white := StandardMaterial3D.new()
+		white.albedo_color = Color("#fbfbf6") if i == 0 else Color("#fff0a8")
+		white.roughness = 0.35
+		g.ball_mesh.material_override = white
+		add_child(g.ball_mesh)
+
+## The club: a shaft and a head, posed from the hands every frame.
+func _club_model() -> Node3D:
+	var club := Node3D.new()
+	var shaft := MeshInstance3D.new()
+	var tube := CylinderMesh.new()
+	tube.top_radius = 0.012
+	tube.bottom_radius = 0.012
+	tube.height = CLUB_LENGTH
+	shaft.mesh = tube
+	shaft.rotation_degrees.x = 90.0
+	shaft.position.z = -CLUB_LENGTH * 0.5
+	var metal := StandardMaterial3D.new()
+	metal.albedo_color = Color("#c9ccd3")
+	metal.metallic = 0.8
+	metal.roughness = 0.3
+	shaft.material_override = metal
+	club.add_child(shaft)
+	var head := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(0.05, 0.06, 0.11)
+	head.mesh = box
+	head.position = Vector3(0, 0, -CLUB_LENGTH)
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color("#2a2d36")
+	dark.metallic = 0.6
+	head.material_override = dark
+	club.add_child(head)
+	return club
+
+
+# ------------------------------------------------------------------- holes ---
+func _start_hole(index: int) -> void:
+	hole_index = index
+	hole_data = COURSE.hole(index)
+	if hole_node != null:
+		hole_node.queue_free()
+	hole_node = COURSE.build(self, index)
+	var data := hole_data
+	ground = func(x: float, z: float) -> Dictionary: return COURSE.query(data, x, z)
+	wind = RULES.wind(_rng)
+	var tee := COURSE.tee(hole_data)
+	var pin := COURSE.pin(hole_data)
+	for i in golfers.size():
+		var g := golfers[i]
+		g.strokes = 0
+		g.holed = false
+		var offset := Vector3(1.2 * (i * 2 - 1), 0, 0)
+		var spot := Vector3(tee.x + offset.x, 0, tee.z)
+		spot.y = float(ground.call(spot.x, spot.z).h)
+		g.ball.pos = spot
+		g.ball.vel = Vector3.ZERO
+		g.ball.state = "parada"
+		g.ball.lie = "tee"
+		g.safe = spot
+		g.club = RULES.best_club(_distance(g), "tee")
+	for g in golfers:
+		g.attr.set_decisive(index == COURSE.count() - 1)
+	_show_message("BURACO %d · %s · PAR %d · %d m" % [index + 1, hole_data.name, int(hole_data.par),
+		roundi(Vector2(tee.x - pin.x, tee.z - pin.z).length())], 2.6, VISUAL.CREAM)
+	state = "inicio"
+	state_time = 0.0
+	current = -1
+	_update_hud()
+
+func _distance(g: Golfer) -> float:
+	var pin := COURSE.pin(hole_data)
+	return Vector2(g.ball.pos.x - pin.x, g.ball.pos.z - pin.z).length()
+
+func _next_turn() -> void:
+	var list := []
+	for g in golfers:
+		list.append({"holed": g.holed, "strokes": g.strokes, "distance": _distance(g)})
+	current = RULES.next_turn(list)
+	if current < 0:
+		_end_hole()
+		return
+	var g := golfers[current]
+	var pin := COURSE.pin(hole_data)
+	aim = Vector3(pin.x - g.ball.pos.x, 0, pin.z - g.ball.pos.z).normalized()
+	g.club = RULES.best_club(_distance(g), g.ball.lie)
+	# Off the tee on a long hole, aim along the fairway, not over the trees.
+	if g.ball.lie == "tee" and hole_data.path.size() > 2:
+		var bend: Vector2 = hole_data.path[1]
+		aim = Vector3(bend.x - g.ball.pos.x, 0, bend.y - g.ball.pos.z).normalized()
+	spin = Vector2.ZERO
+	mark = 0.0
+	power_mark = 0.0
+	accuracy_mark = null
+	viewing = false
+	_place_golfers()
+	if g.bot or autoplay:
+		state = "bot"
+		_bot_plan = _plan_shot(g)
+		aim = _bot_plan.aim
+		g.club = int(_bot_plan.club)
+	else:
+		state = "mira"
+	state_time = 0.0
+	_update_landing_marker()
+	_update_slope_grid()
+	_update_hud()
+
+## The player at the ball stands beside it; the others wait near theirs.
+func _place_golfers() -> void:
+	for i in golfers.size():
+		var g := golfers[i]
+		var playing := i == current
+		var direction := aim if playing else (COURSE.pin(hole_data) - g.ball.pos).normalized()
+		direction.y = 0.0
+		direction = direction.normalized()
+		var front := direction.cross(Vector3.UP)
+		var spot := g.ball.pos - front * 0.62
+		if not playing:
+			spot = g.ball.pos - front * 1.6 - direction * 1.2
+		spot.y = float(ground.call(spot.x, spot.z).h)
+		g.node.position = spot
+		g.node.rotation.y = atan2(front.x, front.z)
+		g.node.visible = not g.holed
+		g.anim = "golfe_postura"
+		g.anim_t = 0.0
+
+func _end_hole() -> void:
+	var par := int(hole_data.par)
+	for g in golfers:
+		g.scores.append(g.strokes)
+		if g.strokes <= par:
+			g.attr.scored()
+		else:
+			g.attr.team_lost_point()
+	state = "fim_buraco"
+	state_time = 0.0
+	_show_scorecard(true)
+
+func _finish() -> void:
+	state = "fim"
+	var you := golfers[0]
+	var rival := golfers[1]
+	var won := you.total() < rival.total()
+	var reward := {}
+	if Engine.get_main_loop().root.has_node("GameConfig"):
+		reward = PROGRESS.finish_match(won, {"sport": "golfe", "mine": you.total(), "theirs": rival.total(), "unit": "tacadas"})
+	_show_result(won, reward)
+
+
+# -------------------------------------------------------------------- loop ---
+func _physics_process(dt: float) -> void:
+	_animate(dt)
+	if presenting or (pause_menu != null and pause_menu.call("is_open")):
+		return
+	state_time += dt
+	_message_left -= dt
+	_message.visible = _message_left > 0.0
+	for g in golfers:
+		g.attr.tick(dt)
+	match state:
+		"inicio":
+			_overview_camera(dt)
+			if state_time > 2.8:
+				_next_turn()
+		"mira":
+			_aim_input(dt)
+			_aim_camera(dt)
+		"forca":
+			_read_spin()
+			mark = minf(1.0, mark + dt * _meter_speed())
+			if mark >= 1.0:
+				_set_power(1.0)
+			_aim_camera(dt)
+		"precisao":
+			_read_spin()
+			mark -= dt * _meter_speed() * 1.3
+			var limit := float(RULES.tuning().get("medidor", {}).get("erro_max", 0.13))
+			if mark < -limit - 0.02:
+				_swing_now(null)
+			_aim_camera(dt)
+		"bot":
+			_aim_camera(dt)
+			if state_time > 1.1:
+				_bot_swing()
+		"tacada":
+			_aim_camera(dt)
+			_contact_left -= dt
+			if _contact_left <= 0.0 and not _pending_launch.is_empty():
+				_launch()
+		"voo":
+			_fly(dt)
+		"resultado":
+			_flight_camera(dt)
+			if state_time > RESULT_TIME:
+				_next_turn()
+		"fim_buraco":
+			_overview_camera(dt)
+			if state_time > HOLE_END_TIME:
+				_show_scorecard(false)
+				if hole_index + 1 < COURSE.count():
+					_start_hole(hole_index + 1)
+				else:
+					_finish()
+	_update_hud()
+
+func _meter_speed() -> float:
+	return float(RULES.tuning().get("medidor", {}).get("velocidade", 0.85))
+
+func _unhandled_input(event: InputEvent) -> void:
+	if KEYS.is_pause(event) and state != "fim":
+		pause_menu.call("set_open", true)
+		get_viewport().set_input_as_handled()
+		return
+	if presenting or current < 0 or golfers[current].bot or autoplay:
+		return
+	if KEYS.pressed("golfe", "tacada", event):
+		match state:
+			"mira":
+				viewing = false
+				state = "forca"
+				mark = 0.0
+				state_time = 0.0
+			"forca":
+				_set_power(mark)
+			"precisao":
+				_swing_now(mark)
+		get_viewport().set_input_as_handled()
+	elif state == "mira":
+		var g := golfers[current]
+		if KEYS.pressed("golfe", "taco_proximo", event):
+			g.club = RULES.cycle(g.club, 1, g.ball.lie)
+			_update_landing_marker()
+		elif KEYS.pressed("golfe", "taco_anterior", event):
+			g.club = RULES.cycle(g.club, -1, g.ball.lie)
+			_update_landing_marker()
+		elif KEYS.pressed("golfe", "ver_campo", event):
+			viewing = not viewing
+
+func _aim_input(dt: float) -> void:
+	var turn := KEYS.move("golfe").x
+	if absf(turn) > 0.1:
+		# Slower on the green: putts need fine aim.
+		var rate := AIM_SPEED * (0.35 if golfers[current].ball.lie == "green" else 1.0)
+		aim = aim.rotated(Vector3.UP, -turn * rate * dt).normalized()
+		_place_golfers()
+		_update_landing_marker()
+
+func _read_spin() -> void:
+	var held := KEYS.move("golfe")
+	spin = Vector2(clampf(held.x, -1, 1), clampf(-held.y, -1, 1))
+
+func _set_power(value: float) -> void:
+	power_mark = clampf(value, 0.0, 1.0)
+	mark = power_mark
+	state = "precisao"
+
+## The 3rd press (or none): the swing starts, the ball leaves at contact.
+func _swing_now(accuracy: Variant) -> void:
+	var g := golfers[current]
+	accuracy_mark = accuracy
+	var result := RULES.swing(power_mark, accuracy, _card(g).tecnica)
+	_start_swing(g, result, spin)
+	if result.perfect:
+		_show_message("PERFEITA!", 0.9, VISUAL.YELLOW)
+	elif result.missed:
+		_show_message("ERROU A BATIDA", 0.9, VISUAL.CORAL)
+
+func _start_swing(g: Golfer, result: Dictionary, chosen_spin: Vector2) -> void:
+	var launch := RULES.shot(g.club, result, aim, g.ball.lie, chosen_spin, _card(g))
+	launch.wind = RULES.felt_wind(wind, float(_card(g).folego))
+	_pending_launch = launch
+	var putting := String(RULES.club(g.club).id) == RULES.PUTTER
+	g.anim = "golfe_putt" if putting else "golfe_swing"
+	g.anim_t = 0.0
+	var length := 0.9 if putting else 1.15
+	_contact_left = float(MOVES.CONTACT.get(g.anim, 0.5)) * length
+	state = "tacada"
+	state_time = 0.0
+	_landing_marker.visible = false
+
+func _launch() -> void:
+	var g := golfers[current]
+	var launch := _pending_launch
+	_pending_launch = {}
+	g.safe = g.ball.pos
+	g.ball.launch(g.ball.pos + Vector3.UP * 0.02, launch.velocity, launch.back, launch.side, launch.keep)
+	g.ball.set_meta("wind", launch.wind)
+	g.strokes += 1
+	_sound(SOUND_HIT, -2.0, 0.9 if String(RULES.club(g.club).id) == RULES.PUTTER else 0.7)
+	_slope_grid.visible = false
+	state = "voo"
+	state_time = 0.0
+
+func _fly(dt: float) -> void:
+	var g := golfers[current]
+	var steps := maxi(1, int(ceil(dt / BALL.DT)))
+	var bounces_before: int = g.ball.bounces
+	for i in steps:
+		g.ball.step(dt / steps, g.ball.get_meta("wind", Vector3.ZERO), ground, COURSE.pin(hole_data))
+	if g.ball.bounces > bounces_before and g.ball.bounces <= 2:
+		_sound(SOUND_BOUNCE, -12.0, 1.2)
+	_flight_camera(dt)
+	if not g.ball.moving():
+		_ball_stopped(g)
+
+func _ball_stopped(g: Golfer) -> void:
+	var pin := COURSE.pin(hole_data)
+	match String(g.ball.state):
+		"buraco":
+			g.holed = true
+			g.ball.pos = pin
+			var name := RULES.score_name(g.strokes, int(hole_data.par))
+			_show_message(name.to_upper(), 2.2, VISUAL.YELLOW if g.strokes <= int(hole_data.par) else VISUAL.CREAM)
+			_sound(SOUND_CHEER, -4.0)
+			g.anim = "golfe_comemora"
+			g.anim_t = 0.0
+		"agua", "fora":
+			g.strokes += RULES.penalty()
+			_show_message("%s · +%d" % ["ÁGUA" if g.ball.state == "agua" else "FORA", RULES.penalty()], 1.8, VISUAL.CORAL)
+			g.ball.pos = g.safe
+			g.ball.state = "parada"
+			g.ball.lie = String(ground.call(g.safe.x, g.safe.z).lie)
+		_:
+			g.ball.state = "parada"
+			var lie_name: String = {"fairway": "FAIRWAY", "rough": "ROUGH", "bunker": "BUNKER", "green": "GREEN", "tee": "TEE"}.get(g.ball.lie, String(g.ball.lie).to_upper())
+			_show_message("%s · %d m do buraco" % [lie_name, roundi(_distance(g))], 1.6, VISUAL.CREAM)
+	if not g.holed and g.strokes >= RULES.max_strokes():
+		g.holed = true
+		_show_message("%s recolhe a bola" % g.name, 1.6, VISUAL.MUTED)
+	state = "resultado"
+	state_time = 0.0
+
+## Card multipliers for a shot of [param g] now.
+func _card(g: Golfer) -> Dictionary:
+	var lie: String = g.ball.lie
+	var id := String(RULES.club(g.club).id)
+	return {
+		"forca": g.attr.mult("forca", "saque" if lie == "tee" else ""),
+		"tecnica": g.attr.mult("tecnica", "recepcao" if id == RULES.PUTTER else ""),
+		"alcance": g.attr.mult("alcance", "bloqueio"),
+		"velocidade": g.attr.mult("velocidade"),
+		"folego": g.attr.mult("folego"),
+	}
+
+
+# --------------------------------------------------------------------- bot ---
+## The bot's shot: the club and aim for its target (the pin, or the fairway
+## ahead when it cannot reach), the power found by simulating the shot on
+## the real ground and wind, then its own small mistakes.
+func _plan_shot(g: Golfer) -> Dictionary:
+	var pin := COURSE.pin(hole_data)
+	var from: Vector3 = g.ball.pos
+	var card := _card(g)
+	var lie: String = g.ball.lie
+	var target := pin
+	var club := RULES.best_club(_distance(g), lie)
+	var reach := float(RULES.club(club).distancia) * float(RULES.lie_info(lie).get("forca", 1.0))
+	if lie != "green" and _distance(g) > reach * 1.02:
+		target = _layup(from, reach * 0.95)
+	var direction := Vector3(target.x - from.x, 0, target.z - from.z).normalized()
+	var felt := RULES.felt_wind(wind, float(card.folego))
+	var power := 1.0
+	for attempt in 3:
+		power = _power_for(g, club, direction, target, felt, card)
+		var end := _simulate(g, club, direction, power, felt, card)
+		# Turn toward the side the ball missed (wind, slope).
+		var want := atan2(target.x - from.x, target.z - from.z)
+		var got := atan2(end.x - from.x, end.z - from.z)
+		direction = direction.rotated(Vector3.UP, wrapf(want - got, -PI, PI) * 0.9)
+	# Its own mistakes: técnica keeps them small.
+	var sloppiness := 0.035 / float(card.tecnica)
+	var accuracy: float = clampf(_rng.randfn(0.0, sloppiness), -0.12, 0.12)
+	# Power off by a share of the shot (a short putt stays short).
+	var power_error := _rng.randfn(0.0, 0.05 / float(card.tecnica))
+	return {"club": club, "aim": direction, "power": clampf(power * (1.0 + power_error), 0.02, 1.0), "accuracy": accuracy}
+
+func _bot_swing() -> void:
+	var g := golfers[current]
+	power_mark = float(_bot_plan.power)
+	var result := RULES.swing(power_mark, float(_bot_plan.accuracy), _card(g).tecnica)
+	_start_swing(g, result, Vector2.ZERO)
+
+## The farthest point along the hole's path, ahead of [param from], that a
+## shot of [param distance] m reaches (the pin if none: go for it).
+func _layup(from: Vector3, distance: float) -> Vector3:
+	var total := COURSE.length(hole_data)
+	var left_now := (1.0 - float(COURSE.along(hole_data, from.x, from.z).t)) * total
+	var best := COURSE.pin(hole_data)
+	var best_left := INF
+	var walked := 0.0
+	var path: Array = hole_data.path
+	for i in range(1, path.size()):
+		var a: Vector2 = path[i - 1]
+		var b: Vector2 = path[i]
+		var seg := a.distance_to(b)
+		for k in 41:
+			var p := a.lerp(b, k / 40.0)
+			var left := total - (walked + seg * k / 40.0)
+			if left < left_now - 5.0 and left < best_left and Vector2(from.x, from.z).distance_to(p) <= distance:
+				best_left = left
+				best = Vector3(p.x, 0, p.y)
+		walked += seg
+	return best
+
+func _simulate(g: Golfer, club: int, direction: Vector3, power: float, felt: Vector3, card: Dictionary) -> Vector3:
+	var launch := RULES.shot(club, {"power": power, "error": 0.0}, direction, g.ball.lie, Vector2.ZERO, card)
+	var ball := BALL.simulate(g.ball.pos + Vector3.UP * 0.02, launch.velocity, launch.back, launch.side, launch.keep,
+		felt, ground, COURSE.pin(hole_data))
+	return ball.pos if ball.state != "buraco" else COURSE.pin(hole_data)
+
+## Power that stops the ball at [param target] (a little past the cup on putts).
+func _power_for(g: Golfer, club: int, direction: Vector3, target: Vector3, felt: Vector3, card: Dictionary) -> float:
+	var from: Vector3 = g.ball.pos
+	var want := Vector2(target.x - from.x, target.z - from.z).length()
+	if String(RULES.club(club).id) == RULES.PUTTER:
+		want += 0.4
+	var low := 0.03
+	var high := 1.0
+	for i in 12:
+		var mid := (low + high) * 0.5
+		var end := _simulate(g, club, direction, mid, felt, card)
+		var reached := Vector2(end.x - from.x, end.z - from.z).dot(Vector2(direction.x, direction.z))
+		if reached < want:
+			low = mid
+		else:
+			high = mid
+	return (low + high) * 0.5
+
+
+# ------------------------------------------------------------ animation ---
+func _animate(dt: float) -> void:
+	for g in golfers:
+		if g.motion == null:
+			continue
+		g.anim_t += dt
+		var length: float = {"golfe_swing": 1.15, "golfe_putt": 0.9, "golfe_comemora": 0.9}.get(g.anim, 1.0)
+		if g.anim in ["golfe_swing", "golfe_putt"] and g.anim_t > length + 0.6:
+			g.anim = "golfe_postura"
+		var looping: bool = g.anim in ["golfe_postura", "golfe_comemora"]
+		var phase := -1.0 if looping else clampf(g.anim_t / length, 0.0, 1.0)
+		g.motion.animate(g.anim, dt, 1.0, looping, phase, true)
+		_pose_club(g)
+		g.ball_mesh.position = g.ball.pos + Vector3.UP * BALL_SHOWN
+		g.ball_mesh.visible = not g.holed
+
+## The club follows the hands: from the chest through the grip.
+func _pose_club(g: Golfer) -> void:
+	var skeleton: Skeleton3D = g.motion.experimental_skeleton if g.motion != null else null
+	g.club_mesh.visible = skeleton != null and g.node.visible and not g.holed
+	if skeleton == null:
+		return
+	var left := skeleton.find_bone("Hand.L")
+	var right := skeleton.find_bone("Hand.R")
+	var chest := skeleton.find_bone("Chest")
+	if left < 0 or right < 0 or chest < 0:
+		return
+	var grip := skeleton.global_transform * ((skeleton.get_bone_global_pose(left).origin + skeleton.get_bone_global_pose(right).origin) * 0.5)
+	var body := skeleton.global_transform * skeleton.get_bone_global_pose(chest).origin
+	var along := (grip - body).normalized()
+	g.club_mesh.global_position = grip
+	if along.length() > 0.1 and absf(along.dot(Vector3.UP)) < 0.999:
+		g.club_mesh.look_at(grip + along, Vector3.UP)
+
+
+# ---------------------------------------------------------------- camera ---
+func _aim_camera(dt: float) -> void:
+	if current < 0:
+		return
+	var g := golfers[current]
+	var putting := String(g.ball.lie) == "green"
+	var target: Vector3
+	var at: Vector3
+	if viewing:
+		var landing := _landing_point
+		at = landing + Vector3.UP * 55.0 - aim * 18.0
+		target = landing
+	# A little to the right of the line (the athlete stands on its left),
+	# so the shot's arc is seen from the side and not edge-on.
+	elif putting:
+		var right := aim.cross(Vector3.UP).normalized()
+		at = g.ball.pos - aim * 3.4 + right * 1.6 + Vector3.UP * 2.3
+		target = g.ball.pos + aim * 4.5 - Vector3.UP * 0.6
+	else:
+		var right := aim.cross(Vector3.UP).normalized()
+		at = g.ball.pos - aim * 8.0 + right * 4.5 + Vector3.UP * 4.2
+		target = g.ball.pos + aim * 30.0 - Vector3.UP * 3.5
+	_move_camera(at, target, dt, 6.0)
+
+func _flight_camera(dt: float) -> void:
+	if current < 0:
+		return
+	var g := golfers[current]
+	var ball: Vector3 = g.ball.pos
+	var travel := Vector3(g.ball.vel.x, 0, g.ball.vel.z)
+	var behind := travel.normalized() if travel.length() > 0.5 else aim
+	var at := ball - behind * 13.0 + Vector3.UP * (5.0 + clampf(ball.y * 0.3, 0.0, 8.0))
+	_move_camera(at, ball, dt, 3.5)
+
+func _overview_camera(dt: float) -> void:
+	var tee := COURSE.tee(hole_data)
+	var pin := COURSE.pin(hole_data)
+	var mid := (tee + pin) * 0.5
+	var forward := Vector3(pin.x - tee.x, 0, pin.z - tee.z).normalized()
+	var reach := Vector2(tee.x - pin.x, tee.z - pin.z).length()
+	_move_camera(tee - forward * 30.0 + Vector3.UP * (30.0 + reach * 0.18), mid, dt, 2.0)
+
+func _move_camera(at: Vector3, target: Vector3, dt: float, rate: float) -> void:
+	var blend := 1.0 - exp(-dt * rate)
+	camera.position = camera.position.lerp(at, blend) if camera.position != Vector3.ZERO else at
+	_camera_target = _camera_target.lerp(target, blend) if _camera_target != Vector3.ZERO else target
+	if camera.position.distance_to(_camera_target) > 0.1:
+		camera.look_at(_camera_target, Vector3.UP)
+
+
+# ------------------------------------------------------------- previews ---
+## The yellow line: the path of a full, perfect swing of the club (no wind,
+## no spin), from the ball to where it first lands; on the green, the putt's
+## line along the ground.
+func _update_landing_marker() -> void:
+	if current < 0:
+		_landing_marker.visible = false
+		return
+	var g := golfers[current]
+	var points := PackedVector3Array()
+	if String(RULES.club(g.club).id) == RULES.PUTTER:
+		var reach := minf(float(RULES.club(g.club).distancia), _distance(g) + 2.0)
+		var walked := 0.0
+		while walked <= reach:
+			var spot: Vector3 = g.ball.pos + aim * walked
+			spot.y = float(ground.call(spot.x, spot.z).h) + 0.04
+			points.append(spot)
+			walked += 0.5
+	else:
+		var launch := RULES.shot(g.club, {"power": 1.0, "error": 0.0}, aim, g.ball.lie, Vector2.ZERO, _card(g))
+		var flight := BALL.new()
+		flight.launch(g.ball.pos + Vector3.UP * 0.02, launch.velocity, launch.back, launch.side, 0.0)
+		points.append(flight.pos)
+		var steps := 0
+		var pin := COURSE.pin(hole_data)
+		while flight.state == "voo" and steps < int(15.0 / BALL.DT):
+			flight.step(BALL.DT, Vector3.ZERO, ground, pin)
+			steps += 1
+			if steps % 6 == 0 or flight.state != "voo":
+				points.append(flight.pos + Vector3.UP * 0.05)
+	_landing_point = points[points.size() - 1] if not points.is_empty() else g.ball.pos
+	_landing_marker.mesh = _ribbon(points)
+	_landing_marker.visible = not g.bot and not autoplay and points.size() > 1
+
+## A dashed flat band along [param points]: dashes sized to the shot's
+## length, wider far from the ball so it reads at any distance, fading
+## toward the end.
+func _ribbon(points: PackedVector3Array) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	if points.size() < 2:
+		return mesh
+	var total := 0.0
+	for i in range(1, points.size()):
+		total += points[i - 1].distance_to(points[i])
+	# Dashes short by the ball (close to the camera) and longer far away, so
+	# they look even on screen.
+	var longest := clampf(total / 28.0, 0.25, 6.0)
+	var dense := PackedVector3Array([points[0]])
+	var piece := 0.1
+	for i in range(1, points.size()):
+		var a := points[i - 1]
+		var b := points[i]
+		var n := maxi(1, ceili(a.distance_to(b) / piece))
+		for k in range(1, n + 1):
+			dense.append(a.lerp(b, float(k) / n))
+	var side := aim.cross(Vector3.UP).normalized()
+	var vertices := PackedVector3Array()
+	var colors := PackedColorArray()
+	var walked := 0.0
+	var phase := 0.0
+	for i in range(1, dense.size()):
+		var a := dense[i - 1]
+		var b := dense[i]
+		var step := a.distance_to(b)
+		walked += step
+		var dash := clampf(0.35 + walked * 0.045, 0.25, longest)
+		phase += step / dash
+		if fmod(phase, 1.75) > 1.0:
+			continue
+		var t := walked / total
+		var tint := Color("#ffc928", lerpf(1.0, 0.7, t))
+		var wa := side * (0.06 + a.distance_to(dense[0]) * 0.006)
+		var wb := side * (0.06 + b.distance_to(dense[0]) * 0.006)
+		for v in [a - wa, a + wa, b + wb, a - wa, b + wb, b - wb]:
+			vertices.append(v)
+			colors.append(tint)
+	if vertices.is_empty():
+		return mesh
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_COLOR] = colors
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+## Arrows over the green showing where the ball breaks (downhill).
+func _update_slope_grid() -> void:
+	_slope_grid.visible = false
+	if current < 0 or String(golfers[current].ball.lie) != "green":
+		return
+	var pin := COURSE.pin(hole_data)
+	var lines := ImmediateMesh.new()
+	lines.surface_begin(Mesh.PRIMITIVE_LINES)
+	var radius := float(hole_data.green_radius)
+	var step := 1.4
+	var x := -radius
+	while x <= radius:
+		var z := -radius
+		while z <= radius:
+			var p := Vector3(pin.x + x, 0, pin.z + z)
+			if COURSE.lie(hole_data, p.x, p.z) == "green":
+				p.y = COURSE.height(hole_data, p.x, p.z) + 0.04
+				var fall := COURSE.slope(hole_data, p.x, p.z)
+				var steep := clampf(fall.length() * 14.0, 0.15, 1.0)
+				var dir := Vector3(fall.x, 0, fall.y).normalized() if fall.length() > 0.001 else Vector3.ZERO
+				var tint := Color(1, 1, 1, 0.35).lerp(Color(VISUAL.YELLOW, 0.9), steep)
+				lines.surface_set_color(tint)
+				lines.surface_add_vertex(p)
+				lines.surface_set_color(tint)
+				lines.surface_add_vertex(p + dir * 0.55 * steep)
+			z += step
+		x += step
+	lines.surface_end()
+	_slope_grid.mesh = lines
+	_slope_grid.visible = true
+
+
+# ------------------------------------------------------------------- HUD ---
+func _build_hud() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	_hud = Control.new()
+	_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(_hud)
+	var top := VISUAL.hud_panel(VISUAL.LINE, 12)
+	top.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	top.offset_left = 18
+	top.offset_top = 14
+	top.offset_right = 470
+	_hud.add_child(top)
+	var column := VBoxContainer.new()
+	top.add_child(column)
+	_hole_label = VISUAL.label("", 26, VISUAL.CREAM, VISUAL.DISPLAY)
+	column.add_child(_hole_label)
+	_score_label = VISUAL.label("", 16, VISUAL.MUTED, VISUAL.NUMBERS)
+	column.add_child(_score_label)
+	var wind_box := VISUAL.hud_panel(VISUAL.LINE, 12)
+	wind_box.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	wind_box.offset_left = -190
+	wind_box.offset_right = -18
+	wind_box.offset_top = 14
+	_hud.add_child(wind_box)
+	var wind_row := HBoxContainer.new()
+	wind_box.add_child(wind_row)
+	_wind_arrow = WindArrow.new()
+	_wind_arrow.custom_minimum_size = Vector2(54, 54)
+	wind_row.add_child(_wind_arrow)
+	_wind_label = VISUAL.label("", 22, VISUAL.CREAM, VISUAL.NUMBERS)
+	wind_row.add_child(_wind_label)
+	# A slim strip at the bottom: one line of club info over a long meter,
+	# low enough to leave the athlete and the ball in sight.
+	var bottom := PanelContainer.new()
+	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom.add_theme_stylebox_override("panel", VISUAL.surface(Color(VISUAL.PANEL, 0.72), 10, 7, VISUAL.LINE))
+	bottom.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	bottom.offset_left = -330
+	bottom.offset_right = 330
+	bottom.offset_top = -86
+	bottom.offset_bottom = -30
+	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_hud.add_child(bottom)
+	var strip := VBoxContainer.new()
+	strip.add_theme_constant_override("separation", 3)
+	bottom.add_child(strip)
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 12)
+	strip.add_child(line)
+	_club_label = VISUAL.label("", 17, GOLF_GREEN, VISUAL.DISPLAY)
+	line.add_child(_club_label)
+	_info_label = VISUAL.label("", 13, VISUAL.CREAM, VISUAL.NUMBERS)
+	_info_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(_info_label)
+	_meter = Meter.new()
+	_meter.custom_minimum_size = Vector2(640, 22)
+	strip.add_child(_meter)
+	_hint = VISUAL.label("", 14, VISUAL.CREAM)
+	_hint.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
+	_hint.add_theme_constant_override("outline_size", 6)
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_hint.offset_top = -30
+	_hint.offset_bottom = -8
+	_hud.add_child(_hint)
+	_message = VISUAL.label("", 64, VISUAL.YELLOW, VISUAL.DISPLAY)
+	_message.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
+	_message.add_theme_constant_override("outline_size", 16)
+	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_message.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_message.offset_left = -760
+	_message.offset_right = 760
+	_message.offset_top = -200
+	_message.offset_bottom = -110
+	_hud.add_child(_message)
+	_scorecard = PanelContainer.new()
+	_scorecard.add_theme_stylebox_override("panel", VISUAL.surface(VISUAL.PANEL, 20, 22, GOLF_GREEN))
+	_scorecard.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_scorecard.offset_left = -330
+	_scorecard.offset_right = 330
+	_scorecard.offset_top = -120
+	_scorecard.offset_bottom = 120
+	_scorecard.hide()
+	_hud.add_child(_scorecard)
+	_result = PanelContainer.new()
+	_result.add_theme_stylebox_override("panel", VISUAL.surface(VISUAL.PANEL, 22, 24, VISUAL.YELLOW))
+	_result.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_result.offset_left = -300
+	_result.offset_right = 300
+	_result.offset_top = -190
+	_result.offset_bottom = 190
+	_result.hide()
+	_hud.add_child(_result)
+
+func _update_hud() -> void:
+	if hole_data.is_empty():
+		return
+	_hole_label.text = "BURACO %d · %s · PAR %d" % [hole_index + 1, String(hole_data.name).to_upper(), int(hole_data.par)]
+	var parts: Array = []
+	for g in golfers:
+		parts.append("%s %d (%+d)" % ["VOCÊ" if g.own else g.name, g.total(), g.total() - _par_so_far(g)])
+	_score_label.text = "   ·   ".join(parts)
+	_wind_label.text = "%.0f m/s" % wind.length()
+	var facing := -camera.global_basis.z
+	var relative := atan2(wind.x, wind.z) - atan2(facing.x, facing.z)
+	_wind_arrow.set("angle", relative)
+	_wind_arrow.set("strength", wind.length() / 6.0)
+	_wind_arrow.queue_redraw()
+	if current >= 0:
+		var g := golfers[current]
+		var club := RULES.club(g.club)
+		_club_label.text = "%s · %s" % ["VOCÊ" if g.own else g.name.to_upper(), String(club.nome).to_upper()]
+		var lie_name: String = {"fairway": "Fairway", "rough": "Rough", "bunker": "Bunker", "green": "Green", "tee": "Tee"}.get(g.ball.lie, "")
+		_info_label.text = "%s · até %d m · buraco a %d m · tacada %d" % [lie_name, roundi(float(club.distancia)), roundi(_distance(g)), g.strokes + 1]
+	_meter.set("mark", mark)
+	_meter.set("power", power_mark if state in ["precisao", "tacada"] else -1.0)
+	_meter.set("active", state in ["forca", "precisao"])
+	_meter.set("zone", float(RULES.tuning().get("medidor", {}).get("zona_perfeita", 0.02)) * (float(_card(golfers[current]).tecnica) if current >= 0 else 1.0))
+	_meter.queue_redraw()
+	_hint.text = KEYS.fill("golfe", "{esquerda}/{direita} mirar · {taco_anterior}/{taco_proximo} taco · {tacada} tacada (3 toques) · segure {frente}/{tras}/{esquerda}/{direita} no swing: efeito · {ver_campo} ver o campo · {pausa} pausa")
+
+func _par_so_far(g: Golfer) -> int:
+	var par := 0
+	for i in g.scores.size():
+		par += int(COURSE.hole(i).par)
+	return par
+
+func _show_message(text: String, seconds: float, tint: Color) -> void:
+	_message.text = text
+	_message.add_theme_color_override("font_color", tint)
+	_message_left = seconds
+	_message.visible = true
+
+## The scorecard after each hole: strokes per hole and the total.
+func _show_scorecard(on: bool) -> void:
+	for child in _scorecard.get_children():
+		child.queue_free()
+	_scorecard.visible = on
+	if not on:
+		return
+	var grid := GridContainer.new()
+	grid.columns = COURSE.count() + 2
+	grid.add_theme_constant_override("h_separation", 26)
+	_scorecard.add_child(grid)
+	grid.add_child(VISUAL.label("", 18, VISUAL.MUTED))
+	for i in COURSE.count():
+		grid.add_child(VISUAL.label("B%d · par %d" % [i + 1, int(COURSE.hole(i).par)], 16, VISUAL.MUTED, VISUAL.NUMBERS))
+	grid.add_child(VISUAL.label("TOTAL", 16, VISUAL.MUTED, VISUAL.NUMBERS))
+	for g in golfers:
+		grid.add_child(VISUAL.label("VOCÊ" if g.own else g.name, 22, VISUAL.CREAM, VISUAL.DISPLAY))
+		for i in COURSE.count():
+			grid.add_child(VISUAL.label(str(g.scores[i]) if i < g.scores.size() else "—", 22, VISUAL.CREAM, VISUAL.NUMBERS))
+		grid.add_child(VISUAL.label(str(g.total()), 22, VISUAL.YELLOW, VISUAL.NUMBERS))
+
+func _show_result(won: bool, reward: Dictionary) -> void:
+	_show_scorecard(false)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	_result.add_child(box)
+	var tied := golfers[0].total() == golfers[1].total()
+	var title := VISUAL.label("VITÓRIA!" if won else ("EMPATE" if tied else "DERROTA"), 52, VISUAL.YELLOW if won else VISUAL.CORAL, VISUAL.DISPLAY)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	for g in golfers:
+		var line := VISUAL.label("%s  %d tacadas (%+d)" % ["VOCÊ" if g.own else g.name, g.total(), g.total() - _par_so_far(g)], 24, VISUAL.CREAM, VISUAL.NUMBERS)
+		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(line)
+	if not reward.is_empty():
+		var bonus := VISUAL.label(PROGRESS.reward_text(reward), 18, VISUAL.MINT, VISUAL.NUMBERS)
+		bonus.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(bonus)
+	var again := Button.new()
+	again.text = "Jogar de novo"
+	VISUAL.button(again, "primary")
+	again.pressed.connect(func(): get_tree().reload_current_scene())
+	box.add_child(again)
+	var back := Button.new()
+	back.text = "Voltar ao menu"
+	VISUAL.button(back)
+	back.pressed.connect(_back_to_menu)
+	box.add_child(back)
+	_result.show()
+	again.grab_focus.call_deferred()
+
+func _back_to_menu() -> void:
+	GameConfig.set_meta("golfe_return", true)
+	GameConfig.goto_scene("res://game/ui/menu.tscn")
+
+func _on_attribute_trigger(kind: String, g: Golfer) -> void:
+	var words := {"chamas": ["EM CHAMAS!", VISUAL.CORAL], "virada": ["VIRADA!", VISUAL.MINT], "decisivo": ["DECISIVO!", VISUAL.YELLOW]}
+	var entry: Array = words.get(kind, [kind.to_upper(), VISUAL.CREAM])
+	_show_message("%s · %s" % ["VOCÊ" if g.own else g.name.to_upper(), entry[0]], 1.6, entry[1])
+
+func _sound(stream: AudioStream, volume_db := 0.0, pitch := 1.0) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var voice := AudioStreamPlayer.new()
+	voice.stream = stream
+	voice.volume_db = volume_db
+	voice.pitch_scale = pitch
+	voice.bus = "sfx" if AudioServer.get_bus_index("sfx") >= 0 else "Master"
+	add_child(voice)
+	voice.finished.connect(voice.queue_free)
+	voice.play()
+
+
+# ----------------------------------------------------------- pause, intro ---
+const CONTROLS_TEXT := "{esquerda}/{direita} ou analógico: mirar  •  {taco_anterior}/{taco_proximo}: trocar de taco  •  {ver_campo}: ver o campo\n{tacada}: tacada em 3 toques — começa, define a força, acerta a precisão perto da marca\nDurante o swing segure {frente} (topspin), {tras} (backspin), {esquerda}/{direita} (curva)\nA linha tracejada amarela mostra o caminho da tacada cheia. No green, as setas mostram a queda."
+
+func controls_text() -> String:
+	return KEYS.fill("golfe", CONTROLS_TEXT)
+
+func _build_pause_menu() -> void:
+	var overlay := CanvasLayer.new()
+	overlay.layer = 10
+	add_child(overlay)
+	pause_menu = PAUSE_SCENE.instantiate()
+	pause_menu.set("sports_style", true)
+	pause_menu.set("sport_label", "GOLFE")
+	pause_menu.set("sport_color", GOLF_GREEN)
+	pause_menu.set("leave_override", _back_to_menu)
+	overlay.add_child(pause_menu)
+	pause_menu.call("set_teams_available", false)
+	pause_menu.call("set_controls_text", controls_text())
+	pause_menu.call("set_key_sport", "golfe", func(): pause_menu.call("set_controls_text", controls_text()))
+
+func _present_match() -> void:
+	presenting = true
+	var teams := []
+	for i in golfers.size():
+		var g := golfers[i]
+		teams.append({"label": "VOCÊ" if g.own else "RIVAL", "color": COLORS[i], "athletes": [{"look": g.look, "name": g.name,
+			"tag": "VOCÊ" if g.own else "CPU", "info": "NV %d" % int(PROGRESS.snapshot().level) if g.own else "",
+			"stats": g.attr.base, "style": ATTR.style_name(String(g.attr.ficha.get("estilo", "")))}]})
+	var intro := VERSUS.play(self, {"sport": "golfe", "details": ["%d buracos" % COURSE.count(), "Morro do Recanto", "Par %d" % _course_par()],
+		"teams": teams, "skippable": true})
+	await intro.finished
+	presenting = false
+
+func _course_par() -> int:
+	var par := 0
+	for i in COURSE.count():
+		par += int(COURSE.hole(i).par)
+	return par
+
+
+# ----------------------------------------------------------------- widgets ---
+## The swing meter: the impact zone near the left, power to the right.
+class Meter extends Control:
+	var mark := 0.0
+	var power := -1.0
+	var active := false
+	var zone := 0.02
+	const LOW := -0.18
+
+	func _x(v: float) -> float:
+		return (v - LOW) / (1.0 - LOW) * size.x
+
+	func _draw() -> void:
+		var h := size.y
+		var bar := Rect2(0, h * 0.18, size.x, h * 0.64)
+		draw_rect(bar, Color("#14172b"))
+		# Power scale from the impact zone (dark to bright).
+		var steps := 30
+		for i in steps:
+			var v0 := float(i) / steps
+			var v1 := float(i + 1) / steps
+			var c := Color("#3a8f4a").lerp(Color("#ffd45d"), v0)
+			draw_rect(Rect2(_x(v0), bar.position.y, _x(v1) - _x(v0), bar.size.y), c)
+		# Impact zone: the perfect band around 0.
+		draw_rect(Rect2(_x(-zone), 0, _x(zone) - _x(-zone), h), Color("#ffffff", 0.85))
+		draw_rect(Rect2(_x(LOW), bar.position.y, _x(-zone) - _x(LOW), bar.size.y), Color("#ff806d", 0.6))
+		if power >= 0.0:
+			draw_rect(Rect2(_x(power) - 2, 0, 4, h), Color("#ff806d"))
+		if active or power >= 0.0:
+			draw_rect(Rect2(_x(mark) - 3, 0, 6, h), Color("#fff3da"))
+		draw_rect(bar, Color("#fff3da", 0.6), false, 2.0)
+
+## The wind: an arrow turned as seen from the camera, longer when stronger.
+class WindArrow extends Control:
+	var angle := 0.0
+	var strength := 0.0
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.45
+		draw_circle(c, r, Color("#14172b"))
+		draw_arc(c, r, 0, TAU, 32, Color("#b8bfda"), 2.0)
+		var dir := Vector2(sin(angle), -cos(angle))
+		var tip := c + dir * r * (0.35 + 0.55 * clampf(strength, 0.0, 1.0))
+		draw_line(c - dir * r * 0.5, tip, Color("#8fdc6a"), 4.0)
+		var side := Vector2(-dir.y, dir.x)
+		draw_colored_polygon(PackedVector2Array([tip + dir * 6, tip - dir * 6 + side * 7, tip - dir * 6 - side * 7]), Color("#8fdc6a"))

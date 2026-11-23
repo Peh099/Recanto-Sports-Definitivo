@@ -24,7 +24,7 @@ static func controls(box: VBoxContainer) -> void:
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	intro.custom_minimum_size.x = 860
 	box.add_child(intro)
-	for entry in [["basquete", VISUAL.CORAL], ["volei", VISUAL.LAVENDER], ["tenis", VISUAL.MINT], ["futebol", VISUAL.YELLOW]]:
+	for entry in [["basquete", VISUAL.CORAL], ["volei", VISUAL.LAVENDER], ["tenis", VISUAL.MINT], ["futebol", VISUAL.YELLOW], ["golfe", Color("#8fdc6a")]]:
 		box.add_child(KEY_LIST.new(entry[0], entry[1]))
 		if entry[0] == "volei":
 			box.add_child(VISUAL.label(preload("res://game/core/teclas_esportes.gd").fill("volei", "Vôlei: 1–7 chamadas para o time · segure {lado} no alvo para defender (Modo Caos)"), 14, VISUAL.MUTED))

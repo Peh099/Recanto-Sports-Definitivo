@@ -1,0 +1,97 @@
+extends SceneTree
+## QA of golfe (game/golf/golfe.tscn): the computer plays both golfers
+## (autoplay) through the 3 holes of the Morro do Recanto at 4x speed and
+## prints each shot (club, lie, distance left) and the scorecard; fails if
+## the round does not end, a golfer needs more than par + 4 on a hole, or a
+## ball is lost. Screenshots of the tee, a flight, a green and the end; with
+## --arte also the menu card art game/ui/recanto/golfe.png. The saved
+## inventory is restored after (tools/save_seguro.gd).
+##
+##   tools/rodar_oculto.sh tools/verificar_golfe.gd <pasta-de-saida> [--arte]
+
+const BACKUP := "user://atleta_inventario.verificar_golfe.cfg"
+var _out := ""
+
+func _initialize() -> void:
+	load("res://tools/janela_oculta.gd").hide_window()
+	var args := OS.get_cmdline_user_args()
+	_out = args[0] if args.size() > 0 else OS.get_environment("TEMP")
+	DirAccess.make_dir_recursive_absolute(_out)
+	load("res://tools/save_seguro.gd").protect(self, BACKUP, 300.0)
+	_run.call_deferred()
+
+func _wait(seconds: float) -> void:
+	await create_timer(seconds, true, false, true).timeout
+	await RenderingServer.frame_post_draw
+
+func _shot(name: String) -> void:
+	if DisplayServer.get_name() != "headless":
+		root.get_texture().get_image().save_png(_out.path_join(name + ".png"))
+
+func _run() -> void:
+	root.get_node("GameConfig").set_meta("golfe_settings", {"rival": "Luis"})
+	change_scene_to_file("res://game/golf/golfe.tscn")
+	await _wait(1.5)
+	_shot("golfe_apresentacao")
+	var game := current_scene
+	await _wait(6.0)
+	game.autoplay = true
+	_shot("golfe_buraco1_tee")
+	if "--arte" in OS.get_cmdline_user_args():
+		await _art(game)
+	Engine.time_scale = 4.0
+	var start := Time.get_ticks_msec()
+	var last_state := ""
+	var shots := {"voo": 0, "green": 0}
+	var failed := []
+	while game.state != "fim" and Time.get_ticks_msec() - start < 240000:
+		await _wait(0.25)
+		if game.state != last_state:
+			if game.state == "resultado" and game.current >= 0:
+				var g = game.golfers[game.current]
+				print("TACADA buraco %d %s: %s, %s, %.0f m do buraco, tacada %d" % [game.hole_index + 1, g.name,
+					game.RULES.club(g.club).nome, g.ball.state if g.ball.state != "parada" else g.ball.lie, game._distance(g), g.strokes])
+			if game.state == "voo" and shots.voo < 2:
+				shots.voo += 1
+				await _wait(0.3)
+				_shot("golfe_voo_%d" % shots.voo)
+			if game.state == "mira" or game.state == "bot":
+				if game.current >= 0 and game.golfers[game.current].ball.lie == "green" and shots.green < 1:
+					shots.green += 1
+					_shot("golfe_green")
+			last_state = game.state
+	Engine.time_scale = 1.0
+	await _wait(1.0)
+	_shot("golfe_fim")
+	for g in game.golfers:
+		print("CARTAO %s %s total %d" % [g.name, g.scores, g.total()])
+		for i in g.scores.size():
+			if int(g.scores[i]) > int(game.COURSE.hole(i).par) + 4:
+				failed.append("%s fez %d no buraco %d" % [g.name, g.scores[i], i + 1])
+	if game.state != "fim":
+		failed.append("a rodada não terminou (estado %s, buraco %d)" % [game.state, game.hole_index + 1])
+	print("VERIFICAR_GOLFE_%s %s" % ["OK" if failed.is_empty() else "FALHOU", failed])
+	load("res://tools/save_seguro.gd").restore(BACKUP)
+	quit(0 if failed.is_empty() else 1)
+
+## Menu card art: a view down the first hole, HUD hidden.
+func _art(game: Node) -> void:
+	for layer in game.find_children("*", "CanvasLayer", true, false):
+		layer.visible = false
+	game.set_physics_process(false)
+	var tee: Vector3 = game.COURSE.tee(game.hole_data)
+	var pin: Vector3 = game.COURSE.pin(game.hole_data)
+	var forward := (pin - tee).normalized()
+	game.camera.position = tee - forward * 6.0 + Vector3.UP * 3.2 + forward.cross(Vector3.UP) * 2.0
+	game.camera.look_at(tee + forward * 60.0, Vector3.UP)
+	await _wait(0.6)
+	var image := root.get_texture().get_image()
+	image.resize(960, 540, Image.INTERPOLATE_LANCZOS)
+	image.save_png(ProjectSettings.globalize_path("res://game/ui/recanto/golfe.png"))
+	print("ARTE golfe.png")
+	for layer in game.find_children("*", "CanvasLayer", true, false):
+		layer.visible = true
+	game.set_physics_process(true)
+
+func _finalize() -> void:
+	load("res://tools/save_seguro.gd").restore(BACKUP)

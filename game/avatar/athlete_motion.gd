@@ -4,6 +4,7 @@ const GAIT_MESH := preload("res://game/avatar/athlete_gait_mesh.gd")
 const DATA := preload("res://game/avatar/movimentos_recanto.res")
 ## Football clips authored in code (fut_*), merged into the same library.
 const FOOTBALL := preload("res://game/avatar/movimentos_futebol.gd")
+const GOLF := preload("res://game/avatar/movimentos_golfe.gd")
 const POINTS := 16
 const BODY_SCALE := 0.55
 const LOOPS := ["idle", "idle_alt", "jog", "sprint", "run_back", "strafe_fwd", "strafe_left", "strafe_right", "charge",
@@ -168,6 +169,7 @@ static func _cleaned_clips() -> Dictionary:
 			var clip: Dictionary = source[name]
 			_cleaned[name] = {"length": clip.length, "frames": _drop_stray_start(clip.frames)}
 		_cleaned.merge(FOOTBALL.clips(DATA.get_meta("rest")))
+		_cleaned.merge(GOLF.clips(DATA.get_meta("rest")))
 	return _cleaned
 
 # The first keys of many clips are a bind pose that snaps to the real motion within a few frames.

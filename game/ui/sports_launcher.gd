@@ -7,6 +7,10 @@ const TENNIS_ART := preload("res://game/ui/recanto/tenis.png")
 const VOLLEYBALL_ART := preload("res://game/ui/recanto/volei.png")
 ## Futebol card art (tools/captura_futebol.gd renders it from the pitch).
 var SOCCER_ART: Texture2D = load("res://game/ui/recanto/futebol.png") if ResourceLoader.exists("res://game/ui/recanto/futebol.png") else null
+## Golfe card art (tools/verificar_golfe.gd --arte renders it from the course).
+var GOLF_ART: Texture2D = load("res://game/ui/recanto/golfe.png") if ResourceLoader.exists("res://game/ui/recanto/golfe.png") else null
+const GOLF_GREEN := Color("#8fdc6a")
+const FRIENDS := preload("res://game/core/bots_amigos.gd")
 const WARDROBE := preload("res://game/avatar/wardrobe.tscn")
 const HUB_SETTINGS := preload("res://game/ui/recanto/hub_settings.gd")
 const CHOICES := preload("res://game/ui/recanto/choice_buttons.gd")
@@ -84,6 +88,7 @@ func _ready() -> void:
 	_build_volleyball_setup()
 	_build_volleyball_modes()
 	_build_soccer_pages()
+	_build_golf_pages()
 	move_child(_header, get_child_count() - 1)
 	_show(_main_menu if Engine.has_meta("recanto_entered") else _home)
 	if GameConfig.has_meta("basketball_return"):
@@ -92,6 +97,10 @@ func _ready() -> void:
 		GameConfig.remove_meta("futebol_return")
 		_soccer_restore(GameConfig.get_meta("futebol_settings", {}))
 		_open_soccer_setup("")
+	elif GameConfig.has_meta("golfe_return"):
+		GameConfig.remove_meta("golfe_return")
+		_golf_restore(GameConfig.get_meta("golfe_settings", {}))
+		_show(_golf_setup)
 	elif GameConfig.has_meta("tennis_return"):
 		GameConfig.remove_meta("tennis_return")
 		_show(_tennis_modes)
@@ -375,6 +384,8 @@ func _build_sport_cards() -> void:
 		VISUAL.LAVENDER, func(): _show(_volleyball_modes))
 	_sport_card(cards, "FUTEBOL", SOCCER_ART if SOCCER_ART != null else BASKET_ART,
 		VISUAL.YELLOW, func(): _show(_soccer_modes))
+	_sport_card(cards, "GOLFE", GOLF_ART if GOLF_ART != null else BASKET_ART,
+		GOLF_GREEN, func(): _show(_golf_modes))
 	_sport_choose.set_meta("focus", first)
 
 func _sport_card(row: HBoxContainer, title: String, art: Texture2D, accent: Color,
@@ -382,7 +393,7 @@ func _sport_card(row: HBoxContainer, title: String, art: Texture2D, accent: Colo
 	var button := Button.new()
 	button.tooltip_text = title
 	VISUAL.button(button, "secondary", accent)
-	button.custom_minimum_size = Vector2(286, 245)
+	button.custom_minimum_size = Vector2(228, 245)
 	button.pressed.connect(callback)
 	row.add_child(button)
 	var image := TextureRect.new()
@@ -442,7 +453,8 @@ func _is_parent_page(from: Control, to: Control) -> bool:
 	match from:
 		_main_menu: return to == _home
 		_sport_choose, _system, _controls, _wardrobe_page: return to == _main_menu
-		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes: return to == _sport_choose
+		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes, _golf_modes: return to == _sport_choose
+		_golf_setup: return to == _golf_modes
 		_basketball_page, _basketball_join: return to == _basketball_modes
 		_soccer_setup, _soccer_join: return to == _soccer_modes
 		_volleyball_setup, _volleyball_join: return to == _volleyball_modes
@@ -471,6 +483,8 @@ func _apply_page(page: Control, focus := true) -> void:
 		_backdrop.texture = VOLLEYBALL_ART
 	if page in [_soccer_modes, _soccer_setup, _soccer_join] and SOCCER_ART != null:
 		_backdrop.texture = SOCCER_ART
+	if page in [_golf_modes, _golf_setup] and GOLF_ART != null:
+		_backdrop.texture = GOLF_ART
 	_backdrop.modulate = Color.WHITE if page == _home else Color("#69718c")
 	_shade.texture = _gradient(PackedColorArray([
 		Color("#14172b"), Color("#14172bd9"), Color("#14172b45"), Color("#14172b10"),
@@ -501,7 +515,8 @@ func _navigate_back() -> void:
 	match _visible_page:
 		_main_menu: _show(_home)
 		_sport_choose, _system, _controls, _wardrobe_page: _show(_main_menu)
-		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes: _show(_sport_choose)
+		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes, _golf_modes: _show(_sport_choose)
+		_golf_setup: _show(_golf_modes)
 		_basketball_page, _basketball_join: _show(_basketball_modes)
 		_soccer_setup, _soccer_join: _show(_soccer_modes)
 		_volleyball_setup, _volleyball_join: _show(_volleyball_modes)
@@ -1094,3 +1109,53 @@ func _soccer_restore(previous: Dictionary) -> void:
 	_soccer_pickers = [[], []]
 	_soccer_rebuild_roster()
 	_soccer_fit_mode()
+
+
+# -------------------------------------------------------------------- golfe ---
+var _golf_modes: Control
+var _golf_setup: Control
+var _golf_rival: OptionButton
+
+## Modes page (a local match; the LAN comes in a later phase) and the setup
+## page: the rival friend bot. Settings: golfe_settings {rival}.
+func _build_golf_pages() -> void:
+	_golf_modes = _page(false, 36)
+	var groups := _mode_groups(_golf_modes, "Golfe")
+	var local := _mode_tile(groups[0], "Partida local", "gamepad", GOLF_GREEN,
+		func(): _show(_golf_setup), "3 buracos no Morro do Recanto contra um amigo bot.")
+	var soon := VISUAL.label("Em breve", 18, VISUAL.MUTED)
+	soon.custom_minimum_size.x = 240
+	groups[1].add_child(soon)
+	_golf_modes.set_meta("focus", local)
+
+	_golf_setup = _page()
+	var page := _box(_golf_setup)
+	page.custom_minimum_size.x = 620
+	page.add_theme_constant_override("separation", 12)
+	page.add_child(VISUAL.label("PARTIDA LOCAL  ·  GOLFE", 44, VISUAL.CREAM, VISUAL.DISPLAY))
+	page.add_child(VISUAL.label("Morro do Recanto  ·  3 buracos  ·  par 12  ·  tacadas", 18, VISUAL.MUTED, VISUAL.NUMBERS))
+	page.add_child(VISUAL.label("RIVAL", 17, VISUAL.MUTED, VISUAL.NUMBERS))
+	_golf_rival = OptionButton.new()
+	_golf_rival.custom_minimum_size.y = 44
+	_golf_rival.add_item("Aleatório")
+	_golf_rival.set_item_tooltip(0, "Um amigo sorteado")
+	for bot in FRIENDS.STYLES:
+		_golf_rival.add_item(bot)
+		_golf_rival.set_item_tooltip(_golf_rival.item_count - 1, "%s: %s · %s" % [bot, ATTR.style_name(FRIENDS.STYLES[bot]), VOLLEYBALL.describe(bot)])
+	_golf_rival.tooltip_text = "Contra quem você joga"
+	page.add_child(_golf_rival)
+	var play := _menu_btn("Jogar", "primary", _golf_launch)
+	_action_icon(play, "right", true, 22)
+	page.add_child(play)
+	_golf_setup.set_meta("focus", play)
+
+func _golf_launch() -> void:
+	GameConfig.set_meta("golfe_settings", {"rival": _golf_rival.get_item_text(_golf_rival.selected)})
+	_wipe_to("res://game/golf/golfe.tscn")
+
+## Back from a match: the page shows the rival that was played.
+func _golf_restore(previous: Dictionary) -> void:
+	var rival := String(previous.get("rival", "Aleatório"))
+	for i in _golf_rival.item_count:
+		if _golf_rival.get_item_text(i) == rival:
+			_golf_rival.select(i)

@@ -1,0 +1,24 @@
+{
+	"_comentario": "Golfe arcade do Recanto (game/golf/). Distâncias em metros, tempos em segundos. tacos: distância de voo+rolagem com força total no fairway sem vento; angulo de saída (graus); giro = backspin base. terrenos: forca (multiplica a distância), erro (multiplica o desvio), quique (restituição), atrito (desaceleração ao rolar, m/s²), retencao (parte do embalo mantida ao cair: a areia segura a bola). medidor: velocidade da marca (barra por segundo), zona_perfeita e erro_max (fração da barra), curva_por_erro (graus de desvio por barra inteira de erro), errou_forca (força de uma tacada errada). fisica: arrasto, sustentacao (backspin), curva (efeito lateral), buraco (raio de captura, m), captura (velocidade máxima que cai, m/s), parada (velocidade em que a bola para), inclinacao_green (peso da inclinação no rolar).",
+	"tacos": [
+		{"id": "driver", "nome": "Driver", "distancia": 230.0, "angulo": 12.0, "giro": 0.8},
+		{"id": "madeira3", "nome": "Madeira 3", "distancia": 200.0, "angulo": 15.0, "giro": 1.0},
+		{"id": "ferro5", "nome": "Ferro 5", "distancia": 165.0, "angulo": 24.0, "giro": 1.4},
+		{"id": "ferro7", "nome": "Ferro 7", "distancia": 135.0, "angulo": 31.0, "giro": 1.8},
+		{"id": "wedge", "nome": "Wedge", "distancia": 95.0, "angulo": 42.0, "giro": 2.4},
+		{"id": "putter", "nome": "Putter", "distancia": 30.0, "angulo": 0.0, "giro": 0.0}
+	],
+	"terrenos": {
+		"tee": {"forca": 1.0, "erro": 1.0, "quique": 0.28, "atrito": 3.2, "retencao": 1.0},
+		"fairway": {"forca": 1.0, "erro": 1.0, "quique": 0.28, "atrito": 3.2, "retencao": 1.0},
+		"rough": {"forca": 0.8, "erro": 1.6, "quique": 0.16, "atrito": 6.0, "retencao": 0.55},
+		"bunker": {"forca": 0.55, "erro": 2.0, "quique": 0.03, "atrito": 9.0, "retencao": 0.08},
+		"green": {"forca": 1.0, "erro": 1.0, "quique": 0.2, "atrito": 0.55, "retencao": 1.0}
+	},
+	"areia_wedge": 0.85,
+	"medidor": {"velocidade": 0.85, "zona_perfeita": 0.02, "erro_max": 0.13, "curva_por_erro": 42.0, "errou_forca": 0.35},
+	"vento": {"max": 6.0, "efeito": 0.11},
+	"efeito": {"topspin_rolagem": 0.5, "backspin_rolagem": 0.6, "curva_graus": 9.0},
+	"fisica": {"gravidade": 9.8, "arrasto": 0.0016, "sustentacao": 0.045, "curva": 0.8, "buraco": 0.13, "captura": 1.9, "parada": 0.07, "inclinacao_green": 0.6},
+	"regras": {"max_tacadas": 8, "penalidade": 1, "sem_putter_do_tee": true}
+}
