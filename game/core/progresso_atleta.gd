@@ -92,7 +92,7 @@ static func snapshot() -> Dictionary:
 	return result
 
 ## One line of the match history. [param info] comes from the sport:
-## {sport: "basquete"|"tenis"|"volei", mine: int, theirs: int, unit: "pontos"|"sets"}.
+## {sport: "basquete"|"tenis"|"volei"|"futebol", mine: int, theirs: int, unit: "pontos"|"sets"|"gols"}.
 static func history_entry(info: Dictionary, won: bool, reward: Dictionary, unix: int) -> Dictionary:
 	return {"sport": String(info.get("sport", "")), "won": won, "mine": int(info.get("mine", 0)),
 		"theirs": int(info.get("theirs", 0)), "unit": String(info.get("unit", "pontos")),

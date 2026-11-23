@@ -32,6 +32,8 @@ const PRESS_READY := 0.45
 var tennis := false
 var startup_loading := false
 var volleyball := false
+## Loading into futebol: the athlete juggles a football.
+var soccer := false
 var _surface: Control
 var _art: TextureRect
 var _viewport: SubViewport
@@ -349,12 +351,19 @@ func _sphere(parent: Node3D, radius: float, tint: Color) -> MeshInstance3D:
 
 func _set_sport(use_tennis: bool) -> void:
 	tennis = use_tennis
-	_sport_label.text = "BASQUETE  /  VÔLEI  /  TÊNIS" if startup_loading or intro else ("VÔLEI" if volleyball else ("TÊNIS" if tennis else "BASQUETE"))
-	var accent := VISUAL.LAVENDER if volleyball else (VISUAL.MINT if tennis else VISUAL.CORAL)
+	_sport_label.text = "BASQUETE  /  TÊNIS  /  VÔLEI  /  FUTEBOL" if startup_loading or intro else ("FUTEBOL" if soccer else ("VÔLEI" if volleyball else ("TÊNIS" if tennis else "BASQUETE")))
+	var accent := VISUAL.YELLOW if soccer else (VISUAL.LAVENDER if volleyball else (VISUAL.MINT if tennis else VISUAL.CORAL))
 	_sport_label.add_theme_color_override("font_color", accent)
 	_art.texture = preload("res://game/ui/recanto/tenis.png") if tennis else preload("res://game/ui/recanto/basquete.png")
 	if volleyball:
 		_art.texture = preload("res://game/ui/recanto/volei.png")
+	if soccer and ResourceLoader.exists("res://game/ui/recanto/futebol.png"):
+		_art.texture = load("res://game/ui/recanto/futebol.png")
+	if soccer:
+		var white := StandardMaterial3D.new()
+		white.albedo_color = Color("#fbfbf6")
+		_basket.material_override = white
+		_basket.scale = Vector3.ONE * 0.55
 	(_platform.material_override as StandardMaterial3D).albedo_color = accent.darkened(0.38)
 	_basket.visible = not tennis
 	_tennis_ball.visible = tennis
@@ -378,6 +387,9 @@ func _animate_warmup(delta: float) -> void:
 		_motion.animate("serve" if tennis else "idle", delta, 1.0, false, phase / 1.6 if tennis else -1.0, true)
 	if volleyball:
 		_volleyball_sets(delta)
+		return
+	if soccer:
+		_soccer_juggle(delta)
 		return
 	var bounce := 1.0 - pow(absf(fposmod(_time / 0.54 + 0.5, 1.0) * 2.0 - 1.0), 2.0)
 	# Dribble at the side of the hip, peaking at the waist of the athlete body.
@@ -408,6 +420,19 @@ func _animate_warmup(delta: float) -> void:
 		# Mirroring across X flips the y and z turns.
 		_racket.rotation = Vector3(-0.35 + swing * 0.62, 0.14 * MAIN_SIDE, (-0.35 - swing * 0.38 + recovery * 0.32) * MAIN_SIDE)
 
+
+## Keepy-uppy: the ball pops off the right foot and drops back onto it, the
+## arms out for balance.
+func _soccer_juggle(delta: float) -> void:
+	var u := fposmod(_time / 0.62, 1.0)
+	var lift := 4.0 * u * (1.0 - u)
+	_basket.position = _actor.to_global(Vector3(0.16 * MAIN_SIDE, 0.26 + lift * 0.42, 0.42))
+	_basket.rotate_x(delta * 5.0)
+	for i in _hands.size():
+		var side := -1.0 if i == 0 else 1.0
+		var shoulder := ARM.shoulder(_actor, _actor, side, _look.height, _look.weight)
+		_arms[i].pose(_hands[i], shoulder, Vector3(side * 0.42, 0.86, 0.12), Vector3(side * 0.64, -0.76, -0.1),
+			1.31, delta, Vector3.ZERO, Vector3.BACK, Vector3.ZERO, Vector3.BACK, Vector3.DOWN, 0.50, false)
 
 ## Overhead sets in place: both hands catch the ball up and ahead of the
 ## forehead, just outside the big head (the arms stretch to get there), give

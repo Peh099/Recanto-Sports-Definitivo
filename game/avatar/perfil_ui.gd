@@ -31,6 +31,9 @@ const STAT_COLORS := {"velocidade": VISUAL.MINT, "forca": VISUAL.CORAL, "tecnica
 const TENNIS_EFFECTS := [["velocidade", "Deslocamento"], ["forca", "Velocidade da bola e saque"], ["tecnica", "Mira e bloqueio perfeito"],
 	["alcance", "Alcance da raquete"], ["folego_energia", "Energia do especial"]]
 ## What each attribute does in basketball (game/basketball/basketball.gd).
+## What each attribute does in futebol (game/soccer/soccer.gd).
+const SOCCER_EFFECTS := [["velocidade", "Corrida e carrinho"], ["forca", "Força do chute"], ["tecnica", "Mira, passe e drible"],
+	["alcance", "Alcance da bola e do carrinho"], ["folego", "Estamina"]]
 const BASKET_EFFECTS := [["velocidade", "Corrida"], ["forca", "Enterrada e posse de bola"], ["tecnica", "Arremesso e roubo"],
 	["alcance", "Pulo e toco"], ["folego", "Estamina"]]
 const VOLLEY_EFFECTS := [["velocidade", "Deslocamento"], ["forca", "Ataque e saque"], ["tecnica", "Recepção"],
@@ -43,7 +46,7 @@ const CHOICES := {"eye_style": LOOK.EYE_STYLES, "brow_style": LOOK.BROW_STYLES, 
 	"hair_style": LOOK.HAIR_STYLES, "beard": LOOK.BEARD_STYLES}
 const COLORS := {"skin": SKIN, "eyes": EYES, "brow_color": HAIR, "hair": HAIR, "beard_color": HAIR}
 const SIZES := ["eye_size", "nose_size", "brow_size", "face", "ears", "height", "weight"]
-const SPORTS := {"basquete": ["BASQUETE", VISUAL.CORAL], "tenis": ["TÊNIS", VISUAL.MINT], "volei": ["VÔLEI", VISUAL.LAVENDER]}
+const SPORTS := {"basquete": ["BASQUETE", VISUAL.CORAL], "tenis": ["TÊNIS", VISUAL.MINT], "volei": ["VÔLEI", VISUAL.LAVENDER], "futebol": ["FUTEBOL", VISUAL.YELLOW]}
 
 var _data: Dictionary = {}
 var _section := "rosto"
@@ -540,6 +543,7 @@ func _build_ficha() -> void:
 	_sport_effects("NO VÔLEI", VOLLEY_EFFECTS, stats)
 	_sport_effects("NO BASQUETE", BASKET_EFFECTS, stats)
 	_sport_effects("NO TÊNIS", TENNIS_EFFECTS, stats)
+	_sport_effects("NO FUTEBOL", SOCCER_EFFECTS, stats)
 
 ## One sport's list: what each attribute changes and by how much.
 func _sport_effects(title: String, effects: Array, stats: Dictionary) -> VBoxContainer:

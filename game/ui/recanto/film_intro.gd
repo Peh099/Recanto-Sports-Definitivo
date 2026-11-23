@@ -450,11 +450,11 @@ func _build_end_card() -> void:
 		title.add_theme_constant_override("outline_size", 10)
 		_brand.add_child(title)
 
-	# The three sports, as stage chips.
+	# The four sports, as stage chips (the film shows three; futebol joins them).
 	_sports = HBoxContainer.new()
 	_sports.alignment = BoxContainer.ALIGNMENT_CENTER
 	_sports.add_theme_constant_override("separation", 8)
-	for stage in stages:
+	for stage in stages + [{"name": "FUTEBOL", "color": VISUAL.YELLOW}]:
 		var chip := PanelContainer.new()
 		var style := StyleBoxFlat.new()
 		style.skew = Vector2(-0.2, 0)

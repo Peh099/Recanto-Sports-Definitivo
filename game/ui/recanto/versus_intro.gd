@@ -11,7 +11,7 @@ extends CanvasLayer
 ##
 ## Usage:
 ##   var intro := VERSUS.play(self, {
-##       "sport": "basquete",                    # "basquete" | "tenis" | "volei"
+##       "sport": "basquete",                    # "basquete" | "tenis" | "volei" | "futebol"
 ##       "details": ["3x3", "Quadra Urbana", "5 min"],
 ##       "skippable": true,
 ##       "teams": [
@@ -27,7 +27,7 @@ const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const FX := preload("res://game/ui/recanto/menu_fx.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
 const ATTR := preload("res://game/core/atributos_atleta.gd")
-const SPORTS := {"basquete": ["BASQUETE", VISUAL.CORAL], "tenis": ["TÊNIS", VISUAL.MINT], "volei": ["VÔLEI", VISUAL.LAVENDER]}
+const SPORTS := {"basquete": ["BASQUETE", VISUAL.CORAL], "tenis": ["TÊNIS", VISUAL.MINT], "volei": ["VÔLEI", VISUAL.LAVENDER], "futebol": ["FUTEBOL", VISUAL.YELLOW]}
 const TAGS := {"VOCÊ": VISUAL.YELLOW, "P2": VISUAL.YELLOW, "LAN": VISUAL.MINT, "CPU": VISUAL.MUTED}
 ## Seconds of each beat; the whole presentation lasts DURATION.
 const DURATION := 5.0

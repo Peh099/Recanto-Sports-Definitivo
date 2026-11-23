@@ -27,6 +27,9 @@ static func controls(box: VBoxContainer) -> void:
 	tennis.pads_config = PAD.new()
 	box.add_child(tennis)
 	volleyball_hints(box)
+	box.add_child(VISUAL.label("FUTEBOL", 23, VISUAL.YELLOW, VISUAL.DISPLAY))
+	box.add_child(VISUAL.label("WASD mover · Shift correr · J passe · K chute (segure para carregar, aponte para o canto) · L carrinho · Q trocar de jogador", 15, VISUAL.MUTED))
+	box.add_child(VISUAL.label("Controle: analógico mover · A passe · X chute · B carrinho · LB trocar · RT correr", 15, VISUAL.MUTED))
 
 static func volleyball_hints(box: VBoxContainer) -> void:
 	box.add_child(VISUAL.label("VÔLEI", 23, VISUAL.LAVENDER, VISUAL.DISPLAY))
