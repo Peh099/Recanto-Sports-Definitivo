@@ -59,6 +59,7 @@ const TRACKS: = {
 	"vitoria": {"node": "vitoria", "loop": false},
 	"volei": {"node": "volei", "loop": true},
 	"derrota": {"node": "derrota", "loop": false},
+	"futebol": {"node": "futebol", "loop": true},
 }
 
 ## Original electro-funk soundtrack composed in code for the game
@@ -70,6 +71,7 @@ const RECANTO_MUSIC := {
 	"basquete": ["res://game/audio/musica/eletrofunk_basquete.ogg", 2.0],
 	"tenis": ["res://game/audio/musica/eletrofunk_tenis.ogg", 2.0],
 	"volei": ["res://game/audio/musica/eletrofunk_volei.ogg", 2.0],
+	"futebol": ["res://game/audio/musica/eletrofunk_futebol.ogg", 2.0],
 	"vestiario": ["res://game/audio/musica/eletrofunk_vestiario.ogg", 2.0],
 	"vitoria": ["res://game/audio/musica/eletrofunk_vitoria.ogg", 3.0],
 	"derrota": ["res://game/audio/musica/eletrofunk_derrota.ogg", 3.0],
@@ -450,6 +452,8 @@ func _on_scene_changed() -> void:
 		play("tenis")
 	elif path.begins_with("res://game/volleyball/"):
 		play("volei")
+	elif path.begins_with("res://game/soccer/"):
+		play("futebol")
 	elif path == "res://game/ui/menu.tscn" and not GameConfig.startup_loading:
 		if _primary != "recanto_menu":
 			play("recanto_menu")

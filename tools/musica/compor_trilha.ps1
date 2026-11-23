@@ -14,8 +14,12 @@ $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $work = Join-Path $env:TEMP 'recanto-trilha'
 New-Item -ItemType Directory -Force $work | Out-Null
-$log = & $Godot --headless --path $repo -s res://tools/musica/compor_eletrofunk.gd -- $work @Faixas
-$log | Write-Output
+# Godot prints engine warnings on stderr (e.g. a track not composed yet); the
+# run is judged by COMPOR_OK, not by those messages.
+$ErrorActionPreference = 'Continue'
+$log = & $Godot --headless --path $repo -s res://tools/musica/compor_eletrofunk.gd -- $work @Faixas 2>&1 | ForEach-Object { "$_" }
+$ErrorActionPreference = 'Stop'
+$log | Where-Object { $_ -match 'FAIXA|COMPOR|SCRIPT ERROR|Parse Error' } | Write-Output
 if (-not ($log -match 'COMPOR_OK')) { throw 'A composição não terminou.' }
 foreach ($left in Get-ChildItem $work -Filter '*_L.raw') {
     $name = $left.Name -replace '_L\.raw$', ''

@@ -5,6 +5,8 @@ const BASKET_ART := preload("res://game/ui/recanto/basquete.png")
 const TENNIS_ART := preload("res://game/ui/recanto/tenis.png")
 ## Volleyball key art (tools/render_arte_volei.gd), in the cards' style.
 const VOLLEYBALL_ART := preload("res://game/ui/recanto/volei.png")
+## Futebol card art (tools/captura_futebol.gd renders it from the pitch).
+var SOCCER_ART: Texture2D = load("res://game/ui/recanto/futebol.png") if ResourceLoader.exists("res://game/ui/recanto/futebol.png") else null
 const WARDROBE := preload("res://game/avatar/wardrobe.tscn")
 const HUB_SETTINGS := preload("res://game/ui/recanto/hub_settings.gd")
 const CHOICES := preload("res://game/ui/recanto/choice_buttons.gd")
@@ -354,6 +356,11 @@ func _build_sport_cards() -> void:
 		VISUAL.MINT, func(): _show(_tennis_modes))
 	_sport_card(cards, "VÔLEI", VOLLEYBALL_ART,
 		VISUAL.LAVENDER, func(): _show(_volleyball_modes))
+	# Futebol arcade (prototype): starts a local 4x4 match at once.
+	_sport_card(cards, "FUTEBOL", SOCCER_ART if SOCCER_ART != null else BASKET_ART,
+		VISUAL.YELLOW, func():
+			GameConfig.set_meta("futebol_settings", {"duration": 180})
+			_wipe_to("res://game/soccer/soccer.tscn"))
 	_sport_choose.set_meta("focus", first)
 
 func _sport_card(row: HBoxContainer, title: String, art: Texture2D, accent: Color,
@@ -361,7 +368,7 @@ func _sport_card(row: HBoxContainer, title: String, art: Texture2D, accent: Colo
 	var button := Button.new()
 	button.tooltip_text = title
 	VISUAL.button(button, "secondary", accent)
-	button.custom_minimum_size = Vector2(326, 245)
+	button.custom_minimum_size = Vector2(286, 245)
 	button.pressed.connect(callback)
 	row.add_child(button)
 	var image := TextureRect.new()
