@@ -13,6 +13,14 @@
 	"bola": {
 		"parada_s": 1.0
 	},
+	"disputa": {
+		"chance_base": 0.8,
+		"peso_tecnica": 2.5,
+		"peso_forca": 1.5,
+		"chance_min": 0.45,
+		"chance_max": 0.97,
+		"bola_forte": 17.0
+	},
 	"gol": {
 		"comemoracao_s": 2.6,
 		"reinicio_s": 2.8

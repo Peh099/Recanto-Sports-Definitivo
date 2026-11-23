@@ -452,6 +452,8 @@ var team_size: int = 2
 var local_slot: int = 0
 var remote_controls: Dictionary = {}
 const FRIEND_SKINS = preload("res://game/core/friend_bot_skins.gd")
+## The friends' athlete cards, the same in every sport.
+const FRIEND_BOTS = preload("res://game/core/bots_amigos.gd")
 
 static func profile_look() -> Dictionary:
 	var cfg := GameConfig.character if GameConfig.character != null else CharacterConfig.new()
@@ -1708,15 +1710,26 @@ func _ready() -> void:
 # --- Athlete card (game/core/atributos_atleta.gd) ------------------------------
 
 ## One card in play per slot: people use their profile card (the look's ficha,
-## height and build); bots their body and a style by slot.
+## height and build); a friend bot chosen by name its own card, the same in
+## every sport (game/core/bots_amigos.gd); other bots their body and a style
+## by slot.
 func _build_athlete_attrs() -> void:
 	athlete_attrs.clear()
+	var chosen_bots: Array = match_settings.get("bots", [])
 	for i in roster.size():
 		var look: Dictionary = AVATAR_LOOK.clean(lan_looks[i].avatar) if i < lan_looks.size() else {}
 		var card: Dictionary = look.get("ficha", {})
+		var height := float(look.get("height", 0.0))
+		var build := float(look.get("weight", 0.0))
 		if not _human_slot(i) and i != local_slot:
-			card = {"estilo": BOT_STYLES[(i * 2 + 1) % BOT_STYLES.size()]}
-		var live := ATTR.live(ATTR.compute(float(look.get("height", 0.0)), float(look.get("weight", 0.0)), card), card)
+			var chosen := String(chosen_bots[i]) if i < chosen_bots.size() else ""
+			if FRIEND_BOTS.is_friend(chosen):
+				card = FRIEND_BOTS.card(chosen)
+				height = float(FRIEND_BOTS.body(chosen).height)
+				build = float(FRIEND_BOTS.body(chosen).weight)
+			else:
+				card = {"estilo": BOT_STYLES[(i * 2 + 1) % BOT_STYLES.size()]}
+		var live := ATTR.live(ATTR.compute(height, build, card), card)
 		live.triggered.connect(_on_attribute_trigger.bind(i))
 		athlete_attrs.append(live)
 

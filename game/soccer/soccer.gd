@@ -34,6 +34,7 @@ const NET_STATE := preload("res://game/soccer/estado_lan_futebol.gd")
 const TUNING := preload("res://game/soccer/ajustes_futebol.gd")
 const KEYS := preload("res://game/core/teclas_esportes.gd")
 const FRIENDS := preload("res://game/volleyball/catalog.gd")
+const FRIEND_BOTS := preload("res://game/core/bots_amigos.gd")
 const SOUND_KICK := preload("res://game/basketball/audio/pass.ogg")
 const SOUND_BOUNCE := preload("res://game/basketball/audio/bounce.ogg")
 const SOUND_WHISTLE := preload("res://game/basketball/audio/steal.ogg")
@@ -599,7 +600,8 @@ func _build_athletes() -> void:
 				look = LOOK.bot_look(a.index, TEAM_COLORS[team])
 			look.shirt = TEAM_COLORS[team] if not a.keeper else Color("#ffd45d")
 			a.look = look
-			var card: Dictionary = look.get("ficha", {}) if person else {"estilo": String(RULES.BOTS.get(a.name, "equilibrado"))}
+			# Friends' bots: their card is the same in every sport (bots_amigos.gd).
+			var card: Dictionary = look.get("ficha", {}) if person else FRIEND_BOTS.card(a.name)
 			if person:
 				controllers[a.index] = a.index
 			a.attr = ATTR.live(ATTR.compute(float(look.get("height", 0.0)), float(look.get("weight", 0.0)), card), card)
@@ -1123,7 +1125,7 @@ func _step_athletes(dt: float, live: bool) -> void:
 			a.velocity = a.velocity.move_toward(Vector3.ZERO, dt * 8.0)
 		else:
 			var can_sprint := a.sprinting and a.stamina > 0.08 and a.intent.length() > 0.3
-			var top: float = (sprint_pace if can_sprint else run_pace) * (1.0 if a.human else bot_pace) * a.attr.mult("velocidade")
+			var top := _top_pace(a, can_sprint)
 			if owner_index == a.index:
 				top *= 0.9
 			if not a.pending.is_empty():
@@ -1158,15 +1160,21 @@ func _step_athletes(dt: float, live: bool) -> void:
 				athletes[i].node.position -= push
 				athletes[j].node.position += push
 
-## A sliding tackle: the reach and technique of the tackler against the
-## technique of the ball carrier decide if it wins the ball.
+## Top speed of [param a] now (m/s): running or sprinting, bots a little
+## slower, times the card's speed (body, style, Arranque, fatigue).
+func _top_pace(a: Athlete, sprint: bool) -> float:
+	return (sprint_pace if sprint else run_pace) * (1.0 if a.human else bot_pace) * a.attr.mult("velocidade")
+
+## A sliding tackle: the tackler's reach (Muralha counts, as a block) and
+## technique against the carrier's technique and strength (shielding the
+## ball) decide if it wins the ball (regras_futebol.gd tackle_odds).
 func _tackle_contact(a: Athlete) -> void:
 	var foot := a.node.position + a.facing * 0.5
-	var reach: float = 0.95 * a.attr.mult("alcance")
+	var reach: float = 0.95 * a.attr.mult("alcance", "bloqueio")
 	if owner_index >= 0 and athletes[owner_index].team != a.team:
 		var victim := athletes[owner_index]
 		if _flat(victim.node.position).distance_to(_flat(foot)) < reach:
-			var odds: float = clampf(0.8 + (a.attr.mult("tecnica", "recepcao") - victim.attr.mult("tecnica")) * 2.5, 0.45, 0.97)
+			var odds := RULES.tackle_odds(a.attr.mult("tecnica", "recepcao"), victim.attr.mult("tecnica"), victim.attr.mult("forca"), TUNING.all().get("disputa", {}))
 			a.tackle_t = 0.0
 			if _rng.randf() > odds:
 				_show_message("DRIBLOU!", 0.6, VISUAL.LAVENDER)
@@ -1183,7 +1191,7 @@ func _tackle_contact(a: Athlete) -> void:
 			_sound(SOUND_BOUNCE, -5.0, 0.7)
 			_show_message("CARRINHO!", 0.7, VISUAL.CORAL)
 			return
-	if owner_index < 0 and _flat(ball.position).distance_to(_flat(foot)) < 0.75 * a.attr.mult("alcance") and ball.position.y < 0.6:
+	if owner_index < 0 and _flat(ball.position).distance_to(_flat(foot)) < 0.75 * a.attr.mult("alcance", "bloqueio") and ball.position.y < 0.6:
 		ball_velocity = a.facing * 9.0 + Vector3.UP * 1.0
 		last_touch_team = a.team
 
@@ -1282,14 +1290,18 @@ func _pickups() -> void:
 		if a.kick_cool > 0.0 or a.stun > 0.0 or a.tackle_t > 0.0 or a.keeper or a.celebration_left > 0.0:
 			continue
 		var d := _flat(a.node.position + a.facing * 0.3).distance_to(_flat(ball.position))
-		if d < 0.8 * a.attr.mult("alcance") and ball.position.y < 0.9 and d < best_d:
+		# Cutting the other team's pass or shot is a block (Muralha counts).
+		var reach: float = a.attr.mult("alcance", "bloqueio" if last_touch_team != a.team else "")
+		if d < 0.8 * reach and ball.position.y < 0.9 and d < best_d:
 			best_d = d
 			best = a
 	if best == null:
 		return
-	# Hard shots fly past outfield players (only a trap at low pace).
+	# Hard shots fly past outfield players (only a trap at low pace); a
+	# defender's reach in the block (Muralha) stops harder ones.
 	var relative := (ball_velocity - best.velocity).length()
-	if relative > 17.0:
+	var stop := RULES.stop_pace(best.attr.mult("alcance", "bloqueio") if last_touch_team != best.team else 1.0, TUNING.all().get("disputa", {}))
+	if relative > stop:
 		return
 	if last_touch_team != best.team:
 		stats.posse_trocas += 1

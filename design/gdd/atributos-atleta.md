@@ -42,9 +42,16 @@ virada.
    - Os atributos em jogo podem passar de 10 por bônus (até 12).
 6. **Ponto "seu"**: o último toque do time que fez o ponto (ataque, saque,
    bloqueio). Erro do adversário não conta como ponto de ninguém.
-7. **Bots do vôlei** mantêm os multiplicadores de velocidade e alcance do
-   catálogo; a ficha deles é derivada desses valores para exibição, bloqueio,
-   força, técnica e estamina. Não têm especialidades.
+7. **Bots amigos** (Luis, Hian, Anderson, Edinho, Gilvam, Marcos, Samuel,
+   Pedro) têm a mesma ficha em todos os esportes (`game/core/bots_amigos.gd`):
+   o corpo do catálogo do vôlei (altura e porte) + um estilo fixo — Luis
+   Saltador, Hian e Anderson Velocista, Edinho Técnico, Gilvam e Pedro
+   Potência, Marcos Defensor, Samuel Equilibrado. Sem especialidades. No vôlei
+   eles mantêm os multiplicadores de velocidade e alcance do catálogo (já
+   ajustados) e o estilo define força, técnica e estamina; no basquete
+   (escolhidos pelo nome) e no futebol a ficha inteira vem de corpo + estilo.
+   Os outros bots (basquete "Automático", CPUs do tênis) têm o corpo + um
+   estilo por vaga.
 8. A ficha vive no visual (`look.ficha`), então vai para o save e para a LAN
    junto com a aparência. Na LAN a simulação (e os estados) roda no anfitrião.
 
@@ -121,6 +128,33 @@ ninguém). DECISIVO em ponto de game com 5+ games ou no tie-break. Nome do
 atleta amarelo EM CHAMAS e menta na VIRADA. CPUs têm ficha do corpo + um estilo
 por vaga. Na LAN a ficha é recalculada quando os visuais LAN chegam.
 
+**Futebol (fase 4):** `m` é `attr.mult(atributo, contexto)` em
+`game/soccer/soccer.gd`; a disputa do carrinho e a bola forte em
+`game/soccer/regras_futebol.gd` (`tackle_odds`, `stop_pace`), com os pesos
+em `game/data/futebol.json` (`disputa`).
+
+| Atributo | Onde entra |
+|---|---|
+| Velocidade | corrida e arrancada × m (`_top_pace`: 6,0 / 8,4 m/s); velocidade do carrinho 10 × m |
+| Força | velocidade do chute 14–27 m/s × m(Força); chute de fora da área × m(Força, "saque") (Canhão); **proteção da bola**: a chance do carrinho cai `peso_forca · (m(Força do dono) − 1)` |
+| Técnica | erro do passe e da mira × (2 − m); carrinho: `chance_base + peso_tecnica · (m(Técnica, "recepcao") de quem dá − m(Técnica) do dono)` (Defensor nato) |
+| Alcance | domínio da bola 0,8 m × m; contra a bola do outro time (corte de passe, bloqueio de chute) × m(Alcance, "bloqueio") (Muralha); bola mais forte que se segura `bola_forte · m(Alcance, "bloqueio")`; alcance do carrinho 0,95 m × m(Alcance, "bloqueio"); goleiro: defesa 1,15 m × m(Alcance, "bloqueio") |
+| Fôlego | gasto da arrancada e do carrinho × custo de estamina |
+
+Chance do carrinho: `c = clamp(0,8 + 2,5·(mT_quem_dá − mT_dono) − 1,5·(mF_dono − 1), 0,45, 0,97)`.
+Variáveis: `mT`, `mF` ∈ [0,88, 1,21]. Ex.: iguais e médios → 0,80; dono forte
+(Força 7, m = 1,06) → 0,71 antes do limite. A técnica pesa mais que a força:
+um Saltador alto e forte (Técnica 2,4) ainda perde a bola em 91% dos
+carrinhos médios, contra 97% com força média.
+Bola forte: `v_max = 17 · m(Alcance, "bloqueio")` → Saltador alto com
+Muralha segura até 20,4 m/s (padrão 17).
+
+Estados: "ponto seu" = o gol de quem chutou por último (gol contra não conta
+para ninguém). DECISIVO no último minuto e no gol de ouro. O nome fica
+amarelo EM CHAMAS e menta na VIRADA. Goleiros são sempre bots (estilo do
+amigo); a pessoa joga na linha. Na LAN a ficha de cada pessoa vem do visual
+dela e a partida roda no anfitrião.
+
 ## 5. Casos de borda
 
 - Ficha ausente ou inválida (save antigo, outro cliente LAN): estilo
@@ -138,6 +172,9 @@ por vaga. Na LAN a ficha é recalculada quando os visuais LAN chegam.
 - `game/avatar/avatar_look.gd` (`clean()` guarda e valida a ficha).
 - `game/core/atributos_atleta.gd` (regras), `game/data/atributos.json` (valores).
 - Vôlei: `game/volleyball/match.gd`, `sim/athlete_body.gd` (`stamina_scale`).
+- Basquete: `game/basketball/basketball.gd`; tênis: `game/tennis/tennis.gd`.
+- Futebol: `game/soccer/soccer.gd`, `regras_futebol.gd`, `game/data/futebol.json`.
+- Bots amigos: `game/core/bots_amigos.gd` (estilo) e `game/volleyball/catalog.gd` (corpo).
 - Apresentação antes da partida (`game/ui/recanto/versus_intro.gd`) mostra a ficha.
 
 ## 7. Ajustes (atributos.json)
@@ -181,4 +218,12 @@ por vaga. Na LAN a ficha é recalculada quando os visuais LAN chegam.
       acendem EM CHAMAS e a partida segue; Técnico baixo anda mais, tem raquete
       menor, mira mais perto da linha e Defensor nato aumenta a janela do
       bloqueio perfeito (`tools/verificar_atributos_tenis.gd`).
+- [x] No futebol, Saltador alto arranca menos (< 8,4 m/s); Muralha aumenta o
+      alcance no bloqueio e segura chutes acima de 17·1,15 m/s; porte forte
+      baixa a chance do carrinho e porte esguio aumenta; dois gols acendem EM
+      CHAMAS; Velocista baixo arranca > 8,4·1,1 e gasta menos estamina
+      (`tools/verificar_atributos_futebol.gd`).
+- [x] Bots amigos têm o mesmo estilo em todos os esportes; no vôlei mantêm a
+      velocidade do catálogo (testes `bots_amigos_test.gd`, verificações de
+      basquete, vôlei e futebol).
 - [ ] Partida LAN com duas máquinas conferindo fichas e estados.

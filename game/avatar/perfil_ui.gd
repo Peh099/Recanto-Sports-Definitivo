@@ -32,8 +32,8 @@ const TENNIS_EFFECTS := [["velocidade", "Deslocamento"], ["forca", "Velocidade d
 	["alcance", "Alcance da raquete"], ["folego_energia", "Energia do especial"]]
 ## What each attribute does in basketball (game/basketball/basketball.gd).
 ## What each attribute does in futebol (game/soccer/soccer.gd).
-const SOCCER_EFFECTS := [["velocidade", "Corrida e carrinho"], ["forca", "Força do chute"], ["tecnica", "Mira, passe e drible"],
-	["alcance", "Alcance da bola e do carrinho"], ["folego", "Estamina"]]
+const SOCCER_EFFECTS := [["velocidade", "Corrida e carrinho"], ["forca", "Força do chute e proteção da bola"], ["tecnica", "Mira, passe e drible"],
+	["alcance", "Domínio, carrinho e bloqueio"], ["folego", "Estamina"]]
 const BASKET_EFFECTS := [["velocidade", "Corrida"], ["forca", "Enterrada e posse de bola"], ["tecnica", "Arremesso e roubo"],
 	["alcance", "Pulo e toco"], ["folego", "Estamina"]]
 const VOLLEY_EFFECTS := [["velocidade", "Deslocamento"], ["forca", "Ataque e saque"], ["tecnica", "Recepção"],

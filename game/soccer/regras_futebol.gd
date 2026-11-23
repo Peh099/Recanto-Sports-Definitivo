@@ -21,19 +21,9 @@ const GOAL_LABELS := ["3 gols", "5 gols", "7 gols"]
 const GOALS_TIME_LIMIT := 600
 const RANDOM := "Aleatório"
 const YOU := "Você"
-## The friends' bots (game/volleyball/catalog.gd has their looks and
-## traits) and their play style in futebol (game/data/atributos.json
-## "estilos"), taken from how each one plays volleyball.
-const BOTS := {
-	"Luis": "saltador",       # tall, safe: wins the high balls
-	"Hian": "velocista",      # chases every ball and never tires
-	"Anderson": "velocista",  # very fast
-	"Edinho": "tecnico",      # good first touch
-	"Gilvam": "potencia",     # heavy, strong kick
-	"Marcos": "defensor",     # holds his position
-	"Samuel": "equilibrado",
-	"Pedro": "potencia",      # strong attack, risky
-}
+## The friends' bots and their play style, the same in every sport
+## (game/core/bots_amigos.gd).
+const BOTS = preload("res://game/core/bots_amigos.gd").STYLES
 ## Spots of the team attacking +x, keeper first (mirrored for the other team).
 const FORMATIONS := {
 	2: [Vector3(-16.2, 0, 0), Vector3(-5.0, 0, 0)],
@@ -163,3 +153,19 @@ static func with_people(roster: Array, seats: Array, size: int) -> Array:
 			picks.append(pick)
 		result.append(picks)
 	return result
+
+
+## Chance of a slide tackle winning the ball (0..1): the tackler's technique
+## (Defensor nato counts) against the carrier's, and the carrier's strength
+## shields the ball, as possession in basketball. Arguments are card
+## multipliers (atributos_atleta mult); [param tuning] is futebol.json "disputa".
+static func tackle_odds(tackler_tecnica: float, carrier_tecnica: float, carrier_forca: float, tuning: Dictionary) -> float:
+	var odds := float(tuning.get("chance_base", 0.8)) \
+		+ (tackler_tecnica - carrier_tecnica) * float(tuning.get("peso_tecnica", 2.5)) \
+		- (carrier_forca - 1.0) * float(tuning.get("peso_forca", 1.5))
+	return clampf(odds, float(tuning.get("chance_min", 0.45)), float(tuning.get("chance_max", 0.97)))
+
+## Hardest ball (relative m/s) an outfield player stops: against the other
+## team's pass or shot, reach in the "bloqueio" context (Muralha) scales it.
+static func stop_pace(alcance_bloqueio: float, tuning: Dictionary) -> float:
+	return float(tuning.get("bola_forte", 17.0)) * alcance_bloqueio

@@ -4,7 +4,7 @@ extends SceneTree
 ##   1) tall Saltador with Muralha and Mão quente,
 ##   2) short Velocista with Arranque,
 ## and checks the card reaches the game: jump takeoff, run speed, block arm,
-## bots with their own style, and two baskets of the player switching on
+## the friend bot Luis with his own card, and two baskets of the player switching on
 ## EM CHAMAS. Saves screenshots (presentation card, EM CHAMAS). The saved
 ## inventory is restored after (also on a timeout).
 ##
@@ -46,7 +46,7 @@ func _athlete(height: float, weight: float, card: Dictionary) -> void:
 
 func _match(name: String) -> Node:
 	root.get_node("GameConfig").set_meta("basketball_settings", {"teams": [0, 1], "duration": 180,
-		"scene": "res://game/basketball/basketball.tscn", "size": 1, "bots": ["Automático", "Automático"],
+		"scene": "res://game/basketball/basketball.tscn", "size": 1, "bots": ["Automático", "Luis"],
 		"home": 1, "away": 1, "network": "", "address": "", "practice": false})
 	change_scene_to_file("res://game/basketball/basketball.tscn")
 	await _wait(1.7)
@@ -65,8 +65,10 @@ func _run() -> void:
 	_check(court._jump_with_support(me) > 7.1 * 1.03, "alto/saltador: impulso do pulo %.2f > 7.1" % court._jump_with_support(me))
 	_check(court._run_speed(me, 0.0, true, false) < run_base, "alto/saltador: corrida %.2f < %.2f" % [court._run_speed(me, 0.0, true, false), run_base])
 	_check(court._attr(me, "alcance", "bloqueio") > court._attr(me, "alcance"), "muralha: braço do toco maior que o alcance normal")
+	# The rival is Luis: his card is the same in every sport (bots_amigos.gd).
 	var bot_style := String(court.athlete_attrs[1 - me].ficha.get("estilo", ""))
-	_check(bot_style != "" and bot_style != "equilibrado", "bot com estilo próprio: %s" % bot_style)
+	_check(bot_style == "saltador", "bot amigo Luis com o estilo dele: %s" % bot_style)
+	_check(court.athlete_attrs[1 - me].base.alcance > 5.0, "Luis alto: alcance %.2f > 5" % court.athlete_attrs[1 - me].base.alcance)
 	for i in 2:
 		court.shot_shooter = me
 		court._attributes_on_basket(court._team(me))

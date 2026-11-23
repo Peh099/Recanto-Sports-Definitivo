@@ -7,6 +7,8 @@ extends Node3D
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 
 const CATALOG := preload("res://game/volleyball/catalog.gd")
+## The friends' athlete cards, the same in every sport.
+const FRIEND_BOTS := preload("res://game/core/bots_amigos.gd")
 ## Keys of the standard of every sport, changeable in the menu.
 const KEYS := preload("res://game/core/teclas_esportes.gd")
 const ARENA := preload("res://game/volleyball/venues/arena.gd")
@@ -241,7 +243,7 @@ func _present_match() -> void:
 		{"label": "VISITANTE", "color": COLORS[1], "athletes": []}]
 	for seat in seats:
 		var athlete := {"look": seat.look, "name": seat.name, "tag": "CPU", "info": "", "stats": seat.attr.base,
-			"style": ATTR.style_name(String(seat.attr.ficha.get("estilo", ""))) if seat.carded else ""}
+			"style": ATTR.style_name(String(seat.attr.ficha.get("estilo", ""))) if seat.carded or FRIEND_BOTS.is_friend(seat.name) else ""}
 		if seat.controller == "human" and seat.id == local_id:
 			athlete.tag = "VOCÊ"
 			athlete.name = VERSUS.player_name() if lan == null else seat.name
@@ -653,7 +655,8 @@ func _on_point(winner: int, reason: String) -> void:
 
 ## Gives seat [param seat] its card in play. People use their profile card
 ## (look.ficha with height and build); catalog bots keep their tuned speed and
-## reach, and their card mirrors them for blocks, power, technique and stamina.
+## reach, and their play style, the same in every sport
+## (game/core/bots_amigos.gd), sets power, technique and stamina.
 func _attach_attributes(seat: Seat) -> void:
 	seat.carded = seat.controller != "bot"
 	var stats: Dictionary
@@ -662,7 +665,11 @@ func _attach_attributes(seat: Seat) -> void:
 		stats = ATTR.of_look(seat.look)
 		card = seat.look.get("ficha", {})
 	else:
-		stats = ATTR.from_multipliers(float(seat.traits.get("speed", 1.0)), float(seat.traits.get("reach", 1.0)), seat.look)
+		var shaped: Dictionary = seat.look.duplicate()
+		if FRIEND_BOTS.is_friend(seat.name):
+			card = FRIEND_BOTS.card(seat.name)
+			shaped["ficha"] = card
+		stats = ATTR.from_multipliers(float(seat.traits.get("speed", 1.0)), float(seat.traits.get("reach", 1.0)), shaped)
 	seat.attr = ATTR.live(stats, card)
 	seat.attr.triggered.connect(_on_attribute_trigger.bind(seat))
 

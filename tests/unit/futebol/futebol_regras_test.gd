@@ -128,3 +128,29 @@ func test_people_take_their_seats_and_the_hosts_old_seat_goes_to_a_bot() -> void
 	var names := RULES.resolve_names(roster, _rng())
 	assert_str(names[1][0]).is_equal("Pedro")
 	assert_int((names[0] + names[1]).count(RULES.YOU)).is_equal(2)
+
+const DISPUTA := {"chance_base": 0.8, "peso_tecnica": 2.5, "peso_forca": 1.5, "chance_min": 0.45, "chance_max": 0.97, "bola_forte": 17.0}
+
+func test_a_strong_carrier_shields_the_ball_from_a_tackle() -> void:
+	# Arrange: same technique on both sides; carrier average vs strong (porte).
+	var average := RULES.tackle_odds(1.0, 1.0, 1.0, DISPUTA)
+	# Act
+	var strong := RULES.tackle_odds(1.0, 1.0, 1.15, DISPUTA)
+	var light := RULES.tackle_odds(1.0, 1.0, 0.9, DISPUTA)
+	# Assert
+	assert_float(average).is_equal_approx(0.8, 0.0001)
+	assert_float(strong).is_less(average)
+	assert_float(light).is_greater(average)
+
+func test_tackle_odds_stay_between_the_limits() -> void:
+	assert_float(RULES.tackle_odds(1.21, 0.88, 0.88, DISPUTA)).is_equal(0.97)
+	assert_float(RULES.tackle_odds(0.88, 1.21, 1.21, DISPUTA)).is_equal(0.45)
+
+func test_technique_still_decides_more_than_strength() -> void:
+	# A tackler with much better technique beats a strong carrier.
+	assert_float(RULES.tackle_odds(1.15, 0.9, 1.15, DISPUTA)).is_greater(RULES.tackle_odds(1.0, 1.0, 1.0, DISPUTA))
+
+func test_reach_in_the_block_stops_harder_balls() -> void:
+	assert_float(RULES.stop_pace(1.0, DISPUTA)).is_equal(17.0)
+	# Tall Saltador with Muralha (block multiplier 1.203, atributos-atleta.md).
+	assert_float(RULES.stop_pace(1.203, DISPUTA)).is_greater(20.0)

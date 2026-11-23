@@ -62,6 +62,16 @@ func _run() -> void:
 	_check(me.body.reach_scale > 1.05, "alto/saltador: alcance no corpo %.3f > 1.05" % me.body.reach_scale)
 	_check(me.body.move_scale < 1.0, "alto/saltador: velocidade no corpo %.3f < 1.0" % me.body.move_scale)
 	_check(me.attr.mult("alcance", "bloqueio") > me.attr.mult("alcance"), "muralha: bloqueio %.3f > alcance %.3f" % [me.attr.mult("alcance", "bloqueio"), me.attr.mult("alcance")])
+	# The friends' bots: their style (game/core/bots_amigos.gd), catalog speed kept.
+	var friends := preload("res://game/core/bots_amigos.gd")
+	var friends_ok := true
+	var seen := 0
+	for seat in court.seats:
+		if seat.controller == "bot" and friends.is_friend(seat.name):
+			seen += 1
+			friends_ok = friends_ok and String(seat.attr.ficha.get("estilo", "")) == String(friends.card(seat.name).estilo) \
+				and is_equal_approx(seat.body.move_scale, float(seat.traits.get("speed", 1.0)))
+	_check(seen > 0 and friends_ok, "bots amigos: estilo deles e velocidade do catálogo (%d bots)" % seen)
 	var force_before: float = me.attr.mult("forca")
 	for i in 2:
 		court.referee.last_toucher = me.id

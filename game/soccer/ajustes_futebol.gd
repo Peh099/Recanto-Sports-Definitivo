@@ -7,6 +7,10 @@ extends RefCounted
 ##   acoes:   carrinho_s (slide tackle), atordoado_s (down after losing the
 ##            ball to a tackle), carga_chute_s (hold K this long for a full shot)
 ##   bola:    parada_s (a loose ball nobody reaches is pushed back after this)
+##   disputa: slide tackle odds (regras_futebol.gd tackle_odds): chance_base,
+##            peso_tecnica (technique gap), peso_forca (carrier's strength
+##            shields), chance_min / chance_max; bola_forte (m/s: harder balls
+##            fly past outfield players, × reach in "bloqueio" for the defense)
 ##   gol:     comemoracao_s (celebration, crowd and banner), reinicio_s (from
 ##            the goal to the next kick-off)
 
@@ -16,6 +20,7 @@ const KEYS := {
 	"atletas": ["corrida", "arrancada", "ritmo_bots", "aceleracao"],
 	"acoes": ["carrinho_s", "atordoado_s", "carga_chute_s"],
 	"bola": ["parada_s"],
+	"disputa": ["chance_base", "peso_tecnica", "peso_forca", "chance_min", "chance_max", "bola_forte"],
 	"gol": ["comemoracao_s", "reinicio_s"],
 }
 static var _data: Dictionary = {}
