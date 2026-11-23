@@ -18,8 +18,7 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	_out = args[0] if args.size() > 0 else OS.get_environment("TEMP")
 	DirAccess.make_dir_recursive_absolute(_out)
-	KEYS.saving = false
-	KEYS.reload()
+	KEYS.use_store(KEYS.make_store())
 	_run.call_deferred()
 
 func _wait(seconds: float) -> void:
@@ -112,4 +111,4 @@ func _run() -> void:
 	quit(0 if _failures.is_empty() else 1)
 
 func _finalize() -> void:
-	KEYS.reload()
+	KEYS.use_store(null)

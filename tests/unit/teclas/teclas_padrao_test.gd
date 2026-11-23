@@ -10,12 +10,11 @@ const RIGHT := {"t": "mouse", "c": MOUSE_BUTTON_RIGHT}
 const MAIN := {"basquete": ["arremessar", "passar"], "volei": ["tocar", "mergulhar"], "tenis": ["topspin", "slice"], "futebol": ["chutar", "passar"]}
 
 func before_test() -> void:
-	KEYS.saving = false
-	KEYS.reload()
+	# Choices in memory only: the player's file is never read or written.
+	KEYS.use_store(KEYS.make_store())
 
 func after_test() -> void:
-	KEYS.reload()
-	KEYS.saving = true
+	KEYS.use_store(null)
 
 func _key(code: int) -> Dictionary:
 	return {"t": "key", "c": code}

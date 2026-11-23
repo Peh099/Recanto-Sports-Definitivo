@@ -9,7 +9,8 @@ extends RefCounted
 ##
 ## Each sport keeps its own list: changing "Correr" in futebol leaves
 ## basquete alone. A bind is {"t": "key", "c": physical keycode} or
-## {"t": "mouse", "c": mouse button}. Choices are saved in user://teclas_esportes.cfg.
+## {"t": "mouse", "c": mouse button}. Choices are saved in user://teclas_esportes.cfg
+## (Store); tests and QA tools swap in a Store without a file (use_store).
 ## Gamepads are not handled here.
 
 const PATH := "user://teclas_esportes.cfg"
@@ -79,11 +80,42 @@ const COMMANDS := {
 	],
 }
 
-## The choices in use: sport -> command -> bind (loaded on first use).
-static var _binds: Dictionary = {}
-static var _loaded := false
-## Tests turn saving off (no files touched).
-static var saving := true
+## The player's choices (sport -> command -> bind), with the file they live
+## in. Tests and QA tools use a Store without a file: nothing is written.
+class Store:
+	var path := ""
+	var binds := {}
+
+	func save() -> void:
+		if path.is_empty():
+			return
+		var file := ConfigFile.new()
+		for sport in binds:
+			file.set_value("teclas", sport, binds[sport])
+		file.save(path)
+
+## A Store with the choices saved in [param path] (the standard keys where
+## nothing is saved); an empty path never reads or writes a file.
+static func make_store(path := "") -> Store:
+	var result := Store.new()
+	result.path = path
+	var saved := ConfigFile.new()
+	var ok := not path.is_empty() and saved.load(path) == OK
+	for sport in COMMANDS:
+		result.binds[sport] = merged(sport, saved.get_value("teclas", sport, {}) if ok else {})
+	return result
+
+static var _store: Store = null
+
+## The choices in use (the player's file, loaded on first use).
+static func store() -> Store:
+	if _store == null:
+		_store = make_store(PATH)
+	return _store
+
+## Replaces the choices in use, e.g. with make_store() (no file) in tests.
+static func use_store(other: Store) -> void:
+	_store = other
 
 
 # ------------------------------------------------------------ pure helpers ---
@@ -164,27 +196,9 @@ static func merged(sport: String, saved: Variant) -> Dictionary:
 
 
 # ------------------------------------------------------------- the choices ---
-static func _ensure() -> void:
-	if _loaded:
-		return
-	_loaded = true
-	var file := ConfigFile.new()
-	var ok := saving and file.load(PATH) == OK
-	for sport in COMMANDS:
-		_binds[sport] = merged(sport, file.get_value("teclas", sport, {}) if ok else {})
-
-static func _save() -> void:
-	if not saving:
-		return
-	var file := ConfigFile.new()
-	for sport in _binds:
-		file.set_value("teclas", sport, _binds[sport])
-	file.save(PATH)
-
 ## Every bind of [param sport] in use: command -> bind.
 static func binds(sport: String) -> Dictionary:
-	_ensure()
-	return _binds.get(sport, {})
+	return store().binds.get(sport, {})
 
 static func bind(sport: String, command: String) -> Dictionary:
 	return binds(sport).get(command, {})
@@ -192,22 +206,17 @@ static func bind(sport: String, command: String) -> Dictionary:
 ## Puts [param command] on [param new_bind] (swapping with the command that
 ## had it) and saves. Returns the command that was swapped, "" if none.
 static func change(sport: String, command: String, new_bind: Dictionary) -> String:
-	_ensure()
-	var swapped := taken_by(_binds[sport], command, new_bind)
-	_binds[sport] = with_bind(_binds[sport], command, new_bind)
-	_save()
+	var current := store()
+	var swapped := taken_by(current.binds[sport], command, new_bind)
+	current.binds[sport] = with_bind(current.binds[sport], command, new_bind)
+	current.save()
 	return swapped
 
 ## Back to the standard keys of [param sport].
 static func reset(sport: String) -> void:
-	_ensure()
-	_binds[sport] = defaults(sport)
-	_save()
-
-## Forgets the loaded choices (tests).
-static func reload() -> void:
-	_loaded = false
-	_binds.clear()
+	var current := store()
+	current.binds[sport] = defaults(sport)
+	current.save()
 
 
 # ------------------------------------------------------------- reading them ---

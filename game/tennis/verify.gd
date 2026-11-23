@@ -7,8 +7,7 @@ func _ready() -> void:
 	Engine.set_meta("tennis_verify_running", true)
 	# The standard keys, whatever the player saved.
 	var keys := preload("res://game/core/teclas_esportes.gd")
-	keys.saving = false
-	keys.reload()
+	keys.use_store(keys.make_store())
 	_run.call_deferred()
 
 func check(ok: bool, label: String) -> void:
