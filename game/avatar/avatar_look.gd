@@ -21,6 +21,15 @@ const SPORTS_UNIFORMS := {
 	"uniform_tennis_court": {"name": "Tênis · Quadra azul", "slot": "roupa", "price": 110, "base": Color("#2362a4"), "accent": Color("#b5e9d8"), "pattern": 4},
 	"uniform_volley_beach": {"name": "Vôlei · Praia", "slot": "roupa", "price": 105, "base": Color("#f08a4b"), "accent": Color("#2f3f6e"), "pattern": 2},
 	"uniform_volley_night": {"name": "Vôlei · Ginásio neon", "slot": "roupa", "price": 110, "base": Color("#443f77"), "accent": Color("#78edfa"), "pattern": 1},
+	# Futebol kits: a jersey pattern of the cloth shader (1 stripes, 2 hoops,
+	# game/avatar/chibi/spatial_chibi_cloth.gdshader), its color, and shorts of
+	# their own color. Generic names, no club's colors and crest together.
+	"uniform_fut_preto_branco": {"name": "Futebol · Listrado preto e branco", "slot": "roupa", "price": 130, "base": Color("#16171b"), "accent": Color("#f4f4f0"), "jersey_pattern": 1, "stripe": Color("#f4f4f0"), "shorts": Color("#16171b"), "pattern": 1, "sport": "futebol", "top": "top_tshirt", "desc": "Camisa de listras verticais pretas e brancas, calção preto."},
+	"uniform_fut_rubro_negro": {"name": "Futebol · Listrado rubro-negro", "slot": "roupa", "price": 130, "base": Color("#c8202b"), "accent": Color("#16171b"), "jersey_pattern": 1, "stripe": Color("#16171b"), "shorts": Color("#f4f4f0"), "pattern": 1, "sport": "futebol", "top": "top_tshirt", "desc": "Listras vermelhas e pretas, calção branco."},
+	"uniform_fut_faixa_azul": {"name": "Futebol · Faixas azuis", "slot": "roupa", "price": 120, "base": Color("#f4f4f0"), "accent": Color("#1f4fa0"), "jersey_pattern": 2, "stripe": Color("#1f4fa0"), "shorts": Color("#1f4fa0"), "pattern": 4, "sport": "futebol", "top": "top_tshirt", "desc": "Camisa branca com faixas horizontais azuis, calção azul."},
+	"uniform_fut_canarinho": {"name": "Futebol · Canarinho", "slot": "roupa", "price": 115, "base": Color("#f7d21e"), "accent": Color("#1d8a4a"), "shorts": Color("#1f4fa0"), "pattern": 3, "sport": "futebol", "top": "top_tshirt", "desc": "Amarela com gola e punhos verdes, calção azul."},
+	"uniform_fut_grena": {"name": "Futebol · Tricolor grená", "slot": "roupa", "price": 140, "base": Color("#7a1730"), "accent": Color("#f4f4f0"), "jersey_pattern": 1, "stripe": Color("#2a6d3f"), "shorts": Color("#f4f4f0"), "pattern": 1, "sport": "futebol", "top": "top_tshirt", "desc": "Listras grená e verde com acabamento branco, calção branco."},
+	"uniform_fut_goleiro_neon": {"name": "Futebol · Goleiro neon", "slot": "roupa", "price": 110, "base": Color("#b6f23a"), "accent": Color("#16171b"), "shorts": Color("#16171b"), "pattern": 2, "sport": "futebol", "top": "top_tshirt", "desc": "Verde-limão de goleiro, para ser visto na área. Calção preto."},
 }
 
 ## Shop catalog. Every item: display name, slot, price, the mesh part of the
@@ -121,6 +130,16 @@ const LEGACY_CATALOG := {
 	"pack": {"name": "Mochila estruturada", "slot": "costas", "price": 95, "part": "backpack", "colors": [Color("#1b1c1f"), Color("#3a3b40"), Color("#c3c7cc")], "desc": "Preta, com bolso frontal, zíperes de metal, alça de mão e alças acolchoadas."},
 	"pack_court": {"name": "Bolsa transversal", "slot": "costas", "price": 85, "part": "duffel", "colors": [Color("#4f5536"), Color("#1b1c1f"), Color("#c3c7cc")], "desc": "Pochete grande nas costas, alça cruzando o peito e fivela."},
 	"pack_board": {"name": "Skate nas costas", "slot": "costas", "price": 120, "part": "skateboard", "colors": [Color("#eb5b55"), Color("#252742")], "desc": "Shape preso na diagonal, rodas para fora."},
+	# Futebol gear (game/avatar/futebol, tools/blender/build_futebol.py):
+	# colors = main, second (sole and studs, cuff, rim, edges), third (stripe, band, "C").
+	"chuteira_neon": {"name": "Chuteira neon", "slot": "calçados", "price": 170, "part": "shoes_cleats", "sport": "futebol", "colors": [Color("#c6f03a"), Color("#16171b"), Color("#ff5b2e")], "desc": "Cano baixo verde-limão, sola preta com travas e faixa laranja."},
+	"chuteira_classica": {"name": "Chuteira clássica", "slot": "calçados", "price": 150, "part": "shoes_cleats", "sport": "futebol", "colors": [Color("#16171b"), Color("#f4f4f0"), Color("#f4f4f0")], "desc": "Preta de sola branca, travas e faixa branca."},
+	"chuteira_fogo": {"name": "Chuteira fogo", "slot": "calçados", "price": 160, "part": "shoes_cleats", "sport": "futebol", "colors": [Color("#e0302a"), Color("#16171b"), Color("#ffb21e")], "desc": "Vermelha com faixa dourada e travas pretas."},
+	"luvas_goleiro_verde": {"name": "Luvas de goleiro verdes", "slot": "pulsos", "price": 120, "part": "gloves_keeper", "sport": "futebol", "colors": [Color("#3ad06b"), Color("#16171b"), Color("#f4f4f0")], "desc": "Acolchoadas, punho largo preto e faixa branca no dorso."},
+	"luvas_goleiro_laranja": {"name": "Luvas de goleiro laranja", "slot": "pulsos", "price": 120, "part": "gloves_keeper", "sport": "futebol", "colors": [Color("#ff7a1e"), Color("#1f2a44"), Color("#f4f4f0")], "desc": "Laranja de alta visibilidade com punho azul-marinho."},
+	"caneleira_preta": {"name": "Caneleiras pretas", "slot": "pernas", "price": 70, "part": "shin_guards", "sport": "futebol", "colors": [Color("#1c1d22"), Color("#f4f4f0"), Color("#ff5b2e")], "desc": "Protetor curvo na frente das canelas, borda branca e faixa laranja."},
+	"caneleira_azul": {"name": "Caneleiras azuis", "slot": "pernas", "price": 75, "part": "shin_guards", "sport": "futebol", "colors": [Color("#1f4fa0"), Color("#f4f4f0"), Color("#f7d21e")], "desc": "Azuis com borda branca e faixa amarela."},
+	"bracadeira_capitao": {"name": "Braçadeira de capitão", "slot": "braços", "price": 60, "part": "armband_captain", "sport": "futebol", "colors": [Color("#f7d21e"), Color("#16171b"), Color("#16171b")], "desc": "Faixa amarela no braço esquerdo com o C de capitão."},
 	"racket_back": {"name": "Raquete nas costas", "slot": "costas", "price": 135, "part": "racket_back", "colors": [Color("#26283a"), Color("#e0453a"), Color("#f2f2e8")], "desc": "Raquete de tênis presa na diagonal."},
 	# Wings.
 	"wings": {"name": "Asas de nuvem", "slot": "asas", "price": 180, "part": "wings_feather", "colors": [Color("#eef2fa"), Color("#cfd8ea")], "desc": "Penas brancas em camadas: primárias, secundárias e coberteiras."},
@@ -137,7 +156,7 @@ const SHOP_SLOTS := [["roupa", "Uniformes"], ["camisa", "Camisas"], ["calça", "
 const DEFAULT_PARTS := {"camisa": "top_tank", "calça": "bottom_shorts", "meias": "socks_high", "calçados": "shoes_high"}
 const SOCK_TOPS := {"socks_low": 0.105, "socks_high": 0.165, "socks_knee": 0.215}
 ## Height of each shoe's collar: socks are not drawn below it (rig_atleta_corpo.py: REF_SHOE_TOP, LOW_SHOE_TOP).
-const SHOE_TOPS := {"shoes_high": 0.118, "shoes_low": 0.062, "shoes_retro": 0.118, "shoes_court": 0.062, "shoes_runner": 0.062}
+const SHOE_TOPS := {"shoes_high": 0.118, "shoes_low": 0.062, "shoes_retro": 0.118, "shoes_court": 0.062, "shoes_runner": 0.062, "shoes_cleats": 0.062}
 const DEFAULT_SHOE := Color("#d82e28")
 ## Rarity tiers by price: name and color.
 const RARITIES := [[80, "Comum", Color("#9aa4c4")], [120, "Raro", Color("#4fa3ff")], [170, "Épico", Color("#b77bff")], [100000, "Lendário", Color("#ffc533")]]
@@ -622,7 +641,12 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 							worn_shoe = shoe
 					material.set_shader_parameter("sock_hidden_below", SHOE_TOPS[worn_shoe])
 				"Recanto_Uniform":
-					material = _cloth(0 if piece.begins_with("top_") else 1, team, trim)
+					var top := piece.begins_with("top_")
+					material = _cloth(0 if top else 1, team if top else kit.get("shorts", team), trim)
+					# Futebol kits: stripes or hoops on the jersey.
+					if top and int(kit.get("jersey_pattern", 0)) > 0:
+						material.set_shader_parameter("jersey_pattern", int(kit.jersey_pattern))
+						material.set_shader_parameter("pattern_color", kit.get("stripe", trim))
 					material.set_shader_parameter("hip_joint", BODY_HIP)
 					material.set_shader_parameter("knee_joint", BODY_KNEE)
 					if piece.begins_with("top_"):
@@ -671,6 +695,11 @@ static func worn_parts(look: Dictionary) -> Dictionary:
 	var parts := {}
 	for slot in DEFAULT_PARTS:
 		parts[DEFAULT_PARTS[slot]] = true
+	# A kit may bring its own top (futebol: short sleeves) when no shirt is worn.
+	var kit: Dictionary = CATALOG.get(look.equipped.get("roupa", ""), {})
+	if kit.has("top") and not look.equipped.has("camisa"):
+		parts.erase(DEFAULT_PARTS.camisa)
+		parts[kit.top] = true
 	for slot in look.equipped:
 		var item: Dictionary = CATALOG.get(look.equipped[slot], {})
 		var part: String = item.get("part", "")
@@ -696,7 +725,8 @@ static func _item_colors(look: Dictionary) -> Dictionary:
 ## clothing and sneakers (tools/importar_roupas.gd: the bones each vertex
 ## follows, in the order of its bone indices).
 const PIECE_SETS := [["res://game/avatar/itens/itens.json", "res://game/avatar/itens"],
-	["res://game/avatar/roupas/roupas.json", "res://game/avatar/roupas"]]
+	["res://game/avatar/roupas/roupas.json", "res://game/avatar/roupas"],
+	["res://game/avatar/futebol/futebol.json", "res://game/avatar/futebol"]]
 static var piece_bones: Dictionary = {}
 static var piece_meshes: Dictionary = {}
 

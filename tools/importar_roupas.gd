@@ -10,16 +10,23 @@ extends SceneTree
 ## their material names (Item_A..Item_D, which the game tints) and the vertex
 ## colors (seams, quilting, stitching).
 ##
-## Usage: godot --headless --path . -s tools/importar_roupas.gd
-## (after `godot --headless --path . --import` has imported the .glb).
+## Usage: godot --headless --path . -s tools/importar_roupas.gd [-- <fonte.glb> <pasta> <lista.json>]
+## (after `godot --headless --path . --import` has imported the .glb). With
+## arguments it imports another set built the same way, e.g. the futebol
+## gear: -- res://game/avatar/futebol/futebol.glb res://game/avatar/futebol res://game/avatar/futebol/futebol.json
 ## Design record: design/atleta-chibi-plano.md.
 
-const SOURCE := "res://game/avatar/roupas/roupas.glb"
-const TARGET_DIR := "res://game/avatar/roupas"
-const LIST := "res://game/avatar/roupas/roupas.json"
+var SOURCE := "res://game/avatar/roupas/roupas.glb"
+var TARGET_DIR := "res://game/avatar/roupas"
+var LIST := "res://game/avatar/roupas/roupas.json"
 
 
 func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.size() >= 3:
+		SOURCE = args[0]
+		TARGET_DIR = args[1]
+		LIST = args[2]
 	var root := (load(SOURCE) as PackedScene).instantiate()
 	var failed := 0
 	var listed := {}

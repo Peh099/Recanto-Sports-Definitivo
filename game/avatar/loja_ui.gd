@@ -25,7 +25,10 @@ const CARD_SIZE := Vector2(152, 206)
 const ICON_SIZE := 112
 ## Latest additions, flagged "NOVO" in the shop.
 const NEW_ITEMS := ["top_polo", "bottom_baggy", "crown_gold", "cap_black", "beanie_mint", "glasses_aviator",
-	"earrings_hoop", "leg_sleeve", "leg_sleeve_white", "racket_back"]
+	"earrings_hoop", "leg_sleeve", "leg_sleeve_white", "racket_back",
+	"uniform_fut_preto_branco", "uniform_fut_rubro_negro", "uniform_fut_faixa_azul", "uniform_fut_canarinho",
+	"uniform_fut_grena", "uniform_fut_goleiro_neon", "chuteira_neon", "chuteira_classica", "chuteira_fogo",
+	"luvas_goleiro_verde", "luvas_goleiro_laranja", "caneleira_preta", "caneleira_azul", "bracadeira_capitao"]
 const CARD_BG := Color("#1b2038")
 ## Rarity tiers (LOOK.RARITIES order) that get the moving light sweep.
 const SHINY_FROM := 2
@@ -190,7 +193,8 @@ func _all_ids() -> Array:
 func _visible_ids() -> Array:
 	var out := []
 	for id in _all_ids():
-		if _category.is_empty() or (_category == "novo" and id in NEW_ITEMS) or LOOK.CATALOG[id].slot == _category:
+		if _category.is_empty() or (_category == "novo" and id in NEW_ITEMS) \
+				or (_category == "futebol" and LOOK.CATALOG[id].get("sport", "") == "futebol") or LOOK.CATALOG[id].slot == _category:
 			out.append(id)
 	return out
 
@@ -268,6 +272,10 @@ func _build_pills() -> void:
 	_pills.add_child(_pill("Tudo · %d" % all.size(), _category.is_empty(), _set_category.bind("")))
 	if mode == "loja":
 		_pills.add_child(_pill("★ Novidades", _category == "novo", _set_category.bind("novo")))
+	# Futebol gear across the slots (kits, boots, gloves, shin guards, armband).
+	var soccer := all.filter(func(id): return LOOK.CATALOG[id].get("sport", "") == "futebol").size()
+	if soccer > 0:
+		_pills.add_child(_pill("Futebol · %d" % soccer, _category == "futebol", _set_category.bind("futebol")))
 	for entry in LOOK.SHOP_SLOTS:
 		if counts.has(entry[0]):
 			_pills.add_child(_pill("%s · %d" % [entry[1], counts[entry[0]]], _category == entry[0], _set_category.bind(entry[0])))
