@@ -2,9 +2,12 @@ extends RefCounted
 
 const GAIT_MESH := preload("res://game/avatar/athlete_gait_mesh.gd")
 const DATA := preload("res://game/avatar/movimentos_recanto.res")
+## Football clips authored in code (fut_*), merged into the same library.
+const FOOTBALL := preload("res://game/avatar/movimentos_futebol.gd")
 const POINTS := 16
 const BODY_SCALE := 0.55
-const LOOPS := ["idle", "idle_alt", "jog", "sprint", "run_back", "strafe_fwd", "strafe_left", "strafe_right", "charge"]
+const LOOPS := ["idle", "idle_alt", "jog", "sprint", "run_back", "strafe_fwd", "strafe_left", "strafe_right", "charge",
+	"fut_comemora_aviao", "fut_comemora_soco", "fut_comemora_joelho"]
 const PUMP_CLIPS := ["jog", "sprint", "sprint_start", "run_back", "strafe_fwd", "strafe_left", "strafe_right"]
 # Degrees. The source clips fold shins flat against thighs and lock elbows straight.
 const KNEE_LIMIT := Vector2(1.5, 146.0)
@@ -21,6 +24,8 @@ var _clips: Dictionary = _cleaned_clips()
 var _rest: PackedVector3Array = DATA.get_meta("rest")
 var _pose: PackedVector3Array
 var _clip := ""
+## Height above the floor the current frame asks for (authored jumps and dives).
+var _air := 0.0
 var _time := 0.0
 var _body := Transform3D.IDENTITY
 var _height := 0.0
@@ -162,6 +167,7 @@ static func _cleaned_clips() -> Dictionary:
 		for name in source:
 			var clip: Dictionary = source[name]
 			_cleaned[name] = {"length": clip.length, "frames": _drop_stray_start(clip.frames)}
+		_cleaned.merge(FOOTBALL.clips(DATA.get_meta("rest")))
 	return _cleaned
 
 # The first keys of many clips are a bind pose that snaps to the real motion within a few frames.
@@ -241,8 +247,7 @@ func apply_head_proportions() -> void:
 				_sync_neck_support()
 
 static func names() -> PackedStringArray:
-	var clips: Dictionary = DATA.get_meta("clips")
-	var result := PackedStringArray(clips.keys())
+	var result := PackedStringArray(_cleaned_clips().keys())
 	result.sort()
 	return result
 
@@ -321,6 +326,12 @@ func animate(clip: String, delta: float, pace := 1.0, repeat := false, phase := 
 		blend = 1.0
 	for i in POINTS:
 		_pose[i] = _pose[i].lerp(frames[first + i].lerp(frames[last + i], frame - floorf(frame)), blend)
+	var air: PackedFloat32Array = source.get("air", PackedFloat32Array())
+	var target_air := 0.0
+	if not air.is_empty():
+		var at := progress * float(air.size() - 1)
+		target_air = lerpf(air[floori(at)], air[mini(floori(at) + 1, air.size() - 1)], at - floorf(at))
+	_air = lerpf(_air, target_air, blend)
 	_stride_direction = _stride_direction.lerp(stride_direction, blend) if contact_gait else stride_direction
 	stride = cycle if contact_gait else Vector2(-1.0, 0.0)
 	_apply(grounded, cycle, contact_gait)
@@ -475,7 +486,7 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 	# A dive can put the oversized head below the source athlete's contact plane.
 	var head_bottom := (_body * Vector3(0, 1.65 + _height * 0.21, 0)).y - 0.47
 	lowest = minf(lowest, head_bottom)
-	var correction := clampf(0.017 - lowest, -0.22, 0.72) if grounded and not contact_gait else 0.0
+	var correction := clampf(0.017 + _air - lowest, -0.22, 0.72 + _air) if grounded and not contact_gait else 0.0
 	_body.origin.y += correction
 	_avatar.set_meta("motion_body", _body)
 	if experimental_skeleton != null:
