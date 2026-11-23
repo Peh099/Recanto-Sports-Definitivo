@@ -5,6 +5,10 @@ var failures: Array[String] = []
 
 func _ready() -> void:
 	Engine.set_meta("tennis_verify_running", true)
+	# The standard keys, whatever the player saved.
+	var keys := preload("res://game/core/teclas_esportes.gd")
+	keys.saving = false
+	keys.reload()
 	_run.call_deferred()
 
 func check(ok: bool, label: String) -> void:
@@ -404,21 +408,22 @@ func _run() -> void:
 	fresh()
 	court.state = "rally"
 	court.last_hit = 1
+	# Standard keys (teclas_esportes.gd): topspin on the left mouse, flat on L.
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	court._input(click)
 	var key := InputEventKey.new()
-	key.physical_keycode = KEY_J
+	key.physical_keycode = KEY_L
 	key.pressed = true
 	court._input(key)
-	key = InputEventKey.new()
-	key.physical_keycode = KEY_K
-	key.pressed = true
-	court._input(key)
-	key = InputEventKey.new()
-	key.physical_keycode = KEY_J
-	key.pressed = false
-	court._input(key)
+	click = InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = false
+	court._input(click)
 	check(court.held[0], "releasing one shot button does not release another held button")
 	key = InputEventKey.new()
-	key.physical_keycode = KEY_K
+	key.physical_keycode = KEY_L
 	key.pressed = false
 	court._input(key)
 	check(not court.held[0], "releasing final held shot ends charge hold")

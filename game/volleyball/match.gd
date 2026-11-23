@@ -7,6 +7,8 @@ extends Node3D
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 
 const CATALOG := preload("res://game/volleyball/catalog.gd")
+## Keys of the standard of every sport, changeable in the menu.
+const KEYS := preload("res://game/core/teclas_esportes.gd")
 const ARENA := preload("res://game/volleyball/venues/arena.gd")
 const TABLE := preload("res://game/volleyball/venues/venue_table.gd")
 const OUT_FX := preload("res://game/volleyball/venues/out_ball_fx.gd")
@@ -198,7 +200,7 @@ func _build_pause_menu() -> void:
 	pause_menu.leave_override = func(): GameConfig.goto_scene("res://game/ui/menu.tscn")
 	overlay.add_child(pause_menu)
 	pause_menu.set_teams_available(false)
-	pause_menu.set_controls_text("WASD: mover  •  Espaço: pular  •  Mouse esquerdo: tocar na bola  •  Mouse direito: defesa (mergulho)\nE: levantar  •  R: sacar  •  1 a 7: chamados para o time\nC: trocar câmera  •  V ou roda do mouse: zoom" + ("\nModo Caos: Z superataque  •  X superdefesa" if TABLE.venue(map_index).get("chaos", false) else ""))
+	pause_menu.set_controls_text(KEYS.fill("volei", "{mover}: mover  •  {correr}: correr  •  {lado}: de lado  •  {pular}: pular\n{tocar}: tocar na bola  •  {mergulhar}: defesa (mergulho ou bloqueio)\n{levantar}: levantar  •  {saque}: sacar  •  1 a 7: chamados para o time\n{camera}: trocar câmera  •  {zoom} ou roda do mouse: zoom" + ("\nModo Caos: {superataque} superataque  •  {superdefesa} superdefesa" if TABLE.venue(map_index).get("chaos", false) else "")))
 	pause_menu.opened.connect(func():
 		if not paused:
 			_set_pause(true))
@@ -763,18 +765,18 @@ func _beach_slow(s: Seat) -> void:
 # --- Human input -------------------------------------------------------------
 
 func capture_lan_input() -> Dictionary:
-	var raw := Vector2(float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
-		float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S)))
+	var keys := KEYS.move("volei")
+	var raw := Vector2(keys.x, -keys.y)
 	var basis := camera.global_basis
 	var forward := Vector3(-basis.z.x, 0, -basis.z.z).normalized()
 	var right := Vector3(basis.x.x, 0, basis.x.z).normalized()
 	var world := right * raw.x + forward * raw.y
 	_aim = _mouse_ground()
 	return {"move": Vector2(world.x, world.z).limit_length(1.0), "stick": raw.limit_length(1.0),
-		"aim": _aim, "sprint": Input.is_physical_key_pressed(KEY_CTRL),
-		"strafe": Input.is_physical_key_pressed(KEY_SHIFT), "jump": Input.is_physical_key_pressed(KEY_SPACE),
-		"block": Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT),
-		"hit": Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT), "set": Input.is_physical_key_pressed(KEY_E)}
+		"aim": _aim, "sprint": KEYS.held("volei", "correr"),
+		"strafe": KEYS.held("volei", "lado"), "jump": KEYS.held("volei", "pular"),
+		"block": KEYS.held("volei", "mergulhar"),
+		"hit": KEYS.held("volei", "tocar"), "set": KEYS.held("volei", "levantar")}
 
 func _read_human(dt: float) -> void:
 	for me in seats:
@@ -914,25 +916,26 @@ func _unhandled_input(event: InputEvent) -> void:
 			view.zoom(-1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0)
 			get_viewport().set_input_as_handled()
 			return
-	if event is InputEventKey and event.pressed and not event.echo:
-		if event.physical_keycode == KEY_C:
-			view.cycle_camera()
-			return
-		if event.physical_keycode == KEY_V:
-			view.cycle_zoom()
-			return
+	if KEYS.pressed("volei", "camera", event):
+		view.cycle_camera()
+		return
+	if KEYS.pressed("volei", "zoom", event):
+		view.cycle_zoom()
+		return
 	var me := seat_by_id(local_id)
 	if me == null:
 		return
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+	if KEYS.pressed("volei", "mergulhar", event):
 		_request_command("dive")
-	if event is InputEventKey and event.pressed and not event.echo:
-		match event.physical_keycode:
-			KEY_R: _request_command("toss")
-			KEY_Z: _request_command("power", 1)
-			KEY_X: _request_command("power", 2)
-			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7:
-				_request_command("callout", int(event.physical_keycode - KEY_1))
+	if KEYS.pressed("volei", "saque", event):
+		_request_command("toss")
+	elif KEYS.pressed("volei", "superataque", event):
+		_request_command("power", 1)
+	elif KEYS.pressed("volei", "superdefesa", event):
+		_request_command("power", 2)
+	elif event is InputEventKey and event.pressed and not event.echo \
+			and event.physical_keycode >= KEY_1 and event.physical_keycode <= KEY_7:
+		_request_command("callout", int(event.physical_keycode - KEY_1))
 
 func _request_command(kind: String, value := 0) -> void:
 	if lan != null:

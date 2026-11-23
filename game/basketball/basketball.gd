@@ -1,6 +1,8 @@
 extends Node3D
 
 const ART := preload("res://game/ui/recanto/court_art.gd")
+## Keys of the standard of every sport, changeable in the menu.
+const KEYS := preload("res://game/core/teclas_esportes.gd")
 const MOTION := preload("res://game/avatar/athlete_motion.gd")
 const ATHLETE_ARM := preload("res://game/avatar/athlete_arm.gd")
 const LOCOMOTION := preload("res://game/basketball/locomotion.gd")
@@ -460,13 +462,11 @@ static func profile_look() -> Dictionary:
 func lan_input() -> Dictionary:
 	if is_instance_valid(pause_menu) and pause_menu.is_open():
 		return {"k": "input", "move": Vector2.ZERO, "yaw": camera_yaw, "pitch": camera_pitch, "guard": false, "shoot": false, "pass": false, "paused": true}
-	return {"k": "input", "move": Vector2(
-		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
-		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))),
-		"yaw": camera_yaw, "pitch": camera.rotation.x if camera != null and not developer_third_person else camera_pitch, "cancel_shot": Input.is_physical_key_pressed(KEY_X), "hand": preferred_hand, "fake": Input.is_physical_key_pressed(KEY_V), "jump": Input.is_physical_key_pressed(KEY_SPACE),
-		"shoot": Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT), "pass": Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT),
-		"steal": Input.is_physical_key_pressed(KEY_E), "guard": Input.is_physical_key_pressed(KEY_Q),
-		"run": Input.is_physical_key_pressed(KEY_CTRL), "grab": Input.is_physical_key_pressed(KEY_SHIFT)}
+	return {"k": "input", "move": KEYS.move("basquete"),
+		"yaw": camera_yaw, "pitch": camera.rotation.x if camera != null and not developer_third_person else camera_pitch, "cancel_shot": KEYS.held("basquete", "cancelar"), "hand": preferred_hand, "fake": KEYS.held("basquete", "pesinho"), "jump": KEYS.held("basquete", "pular"),
+		"shoot": KEYS.held("basquete", "arremessar"), "pass": KEYS.held("basquete", "passar"),
+		"steal": KEYS.held("basquete", "roubar"), "guard": KEYS.held("basquete", "proteger"),
+		"run": KEYS.held("basquete", "correr"), "grab": KEYS.held("basquete", "cipo")}
 
 func lan_state() -> Dictionary:
 	var poses: Array[Vector3] = []
@@ -1012,13 +1012,12 @@ func _vine_takeoff_speed(index: int) -> float:
 func _vine_local_drive() -> Vector3:
 	if pause_menu.is_open():
 		return Vector3.ZERO
-	var x := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
-	var z := float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
-	return Vector3(x, 0, z).rotated(Vector3.UP, view_yaw)
+	var keys := KEYS.move("basquete")
+	return Vector3(keys.x, 0, keys.y).rotated(Vector3.UP, view_yaw)
 
 func _tick_jump(dt: float, jumping: bool) -> void:
 	var was_riding := _riding_vine(0)
-	if _tick_vine(0, dt, not pause_menu.is_open() and Input.is_physical_key_pressed(KEY_SHIFT), jumping and not jump_held, _vine_local_drive()):
+	if _tick_vine(0, dt, not pause_menu.is_open() and KEYS.held("basquete", "cipo"), jumping and not jump_held, _vine_local_drive()):
 		jump_height = roster[0].position.y
 		jump_held = jumping
 		return
@@ -1458,11 +1457,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		developer_orbit_distance = clampf(developer_orbit_distance * factor, DEV_ZOOM_MIN, DEV_ZOOM_MAX)
 		get_viewport().set_input_as_handled()
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_V:
+	if KEYS.pressed("basquete", "pesinho", event):
 		if session == null or session.hosting:
 			_request_boost_support(local_slot)
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_C:
+	if KEYS.pressed("basquete", "crossover", event):
 		preferred_hand *= -1.0
 		if owner_index == local_slot and not _air_carry(local_slot):
 			crossover_left[local_slot] = 0.24
@@ -1476,7 +1475,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		message = "Ponte aérea preparada · Pule perto da cesta"
 		get_viewport().set_input_as_handled()
 		return
-	if event is InputEventKey and event.physical_keycode == KEY_E and event.pressed and not event.echo and owner_index < 0:
+	if KEYS.pressed("basquete", "roubar", event) and owner_index < 0:
 		if session != null and not session.hosting:
 			session.request_catch()
 		else:
@@ -1819,7 +1818,7 @@ func _build_pause_menu() -> void:
 	pause_menu.leave_override = func(): GameConfig.goto_scene("res://game/ui/menu.tscn")
 	overlay.add_child(pause_menu)
 	pause_menu.set_teams_available(false)
-	pause_menu.set_controls_text("WASD: mover  •  Ctrl: correr  •  Espaço: pular\nQ: proteger ou marcar na defesa  •  E: pegar, receber, roubar ou dar toco  •  X: cancelar arremesso  ·  C: crossover  ·  V: pesinho (aliado pula perto)\nMouse esquerdo: arremessar  •  Mouse direito: passar ou enterrar no ar perto do aro\nNa Selva, segure Shift no ar para pegar o cipó e use WASD para balançar.")
+	pause_menu.set_controls_text(KEYS.fill("basquete", "{mover}: mover  •  {correr}: correr  •  {pular}: pular\n{proteger}: proteger ou marcar na defesa  •  {roubar}: pegar, receber, roubar ou dar toco  •  {cancelar}: cancelar arremesso  ·  {crossover}: crossover  ·  {pesinho}: pesinho (aliado pula perto)\n{arremessar}: arremessar  •  {passar}: passar ou enterrar no ar perto do aro\nNa Selva, segure {cipo} no ar para pegar o cipó e use {mover} para balançar."))
 	pause_menu.opened.connect(func():
 		shot_charge = -1.0
 		pass_charge = -1.0
@@ -1968,18 +1967,16 @@ func _physics_process(dt: float) -> void:
 		cooldown[i] = maxf(0.0, cooldown[i] - dt)
 		knock_time[i] = maxf(0.0, knock_time[i] - dt)
 	var controls_active := not pause_menu.is_open()
-	protecting = controls_active and owner_index == 0 and Input.is_physical_key_pressed(KEY_Q)
-	var movement := Vector2(
-		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
-		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W)))
+	protecting = controls_active and owner_index == 0 and KEYS.held("basquete", "proteger")
+	var movement := KEYS.move("basquete")
 	if not controls_active:
 		movement = Vector2.ZERO
-	var marking := controls_active and _marking(0, Input.is_physical_key_pressed(KEY_Q))
-	_move(0, Vector3(movement.x, 0, movement.y).rotated(Vector3.UP, view_yaw), dt, _run_speed(0, dt, Input.is_physical_key_pressed(KEY_CTRL) and not movement.is_zero_approx(), protecting or marking))
+	var marking := controls_active and _marking(0, KEYS.held("basquete", "proteger"))
+	_move(0, Vector3(movement.x, 0, movement.y).rotated(Vector3.UP, view_yaw), dt, _run_speed(0, dt, KEYS.held("basquete", "correr") and not movement.is_zero_approx(), protecting or marking))
 	if not opening_tip and not _riding_vine(0):
 		roster[0].rotation.y = view_yaw
 	rigs[0].rotation.y = PI
-	var jumping := controls_active and Input.is_physical_key_pressed(KEY_SPACE)
+	var jumping := controls_active and KEYS.held("basquete", "pular")
 	var prior_heights: Array = roster.map(func(actor: Node3D): return actor.position.y)
 	_tick_jump(dt, jumping)
 	if controls_active and practice_lob_queued:
@@ -2048,14 +2045,14 @@ func _settle_dunk_landing(dt: float) -> void:
 	_pose_athlete(dunk_actor, Vector3.UP * speed, dt)
 
 func _player_actions(dt: float) -> void:
-	var shoot := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
-	if Input.is_physical_key_pressed(KEY_X):
+	var shoot := KEYS.held("basquete", "arremessar")
+	if KEYS.held("basquete", "cancelar"):
 		shot_cancelled = true
 		shot_charge = -1.0
 	if not shoot:
 		shot_cancelled = false
-	var pass_down := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
-	var steal := Input.is_physical_key_pressed(KEY_E)
+	var pass_down := KEYS.held("basquete", "passar")
+	var steal := KEYS.held("basquete", "roubar")
 	var aim := -camera.basis.z
 	if developer_third_person:
 		# F3 camera orbits freely, so shots and passes follow the athlete's
@@ -3405,10 +3402,10 @@ func _step_ball(dt: float, wait_for_bounce := false) -> void:
 		_take(closest)
 		if caught_air:
 			aerial_finish = closest
-			message = "Recepção aérea! Clique direito para enterrar."
+			message = KEYS.fill("basquete", "Recepção aérea! {passar} para enterrar.")
 			var wants_finish := not _human_slot(closest)
 			if closest == 0:
-				wants_finish = not pause_menu.is_open() and (Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
+				wants_finish = not pause_menu.is_open() and (KEYS.held("basquete", "passar") or KEYS.held("basquete", "arremessar"))
 			elif _human_slot(closest):
 				var receiver_input: Dictionary = session.inputs.get(closest, {})
 				wants_finish = bool(receiver_input.get("pass", false)) or bool(receiver_input.get("shoot", false))
@@ -4021,12 +4018,12 @@ func _update_hud() -> void:
 	var reserve := stamina[local_slot]
 	var stamina_color := VISUAL.CORAL if reserve < 0.25 else VISUAL.MINT
 	stamina_meter.display(reserve, "ESTAMINA", "%d%%" % roundi(reserve * 100), stamina_color)
-	var hint := "E pegar / receber / roubar  ·  Ctrl correr  ·  Espaço pular  ·  Q marcar"
+	var hint := KEYS.fill("basquete", "{roubar} pegar / receber / roubar  ·  {correr} correr  ·  {pular} pular  ·  {proteger} marcar")
 	var dunk_ready := owner_index == local_slot and _can_dunk(local_slot)
 	if owner_index == local_slot:
-		hint = "Esquerdo: arremesso  ·  Direito: passe  ·  Q: proteger  ·  C: trocar mão"
+		hint = KEYS.fill("basquete", "{arremessar}: arremesso  ·  {passar}: passe  ·  {proteger}: proteger  ·  {crossover}: trocar mão")
 		if dunk_ready:
-			hint = "ENTERRADA  ·  Clique direito no ar"
+			hint = KEYS.fill("basquete", "ENTERRADA  ·  {passar} no ar")
 		elif shot_charge >= 0.0:
 			hint = "Mire no aro e solte para arremessar"
 		elif pass_charge >= 0.0:
@@ -4034,9 +4031,9 @@ func _update_hud() -> void:
 	if not opening_tip and not finished and not steal_attempts.has(local_slot) \
 		and cooldown[local_slot] <= 0.0 and knock_time[local_slot] <= 0.0 \
 		and stamina[local_slot] >= STEAL_ENERGY and _can_reach_dribble(local_slot):
-		hint = "E · Dê o bote na bola"
+		hint = KEYS.fill("basquete", "{roubar} · Dê o bote na bola")
 	if opening_tip:
-		hint = "Corra para o círculo central" if tip_hold > 0.0 or ball_velocity.y > 0.0 else "Bola descendo · Espaço para pular + E para pegar"
+		hint = "Corra para o círculo central" if tip_hold > 0.0 or ball_velocity.y > 0.0 else KEYS.fill("basquete", "Bola descendo · {pular} para pular + {roubar} para pegar")
 	if finished:
 		hint = "Vitória!" if score[_team(local_slot)] > score[1 - _team(local_slot)] else "Os adversários venceram."
 
@@ -4055,14 +4052,14 @@ func _update_hud() -> void:
 	if possession_guard > 0.0 and owner_index == local_slot and not finished:
 		hint += "  ·  Posse protegida"
 	if arena_kind == "jungle" and not finished:
-		hint += "  ·  Shift: segurar cipó  ·  WASD: balançar  ·  Espaço: saltar do cipó"
+		hint += KEYS.fill("basquete", "  ·  {cipo}: segurar cipó  ·  {mover}: balançar  ·  {pular}: saltar do cipó")
 	if shooting_practice:
 		score_home.hide()
 		score_away.hide()
 		hud.text = "Treino de arremesso"
 		possession_text.text = "%d pontos   ·   R chamar a bola   ·   T ponte aérea" % score[0]
 		if practice_lob_queued:
-			hint = "Espaço: pular para receber  ·  R: cancelar"
+			hint = KEYS.fill("basquete", "{pular}: pular para receber  ·  R: cancelar")
 	feedback.text = message
 	feedback_hint.text = hint
 	feedback_hint.visible = GameConfig.show_control_hints

@@ -3,6 +3,12 @@ extends Node3D
 ## Tuning is original; equivalence with Aces' internal constants is not asserted.
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+## Keys of the standard of every sport, changeable in the menu (player 1;
+## the second keyboard player keeps the arrows and the numeric keypad).
+const KEYS := preload("res://game/core/teclas_esportes.gd")
+## Shot kinds in order (index = kind): topspin, slice, flat, lob, drop,
+## zone, special or cancel, trick.
+const SHOT_COMMANDS := ["topspin", "slice", "flat", "lob", "curta", "zone", "especial", "rolada"]
 const ART := preload("res://game/ui/recanto/court_art.gd")
 const MOTION := preload("res://game/avatar/athlete_motion.gd")
 const ATHLETE_ARM := preload("res://game/avatar/athlete_arm.gd")
@@ -950,7 +956,7 @@ func _local_actor(device_slot: int) -> int:
 func _local_move(i: int) -> Vector2:
 	var v := Vector2.ZERO
 	if i == 0:
-		v = Vector2(float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)), float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W)))
+		v = KEYS.move("tenis")
 	else:
 		v = Vector2(float(Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_LEFT)), float(Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_UP)))
 	var pads := Input.get_connected_joypads()
@@ -967,7 +973,7 @@ func _slow(i: int) -> bool:
 	return _local_slow(0 if i == local_primary_slot else 1)
 
 func _local_slow(i: int) -> bool:
-	var held := Input.is_physical_key_pressed(KEY_SHIFT if i == 0 else KEY_CTRL)
+	var held := KEYS.held("tenis", "lento") if i == 0 else Input.is_physical_key_pressed(KEY_CTRL)
 	var pads := Input.get_connected_joypads()
 	if i < pads.size():
 		var slow_button: int = pads_config.slow_button_for_guid(pads_config.key(pads[i]))
@@ -997,7 +1003,7 @@ func _input(event: InputEvent) -> void:
 				controller_settings.focus_first()
 			elif menu.visible:
 				play_button.grab_focus.call_deferred()
-	elif event is InputEventKey:
+	elif event is InputEventKey or event is InputEventMouseButton:
 		use_gamepad = false
 	if is_instance_valid(controller_panel) and controller_panel.visible:
 		if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_START:
@@ -1034,12 +1040,14 @@ func _input(event: InputEvent) -> void:
 	var down := false
 	var force_power := false
 	var hold_token := ""
-	if event is InputEventKey:
-		hold_token = "key:%d" % event.physical_keycode
-		var keys := [KEY_J, KEY_K, KEY_L, KEY_I, KEY_O, KEY_E, KEY_Q, KEY_SPACE]
-		var keys2 := [KEY_KP_1, KEY_KP_2, KEY_KP_3, KEY_KP_5, KEY_KP_6, KEY_KP_9, KEY_KP_7, KEY_KP_0]
-		kind = keys.find(event.physical_keycode)
-		if kind < 0 and local_two:
+	if event is InputEventKey or event is InputEventMouseButton:
+		hold_token = "key:%d" % event.physical_keycode if event is InputEventKey else "mouse:%d" % event.button_index
+		for command in SHOT_COMMANDS.size():
+			if KEYS.is_command("tenis", SHOT_COMMANDS[command], event):
+				kind = command
+				break
+		if kind < 0 and local_two and event is InputEventKey:
+			var keys2 := [KEY_KP_1, KEY_KP_2, KEY_KP_3, KEY_KP_5, KEY_KP_6, KEY_KP_9, KEY_KP_7, KEY_KP_0]
 			kind = keys2.find(event.physical_keycode)
 			who = 1
 		down = event.pressed
@@ -1862,7 +1870,7 @@ func _update_hud() -> void:
 	var special_hint := _action_label(6, "Q") if show_game and not simple and energy[own] >= 100 and zone_owner < 0 and not pause and not menu.visible else ""
 	match_hud.update_values([energy[own], energy[other]], [spare[own], spare[other]], [durability[own], durability[other]], other_name, simple, _team(own), special_hint, _action_label(5, "E") if show_game and not menu.visible and _can_zone_shot(own) else "")
 	_update_charge_bars()
-	hint.text = "WASD mover / mirar • J topspin • K slice • L flat • I lob • O curta • segure: carga • toque duplo: forte\nQ especial (100) • E Zone (33) • Shift Zone Speed • Espaço trick • Esc pausa / controles" if not simple else "WASD mover / mirar • J topspin • K slice • L flat • I lob • O curta • segure: carga • Esc pausa"
+	hint.text = KEYS.fill("tenis", "{mover} mover / mirar • {topspin} topspin • {slice} slice • {flat} flat • {lob} lob • {curta} curta • segure: carga • toque duplo: forte\n{especial} especial (100) • {zone} Zone (33) • {lento} Zone Speed • {rolada} trick • Esc pausa / controles" if not simple else "{mover} mover / mirar • {topspin} topspin • {slice} slice • {flat} flat • {lob} lob • {curta} curta • segure: carga • Esc pausa")
 	if state in ["serve", "toss"]:
 		hint.text = "SAQUE: toque J/K/L para lançar a bola; toque novamente próximo do ponto mais alto.\nWASD: posicionar / direcionar • dois saques por ponto • Esc: opções"
 	if use_gamepad and active_pad in Input.get_connected_joypads():

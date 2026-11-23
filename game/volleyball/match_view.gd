@@ -264,7 +264,7 @@ func _build_hud() -> void:
 	_replay_tag.offset_right = 300
 	_replay_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_replay_tag.hide()
-	_hints = _label(ui, "WASD mover · Espaço pulo · Esq. toque · Dir. defesa · E levantar · R saque · C/V câmera · Esc menu" + ("  ·  Z superataque · X superdefesa" if match_node.TABLE.venue(match_node.map_index).get("chaos", false) else ""), 14, VISUAL.CREAM)
+	_hints = _label(ui, match_node.KEYS.fill("volei", "{mover} mover · {pular} pulo · {tocar} toque · {mergulhar} defesa · {levantar} levantar · {saque} saque · {camera}/{zoom} câmera · Esc menu" + ("  ·  {superataque} superataque · {superdefesa} superdefesa" if match_node.TABLE.venue(match_node.map_index).get("chaos", false) else "")), 14, VISUAL.CREAM)
 	_hints.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_hints.offset_top = -26
 	_end = _panel(ui, "", [["Voltar ao menu", func(): GameConfig.goto_scene("res://game/ui/menu.tscn")]])
