@@ -9,7 +9,12 @@ extends SceneTree
 ##   4. dribbling along the goal line never carries the ball behind it;
 ##   5. a shot from point-blank in the goal mouth is a goal;
 ##   6. the keeper never catches the ball with the hands out of the area,
-##      nor leaves the area when pushed.
+##      nor leaves the area when pushed;
+##   7. a pass toward the own goal with nobody there never goes in;
+##   8. a hard back pass to the own keeper is caught, never an own goal;
+##   9. a slide tackle facing the own goal (loose ball or stolen) never
+##      puts the ball in it;
+##  10. bots playing each other for minutes score no own goal.
 ## Prints VERIFICAR_FUTEBOL_REGRAS_OK or _FALHOU (exit 0 / 1).
 ##
 ##   godot --headless --path . -s res://tools/verificar_futebol_regras.gd
@@ -73,6 +78,10 @@ func _run() -> void:
 	await _case_goal_line_dribble()
 	await _case_point_blank()
 	await _case_keeper_area()
+	await _case_pass_to_own_goal()
+	await _case_back_pass()
+	await _case_tackle_toward_own_goal()
+	await _case_no_own_goals_in_play()
 	print("VERIFICAR_FUTEBOL_REGRAS_%s %s" % ["OK" if _failures.is_empty() else "FALHOU", _failures])
 	quit(0 if _failures.is_empty() else 1)
 
@@ -241,3 +250,129 @@ func _case_keeper_area() -> void:
 	var p: Vector3 = keeper.node.position
 	_check(absf(p.x - g) <= _const("AREA_DEPTH", 4.0) + 0.01 and absf(p.z) <= _const("AREA_HALF", 4.5) + 0.01, "goleiro não fica fora da área (%.1f, %.1f; gol em %.0f)" % [p.x, p.z, g])
 	court.autoplay = false
+
+## Steps until a goal or [param seconds]; returns the team credited, -1 if none.
+func _goal_within(seconds: float) -> int:
+	var before: Array = court.score.duplicate()
+	for f in int(seconds / DT):
+		court._physics_process(DT)
+		for team in 2:
+			if court.score[team] > before[team]:
+				return team
+	return -1
+
+## 7. In front of the own goal, facing it, nobody there: a pass.
+func _case_pass_to_own_goal() -> void:
+	await _fresh()
+	var me: Object = court.athletes[court.human_index]
+	var keeper: Object = _keeper(me.team)
+	var g := _goal_x(me.team)
+	var o := _out(me.team)
+	_clear_around([me])
+	_place(keeper, Vector3(g + o * 3.5, 0, -4.4), Vector3(o, 0, 0))   # keeper out of the way
+	keeper.stun = 5.0
+	_place(me, Vector3(g + o * 3.0, 0, 0.5), Vector3(-o, 0, 0))
+	court._grab(me)
+	court._physics_process(DT)
+	court._pass(me, Vector3(-o, 0, 0))
+	var scored := _goal_within(2.5)
+	_check(scored == -1, "passe na direção do próprio gol sem ninguém não vira gol contra (gol para %d)" % scored)
+
+## 8. A hard back pass to the own keeper from 9 m.
+func _case_back_pass() -> void:
+	await _fresh()
+	var me: Object = court.athletes[court.human_index]
+	var keeper: Object = _keeper(me.team)
+	var g := _goal_x(me.team)
+	var o := _out(me.team)
+	_clear_around([me, keeper])
+	_place(keeper, Vector3(g + o * 0.8, 0, 0), Vector3(o, 0, 0))
+	_place(me, Vector3(g + o * 10.0, 0, 0.3), Vector3(-o, 0, 0))
+	court._grab(me)
+	court._physics_process(DT)
+	court._kick(me, Vector3(-o * 19.0, 1.0, 0.0), false)
+	var scored := -1
+	var held := false
+	var before: Array = court.score.duplicate()
+	for f in int(2.0 / DT):
+		court._physics_process(DT)
+		# He holds it, then throws it out about a second later.
+		held = held or court.owner_index == keeper.index
+		for team in 2:
+			if court.score[team] > before[team]:
+				scored = team
+	_check(scored == -1, "recuo forte para o goleiro não vira gol contra (gol para %d)" % scored)
+	_check(held, "o goleiro segura o recuo do companheiro")
+
+## 9. Slide tackles facing the own goal, right on the goal line.
+func _case_tackle_toward_own_goal() -> void:
+	await _fresh()
+	var me: Object = court.athletes[court.human_index]
+	var keeper: Object = _keeper(me.team)
+	var g := _goal_x(me.team)
+	var o := _out(me.team)
+	_clear_around([me])
+	_place(keeper, Vector3(g + o * 3.5, 0, -4.4), Vector3(o, 0, 0))
+	keeper.stun = 5.0
+	# Loose ball.
+	_place(me, Vector3(g + o * 1.8, 0, 0), Vector3(-o, 0, 0))
+	court.owner_index = -1
+	court.ball.position = Vector3(g + o * 1.3, court.BALL_R, 0)
+	court.ball_velocity = Vector3.ZERO
+	me.intent = Vector3(-o, 0, 0)
+	court._tackle(me)
+	var scored := _goal_within(2.0)
+	_check(scored == -1, "carrinho na bola solta de frente para o próprio gol não vira gol contra (gol para %d)" % scored)
+	# Stealing it from a rival who dribbles there.
+	await _fresh()
+	me = court.athletes[court.human_index]
+	keeper = _keeper(me.team)
+	var rival: Object = court.athletes[court.team_size + 2]
+	_clear_around([me, rival])
+	_place(keeper, Vector3(g + o * 3.5, 0, -4.4), Vector3(o, 0, 0))
+	keeper.stun = 5.0
+	_place(rival, Vector3(g + o * 1.2, 0, 0), Vector3(-o, 0, 0))
+	court._grab(rival)
+	rival.attr.base.tecnica = 1.0   # the tackle wins
+	_place(me, Vector3(g + o * 2.2, 0, 0), Vector3(-o, 0, 0))
+	me.attr.base.tecnica = 10.0
+	me.intent = Vector3(-o, 0, 0)
+	var won_before: int = court.stats.carrinhos
+	var tries := 0
+	scored = -1
+	while court.stats.carrinhos == won_before and tries < 30 and scored == -1:
+		# Until a tackle really wins the ball (odds), from the same spot.
+		_place(rival, Vector3(g + o * 1.2, 0, 0), Vector3(-o, 0, 0))
+		court._grab(rival)
+		_place(me, Vector3(g + o * 2.2, 0, 0), Vector3(-o, 0, 0))
+		me.intent = Vector3(-o, 0, 0)
+		court._tackle(me)
+		scored = _goal_within(1.0)
+		tries += 1
+	_check(court.stats.carrinhos > won_before, "o carrinho tomou a bola (%d tentativas)" % tries)
+	scored = maxi(scored, _goal_within(1.5))
+	_check(scored == -1, "carrinho que toma a bola de frente para o próprio gol não vira gol contra (gol para %d)" % scored)
+
+## 10. Bots on both sides for three matches of 90 s: no own goal.
+func _case_no_own_goals_in_play() -> void:
+	var own := 0
+	var goals := 0
+	for match in 3:
+		await _fresh()
+		court.autoplay = true
+		court.controllers.clear()
+		court._refresh_humans()
+		for f in int(90.0 / DT):
+			var touch: int = court.last_touch_team
+			var before: Array = court.score.duplicate()
+			court._physics_process(DT)
+			if court.state == "over":
+				break
+			for team in 2:
+				if court.score[team] > before[team]:
+					goals += 1
+					if touch >= 0 and touch != team:
+						own += 1
+			if court.state == "kickoff":
+				court.state_time = 5.0
+	_check(own == 0, "bots jogando 3 partidas de 90 s: nenhum gol contra (%d de %d gols)" % [own, goals])

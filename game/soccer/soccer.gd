@@ -53,6 +53,8 @@ const BALL_R := 0.22
 ## width. The keeper uses the hands only inside it and never leaves it.
 const AREA_DEPTH := 4.0
 const AREA_HALF := 4.5
+## A ball kicked toward the own goal is turned this far past the post (m).
+const OWN_GOAL_MARGIN := 0.9
 const GRAVITY := 16.0
 ## How long each kick plays (seconds); the ball leaves at the clip's contact
 ## moment (movimentos_futebol.gd CONTACT).
@@ -942,6 +944,13 @@ func _keeper(a: Athlete, dt: float) -> void:
 	# with the hands only inside the area.
 	var chest := pos + Vector3.UP * 0.9
 	var reach: float = 1.15 * a.attr.mult("alcance", "bloqueio")
+	# A teammate's ball (a back pass) reaching him: he always holds it, at
+	# any pace, so a pass back is never an own goal.
+	if owner_index < 0 and in_area and last_touch_team == a.team and last_kicker != a.index and a.stun <= 0.0 \
+			and a.kick_cool <= 0.0 and ball.position.distance_to(chest) < reach and ball.position.y < GOAL_HEIGHT + 0.2:
+		_grab(a)
+		_play(a, "fut_encaixe", 0.5)
+		return
 	if owner_index < 0 and in_area and ball.position.distance_to(chest) < reach and ball.position.y < GOAL_HEIGHT + 0.2 and a.stun <= 0.0 and last_touch_team != a.team:
 		var speed := ball_velocity.length()
 		if speed < 13.0 or _rng.randf() < 0.45 * a.attr.mult("tecnica", "recepcao"):
@@ -968,6 +977,31 @@ func _keep_in_area(p: Vector3, team: int) -> Vector3:
 	p.x = clampf(p.x, goal_x - AREA_DEPTH, goal_x + AREA_DEPTH)
 	p.z = clampf(p.z, -AREA_HALF, AREA_HALF)
 	return p
+
+## [param velocity] of a ball leaving an athlete of [param team] at
+## [param from], turned wide of the post when it would go into the own goal
+## (a pass, a clearance or a slide toward it): no own goal from a kick. A
+## ball the own keeper is in the way of is left alone (he holds it).
+func _away_from_own_goal(team: int, from: Vector3, velocity: Vector3) -> Vector3:
+	var goal_x := -HALF_LENGTH * _side(team)
+	var flat := Vector3(velocity.x, 0, velocity.z)
+	if flat.length() < 0.1 or flat.x * signf(goal_x - from.x) <= 0.01:
+		return velocity
+	var cross_z := from.z + flat.z * (goal_x - from.x) / flat.x
+	var wide := GOAL_HALF + OWN_GOAL_MARGIN
+	if absf(cross_z) >= wide:
+		return velocity
+	var keeper := athletes[team * team_size]
+	if keeper.stun <= 0.0 and _in_area(keeper.node.position, team):
+		var start := _flat(from)
+		var end := Vector3(goal_x, 0, cross_z)
+		var closest := Geometry3D.get_closest_point_to_segment(_flat(keeper.node.position), start, end)
+		if closest.distance_to(_flat(keeper.node.position)) < 0.8:
+			return velocity
+	var side := signf(cross_z) if absf(cross_z) > 0.05 else (signf(from.z) if absf(from.z) > 0.05 else 1.0)
+	var aim := Vector3(goal_x, 0, side * (wide + 0.6))
+	var turned := (aim - _flat(from)).normalized() * flat.length()
+	return Vector3(turned.x, velocity.y, turned.z)
 
 ## Whether [param p] is inside the penalty area [param team] defends.
 func _in_area(p: Vector3, team: int) -> bool:
@@ -1062,7 +1096,7 @@ func _release(a: Athlete) -> void:
 	owner_index = -1
 	last_touch_team = a.team
 	last_kicker = a.index
-	ball_velocity = velocity
+	ball_velocity = _away_from_own_goal(a.team, ball.position, velocity)
 	a.kick_cool = 0.35
 	_sound(SOUND_KICK, -2.0 if shot else -8.0, 0.75 if shot else 1.05)
 	if shot and velocity.length() > 24.0:
@@ -1226,14 +1260,14 @@ func _tackle_contact(a: Athlete) -> void:
 			_play(victim, "fut_derrubado", stun_time)
 			owner_index = -1
 			last_touch_team = a.team
-			ball_velocity = a.facing * 7.5 + Vector3.UP * 1.5
+			ball_velocity = _away_from_own_goal(a.team, ball.position, a.facing * 7.5 + Vector3.UP * 1.5)
 			a.kick_cool = 0.15
 			stats.carrinhos += 1
 			_sound(SOUND_BOUNCE, -5.0, 0.7)
 			_show_message("CARRINHO!", 0.7, VISUAL.CORAL)
 			return
 	if owner_index < 0 and _flat(ball.position).distance_to(_flat(foot)) < 0.75 * a.attr.mult("alcance", "bloqueio") and ball.position.y < 0.6:
-		ball_velocity = a.facing * 9.0 + Vector3.UP * 1.0
+		ball_velocity = _away_from_own_goal(a.team, ball.position, a.facing * 9.0 + Vector3.UP * 1.0)
 		last_touch_team = a.team
 
 func _step_ball(dt: float) -> void:
