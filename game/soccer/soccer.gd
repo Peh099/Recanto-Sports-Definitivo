@@ -49,6 +49,10 @@ const GOAL_HALF := 2.8
 const GOAL_HEIGHT := 2.2
 const GOAL_DEPTH := 1.4
 const BALL_R := 0.22
+## Penalty area (as drawn on the pitch): depth from the goal line and half
+## width. The keeper uses the hands only inside it and never leaves it.
+const AREA_DEPTH := 4.0
+const AREA_HALF := 4.5
 const GRAVITY := 16.0
 ## How long each kick plays (seconds); the ball leaves at the clip's contact
 ## moment (movimentos_futebol.gd CONTACT).
@@ -315,10 +319,10 @@ func _build_pitch() -> void:
 		_box(Vector3(0, 0.005, side * HALF_WIDTH), Vector3(HALF_LENGTH * 2.0 + 0.12, 0.012, 0.12), line)
 		_box(Vector3(side * HALF_LENGTH, 0.005, 0), Vector3(0.12, 0.012, HALF_WIDTH * 2.0), line)
 		# Penalty area, goal area and the penalty spot.
-		_box(Vector3(side * (HALF_LENGTH - 4.0), 0.005, 0), Vector3(0.12, 0.012, 9.0), line)
+		_box(Vector3(side * (HALF_LENGTH - AREA_DEPTH), 0.005, 0), Vector3(0.12, 0.012, AREA_HALF * 2.0), line)
 		_box(Vector3(side * (HALF_LENGTH - 1.6), 0.005, 0), Vector3(0.12, 0.012, 5.2), line)
 		for edge in [-1.0, 1.0]:
-			_box(Vector3(side * (HALF_LENGTH - 2.0), 0.005, edge * 4.5), Vector3(4.0, 0.012, 0.12), line)
+			_box(Vector3(side * (HALF_LENGTH - AREA_DEPTH * 0.5), 0.005, edge * AREA_HALF), Vector3(AREA_DEPTH, 0.012, 0.12), line)
 			_box(Vector3(side * (HALF_LENGTH - 0.8), 0.005, edge * 2.6), Vector3(1.6, 0.012, 0.12), line)
 		var spot := _cylinder(Vector3(side * (HALF_LENGTH - 3.0), 0.006, 0), 0.12, 0.012, line)
 		spot.material_override = _paint(line)
@@ -879,6 +883,11 @@ func _think(a: Athlete, dt: float) -> void:
 		a.sprinting = a.stamina > 0.4
 		return
 	var mine := owner_index >= 0 and athletes[owner_index].team == a.team
+	# The other keeper has the ball in his hands: nobody presses him, the
+	# team drops back to its spots and waits for the throw.
+	if _rival_keeper_holds(a.team):
+		a.intent = _toward(pos, a.home)
+		return
 	if owner_index < 0 or not mine:
 		# The closest of the team goes to the ball; the rest hold a zone.
 		if _closest_to_ball(a.team) == a:
@@ -910,7 +919,7 @@ func _keeper(a: Athlete, dt: float) -> void:
 		if t > 0.0 and t < 1.6:
 			target.z = clampf(ball.position.z + ball_velocity.z * t, -GOAL_HALF, GOAL_HALF)
 	# A slow loose ball in the own area is the keeper's: go and pick it up.
-	var in_area: bool = absf(ball.position.x - HALF_LENGTH * goal_side) < 4.6 and absf(ball.position.z) < 4.6
+	var in_area := _in_area(ball.position, a.team)
 	var loose_mine: bool = owner_index < 0 and in_area and _flat(ball_velocity).length() < 6.0 and _closest_any(ball.position) == a
 	if loose_mine:
 		target = _flat(ball.position)
@@ -929,10 +938,11 @@ func _keeper(a: Athlete, dt: float) -> void:
 	if loose_mine and _flat(pos).distance_to(_flat(ball.position)) < 0.9 * a.attr.mult("alcance", "bloqueio"):
 		_grab(a)
 		return
-	# Save: the ball reaches the keeper's body (reach and Muralha widen it).
+	# Save: the ball reaches the keeper's body (reach and Muralha widen it),
+	# with the hands only inside the area.
 	var chest := pos + Vector3.UP * 0.9
 	var reach: float = 1.15 * a.attr.mult("alcance", "bloqueio")
-	if owner_index < 0 and ball.position.distance_to(chest) < reach and ball.position.y < GOAL_HEIGHT + 0.2 and a.stun <= 0.0 and last_touch_team != a.team:
+	if owner_index < 0 and in_area and ball.position.distance_to(chest) < reach and ball.position.y < GOAL_HEIGHT + 0.2 and a.stun <= 0.0 and last_touch_team != a.team:
 		var speed := ball_velocity.length()
 		if speed < 13.0 or _rng.randf() < 0.45 * a.attr.mult("tecnica", "recepcao"):
 			_grab(a)
@@ -950,6 +960,24 @@ func _keeper(a: Athlete, dt: float) -> void:
 			stats.defesas += 1
 			_sound(SOUND_BOUNCE, -4.0, 0.8)
 			_show_message("ESPALMOU!", 0.8, VISUAL.MINT)
+
+## [param p] moved back inside the penalty area of [param team] (keepers
+## never leave it).
+func _keep_in_area(p: Vector3, team: int) -> Vector3:
+	var goal_x := -HALF_LENGTH * _side(team)
+	p.x = clampf(p.x, goal_x - AREA_DEPTH, goal_x + AREA_DEPTH)
+	p.z = clampf(p.z, -AREA_HALF, AREA_HALF)
+	return p
+
+## Whether [param p] is inside the penalty area [param team] defends.
+func _in_area(p: Vector3, team: int) -> bool:
+	var goal_x := -HALF_LENGTH * _side(team)
+	return absf(p.x - goal_x) <= AREA_DEPTH and absf(p.z) <= AREA_HALF
+
+## Whether the ball is in the hands of the keeper of the other team than
+## [param team] (nobody may take it from him).
+func _rival_keeper_holds(team: int) -> bool:
+	return owner_index >= 0 and athletes[owner_index].keeper and athletes[owner_index].team != team
 
 func _grab(a: Athlete) -> void:
 	owner_index = a.index
@@ -1136,6 +1164,8 @@ func _step_athletes(dt: float, live: bool) -> void:
 		var limit_x := HALF_LENGTH - 0.4 if not a.keeper else HALF_LENGTH - 0.3
 		pos.x = clampf(pos.x, -limit_x, limit_x)
 		pos.z = clampf(pos.z, -HALF_WIDTH + 0.4, HALF_WIDTH - 0.4)
+		if a.keeper:
+			pos = _keep_in_area(pos, a.team)
 		a.node.position = pos
 		var flat_v := _flat(a.velocity)
 		if a.keeper and owner_index != a.index and not a.anim.begins_with("fut_defesa"):
@@ -1156,11 +1186,19 @@ func _step_athletes(dt: float, live: bool) -> void:
 				var push := gap / d * (0.7 - d) * 0.5
 				athletes[i].node.position -= push
 				athletes[j].node.position += push
+	# A push never moves a keeper out of the area.
+	for a in athletes:
+		if a.keeper:
+			a.node.position = _keep_in_area(a.node.position, a.team)
 
 ## Top speed of [param a] now (m/s): running or sprinting, bots a little
 ## slower, times the card's speed (body, style, Arranque, fatigue).
 func _top_pace(a: Athlete, sprint: bool) -> float:
 	return (sprint_pace if sprint else run_pace) * (1.0 if a.human else bot_pace) * a.attr.mult("velocidade")
+
+## A slide that reaches a keeper holding the ball says so once (tackle_t
+## drops to this value, below any real tackle's).
+const TACKLE_MESSAGE_AT := 0.001
 
 ## A sliding tackle: the tackler's reach (Muralha counts, as a block) and
 ## technique against the carrier's technique and strength (shielding the
@@ -1168,6 +1206,12 @@ func _top_pace(a: Athlete, sprint: bool) -> float:
 func _tackle_contact(a: Athlete) -> void:
 	var foot := a.node.position + a.facing * 0.5
 	var reach: float = 0.95 * a.attr.mult("alcance", "bloqueio")
+	# The ball in the keeper's hands is his: a slide tackle never takes it.
+	if _rival_keeper_holds(a.team):
+		if a.human and _flat(athletes[owner_index].node.position).distance_to(_flat(foot)) < reach and a.tackle_t > TACKLE_MESSAGE_AT:
+			_show_message("BOLA DO GOLEIRO", 0.7, VISUAL.CREAM)
+			a.tackle_t = TACKLE_MESSAGE_AT
+		return
 	if owner_index >= 0 and athletes[owner_index].team != a.team:
 		var victim := athletes[owner_index]
 		if _flat(victim.node.position).distance_to(_flat(foot)) < reach:
@@ -1205,6 +1249,10 @@ func _step_ball(dt: float) -> void:
 			o.touch += speed * dt / 2.4
 			var lead := 0.42 + 0.34 * fmod(o.touch, 1.0) * clampf(speed / run_pace, 0.0, 1.0)
 			hold = o.node.position + o.facing * lead + Vector3.UP * (BALL_R + 0.03 * absf(sin(o.touch * PI)))
+			# A dribble never carries the ball behind the goal line or the boards:
+			# a goal needs a kick through the mouth.
+			hold.x = clampf(hold.x, -HALF_LENGTH + BALL_R, HALF_LENGTH - BALL_R)
+			hold.z = clampf(hold.z, -HALF_WIDTH + BALL_R, HALF_WIDTH - BALL_R)
 		ball.position = ball.position.lerp(hold, minf(1.0, dt * 16.0))
 		ball_velocity = o.velocity
 		if o.velocity.length() > 0.2:
