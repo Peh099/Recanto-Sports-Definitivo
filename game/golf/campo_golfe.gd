@@ -1,5 +1,5 @@
 extends RefCounted
-## The golf course "Morro do Recanto" (game/golf/golfe.gd): three holes on
+## The golf course "Morro do Recanto" (game/golf/golfe.gd): nine holes on
 ## a hill above the city, original to Recanto Sports. Each hole is data —
 ## the path of its fairway (tee first, the pin last), widths, the green and
 ## its slope, bunkers, a lake, heights along the path — and these functions
@@ -41,6 +41,54 @@ const HOLES := [
 		"green_radius": 15.0, "green_slope": Vector2(0.02, -0.04),
 		"bunkers": [[Vector2(-12, -206), 6.0], [Vector2(20, -426), 5.0], [Vector2(-8, -455), 4.0]],
 		"lake": [Vector2(36, -296), Vector2(17, 40)],
+	},
+	{
+		"name": "Varanda", "par": 4,
+		"path": [Vector2(0, 0), Vector2(10, -150), Vector2(42, -296)], "heights": [6.0, 2.0, 0.0],
+		"fairway_half": 14.0, "fairway_from": 0.2, "corridor_half": 38.0,
+		"green_radius": 13.0, "green_slope": Vector2(-0.025, -0.02),
+		"bunkers": [[Vector2(-6, -160), 6.0], [Vector2(30, -288), 4.5], [Vector2(54, -305), 4.0]],
+		"lake": [],
+	},
+	{
+		"name": "Caixa d'Água", "par": 3,
+		"path": [Vector2(0, 0), Vector2(-8, -172)], "heights": [2.0, 6.0],
+		"fairway_half": 12.0, "fairway_from": 0.55, "corridor_half": 32.0,
+		"green_radius": 12.0, "green_slope": Vector2(0.02, 0.03),
+		"bunkers": [[Vector2(-20, -168), 4.5], [Vector2(4, -184), 4.5], [Vector2(-14, -150), 4.0]],
+		"lake": [],
+	},
+	{
+		"name": "Beco", "par": 4,
+		"path": [Vector2(0, 0), Vector2(0, -200), Vector2(-70, -320)], "heights": [5.0, 1.0, 2.0],
+		"fairway_half": 14.0, "fairway_from": 0.16, "corridor_half": 40.0,
+		"green_radius": 13.0, "green_slope": Vector2(0.03, 0.015),
+		"bunkers": [[Vector2(16, -206), 6.0], [Vector2(-80, -308), 4.5]],
+		"lake": [Vector2(-42, -214), Vector2(16, 13)],
+	},
+	{
+		"name": "Laje", "par": 5,
+		"path": [Vector2(0, 0), Vector2(-20, -200), Vector2(20, -360), Vector2(0, -490)], "heights": [12.0, 7.0, 4.0, 1.0],
+		"fairway_half": 14.0, "fairway_from": 0.1, "corridor_half": 42.0,
+		"green_radius": 15.0, "green_slope": Vector2(-0.02, 0.035),
+		"bunkers": [[Vector2(-36, -212), 6.0], [Vector2(36, -350), 6.0], [Vector2(-14, -478), 4.5], [Vector2(12, -500), 4.0]],
+		"lake": [],
+	},
+	{
+		"name": "Ribanceira", "par": 3,
+		"path": [Vector2(0, 0), Vector2(6, -118)], "heights": [9.0, 0.0],
+		"fairway_half": 10.0, "fairway_from": 0.78, "corridor_half": 30.0,
+		"green_radius": 12.0, "green_slope": Vector2(-0.03, 0.025),
+		"bunkers": [[Vector2(-6, -126), 4.0], [Vector2(18, -112), 4.0]],
+		"lake": [Vector2(3, -60), Vector2(18, 22)],
+	},
+	{
+		"name": "Volta pra Casa", "par": 4,
+		"path": [Vector2(0, 0), Vector2(-30, -180), Vector2(-10, -360)], "heights": [4.0, 2.0, 0.0],
+		"fairway_half": 14.0, "fairway_from": 0.16, "corridor_half": 40.0,
+		"green_radius": 14.0, "green_slope": Vector2(0.025, -0.03),
+		"bunkers": [[Vector2(-46, -186), 6.0], [Vector2(0, -350), 4.5], [Vector2(-22, -372), 4.5]],
+		"lake": [Vector2(14, -252), Vector2(14, 30)],
 	},
 ]
 

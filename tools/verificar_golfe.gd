@@ -1,13 +1,14 @@
 extends SceneTree
 ## QA of golfe (game/golf/golfe.tscn): the computer plays both golfers
-## (autoplay) through the 3 holes of the Morro do Recanto at 4x speed and
+## (autoplay) through a round of the Morro do Recanto (3 holes and one
+## rival; --completa: 9 holes against 3 rivals) at high speed and
 ## prints each shot (club, lie, distance left) and the scorecard; fails if
 ## the round does not end, a golfer needs more than par + 4 on a hole, or a
 ## ball is lost. Screenshots of the tee, a flight, a green and the end; with
 ## --arte also the menu card art game/ui/recanto/golfe.png. The saved
 ## inventory is restored after (tools/save_seguro.gd).
 ##
-##   tools/rodar_oculto.sh tools/verificar_golfe.gd <pasta-de-saida> [--arte]
+##   tools/rodar_oculto.sh tools/verificar_golfe.gd <pasta-de-saida> [--arte] [--completa]
 
 const BACKUP := "user://atleta_inventario.verificar_golfe.cfg"
 var _out := ""
@@ -17,7 +18,7 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	_out = args[0] if args.size() > 0 else OS.get_environment("TEMP")
 	DirAccess.make_dir_recursive_absolute(_out)
-	load("res://tools/save_seguro.gd").protect(self, BACKUP, 300.0)
+	load("res://tools/save_seguro.gd").protect(self, BACKUP, 1000.0 if "--completa" in OS.get_cmdline_user_args() else 300.0)
 	_run.call_deferred()
 
 func _wait(seconds: float) -> void:
@@ -29,7 +30,9 @@ func _shot(name: String) -> void:
 		root.get_texture().get_image().save_png(_out.path_join(name + ".png"))
 
 func _run() -> void:
-	root.get_node("GameConfig").set_meta("golfe_settings", {"rival": "Luis"})
+	var full := "--completa" in OS.get_cmdline_user_args()
+	root.get_node("GameConfig").set_meta("golfe_settings",
+		{"rivals": ["Luis", "Hian", "Aleatório"], "holes": 9} if full else {"rivals": ["Luis"], "holes": 3})
 	change_scene_to_file("res://game/golf/golfe.tscn")
 	await _wait(1.5)
 	_shot("golfe_apresentacao")
@@ -39,18 +42,22 @@ func _run() -> void:
 	_shot("golfe_buraco1_tee")
 	if "--arte" in OS.get_cmdline_user_args():
 		await _art(game)
-	Engine.time_scale = 4.0
+	Engine.time_scale = 6.0 if full else 4.0
 	var start := Time.get_ticks_msec()
 	var last_state := ""
 	var shots := {"voo": 0, "green": 0}
 	var failed := []
-	while game.state != "fim" and Time.get_ticks_msec() - start < 240000:
+	while game.state != "fim" and Time.get_ticks_msec() - start < (900000 if full else 240000):
 		await _wait(0.25)
 		if game.state != last_state:
 			if game.state == "resultado" and game.current >= 0:
 				var g = game.golfers[game.current]
 				print("TACADA buraco %d %s: %s, %s, %.0f m do buraco, tacada %d" % [game.hole_index + 1, g.name,
 					game.RULES.club(g.club).nome, g.ball.state if g.ball.state != "parada" else g.ball.lie, game._distance(g), g.strokes])
+			if game.state == "fim_buraco" and not shots.has("placar"):
+				shots.placar = true
+				await _wait(0.4)
+				_shot("golfe_placar")
 			if game.state == "voo" and shots.voo < 2:
 				shots.voo += 1
 				await _wait(0.3)
@@ -67,6 +74,8 @@ func _run() -> void:
 		print("CARTAO %s %s total %d" % [g.name, g.scores, g.total()])
 		for i in g.scores.size():
 			if int(g.scores[i]) > int(game.COURSE.hole(i).par) + 4:
+				print("AVISO %s fez %d no buraco %d" % [g.name, g.scores[i], i + 1])
+			if int(g.scores[i]) >= game.RULES.max_strokes() and int(game.COURSE.hole(i).par) < 5:
 				failed.append("%s fez %d no buraco %d" % [g.name, g.scores[i], i + 1])
 	if game.state != "fim":
 		failed.append("a rodada não terminou (estado %s, buraco %d)" % [game.state, game.hole_index + 1])

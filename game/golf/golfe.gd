@@ -13,8 +13,8 @@ extends Node3D
 ## plays next. Keys of every sport's list (game/core/teclas_esportes.gd
 ## "golfe"), gamepad included; Esc / Start pause.
 ##
-## Settings: GameConfig meta "golfe_settings" {rival: bot name or
-## "Aleatório"}.
+## Settings: GameConfig meta "golfe_settings" {rivals: 1 to 3 friend bot
+## names or "Aleatório", holes: 3 or 9} (normalize()).
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
@@ -33,7 +33,10 @@ const SOUND_HIT := preload("res://game/basketball/audio/pass.ogg")
 const SOUND_BOUNCE := preload("res://game/basketball/audio/bounce.ogg")
 const SOUND_CHEER := preload("res://game/sfx/Crowd/crowd_cheer.wav")
 
-const COLORS := [VISUAL.CORAL, VISUAL.MINT]
+const COLORS := [VISUAL.CORAL, VISUAL.MINT, VISUAL.LAVENDER, VISUAL.YELLOW]
+const RANDOM := "Aleatório"
+## Round lengths offered by the menu.
+const ROUNDS := [3, 9]
 const GOLF_GREEN := Color("#8fdc6a")
 ## Visible ball radius (m): bigger than a real one, to be seen from afar.
 const BALL_SHOWN := 0.09
@@ -73,6 +76,8 @@ class Golfer:
 
 var golfers: Array[Golfer] = []
 var hole_index := 0
+## Holes in this round (the first ones of the course).
+var round_holes := 3
 var hole_data: Dictionary = {}
 var hole_node: Node3D
 var ground: Callable
@@ -114,6 +119,7 @@ var _message_left := 0.0
 var _meter: Meter
 var _hint: Label
 var _scorecard: PanelContainer
+var _strip: PanelContainer
 var _result: PanelContainer
 
 
@@ -121,7 +127,9 @@ func _ready() -> void:
 	_rng.randomize()
 	var settings: Dictionary = GameConfig.get_meta("golfe_settings", {}) if Engine.get_main_loop().root.has_node("GameConfig") else {}
 	_build_world()
-	_build_golfers(String(settings.get("rival", "Aleatório")))
+	settings = normalize(settings)
+	round_holes = int(settings.holes)
+	_build_golfers(settings.rivals)
 	camera = Camera3D.new()
 	camera.fov = 52.0
 	camera.far = 2000.0
@@ -132,6 +140,31 @@ func _ready() -> void:
 	_start_hole(0)
 	if DisplayServer.get_name() != "headless":
 		_present_match.call_deferred()
+
+
+## Settings from the menu, made valid: {rivals: 1..3 names, holes: 3 | 9}.
+## An old {rival: name} is read as one rival.
+static func normalize(settings: Dictionary) -> Dictionary:
+	var rivals: Array = settings.get("rivals", [settings.get("rival", RANDOM)])
+	var clean: Array = []
+	for name in rivals.slice(0, 3):
+		clean.append(String(name) if FRIENDS.is_friend(String(name)) else RANDOM)
+	if clean.is_empty():
+		clean.append(RANDOM)
+	var holes := int(settings.get("holes", 3))
+	return {"rivals": clean, "holes": holes if holes in ROUNDS else 3}
+
+## Places of [param totals] (strokes; fewer is better): 1 for the best, ties
+## share a place.
+static func places(totals: Array) -> Array:
+	var result: Array = []
+	for t in totals:
+		var place := 1
+		for other in totals:
+			if int(other) < int(t):
+				place += 1
+		result.append(place)
+	return result
 
 
 # ------------------------------------------------------------------- world ---
@@ -179,7 +212,7 @@ func _build_world() -> void:
 	_slope_grid.material_override = lines
 	add_child(_slope_grid)
 
-func _build_golfers(rival: String) -> void:
+func _build_golfers(rivals: Array) -> void:
 	var you := Golfer.new()
 	you.own = true
 	you.name = VERSUS.player_name()
@@ -187,15 +220,19 @@ func _build_golfers(rival: String) -> void:
 	var card: Dictionary = you.look.get("ficha", {})
 	you.attr = ATTR.live(ATTR.of_look(you.look), card)
 	golfers.append(you)
-	var names: Array = FRIENDS.STYLES.keys()
-	if not FRIENDS.is_friend(rival):
-		rival = String(names[_rng.randi() % names.size()])
-	var bot := Golfer.new()
-	bot.bot = true
-	bot.name = rival
-	bot.look = CATALOG.bot_look(rival, COLORS[1]) if CATALOG.BOTS.has(rival) else LOOK.bot_look(1, COLORS[1])
-	bot.attr = ATTR.live(FRIENDS.stats(rival), FRIENDS.card(rival))
-	golfers.append(bot)
+	# "Aleatório" draws a friend not already playing.
+	var free: Array = FRIENDS.STYLES.keys().filter(func(n): return not rivals.has(n))
+	for k in rivals.size():
+		var rival := String(rivals[k])
+		if not FRIENDS.is_friend(rival) or golfers.any(func(o): return o.name == rival):
+			rival = String(free.pop_at(_rng.randi() % free.size())) if not free.is_empty() else "Samuel"
+		var bot := Golfer.new()
+		bot.bot = true
+		bot.name = rival
+		var color: Color = COLORS[k + 1]
+		bot.look = CATALOG.bot_look(rival, color) if CATALOG.BOTS.has(rival) else LOOK.bot_look(k + 1, color)
+		bot.attr = ATTR.live(FRIENDS.stats(rival), FRIENDS.card(rival))
+		golfers.append(bot)
 	for i in golfers.size():
 		var g := golfers[i]
 		g.attr.triggered.connect(_on_attribute_trigger.bind(g))
@@ -274,7 +311,7 @@ func _start_hole(index: int) -> void:
 		var g := golfers[i]
 		g.strokes = 0
 		g.holed = false
-		var offset := Vector3(1.2 * (i * 2 - 1), 0, 0)
+		var offset := Vector3(1.3 * (i - (golfers.size() - 1) * 0.5), 0, 0)
 		var spot := Vector3(tee.x + offset.x, 0, tee.z)
 		spot.y = float(ground.call(spot.x, spot.z).h)
 		g.ball.pos = spot
@@ -284,12 +321,16 @@ func _start_hole(index: int) -> void:
 		g.safe = spot
 		g.club = RULES.best_club(_distance(g), "tee")
 	for g in golfers:
-		g.attr.set_decisive(index == COURSE.count() - 1)
+		g.attr.set_decisive(index == round_holes - 1)
 	_show_message("BURACO %d · %s · PAR %d · %d m" % [index + 1, hole_data.name, int(hole_data.par),
 		roundi(Vector2(tee.x - pin.x, tee.z - pin.z).length())], 2.6, VISUAL.CREAM)
 	state = "inicio"
 	state_time = 0.0
 	current = -1
+	if camera != null:
+		camera.position = Vector3.ZERO
+		_camera_target = Vector3.ZERO
+		_overview_camera(1.0)
 	_update_hud()
 
 func _distance(g: Golfer) -> float:
@@ -341,13 +382,29 @@ func _place_golfers() -> void:
 		var front := direction.cross(Vector3.UP)
 		var spot := g.ball.pos - front * 0.62
 		if not playing:
-			spot = g.ball.pos - front * 1.6 - direction * 1.2
+			spot = _waiting_spot(i, g)
 		spot.y = float(ground.call(spot.x, spot.z).h)
 		g.node.position = spot
 		g.node.rotation.y = atan2(front.x, front.z)
 		g.node.visible = not g.holed
 		g.anim = "golfe_postura"
 		g.anim_t = 0.0
+
+## Where a golfer waits: behind the one playing and to the left of the line
+## (off the shot and out of the camera's way) when close by; otherwise
+## beside their own ball.
+func _waiting_spot(i: int, g: Golfer) -> Vector3:
+	var player := golfers[current] if current >= 0 else golfers[0]
+	if current >= 0 and g.ball.pos.distance_to(player.ball.pos) < 14.0:
+		var right := aim.cross(Vector3.UP).normalized()
+		var rank := 0
+		for k in i:
+			if k != current:
+				rank += 1
+		return player.ball.pos - aim * (5.5 + rank * 1.2) - right * (3.0 + rank * 1.5)
+	var direction := Vector3(COURSE.pin(hole_data).x - g.ball.pos.x, 0, COURSE.pin(hole_data).z - g.ball.pos.z).normalized()
+	var front := direction.cross(Vector3.UP)
+	return g.ball.pos - front * 1.8 - direction * 1.4
 
 func _end_hole() -> void:
 	var par := int(hole_data.par)
@@ -364,11 +421,13 @@ func _end_hole() -> void:
 func _finish() -> void:
 	state = "fim"
 	var you := golfers[0]
-	var rival := golfers[1]
-	var won := you.total() < rival.total()
+	var best_rival := 999
+	for g in golfers.slice(1):
+		best_rival = mini(best_rival, g.total())
+	var won := you.total() < best_rival
 	var reward := {}
 	if Engine.get_main_loop().root.has_node("GameConfig"):
-		reward = PROGRESS.finish_match(won, {"sport": "golfe", "mine": you.total(), "theirs": rival.total(), "unit": "tacadas"})
+		reward = PROGRESS.finish_match(won, {"sport": "golfe", "mine": you.total(), "theirs": best_rival, "unit": "tacadas"})
 	_show_result(won, reward)
 
 
@@ -422,7 +481,7 @@ func _physics_process(dt: float) -> void:
 			_overview_camera(dt)
 			if state_time > HOLE_END_TIME:
 				_show_scorecard(false)
-				if hole_index + 1 < COURSE.count():
+				if hole_index + 1 < round_holes:
 					_start_hole(hole_index + 1)
 				else:
 					_finish()
@@ -627,11 +686,15 @@ func _layup(from: Vector3, distance: float) -> Vector3:
 		walked += seg
 	return best
 
+## Where the shot stops, as if there were no cup: the bot plans where the
+## ball would roll to (counting a holed ball as "reached" would push its
+## power to the fastest that still drops, and any slip then runs far past).
 func _simulate(g: Golfer, club: int, direction: Vector3, power: float, felt: Vector3, card: Dictionary) -> Vector3:
 	var launch := RULES.shot(club, {"power": power, "error": 0.0}, direction, g.ball.lie, Vector2.ZERO, card)
+	var no_cup := Vector3(0, -1000, 0)
 	var ball := BALL.simulate(g.ball.pos + Vector3.UP * 0.02, launch.velocity, launch.back, launch.side, launch.keep,
-		felt, ground, COURSE.pin(hole_data))
-	return ball.pos if ball.state != "buraco" else COURSE.pin(hole_data)
+		felt, ground, no_cup)
+	return ball.pos
 
 ## Power that stops the ball at [param target] (a little past the cup on putts).
 func _power_for(g: Golfer, club: int, direction: Vector3, target: Vector3, felt: Vector3, card: Dictionary) -> float:
@@ -890,6 +953,7 @@ func _build_hud() -> void:
 	# A slim strip at the bottom: one line of club info over a long meter,
 	# low enough to leave the athlete and the ball in sight.
 	var bottom := PanelContainer.new()
+	_strip = bottom
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom.add_theme_stylebox_override("panel", VISUAL.surface(Color(VISUAL.PANEL, 0.72), 10, 7, VISUAL.LINE))
 	bottom.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -933,11 +997,10 @@ func _build_hud() -> void:
 	_hud.add_child(_message)
 	_scorecard = PanelContainer.new()
 	_scorecard.add_theme_stylebox_override("panel", VISUAL.surface(VISUAL.PANEL, 20, 22, GOLF_GREEN))
+	# Sized by its content, kept centred as it grows.
 	_scorecard.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	_scorecard.offset_left = -330
-	_scorecard.offset_right = 330
-	_scorecard.offset_top = -120
-	_scorecard.offset_bottom = 120
+	_scorecard.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_scorecard.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_scorecard.hide()
 	_hud.add_child(_scorecard)
 	_result = PanelContainer.new()
@@ -990,6 +1053,8 @@ func _show_message(text: String, seconds: float, tint: Color) -> void:
 	_message.visible = true
 
 ## The scorecard after each hole: strokes per hole and the total.
+## The scorecard after each hole: a column per hole (its number and par),
+## strokes coloured against par, and the total.
 func _show_scorecard(on: bool) -> void:
 	for child in _scorecard.get_children():
 		child.queue_free()
@@ -997,30 +1062,49 @@ func _show_scorecard(on: bool) -> void:
 	if not on:
 		return
 	var grid := GridContainer.new()
-	grid.columns = COURSE.count() + 2
-	grid.add_theme_constant_override("h_separation", 26)
+	grid.columns = round_holes + 2
+	grid.add_theme_constant_override("h_separation", 18 if round_holes > 3 else 30)
+	grid.add_theme_constant_override("v_separation", 6)
 	_scorecard.add_child(grid)
-	grid.add_child(VISUAL.label("", 18, VISUAL.MUTED))
-	for i in COURSE.count():
-		grid.add_child(VISUAL.label("B%d · par %d" % [i + 1, int(COURSE.hole(i).par)], 16, VISUAL.MUTED, VISUAL.NUMBERS))
-	grid.add_child(VISUAL.label("TOTAL", 16, VISUAL.MUTED, VISUAL.NUMBERS))
+	var cell := func(text: String, size: int, tint: Color, font: Font = VISUAL.NUMBERS) -> void:
+		var label := VISUAL.label(text, size, tint, font)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		grid.add_child(label)
+	cell.call("BURACO", 14, VISUAL.MUTED)
+	for i in round_holes:
+		cell.call(str(i + 1), 16, VISUAL.CREAM if i == hole_index else VISUAL.MUTED)
+	cell.call("TOTAL", 14, VISUAL.MUTED)
+	cell.call("PAR", 14, VISUAL.MUTED)
+	for i in round_holes:
+		cell.call(str(int(COURSE.hole(i).par)), 16, VISUAL.MUTED)
+	cell.call(str(_course_par()), 16, VISUAL.MUTED)
 	for g in golfers:
-		grid.add_child(VISUAL.label("VOCÊ" if g.own else g.name, 22, VISUAL.CREAM, VISUAL.DISPLAY))
-		for i in COURSE.count():
-			grid.add_child(VISUAL.label(str(g.scores[i]) if i < g.scores.size() else "—", 22, VISUAL.CREAM, VISUAL.NUMBERS))
-		grid.add_child(VISUAL.label(str(g.total()), 22, VISUAL.YELLOW, VISUAL.NUMBERS))
+		cell.call("VOCÊ" if g.own else g.name, 20, VISUAL.CREAM, VISUAL.DISPLAY)
+		for i in round_holes:
+			var tint := VISUAL.CREAM
+			if i < g.scores.size():
+				var diff := int(g.scores[i]) - int(COURSE.hole(i).par)
+				tint = VISUAL.MINT if diff < 0 else (VISUAL.CORAL if diff > 0 else VISUAL.CREAM)
+			cell.call(str(g.scores[i]) if i < g.scores.size() else "·", 20, tint)
+		cell.call(str(g.total()), 20, VISUAL.YELLOW)
 
 func _show_result(won: bool, reward: Dictionary) -> void:
 	_show_scorecard(false)
+	_strip.hide()
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 12)
 	_result.add_child(box)
-	var tied := golfers[0].total() == golfers[1].total()
+	var totals: Array = golfers.map(func(o): return o.total())
+	var place: Array = places(totals)
+	var tied := not won and int(place[0]) == 1
 	var title := VISUAL.label("VITÓRIA!" if won else ("EMPATE" if tied else "DERROTA"), 52, VISUAL.YELLOW if won else VISUAL.CORAL, VISUAL.DISPLAY)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
-	for g in golfers:
-		var line := VISUAL.label("%s  %d tacadas (%+d)" % ["VOCÊ" if g.own else g.name, g.total(), g.total() - _par_so_far(g)], 24, VISUAL.CREAM, VISUAL.NUMBERS)
+	var order: Array = range(golfers.size())
+	order.sort_custom(func(a, b): return int(totals[a]) < int(totals[b]))
+	for i in order:
+		var g := golfers[i]
+		var line := VISUAL.label("%dº  %s  %d tacadas (%+d)" % [int(place[i]), "VOCÊ" if g.own else g.name, g.total(), g.total() - _par_so_far(g)], 22 if golfers.size() > 2 else 24, VISUAL.YELLOW if g.own else VISUAL.CREAM, VISUAL.NUMBERS)
 		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(line)
 	if not reward.is_empty():
@@ -1084,20 +1168,20 @@ func _build_pause_menu() -> void:
 
 func _present_match() -> void:
 	presenting = true
-	var teams := []
-	for i in golfers.size():
-		var g := golfers[i]
-		teams.append({"label": "VOCÊ" if g.own else "RIVAL", "color": COLORS[i], "athletes": [{"look": g.look, "name": g.name,
+	var sides := [{"label": "VOCÊ", "color": COLORS[0], "athletes": []},
+		{"label": "RIVAL" if golfers.size() == 2 else "RIVAIS", "color": COLORS[1], "athletes": []}]
+	for g in golfers:
+		sides[0 if g.own else 1].athletes.append({"look": g.look, "name": g.name,
 			"tag": "VOCÊ" if g.own else "CPU", "info": "NV %d" % int(PROGRESS.snapshot().level) if g.own else "",
-			"stats": g.attr.base, "style": ATTR.style_name(String(g.attr.ficha.get("estilo", "")))}]})
-	var intro := VERSUS.play(self, {"sport": "golfe", "details": ["%d buracos" % COURSE.count(), "Morro do Recanto", "Par %d" % _course_par()],
-		"teams": teams, "skippable": true})
+			"stats": g.attr.base, "style": ATTR.style_name(String(g.attr.ficha.get("estilo", "")))})
+	var intro := VERSUS.play(self, {"sport": "golfe", "details": ["%d buracos" % round_holes, "Morro do Recanto", "Par %d" % _course_par()],
+		"teams": sides, "skippable": true})
 	await intro.finished
 	presenting = false
 
 func _course_par() -> int:
 	var par := 0
-	for i in COURSE.count():
+	for i in round_holes:
 		par += int(COURSE.hole(i).par)
 	return par
 

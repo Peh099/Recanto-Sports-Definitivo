@@ -1112,17 +1112,23 @@ func _soccer_restore(previous: Dictionary) -> void:
 
 
 # -------------------------------------------------------------------- golfe ---
+const GOLF := preload("res://game/golf/golfe.gd")
 var _golf_modes: Control
 var _golf_setup: Control
-var _golf_rival: OptionButton
+var _golf_holes: CHOICES.Options
+var _golf_count: CHOICES.Options
+var _golf_rivals: VBoxContainer
+var _golf_pickers: Array[OptionButton] = []
+var _golf_picks: Array = ["Aleatório", "Aleatório", "Aleatório"]
 
 ## Modes page (a local match; the LAN comes in a later phase) and the setup
-## page: the rival friend bot. Settings: golfe_settings {rival}.
+## page: 3 or 9 holes, 1 to 3 friend bots. Settings: golfe_settings
+## {rivals, holes} (golfe.gd normalize()).
 func _build_golf_pages() -> void:
 	_golf_modes = _page(false, 36)
 	var groups := _mode_groups(_golf_modes, "Golfe")
 	var local := _mode_tile(groups[0], "Partida local", "gamepad", GOLF_GREEN,
-		func(): _show(_golf_setup), "3 buracos no Morro do Recanto contra um amigo bot.")
+		func(): _show(_golf_setup), "Morro do Recanto: 3 ou 9 buracos contra até 3 amigos bots.")
 	var soon := VISUAL.label("Em breve", 18, VISUAL.MUTED)
 	soon.custom_minimum_size.x = 240
 	groups[1].add_child(soon)
@@ -1130,32 +1136,65 @@ func _build_golf_pages() -> void:
 
 	_golf_setup = _page()
 	var page := _box(_golf_setup)
-	page.custom_minimum_size.x = 620
-	page.add_theme_constant_override("separation", 12)
+	page.custom_minimum_size.x = 640
+	page.add_theme_constant_override("separation", 10)
 	page.add_child(VISUAL.label("PARTIDA LOCAL  ·  GOLFE", 44, VISUAL.CREAM, VISUAL.DISPLAY))
-	page.add_child(VISUAL.label("Morro do Recanto  ·  3 buracos  ·  par 12  ·  tacadas", 18, VISUAL.MUTED, VISUAL.NUMBERS))
-	page.add_child(VISUAL.label("RIVAL", 17, VISUAL.MUTED, VISUAL.NUMBERS))
-	_golf_rival = OptionButton.new()
-	_golf_rival.custom_minimum_size.y = 44
-	_golf_rival.add_item("Aleatório")
-	_golf_rival.set_item_tooltip(0, "Um amigo sorteado")
-	for bot in FRIENDS.STYLES:
-		_golf_rival.add_item(bot)
-		_golf_rival.set_item_tooltip(_golf_rival.item_count - 1, "%s: %s · %s" % [bot, ATTR.style_name(FRIENDS.STYLES[bot]), VOLLEYBALL.describe(bot)])
-	_golf_rival.tooltip_text = "Contra quem você joga"
-	page.add_child(_golf_rival)
+	page.add_child(VISUAL.label("Morro do Recanto  ·  jogo por tacadas", 18, VISUAL.MUTED, VISUAL.NUMBERS))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	page.add_child(grid)
+	_golf_holes = CHOICES.add_to(grid, "Buracos", ["3 buracos", "9 buracos"], "target")
+	_golf_count = CHOICES.add_to(grid, "Adversários", ["1", "2", "3"], "multiplayer")
+	_golf_count.item_selected.connect(func(_index: int): _golf_rebuild_rivals())
+	page.add_child(VISUAL.label("RIVAIS", 17, VISUAL.MUTED, VISUAL.NUMBERS))
+	_golf_rivals = VBoxContainer.new()
+	_golf_rivals.add_theme_constant_override("separation", 6)
+	page.add_child(_golf_rivals)
+	_golf_rebuild_rivals()
 	var play := _menu_btn("Jogar", "primary", _golf_launch)
 	_action_icon(play, "right", true, 22)
 	page.add_child(play)
 	_golf_setup.set_meta("focus", play)
 
+## One friend-bot picker per rival seat, keeping what was chosen.
+func _golf_rebuild_rivals() -> void:
+	for k in _golf_pickers.size():
+		_golf_picks[k] = _golf_pickers[k].get_item_text(_golf_pickers[k].selected)
+	for child in _golf_rivals.get_children():
+		_golf_rivals.remove_child(child)
+		child.queue_free()
+	_golf_pickers.clear()
+	for k in _golf_count.selected + 1:
+		var picker := OptionButton.new()
+		picker.custom_minimum_size.y = 40
+		picker.add_item(GOLF.RANDOM)
+		picker.set_item_tooltip(0, "Um amigo sorteado entre os que não foram escolhidos")
+		for bot in FRIENDS.STYLES:
+			picker.add_item(bot)
+			picker.set_item_tooltip(picker.item_count - 1, "%s: %s · %s" % [bot, ATTR.style_name(FRIENDS.STYLES[bot]), VOLLEYBALL.describe(bot)])
+		picker.tooltip_text = "Rival %d" % (k + 1)
+		for i in picker.item_count:
+			if picker.get_item_text(i) == String(_golf_picks[k]):
+				picker.select(i)
+		_golf_rivals.add_child(picker)
+		_golf_pickers.append(picker)
+
+func _golf_settings() -> Dictionary:
+	var rivals: Array = []
+	for picker in _golf_pickers:
+		rivals.append(picker.get_item_text(picker.selected))
+	return GOLF.normalize({"rivals": rivals, "holes": GOLF.ROUNDS[_golf_holes.selected]})
+
 func _golf_launch() -> void:
-	GameConfig.set_meta("golfe_settings", {"rival": _golf_rival.get_item_text(_golf_rival.selected)})
+	GameConfig.set_meta("golfe_settings", _golf_settings())
 	_wipe_to("res://game/golf/golfe.tscn")
 
-## Back from a match: the page shows the rival that was played.
+## Back from a match: the page shows the choices that were played.
 func _golf_restore(previous: Dictionary) -> void:
-	var rival := String(previous.get("rival", "Aleatório"))
-	for i in _golf_rival.item_count:
-		if _golf_rival.get_item_text(i) == rival:
-			_golf_rival.select(i)
+	var settings := GOLF.normalize(previous)
+	_golf_holes.select(maxi(0, GOLF.ROUNDS.find(int(settings.holes))))
+	for k in settings.rivals.size():
+		_golf_picks[k] = settings.rivals[k]
+	_golf_pickers.clear()
+	_golf_count.select(settings.rivals.size() - 1)
+	_golf_rebuild_rivals()

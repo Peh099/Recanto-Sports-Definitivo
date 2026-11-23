@@ -454,6 +454,8 @@ func _on_scene_changed() -> void:
 		play("volei")
 	elif path.begins_with("res://game/soccer/"):
 		play("futebol")
+	elif path.begins_with("res://game/golf/"):
+		play("vestiario")   # the calmest track, until golf has its own
 	elif path == "res://game/ui/menu.tscn" and not GameConfig.startup_loading:
 		if _primary != "recanto_menu":
 			play("recanto_menu")
