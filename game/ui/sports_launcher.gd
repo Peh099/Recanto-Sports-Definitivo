@@ -100,7 +100,7 @@ func _ready() -> void:
 	elif GameConfig.has_meta("golfe_return"):
 		GameConfig.remove_meta("golfe_return")
 		_golf_restore(GameConfig.get_meta("golfe_settings", {}))
-		_show(_golf_setup)
+		_open_golf_setup("")
 	elif GameConfig.has_meta("tennis_return"):
 		GameConfig.remove_meta("tennis_return")
 		_show(_tennis_modes)
@@ -454,7 +454,7 @@ func _is_parent_page(from: Control, to: Control) -> bool:
 		_main_menu: return to == _home
 		_sport_choose, _system, _controls, _wardrobe_page: return to == _main_menu
 		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes, _golf_modes: return to == _sport_choose
-		_golf_setup: return to == _golf_modes
+		_golf_setup, _golf_join: return to == _golf_modes
 		_basketball_page, _basketball_join: return to == _basketball_modes
 		_soccer_setup, _soccer_join: return to == _soccer_modes
 		_volleyball_setup, _volleyball_join: return to == _volleyball_modes
@@ -483,7 +483,7 @@ func _apply_page(page: Control, focus := true) -> void:
 		_backdrop.texture = VOLLEYBALL_ART
 	if page in [_soccer_modes, _soccer_setup, _soccer_join] and SOCCER_ART != null:
 		_backdrop.texture = SOCCER_ART
-	if page in [_golf_modes, _golf_setup] and GOLF_ART != null:
+	if page in [_golf_modes, _golf_setup, _golf_join] and GOLF_ART != null:
 		_backdrop.texture = GOLF_ART
 	_backdrop.modulate = Color.WHITE if page == _home else Color("#69718c")
 	_shade.texture = _gradient(PackedColorArray([
@@ -516,7 +516,7 @@ func _navigate_back() -> void:
 		_main_menu: _show(_home)
 		_sport_choose, _system, _controls, _wardrobe_page: _show(_main_menu)
 		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes, _golf_modes: _show(_sport_choose)
-		_golf_setup: _show(_golf_modes)
+		_golf_setup, _golf_join: _show(_golf_modes)
 		_basketball_page, _basketball_join: _show(_basketball_modes)
 		_soccer_setup, _soccer_join: _show(_soccer_modes)
 		_volleyball_setup, _volleyball_join: _show(_volleyball_modes)
@@ -1115,30 +1115,40 @@ func _soccer_restore(previous: Dictionary) -> void:
 const GOLF := preload("res://game/golf/golfe.gd")
 var _golf_modes: Control
 var _golf_setup: Control
+var _golf_join: Control
+var _golf_title: Label
+var _golf_play: Button
+var _golf_network := ""
 var _golf_holes: CHOICES.Options
 var _golf_count: CHOICES.Options
 var _golf_rivals: VBoxContainer
 var _golf_pickers: Array[OptionButton] = []
 var _golf_picks: Array = ["Aleatório", "Aleatório", "Aleatório"]
 
-## Modes page (a local match; the LAN comes in a later phase) and the setup
-## page: 3 or 9 holes, 1 to 3 friend bots. Settings: golfe_settings
-## {rivals, holes} (golfe.gd normalize()).
+## Modes page (a local round, host or join a LAN room, game/golf/LAN.md)
+## and the setup page: 3 or 9 holes, 1 to 3 friend bots. Settings:
+## golfe_settings {rivals, holes} (golfe.gd normalize()).
 func _build_golf_pages() -> void:
 	_golf_modes = _page(false, 36)
 	var groups := _mode_groups(_golf_modes, "Golfe")
 	var local := _mode_tile(groups[0], "Partida local", "gamepad", GOLF_GREEN,
-		func(): _show(_golf_setup), "Morro do Recanto: 3 ou 9 buracos contra até 3 amigos bots.")
-	var soon := VISUAL.label("Em breve", 18, VISUAL.MUTED)
-	soon.custom_minimum_size.x = 240
-	groups[1].add_child(soon)
+		_open_golf_setup.bind(""), "Morro do Recanto: 3 ou 9 buracos contra até 3 amigos bots.")
+	_mode_tile(groups[1], "Hospedar LAN", "multiplayer", VISUAL.LAVENDER,
+		_open_golf_setup.bind("host"), "Abra uma sala na rede local ou VPN; vagas livres ficam com amigos bots.")
+	_mode_tile(groups[1], "Entrar na LAN", "right", VISUAL.MINT,
+		func(): _show(_golf_join), "Conecte-se pelo IP do anfitrião.")
 	_golf_modes.set_meta("focus", local)
+	_golf_join = _page()
+	_join_page(_golf_join, func(address: String, _port: int):
+		GameConfig.set_meta("golfe_lan", {"network": "join", "address": address})
+		_wipe_to("res://game/golf/lan_golfe.tscn"))
 
 	_golf_setup = _page()
 	var page := _box(_golf_setup)
 	page.custom_minimum_size.x = 640
 	page.add_theme_constant_override("separation", 10)
-	page.add_child(VISUAL.label("PARTIDA LOCAL  ·  GOLFE", 44, VISUAL.CREAM, VISUAL.DISPLAY))
+	_golf_title = VISUAL.label("PARTIDA LOCAL  ·  GOLFE", 44, VISUAL.CREAM, VISUAL.DISPLAY)
+	page.add_child(_golf_title)
 	page.add_child(VISUAL.label("Morro do Recanto  ·  jogo por tacadas", 18, VISUAL.MUTED, VISUAL.NUMBERS))
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -1154,7 +1164,16 @@ func _build_golf_pages() -> void:
 	var play := _menu_btn("Jogar", "primary", _golf_launch)
 	_action_icon(play, "right", true, 22)
 	page.add_child(play)
+	_golf_play = play
 	_golf_setup.set_meta("focus", play)
+
+## The setup page for a local round ([param network] "") or a LAN room ("host").
+func _open_golf_setup(network: String) -> void:
+	_golf_network = network
+	var host := network == "host"
+	_golf_title.text = "CRIAR SALA  ·  GOLFE" if host else "PARTIDA LOCAL  ·  GOLFE"
+	_golf_play.text = "Criar sala" if host else "Jogar"
+	_show(_golf_setup)
 
 ## One friend-bot picker per rival seat, keeping what was chosen.
 func _golf_rebuild_rivals() -> void:
@@ -1187,7 +1206,11 @@ func _golf_settings() -> Dictionary:
 
 func _golf_launch() -> void:
 	GameConfig.set_meta("golfe_settings", _golf_settings())
-	_wipe_to("res://game/golf/golfe.tscn")
+	if _golf_network == "host":
+		GameConfig.set_meta("golfe_lan", {"network": "host"})
+		_wipe_to("res://game/golf/lan_golfe.tscn")
+	else:
+		_wipe_to("res://game/golf/golfe.tscn")
 
 ## Back from a match: the page shows the choices that were played.
 func _golf_restore(previous: Dictionary) -> void:

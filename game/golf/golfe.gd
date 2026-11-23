@@ -15,6 +15,10 @@ extends Node3D
 ##
 ## Settings: GameConfig meta "golfe_settings" {rivals: 1 to 3 friend bot
 ## names or "Aleatório", holes: 3 or 9} (normalize()).
+##
+## On LAN (game/golf/lan_golfe.gd, LAN.md) the host runs the round and sends
+## its state (estado_lan_golfe.gd); a guest only shows it and sends its own
+## golfer's aim/spin and presses. Seats are the golfers' indices.
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
@@ -50,7 +54,9 @@ const HOLE_END_TIME := 3.2
 ## One player of the round.
 class Golfer:
 	var name := ""
-	var own := false
+	var seat := 0
+	var own := false      ## the person at this computer
+	var person := false   ## another person, on LAN
 	var bot := false
 	var look: Dictionary = {}
 	var node: Node3D
@@ -95,6 +101,14 @@ var viewing := false
 var presenting := false
 ## QA: the computer also plays the player's shots (tools/verificar_golfe.gd).
 var autoplay := false
+## LAN (lan_golfe.gd sets these before adding the scene): the room, this
+## computer's seat and the host's round {holes, lineup, people}.
+var lan: Node = null
+var local_seat := 0
+var preset_settings: Dictionary = {}
+## A guest's last state from the host (to notice changes).
+var _guest_hole := -1
+var _guest_state := ""
 var camera: Camera3D
 var pause_menu: Control
 var _rng := RandomNumberGenerator.new()
@@ -127,9 +141,14 @@ func _ready() -> void:
 	_rng.randomize()
 	var settings: Dictionary = GameConfig.get_meta("golfe_settings", {}) if Engine.get_main_loop().root.has_node("GameConfig") else {}
 	_build_world()
-	settings = normalize(settings)
-	round_holes = int(settings.holes)
-	_build_golfers(settings.rivals)
+	if not preset_settings.is_empty():
+		round_holes = int(preset_settings.get("holes", 3))
+		_build_golfers_lan(preset_settings)
+	else:
+		settings = normalize(settings)
+		round_holes = int(settings.holes)
+		_build_golfers(settings.rivals)
+	_dress_golfers()
 	camera = Camera3D.new()
 	camera.fov = 52.0
 	camera.far = 2000.0
@@ -138,8 +157,22 @@ func _ready() -> void:
 	_build_hud()
 	_build_pause_menu()
 	_start_hole(0)
-	if DisplayServer.get_name() != "headless":
+	# On LAN the room starts the presentation once everyone has loaded.
+	if DisplayServer.get_name() != "headless" and lan == null:
 		_present_match.call_deferred()
+
+func is_guest() -> bool:
+	return lan != null and not lan.call("is_host")
+
+func is_lan_host() -> bool:
+	return lan != null and lan.call("is_host")
+
+## The golfer at this computer.
+func own_golfer() -> Golfer:
+	for g in golfers:
+		if g.own:
+			return g
+	return golfers[0]
 
 
 ## Settings from the menu, made valid: {rivals: 1..3 names, holes: 3 | 9}.
@@ -233,8 +266,36 @@ func _build_golfers(rivals: Array) -> void:
 		bot.look = CATALOG.bot_look(rival, color) if CATALOG.BOTS.has(rival) else LOOK.bot_look(k + 1, color)
 		bot.attr = ATTR.live(FRIENDS.stats(rival), FRIENDS.card(rival))
 		golfers.append(bot)
+
+## The LAN round: a golfer per seat, people with their own look and card,
+## the other seats the host's friend bots. [param config]: {lineup: name per
+## seat, people: {seat: {name, look}}}.
+func _build_golfers_lan(config: Dictionary) -> void:
+	var lineup: Array = config.get("lineup", [])
+	var people: Dictionary = config.get("people", {})
+	for seat in lineup.size():
+		var g := Golfer.new()
+		var person: Dictionary = people.get(seat, people.get(str(seat), {}))
+		if not person.is_empty():
+			g.own = seat == local_seat
+			g.person = not g.own
+			g.name = String(person.get("name", "Jogador"))
+			g.look = LOOK.clean(person.get("look", {}))
+			g.attr = ATTR.live(ATTR.of_look(g.look), g.look.get("ficha", {}))
+		else:
+			var rival := String(lineup[seat])
+			g.bot = true
+			g.name = rival
+			var color: Color = COLORS[seat % COLORS.size()]
+			g.look = CATALOG.bot_look(rival, color) if CATALOG.BOTS.has(rival) else LOOK.bot_look(seat, color)
+			g.attr = ATTR.live(FRIENDS.stats(rival), FRIENDS.card(rival))
+		golfers.append(g)
+
+## Bodies, clubs, name tags and balls for every golfer.
+func _dress_golfers() -> void:
 	for i in golfers.size():
 		var g := golfers[i]
+		g.seat = i
 		g.attr.triggered.connect(_on_attribute_trigger.bind(g))
 		g.node = Node3D.new()
 		g.node.name = "Golfista%d" % i
@@ -246,7 +307,7 @@ func _build_golfers(rivals: Array) -> void:
 		add_child(g.club_mesh)
 		g.tag = Label3D.new()
 		g.tag.text = "VOCÊ" if g.own else g.name
-		VISUAL.world_label(g.tag, (COLORS[i] as Color).lightened(0.35))
+		VISUAL.world_label(g.tag, (COLORS[i % COLORS.size()] as Color).lightened(0.35))
 		g.tag.font_size = 64
 		g.tag.outline_size = 12
 		g.tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -260,7 +321,7 @@ func _build_golfers(rivals: Array) -> void:
 		sphere.height = BALL_SHOWN * 2.0
 		g.ball_mesh.mesh = sphere
 		var white := StandardMaterial3D.new()
-		white.albedo_color = Color("#fbfbf6") if i == 0 else Color("#fff0a8")
+		white.albedo_color = Color("#fbfbf6") if g.own else Color("#fff0a8")
 		white.roughness = 0.35
 		g.ball_mesh.material_override = white
 		add_child(g.ball_mesh)
@@ -304,7 +365,7 @@ func _start_hole(index: int) -> void:
 	hole_node = COURSE.build(self, index)
 	var data := hole_data
 	ground = func(x: float, z: float) -> Dictionary: return COURSE.query(data, x, z)
-	wind = RULES.wind(_rng)
+	wind = RULES.wind(_rng) if not is_guest() else wind
 	var tee := COURSE.tee(hole_data)
 	var pin := COURSE.pin(hole_data)
 	for i in golfers.size():
@@ -359,7 +420,7 @@ func _next_turn() -> void:
 	accuracy_mark = null
 	viewing = false
 	_place_golfers()
-	if g.bot or autoplay:
+	if g.bot or (autoplay and g.own):
 		state = "bot"
 		_bot_plan = _plan_shot(g)
 		aim = _bot_plan.aim
@@ -420,10 +481,11 @@ func _end_hole() -> void:
 
 func _finish() -> void:
 	state = "fim"
-	var you := golfers[0]
+	var you := own_golfer()
 	var best_rival := 999
-	for g in golfers.slice(1):
-		best_rival = mini(best_rival, g.total())
+	for g in golfers:
+		if g != you:
+			best_rival = mini(best_rival, g.total())
 	var won := you.total() < best_rival
 	var reward := {}
 	if Engine.get_main_loop().root.has_node("GameConfig"):
@@ -434,7 +496,10 @@ func _finish() -> void:
 # -------------------------------------------------------------------- loop ---
 func _physics_process(dt: float) -> void:
 	_animate(dt)
-	if presenting or (pause_menu != null and pause_menu.call("is_open")):
+	if presenting or (lan == null and pause_menu != null and pause_menu.call("is_open")):
+		return
+	if is_guest():
+		_guest_frame(dt)
 		return
 	state_time += dt
 	_message_left -= dt
@@ -487,6 +552,75 @@ func _physics_process(dt: float) -> void:
 					_finish()
 	_update_hud()
 
+## A LAN guest's frame: the state comes from the host (apply_snapshot());
+## here only the camera, the message and the HUD follow it.
+func _guest_frame(dt: float) -> void:
+	state_time += dt
+	# This guest's own meter runs here, ahead of the network (apply_snapshot
+	# leaves it alone while the swing is on).
+	if current >= 0 and golfers[current].own:
+		if state == "forca":
+			mark = minf(1.0, mark + dt * _meter_speed())
+		elif state == "precisao":
+			mark = maxf(-1.0, mark - dt * _meter_speed() * 1.3)
+	_message_left -= dt
+	_message.visible = _message_left > 0.0
+	match state:
+		"inicio", "fim_buraco", "fim":
+			_overview_camera(dt)
+		"voo", "resultado":
+			_flight_camera(dt)
+		_:
+			_aim_camera(dt)
+	_update_hud()
+
+## The host's state arrived (estado_lan_golfe.gd already set the fields):
+## rebuild what changed with it on this screen.
+func guest_changed(previous_state: String, previous_current: int, previous_hole: int, previous_aim: Vector3, previous_club: int) -> void:
+	if state != previous_state:
+		state_time = 0.0
+		if state == "fim_buraco":
+			_show_scorecard(true)
+		elif previous_state == "fim_buraco":
+			_show_scorecard(false)
+		if state == "fim":
+			_show_scorecard(false)
+			_finish()
+	if current != previous_current or hole_index != previous_hole:
+		viewing = false
+		_update_slope_grid()
+	var mine := current >= 0 and golfers[current].own and state == "mira"
+	if mine and (state != previous_state or current != previous_current or aim.distance_to(previous_aim) > 0.0005 or golfers[current].club != previous_club):
+		_update_landing_marker()
+	elif not mine:
+		_landing_marker.visible = false
+	if state in ["voo", "resultado"]:
+		_slope_grid.visible = false
+
+## On the host: the person in [param seat] left the room; a bot plays on.
+func drop_person(seat: int) -> void:
+	if seat < 0 or seat >= golfers.size() or not golfers[seat].person:
+		return
+	var g := golfers[seat]
+	g.person = false
+	g.bot = true
+	if current == seat and state in ["mira", "forca", "precisao"]:
+		_bot_plan = _plan_shot(g)
+		aim = _bot_plan.aim
+		g.club = int(_bot_plan.club)
+		state = "bot"
+		state_time = 0.0
+
+## A sound or message the host sent (lan_golfe.gd).
+func network_event(kind: String, args: Array) -> void:
+	match kind:
+		"message":
+			_show_message(String(args[0]), float(args[1]), args[2] if args[2] is Color else VISUAL.CREAM)
+		"sound":
+			var streams := {"hit": SOUND_HIT, "bounce": SOUND_BOUNCE, "cheer": SOUND_CHEER}
+			if streams.has(args[0]):
+				_sound(streams[args[0]], float(args[1]), float(args[2]))
+
 func _meter_speed() -> float:
 	return float(RULES.tuning().get("medidor", {}).get("velocidade", 0.85))
 
@@ -495,33 +629,78 @@ func _unhandled_input(event: InputEvent) -> void:
 		pause_menu.call("set_open", true)
 		get_viewport().set_input_as_handled()
 		return
-	if presenting or current < 0 or golfers[current].bot or autoplay:
+	if presenting or current < 0 or not golfers[current].own or autoplay:
 		return
-	if KEYS.pressed("golfe", "tacada", event):
-		match state:
-			"mira":
-				viewing = false
-				state = "forca"
-				mark = 0.0
-				state_time = 0.0
-			"forca":
-				_set_power(mark)
-			"precisao":
-				_swing_now(mark)
-		get_viewport().set_input_as_handled()
-	elif state == "mira":
-		var g := golfers[current]
-		if KEYS.pressed("golfe", "taco_proximo", event):
-			g.club = RULES.cycle(g.club, 1, g.ball.lie)
-			_update_landing_marker()
-		elif KEYS.pressed("golfe", "taco_anterior", event):
-			g.club = RULES.cycle(g.club, -1, g.ball.lie)
-			_update_landing_marker()
-		elif KEYS.pressed("golfe", "ver_campo", event):
+	for command in ["tacada", "taco_proximo", "taco_anterior", "ver_campo"]:
+		if KEYS.pressed("golfe", command, event):
+			local_press(command)
+			get_viewport().set_input_as_handled()
+			return
+
+## A press by the person at this computer: played here, or sent to the
+## host (the field view is only this screen's).
+func local_press(command: String) -> void:
+	if command == "ver_campo":
+		if state == "mira":
 			viewing = not viewing
+		return
+	if is_guest():
+		# The mark as this screen shows it: the host takes it if close to its own.
+		lan.call("send_press", command, mark)
+	else:
+		_press(command)
+
+## A press from a LAN guest in [param seat] (lan_golfe.gd), on the host;
+## [param seen_mark]: the meter as the guest saw it when pressing.
+func remote_press(seat: int, command: String, seen_mark := NAN) -> void:
+	if current == seat and golfers[seat].person:
+		_press(command, seen_mark)
+
+## How far a guest's meter may be from the host's and still count (its
+## screen runs ahead of the network delay).
+const MARK_TOLERANCE := 0.25
+
+## What a press does to the golfer at the ball ([param seen_mark]: a LAN
+## guest's meter, used when close to this one).
+func _press(command: String, seen_mark := NAN) -> void:
+	if current < 0:
+		return
+	var g := golfers[current]
+	var at := mark
+	if is_finite(seen_mark) and absf(seen_mark - mark) <= MARK_TOLERANCE:
+		at = clampf(seen_mark, -1.0, 1.0)
+	match command:
+		"tacada":
+			match state:
+				"mira":
+					viewing = false
+					state = "forca"
+					mark = 0.0
+					state_time = 0.0
+				"forca":
+					_set_power(at)
+				"precisao":
+					_swing_now(at)
+		"taco_proximo", "taco_anterior":
+			if state == "mira":
+				g.club = RULES.cycle(g.club, 1 if command == "taco_proximo" else -1, g.ball.lie)
+				_update_landing_marker()
+
+## The stick / keys of the golfer at the ball: this computer's, a LAN
+## guest's (sent to the host) or nothing (bots).
+func _held() -> Vector2:
+	if current < 0:
+		return Vector2.ZERO
+	var g := golfers[current]
+	if g.own and not autoplay:
+		return KEYS.move("golfe")
+	if g.person and lan != null:
+		var data: Dictionary = lan.call("input_for", g.seat)
+		return data.get("axis", Vector2.ZERO)
+	return Vector2.ZERO
 
 func _aim_input(dt: float) -> void:
-	var turn := KEYS.move("golfe").x
+	var turn := _held().x
 	if absf(turn) > 0.1:
 		# Slower on the green: putts need fine aim.
 		var rate := AIM_SPEED * (0.35 if golfers[current].ball.lie == "green" else 1.0)
@@ -530,7 +709,7 @@ func _aim_input(dt: float) -> void:
 		_update_landing_marker()
 
 func _read_spin() -> void:
-	var held := KEYS.move("golfe")
+	var held := _held()
 	spin = Vector2(clampf(held.x, -1, 1), clampf(-held.y, -1, 1))
 
 func _set_power(value: float) -> void:
@@ -832,7 +1011,7 @@ func _update_landing_marker() -> void:
 				points.append(flight.pos + Vector3.UP * 0.05)
 	_landing_point = points[points.size() - 1] if not points.is_empty() else g.ball.pos
 	_landing_marker.mesh = _ribbon(points)
-	_landing_marker.visible = not g.bot and not autoplay and points.size() > 1
+	_landing_marker.visible = g.own and not autoplay and points.size() > 1
 
 ## A dashed flat band along [param points]: dashes sized to the shot's
 ## length, wider far from the ball so it reads at any distance, fading
@@ -1047,6 +1226,8 @@ func _par_so_far(g: Golfer) -> int:
 	return par
 
 func _show_message(text: String, seconds: float, tint: Color) -> void:
+	if is_lan_host():
+		lan.call("broadcast_event", "message", [text, seconds, tint])
 	_message.text = text
 	_message.add_theme_color_override("font_color", tint)
 	_message_left = seconds
@@ -1096,7 +1277,7 @@ func _show_result(won: bool, reward: Dictionary) -> void:
 	_result.add_child(box)
 	var totals: Array = golfers.map(func(o): return o.total())
 	var place: Array = places(totals)
-	var tied := not won and int(place[0]) == 1
+	var tied := not won and int(place[golfers.find(own_golfer())]) == 1
 	var title := VISUAL.label("VITÓRIA!" if won else ("EMPATE" if tied else "DERROTA"), 52, VISUAL.YELLOW if won else VISUAL.CORAL, VISUAL.DISPLAY)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
@@ -1114,7 +1295,13 @@ func _show_result(won: bool, reward: Dictionary) -> void:
 	var again := Button.new()
 	again.text = "Jogar de novo"
 	VISUAL.button(again, "primary")
-	again.pressed.connect(func(): get_tree().reload_current_scene())
+	if lan == null:
+		again.pressed.connect(func(): get_tree().reload_current_scene())
+	elif is_lan_host():
+		again.pressed.connect(func(): lan.call("restart_match"))
+	else:
+		again.text = "Aguardando o anfitrião"
+		again.disabled = true
 	box.add_child(again)
 	var back := Button.new()
 	back.text = "Voltar ao menu"
@@ -1134,6 +1321,10 @@ func _on_attribute_trigger(kind: String, g: Golfer) -> void:
 	_show_message("%s · %s" % ["VOCÊ" if g.own else g.name.to_upper(), entry[0]], 1.6, entry[1])
 
 func _sound(stream: AudioStream, volume_db := 0.0, pitch := 1.0) -> void:
+	if is_lan_host():
+		var key: String = {SOUND_HIT: "hit", SOUND_BOUNCE: "bounce", SOUND_CHEER: "cheer"}.get(stream, "")
+		if not key.is_empty():
+			lan.call("broadcast_event", "sound", [key, volume_db, pitch])
 	if DisplayServer.get_name() == "headless":
 		return
 	var voice := AudioStreamPlayer.new()
@@ -1172,7 +1363,7 @@ func _present_match() -> void:
 		{"label": "RIVAL" if golfers.size() == 2 else "RIVAIS", "color": COLORS[1], "athletes": []}]
 	for g in golfers:
 		sides[0 if g.own else 1].athletes.append({"look": g.look, "name": g.name,
-			"tag": "VOCÊ" if g.own else "CPU", "info": "NV %d" % int(PROGRESS.snapshot().level) if g.own else "",
+			"tag": "VOCÊ" if g.own else ("CPU" if g.bot else "LAN"), "info": "NV %d" % int(PROGRESS.snapshot().level) if g.own else "",
 			"stats": g.attr.base, "style": ATTR.style_name(String(g.attr.ficha.get("estilo", "")))})
 	var intro := VERSUS.play(self, {"sport": "golfe", "details": ["%d buracos" % round_holes, "Morro do Recanto", "Par %d" % _course_par()],
 		"teams": sides, "skippable": true})
