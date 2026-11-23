@@ -162,7 +162,7 @@ func set_key_sport(sport: String, on_change := Callable()) -> void:
 	column.add_theme_constant_override("separation", 10)
 	_keys_popup.add_child(column)
 	column.add_child(SPORTS_VISUAL.label("CONTROLES  ·  " + sport_label, 36, SPORTS_VISUAL.CREAM, SPORTS_VISUAL.DISPLAY))
-	var note := SPORTS_VISUAL.label("Clique em uma tecla e aperte a nova (vale botão do mouse). Vale para este esporte; os outros ficam no menu CONTROLES.", 14, SPORTS_VISUAL.MUTED)
+	var note := SPORTS_VISUAL.label("Escolha uma tecla ou botão e aperte o novo (teclado, mouse ou controle). Vale para este esporte; os outros ficam no menu CONTROLES.", 14, SPORTS_VISUAL.MUTED)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(note)
 	var scroll := ScrollContainer.new()
@@ -180,13 +180,17 @@ func set_key_sport(sport: String, on_change := Callable()) -> void:
 	button.pressed.connect(func():
 		$PausePanel.visible = false
 		_keys_list.call("refresh")
-		_keys_popup.visible = true)
+		_keys_popup.visible = true
+		_focus_first_visible.call_deferred())
 
 func _close_keys() -> void:
 	if _keys_popup == null or not _keys_popup.visible:
 		return
 	_keys_popup.visible = false
 	$PausePanel.visible = _open
+	var keys_button := $PausePanel/PauseBox.get_node_or_null("KeysBtn") as Button
+	if _open and keys_button != null and get_viewport().gui_get_focus_owner() == null:
+		keys_button.grab_focus.call_deferred()
 	if _keys_changed.is_valid():
 		_keys_changed.call()
 
@@ -874,6 +878,12 @@ func _input(event: InputEvent) -> void :
 
 
 	if not _open:
+		return
+	# Start closes the pause as it opened it (B goes back one step).
+	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_START \
+			and Engine.get_process_frames() != _opened_frame:
+		set_open(false)
+		get_viewport().set_input_as_handled()
 		return
 
 

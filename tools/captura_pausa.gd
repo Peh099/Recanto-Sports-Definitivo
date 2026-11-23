@@ -1,8 +1,8 @@
 extends SceneTree
 ## QA: starts a local match of each sport, waits for the pre-match
 ## presentation, opens the pause menu and saves a screenshot of it
-## (<sport>_pausa.png). In volleyball the menu is opened with the Esc action
-## (ui_cancel), the match must pause, and "Continuar partida" must resume it.
+## (<sport>_pausa.png). In volleyball the menu is opened with the Esc key,
+## the match must pause, and "Continuar partida" must resume it.
 ## With "--volei" only volleyball runs.
 ##
 ##   godot --path . --resolution 1600x900 -s res://tools/captura_pausa.gd -- <pasta-de-saida> [--volei]
@@ -39,6 +39,15 @@ func _cancel() -> void:
 	release.pressed = false
 	Input.parse_input_event(release)
 
+## The Esc key: pauses every match (Start on the gamepad; B no longer does).
+func _esc() -> void:
+	for down in [true, false]:
+		var key := InputEventKey.new()
+		key.physical_keycode = KEY_ESCAPE
+		key.keycode = KEY_ESCAPE
+		key.pressed = down
+		Input.parse_input_event(key)
+
 func _button(under: Node, text: String) -> Button:
 	for button in under.find_children("*", "Button", true, false):
 		if button.is_visible_in_tree() and (button.text == text or button.find_children("*", "Label", true, false).any(func(l): return l.text == text)):
@@ -72,7 +81,12 @@ func _run() -> void:
 	change_scene_to_file("res://game/volleyball/volleyball.tscn")
 	await _wait(6.5)
 	var court := current_scene
-	_cancel()
+	# The presentation takes any key to skip itself: wait for it to end.
+	var waited := 0.0
+	while waited < 15.0 and root.find_children("*", "CanvasLayer", true, false).any(func(l): return l.layer == 90):
+		await _wait(0.25)
+		waited += 0.25
+	_esc()
 	await _wait(0.8)
 	_check(court.pause_menu.is_open(), "vôlei: Esc não abriu o menu")
 	_check(court.paused, "vôlei: a partida não pausou com o menu aberto")

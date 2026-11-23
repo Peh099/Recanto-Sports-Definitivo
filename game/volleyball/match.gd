@@ -203,9 +203,14 @@ func _build_pause_menu() -> void:
 	overlay.add_child(pause_menu)
 	pause_menu.set_teams_available(false)
 	pause_menu.set_controls_text(controls_text())
-	pause_menu.set_key_sport("volei", func():
+	var keys_changed := func():
 		pause_menu.set_controls_text(controls_text())
-		view.refresh_hints())
+		view.refresh_hints()
+	pause_menu.set_key_sport("volei", keys_changed)
+	# Keyboard ↔ gamepad: the hints follow the device in use.
+	var prompts := get_node_or_null("/root/InputPrompts")
+	if prompts != null:
+		prompts.device_changed.connect(func(_kind: int): keys_changed.call())
 	pause_menu.opened.connect(func():
 		if not paused:
 			_set_pause(true))
@@ -219,7 +224,7 @@ func controls_text() -> String:
 
 ## The hint line at the bottom of the screen, with the player's keys.
 func hud_hint() -> String:
-	return KEYS.fill("volei", "{mover} mover · {pular} pulo · {tocar} toque · {mergulhar} defesa · {levantar} levantar · {saque} saque · {camera}/{zoom} câmera · Esc menu" + ("  ·  {superataque} superataque · {superdefesa} superdefesa" if TABLE.venue(map_index).get("chaos", false) else ""))
+	return KEYS.fill("volei", "{mover} mover · {pular} pulo · {tocar} toque · {mergulhar} defesa · {levantar} levantar · {saque} saque · {camera}/{zoom} câmera · {pausa} menu" + ("  ·  {superataque} superataque · {superdefesa} superdefesa" if TABLE.venue(map_index).get("chaos", false) else ""))
 
 ## Pauses or resumes the match: locally at once, on LAN for everyone.
 func _set_pause(on: bool) -> void:
@@ -820,11 +825,25 @@ func _apply_player_input(me: Seat, data: Dictionary, dt: float) -> void:
 func _mouse_ground() -> Vector3:
 	if aim_override != Vector3.INF:
 		return aim_override
+	if KEYS.using_pad():
+		return _pad_aim()
 	var at := get_viewport().get_mouse_position()
 	var origin := camera.project_ray_origin(at)
 	var dir := camera.project_ray_normal(at)
 	var hit: Variant = Plane(Vector3.UP, 0.0).intersects_ray(origin, dir)
 	return hit if hit is Vector3 else Vector3.ZERO
+
+## Gamepad aim: a spot on the other side of the net, moved by the right
+## stick (left/right across the court, up/down deeper or shorter).
+func _pad_aim() -> Vector3:
+	var me := seat_by_id(local_id)
+	var team: int = me.team if me != null else 0
+	var stick := KEYS.stick(JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y)
+	var basis := camera.global_basis
+	var right := Vector3(basis.x.x, 0, basis.x.z).normalized()
+	var depth := -side(team) * half_length * clampf(0.55 - stick.y * 0.35, 0.15, 0.95)
+	var across := right * stick.x * half_width * 0.9
+	return Vector3(across.x, 0.0, depth + across.z)
 
 func _human_hold(me: Seat, dt: float, hit_down: bool = false, set_down: bool = false) -> void:
 	var t: Dictionary = TUNING.get_section("toque")
@@ -901,8 +920,10 @@ func _human_release(me: Seat, setting: bool, charge: float) -> void:
 	if not _try_seat_touch(me):
 		pass
 
-## Space, Enter or a left click skip the replay.
+## Space, Enter, a left click or A on the gamepad skip the replay.
 func _skips_replay(event: InputEvent) -> bool:
+	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_A:
+		return true
 	if event is InputEventKey and event.pressed and not event.echo:
 		return event.physical_keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]
 	return event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
@@ -916,7 +937,7 @@ func _in_serve_zone(s: Seat) -> bool:
 func _unhandled_input(event: InputEvent) -> void:
 	if not _effects_ready:
 		return
-	if event.is_action_pressed("ui_cancel") and not event.is_echo():
+	if KEYS.is_pause(event):
 		pause_menu.set_open(true)
 		get_viewport().set_input_as_handled()
 		return

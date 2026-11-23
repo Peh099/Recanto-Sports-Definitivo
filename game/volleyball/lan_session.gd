@@ -106,7 +106,16 @@ func _build_ui() -> void:
 	ready_button.visible = not hosting
 	start_button = _button(box, "Iniciar partida", _host_start)
 	start_button.visible = hosting
-	_button(box, "Voltar ao menu", func(): GameConfig.goto_scene("res://game/ui/menu.tscn"))
+	_leave_button = _button(box, "Voltar ao menu", func(): GameConfig.goto_scene("res://game/ui/menu.tscn"))
+
+## B on the gamepad in the lobby: the focus goes to "Voltar ao menu" (A
+## leaves), so B alone never drops the room by accident.
+var _leave_button: Button
+
+func _unhandled_input(event: InputEvent) -> void:
+	if lobby_screen != null and lobby_screen.visible and event.is_action_pressed("ui_cancel") and _leave_button != null:
+		_leave_button.grab_focus()
+		get_viewport().set_input_as_handled()
 
 func _button(parent: Node, text: String, action: Callable) -> Button:
 	var button := Button.new()
@@ -117,9 +126,16 @@ func _button(parent: Node, text: String, action: Callable) -> Button:
 	return button
 
 func _refresh_lobby() -> void:
+	# The seat buttons are rebuilt: a gamepad keeps its place in the list.
+	var focused := roster.get_viewport().gui_get_focus_owner() if roster.is_inside_tree() else null
+	var keep := focused.get_index() if focused != null and focused.get_parent() == roster else -1
 	for child in roster.get_children():
 		roster.remove_child(child)
 		child.queue_free()
+	if keep >= 0:
+		(func():
+			if keep < roster.get_child_count():
+				(roster.get_child(keep) as Control).grab_focus()).call_deferred()
 	status.text = "%s · %d × %d · %d conectados\n%s" % [MATCH.TABLE.venue(int(settings.map)).title,
 		settings.team_size, settings.team_size, players.size(),
 		"Compartilhe seu IP da rede/VPN. Escolha uma vaga; as outras serão bots." if hosting else "Escolha uma vaga e marque Pronto. Aguardando o anfitrião."]

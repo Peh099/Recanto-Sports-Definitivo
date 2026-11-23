@@ -732,18 +732,15 @@ func _physics_process(dt: float) -> void:
 
 ## This machine's buttons and move (keyboard or the first gamepad).
 func capture_input() -> Dictionary:
-	var move := KEYS.move("futebol")
-	var stick := Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), Input.get_joy_axis(0, JOY_AXIS_LEFT_Y))
-	if stick.length() > 0.25:
-		move = stick
-	move = move.limit_length(1.0)
+	# Keyboard, mouse and gamepad (teclas_esportes.gd); A also passes.
+	var move := KEYS.move("futebol").limit_length(1.0)
 	return {
 		"x": move.x, "z": move.y,
-		"sprint": KEYS.held("futebol", "correr") or Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) > 0.4,
-		"pass": KEYS.held("futebol", "passar") or Input.is_joy_button_pressed(0, JOY_BUTTON_A),
-		"shoot": KEYS.held("futebol", "chutar") or Input.is_joy_button_pressed(0, JOY_BUTTON_X),
-		"tackle": KEYS.held("futebol", "carrinho") or Input.is_joy_button_pressed(0, JOY_BUTTON_B),
-		"switch": KEYS.held("futebol", "trocar") or Input.is_joy_button_pressed(0, JOY_BUTTON_LEFT_SHOULDER),
+		"sprint": KEYS.held("futebol", "correr"),
+		"pass": KEYS.held("futebol", "passar") or KEYS.pad_held({"t": "joyb", "c": JOY_BUTTON_A}),
+		"shoot": KEYS.held("futebol", "chutar"),
+		"tackle": KEYS.held("futebol", "carrinho"),
+		"switch": KEYS.held("futebol", "trocar"),
 	}
 
 
@@ -1599,6 +1596,10 @@ func _build_pause_menu() -> void:
 	pause_menu.set_teams_available(false)
 	pause_menu.set_controls_text(controls_text())
 	pause_menu.set_key_sport("futebol", _keys_changed)
+	# Keyboard ↔ gamepad: the hints follow the device in use.
+	var prompts := get_node_or_null("/root/InputPrompts")
+	if prompts != null:
+		prompts.device_changed.connect(func(_kind: int): _keys_changed())
 
 ## Back to the menu: after a local match, on the futebol setup page with
 ## the same choices.
@@ -1610,7 +1611,7 @@ func _back_to_menu() -> void:
 ## Controls for the pause menu, with the player's keys (menu CONTROLES).
 ## With the player's keys filled in (teclas_esportes.gd fill).
 const CONTROLS_TEXT := "{mover} ou analógico: mover  •  {correr} ou RT: correr\n{passar} ou A: passe (para onde você aponta)  •  {chutar} ou X: chute (segure para carregar, aponte para o canto)\n{carrinho} ou B: carrinho  •  {trocar} ou LB: trocar para o jogador mais perto da bola\nA bola rebate nas placas e no alambrado. Empate no fim: gol de ouro."
-const HUD_HINT := "{mover} mover · {correr} correr · {chutar} chutar (segure) · {passar} passar · {carrinho} carrinho · {trocar} trocar · Esc pausa"
+const HUD_HINT := "{mover} mover · {correr} correr · {chutar} chutar (segure) · {passar} passar · {carrinho} carrinho · {trocar} trocar · {pausa} pausa"
 
 static func controls_text() -> String:
 	return KEYS.fill("futebol", CONTROLS_TEXT)
@@ -1621,7 +1622,7 @@ func _keys_changed() -> void:
 	pause_menu.set_controls_text(controls_text())
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") and not event.is_echo() and state != "over":
+	if KEYS.is_pause(event) and state != "over":
 		pause_menu.set_open(true)
 		get_viewport().set_input_as_handled()
 

@@ -1446,7 +1446,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_set_developer_third_person(not developer_third_person)
 		get_viewport().set_input_as_handled()
 		return
-	if event.is_action_pressed("ui_cancel") and not event.is_echo():
+	if KEYS.is_pause(event):
 		pause_menu.set_open(true)
 		get_viewport().set_input_as_handled()
 		return
@@ -1494,6 +1494,24 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			view_yaw -= look_x
 			view_pitch = clampf(view_pitch - look_y, -LOOK_LIMIT, LOOK_LIMIT)
+
+## Gamepad camera: the right stick turns and tilts the view, as the mouse
+## does (sensitivity and inverted axes from the settings).
+func _pad_look(delta: float) -> void:
+	if pause_menu != null and pause_menu.is_open():
+		return
+	var look := KEYS.stick(JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y)
+	if look == Vector2.ZERO:
+		return
+	var speed: float = 2.6 * GameConfig.basketball_mouse_sensitivity * delta
+	var look_x: float = look.x * speed * (-1.0 if GameConfig.invert_cam_x else 1.0)
+	var look_y: float = look.y * speed * 0.7 * (-1.0 if GameConfig.invert_cam_y else 1.0)
+	if developer_third_person:
+		developer_orbit_yaw -= look_x
+		developer_orbit_pitch = clampf(developer_orbit_pitch - look_y, -0.72, 0.72)
+	else:
+		view_yaw -= look_x
+		view_pitch = clampf(view_pitch - look_y, -LOOK_LIMIT, LOOK_LIMIT)
 
 func _update_view(dt := 1.0 / 60.0) -> void:
 	var blend := 1.0 if not camera_initialized else 1.0 - exp(-32.0 * dt)
@@ -1834,6 +1852,10 @@ func _build_pause_menu() -> void:
 	pause_menu.set_controls_text(_controls_text())
 	# The on-screen hints are rebuilt every frame; only this text needs a refresh.
 	pause_menu.set_key_sport("basquete", func(): pause_menu.set_controls_text(_controls_text()))
+	# Keyboard ↔ gamepad: the pause text follows the device in use.
+	var prompts := get_node_or_null("/root/InputPrompts")
+	if prompts != null:
+		prompts.device_changed.connect(func(_kind: int): pause_menu.set_controls_text(_controls_text()))
 	pause_menu.opened.connect(func():
 		shot_charge = -1.0
 		pass_charge = -1.0
@@ -1888,6 +1910,7 @@ func _render_lan(dt: float) -> void:
 	_update_hud()
 
 func _process(delta: float) -> void:
+	_pad_look(delta)
 	for vine in vine_ropes.size():
 		vine_ropes[vine].step(delta, _vine_tip(vine), vine_riders[vine] >= 0)
 	if ball == null:

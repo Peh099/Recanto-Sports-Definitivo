@@ -89,7 +89,8 @@ func _ready() -> void:
 	left.custom_minimum_size.x = 290
 	split.add_child(left)
 	_build_preview(left)
-	var hint := _label("Arraste para girar · Role para aproximar", 16)
+	var hint := _label("Arraste para girar · Role para aproximar · Controle: analógico direito gira, LT/RT aproxima, LB/RB trocam de seção", 16)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	left.add_child(hint)
 	preview_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -140,6 +141,31 @@ func open_section(index: int) -> void:
 	if index == 0:
 		# Level and match history change after every match.
 		profile_screen.show_profile(data)
+
+## Gamepad focus inside the open section: the shop and inventory pick an
+## item card, the profile its first control.
+func focus_default() -> void:
+	var tab := _tabs.get_current_tab_control()
+	if tab == null:
+		return
+	if tab.has_method("focus_default"):
+		tab.call("focus_default")
+		return
+	for node in tab.find_children("*", "Control", true, false):
+		var control := node as Control
+		# The profile rebuilds itself when it opens: skip what is being removed.
+		if control.is_queued_for_deletion() or _dying(control):
+			continue
+		if control.focus_mode == FOCUS_ALL and control.is_visible_in_tree() and not (control is BaseButton and control.disabled):
+			control.grab_focus()
+			return
+
+func _dying(node: Node) -> bool:
+	while node != null:
+		if node.is_queued_for_deletion():
+			return true
+		node = node.get_parent()
+	return false
 
 func close_section() -> void:
 	_flush_save()
@@ -250,6 +276,17 @@ func _refresh_motion_arms(look: Dictionary) -> void:
 func _process(delta: float) -> void:
 	if not motion_clip.is_empty() and avatar != null:
 		_pose_preview(delta)
+	# Gamepad: the right stick turns the athlete and tilts the view, the
+	# triggers zoom (the mouse drags and scrolls).
+	if is_visible_in_tree() and camera != null:
+		var stick := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
+		var zoom := Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) - Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT)
+		if stick.length() > 0.25 or absf(zoom) > 0.25:
+			angle -= stick.x * delta * 2.6
+			pitch = clampf(pitch + stick.y * delta * 1.6, -0.6, 0.9)
+			if absf(zoom) > 0.25:
+				distance = clampf(distance - zoom * delta * 2.0, 1.9, 6.0)
+			_update_camera()
 
 func _pose_preview(delta: float) -> void:
 	var animator: MOTION = avatar.get_meta("motion")

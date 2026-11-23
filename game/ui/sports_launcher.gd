@@ -264,7 +264,10 @@ func _open_wardrobe(index: int) -> void:
 		_wardrobe.connect("profile_renamed", func(_name: String): _player_chip.refresh())
 	_wardrobe.call("open_section", index)
 	_wardrobe_section = index
+	var switching := _visible_page == _wardrobe_page
 	_show(_wardrobe_page)
+	if switching:
+		_wardrobe.call_deferred("focus_default")
 	# Already on the page (switching section): pick the music now.
 	_pick_page_music(_wardrobe_page)
 
@@ -414,6 +417,10 @@ func _show(page: Control) -> void:
 		_apply_page(page)
 		return
 	_page_blocker.show()
+	# Coming back to this page, the gamepad lands on the button it left from.
+	var focused := get_viewport().gui_get_focus_owner()
+	if focused != null and _visible_page.is_ancestor_of(focused):
+		_visible_page.set_meta("last_focus", focused)
 	get_viewport().gui_release_focus()
 	var back := _is_parent_page(_visible_page, page)
 	# Swap pages at full opacity so layout changes stay out of view.
@@ -475,7 +482,13 @@ func _apply_page(page: Control, focus := true) -> void:
 
 
 func _focus_page(page: Control) -> void:
+	if page == _wardrobe_page and _wardrobe != null:
+		_wardrobe.call_deferred("focus_default")
+		return
 	var target := page.get_meta("focus") as Control if page.has_meta("focus") else null
+	var last: Variant = page.get_meta("last_focus") if page.has_meta("last_focus") else null
+	if last is Control and is_instance_valid(last) and (last as Control).is_visible_in_tree():
+		target = last
 	if target == null and page.has_meta("content"):
 		for button in _box(page).find_children("*", "Button", true, false):
 			if button.is_visible_in_tree() and not button.disabled:
@@ -495,6 +508,13 @@ func _navigate_back() -> void:
 		_tennis_setup, _tennis_join: _show(_tennis_modes)
 
 func _unhandled_input(event: InputEvent) -> void:
+	# LB / RB: previous / next section of the wardrobe (profile, inventory, shop).
+	if _visible_page == _wardrobe_page and event is InputEventJoypadButton and event.pressed \
+			and event.button_index in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER]:
+		var step := 1 if event.button_index == JOY_BUTTON_RIGHT_SHOULDER else -1
+		_open_wardrobe(posmod(_wardrobe_section + step, 3))
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("ui_cancel") and _visible_page != _home:
 		_navigate_back()
 		get_viewport().set_input_as_handled()

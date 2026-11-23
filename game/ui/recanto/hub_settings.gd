@@ -20,7 +20,7 @@ static func system(box: VBoxContainer) -> void:
 ## changeable (teclas_painel.gd), then the gamepad notes.
 static func controls(box: VBoxContainer) -> void:
 	box.add_child(VISUAL.label("CONFIGURAÇÕES DE CONTROLE", 46, VISUAL.CREAM, VISUAL.DISPLAY))
-	var intro := VISUAL.label("Todos os esportes seguem o mesmo padrão no teclado: WASD mover · Ctrl correr · Mouse esq. ação principal · Mouse dir. ação secundária · Espaço pular · Shift ação especial · E pegar · Q proteger ou trocar. Clique em uma tecla para trocar.", 15, VISUAL.MUTED)
+	var intro := VISUAL.label("Todos os esportes seguem o mesmo padrão. Teclado: WASD mover · Ctrl correr · Mouse esq. ação principal · Mouse dir. ação secundária · Espaço pular · Shift ação especial · E pegar · Q proteger ou trocar · Esc pausa. Controle: analógico esq. mover · analógico dir. câmera/mira · X ação principal · B ação secundária · A pular · RT correr · LT ação especial · Y pegar · LB proteger ou trocar · Start pausa. Escolha uma tecla ou botão e aperte o novo.", 15, VISUAL.MUTED)
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	intro.custom_minimum_size.x = 860
 	box.add_child(intro)
@@ -30,8 +30,8 @@ static func controls(box: VBoxContainer) -> void:
 			box.add_child(VISUAL.label(preload("res://game/core/teclas_esportes.gd").fill("volei", "Vôlei: 1–7 chamadas para o time · segure {lado} no alvo para defender (Modo Caos)"), 14, VISUAL.MUTED))
 		if entry[0] == "tenis":
 			box.add_child(VISUAL.label("Tênis com 2 jogadores no teclado: o 2º usa as setas, o teclado numérico e Ctrl.", 14, VISUAL.MUTED))
-	box.add_child(VISUAL.label("CONTROLE (GAMEPAD)", 23, VISUAL.CREAM, VISUAL.DISPLAY))
-	box.add_child(VISUAL.label("Futebol: analógico mover · A passe · X chute · B carrinho · LB trocar · RT correr", 15, VISUAL.MUTED))
+	box.add_child(VISUAL.label("CONTROLE DO TÊNIS", 23, VISUAL.MINT, VISUAL.DISPLAY))
+	box.add_child(VISUAL.label("O tênis tem os botões de golpe próprios do controle, configuráveis abaixo. Nos menus: direcional ou analógico navega, A confirma, B volta, LB/RB trocam de seção no Perfil, Inventário e Loja.", 14, VISUAL.MUTED))
 	var tennis := TENNIS_SETTINGS.new()
 	tennis.pads_config = PAD.new()
 	box.add_child(tennis)

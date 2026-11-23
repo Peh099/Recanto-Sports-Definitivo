@@ -49,6 +49,11 @@ var _grid_key := ""
 var _countdown: Label
 var _countdown_clock := Timer.new()
 var _reveal_layer: CanvasLayer
+## Gamepad: the button of the banner (PROVAR) and the detail's main action,
+## for focus moves; and whether the next detail should take the focus.
+var _banner_button: Button
+var _detail_button: Button
+var _focus_detail := false
 static var _icon_cache := {}
 
 
@@ -70,11 +75,13 @@ func _ready() -> void:
 	# Categories: one row that scrolls sideways, so the grid keeps its height.
 	_pills.add_theme_constant_override("separation", 8)
 	_pill_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_pill_scroll.follow_focus = true
 	_pill_scroll.custom_minimum_size.y = 50
 	_pill_scroll.add_child(_pills)
 	add_child(_pill_scroll)
 	_scroll.size_flags_vertical = SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.follow_focus = true
 	add_child(_scroll)
 	_grid.add_theme_constant_override("h_separation", 12)
 	_grid.add_theme_constant_override("v_separation", 12)
@@ -86,6 +93,16 @@ func _ready() -> void:
 
 ## Redraws the screen for the profile `data` while `preview` is being tried on.
 func refresh(data: Dictionary, preview: String) -> void:
+	# The pills and cards are rebuilt: a gamepad keeps its place.
+	var had := _focus_in(self)
+	var focused_card := ""
+	var focused := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	for id in _cards:
+		if _cards[id] == focused:
+			focused_card = id
+	var on_pill := focused != null and _pills.is_ancestor_of(focused)
+	var on_detail := focused != null and _detail.is_ancestor_of(focused)
+	var to_detail := _focus_detail
 	_data = data
 	_preview = preview
 	if not _selected.is_empty() and not LOOK.CATALOG.has(_selected):
@@ -105,6 +122,16 @@ func refresh(data: Dictionary, preview: String) -> void:
 	else:
 		_build_collection()
 	_build_detail()
+	_wire_focus.call_deferred()
+	if had and not to_detail:
+		if on_detail and _detail_button != null:
+			_focus_later(_detail_button)
+		elif on_pill:
+			_focus_later(_active_pill())
+		elif _cards.has(focused_card):
+			_focus_later(_cards[focused_card])
+		else:
+			focus_default.call_deferred()
 
 
 ## Full-screen "new item" reveal after a purchase.
@@ -226,6 +253,7 @@ func _pill(text: String, active: bool, on_press: Callable) -> Button:
 		pill.add_theme_stylebox_override(state, box)
 	pill.add_theme_font_size_override("font_size", 15)
 	pill.pressed.connect(on_press)
+	pill.set_meta("ativa", active)
 	FX.juice(pill, 1.04)
 	return pill
 
@@ -504,6 +532,7 @@ func _tick_countdown() -> void:
 		_countdown.text = "RENOVA EM %s" %countdown_text(seconds_to_rotation(Time.get_unix_time_from_system()))
 
 func _build_banner() -> void:
+	_banner_button = null
 	for child in _banner.get_children():
 		child.queue_free()
 	_countdown = null
@@ -551,6 +580,7 @@ func _build_banner() -> void:
 	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
 	bottom.add_child(spacer)
 	var see := Button.new()
+	_banner_button = see
 	see.text = "PROVAR"
 	FX.sport_button(see, VISUAL.YELLOW, 20)
 	see.custom_minimum_size = Vector2(120, 40)
@@ -627,6 +657,7 @@ func _build_collection() -> void:
 	row.add_child(medal)
 
 func _build_detail() -> void:
+	_detail_button = null
 	for child in _detail.get_children():
 		child.queue_free()
 	var style := VISUAL.surface(Color("#1e2440"), 16, 10)
@@ -709,6 +740,10 @@ func _build_detail() -> void:
 	main.pressed.connect(_main_action.bind(id, main, short))
 	FX.juice(main, 1.03)
 	actions.add_child(main)
+	_detail_button = main
+	if _focus_detail:
+		_focus_detail = false
+		_focus_later(main)
 	if id == _preview:
 		var off := Button.new()
 		off.text = "Tirar"
@@ -740,7 +775,90 @@ func _main_action(id: String, button: Button, short: bool) -> void:
 
 func _choose(id: String) -> void:
 	_selected = id
+	# With the gamepad the focus goes to COMPRAR / EQUIPAR (B comes back).
+	_focus_detail = _using_pad() and _focus_in(self)
 	selected.emit(id)
+
+
+# ------------------------------------------------------------- gamepad ---
+## Focus for a gamepad arriving on this screen: the chosen item's card, else
+## the first card, else the active category.
+func focus_default() -> void:
+	if not is_visible_in_tree():
+		return
+	var target: Control = _cards.get(_selected) if _cards.has(_selected) else null
+	if target == null and not _cards.is_empty():
+		target = _cards.values()[0]
+	if target == null:
+		target = _first_focusable(_grid)
+	if target == null:
+		target = _active_pill()
+	if target != null:
+		target.grab_focus()
+
+func _focus_later(target: Control) -> void:
+	if target != null:
+		(func():
+			if is_instance_valid(target) and target.is_visible_in_tree():
+				target.grab_focus()).call_deferred()
+
+func _using_pad() -> bool:
+	var prompts := get_node_or_null("/root/InputPrompts")
+	return prompts != null and prompts.call("using_gamepad")
+
+func _focus_in(root: Node) -> bool:
+	if not is_inside_tree():
+		return false
+	var focused := get_viewport().gui_get_focus_owner()
+	return focused != null and root.is_ancestor_of(focused)
+
+func _active_pill() -> Button:
+	for pill in _pills.get_children():
+		if pill is Button and not pill.is_queued_for_deletion() and (pill as Button).get_meta("ativa", false):
+			return pill
+	for pill in _pills.get_children():
+		if pill is Button and not pill.is_queued_for_deletion():
+			return pill
+	return null
+
+func _first_focusable(root: Node) -> Control:
+	for node in root.find_children("*", "BaseButton", true, false):
+		if not node.is_queued_for_deletion() and (node as Control).focus_mode == FOCUS_ALL:
+			return node
+	return null
+
+## Explicit focus moves the geometry gets wrong: banner ↔ categories ↔ the
+## first row of cards ↔ the detail's button.
+func _wire_focus() -> void:
+	if not is_inside_tree():
+		return
+	var pills: Array = _pills.get_children().filter(func(p): return p is Button and not p.is_queued_for_deletion())
+	var cards: Array = _grid.get_children().filter(func(c): return c is Button and not c.is_queued_for_deletion())
+	var first_card: Control = cards[0] if not cards.is_empty() else _first_focusable(_grid)
+	var active := _active_pill()
+	var top: Control = _banner_button if _banner_button != null and is_instance_valid(_banner_button) else _first_focusable(_collection)
+	for pill in pills:
+		if first_card != null:
+			pill.focus_neighbor_bottom = pill.get_path_to(first_card)
+		if top != null:
+			pill.focus_neighbor_top = pill.get_path_to(top)
+	if top != null and active != null:
+		top.focus_neighbor_bottom = top.get_path_to(active)
+	for i in mini(_grid.columns, cards.size()):
+		if active != null:
+			cards[i].focus_neighbor_top = cards[i].get_path_to(active)
+	var detail := _detail_button if _detail_button != null and is_instance_valid(_detail_button) else null
+	if detail != null:
+		var back: Control = _cards.get(_selected) if _cards.has(_selected) else first_card
+		if back != null:
+			detail.focus_neighbor_top = detail.get_path_to(back)
+
+func _unhandled_input(event: InputEvent) -> void:
+	# B on the detail's button: back to the item card, not out of the screen.
+	if event.is_action_pressed("ui_cancel") and _detail_button != null and is_instance_valid(_detail_button) \
+			and _focus_in(_detail) and _cards.has(_selected):
+		(_cards[_selected] as Control).grab_focus()
+		get_viewport().set_input_as_handled()
 
 
 ## Full-screen reveal of a new item: rotating rays in the rarity color, the
