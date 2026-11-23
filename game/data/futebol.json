@@ -1,0 +1,20 @@
+{
+	"atletas": {
+		"corrida": 6.0,
+		"arrancada": 8.4,
+		"ritmo_bots": 0.92,
+		"aceleracao": 28.0
+	},
+	"acoes": {
+		"carrinho_s": 0.46,
+		"atordoado_s": 0.9,
+		"carga_chute_s": 0.9
+	},
+	"bola": {
+		"parada_s": 1.0
+	},
+	"gol": {
+		"comemoracao_s": 2.6,
+		"reinicio_s": 2.8
+	}
+}

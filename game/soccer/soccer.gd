@@ -29,6 +29,7 @@ const MOVES := preload("res://game/avatar/movimentos_futebol.gd")
 const PAUSE_SCENE := preload("res://game/ui/pause_menu.tscn")
 const RULES := preload("res://game/soccer/regras_futebol.gd")
 const NET_STATE := preload("res://game/soccer/estado_lan_futebol.gd")
+const TUNING := preload("res://game/soccer/ajustes_futebol.gd")
 const FRIENDS := preload("res://game/volleyball/catalog.gd")
 const SOUND_KICK := preload("res://game/basketball/audio/pass.ogg")
 const SOUND_BOUNCE := preload("res://game/basketball/audio/bounce.ogg")
@@ -45,19 +46,21 @@ const GOAL_HEIGHT := 2.2
 const GOAL_DEPTH := 1.4
 const BALL_R := 0.22
 const GRAVITY := 16.0
-const RUN := 6.0
-const SPRINT := 8.4
-const BOT_PACE := 0.92
-const ACCEL := 28.0
 ## How long each kick plays (seconds); the ball leaves at the clip's contact
 ## moment (movimentos_futebol.gd CONTACT).
 const KICK_CLIPS := {"shot": ["fut_chute", 0.5], "pass": ["fut_passe", 0.38], "throw": ["fut_lancamento", 0.6]}
 const CELEBRATIONS := ["fut_comemora_aviao", "fut_comemora_soco", "fut_comemora_joelho"]
-const TACKLE_TIME := 0.46
-const STUN_TIME := 0.9
-const CHARGE_TIME := 0.9
-## A loose ball this slow in a spot nobody reaches is pushed back after this long.
-const DEAD_BALL_TIME := 1.0
+## Tuning from game/data/futebol.json (ajustes_futebol.gd documents each).
+var run_pace: float = TUNING.number("atletas", "corrida")
+var sprint_pace: float = TUNING.number("atletas", "arrancada")
+var bot_pace: float = TUNING.number("atletas", "ritmo_bots")
+var accel: float = TUNING.number("atletas", "aceleracao")
+var tackle_time: float = TUNING.number("acoes", "carrinho_s")
+var stun_time: float = TUNING.number("acoes", "atordoado_s")
+var charge_time: float = TUNING.number("acoes", "carga_chute_s")
+var dead_ball_time: float = TUNING.number("bola", "parada_s")
+var celebration_time: float = TUNING.number("gol", "comemoracao_s")
+var restart_time: float = TUNING.number("gol", "reinicio_s")
 const TEAM_COLORS := [VISUAL.CORAL, VISUAL.MINT]
 const TEAM_NAMES := ["CASA", "VISITANTE"]
 
@@ -89,7 +92,7 @@ class Athlete:
 	var tackle_cool := 0.0
 	var think := 0.0
 	var hold := 0.0
-	var celebrate := 0.0
+	var celebration_left := 0.0
 	var celebrate_clip := "nice1"
 	var anim := ""
 	var anim_t := 0.0
@@ -653,7 +656,7 @@ func _reset_kickoff(team: int) -> void:
 		a.velocity = Vector3.ZERO
 		a.stun = 0.0
 		a.tackle_t = 0.0
-		a.celebrate = 0.0
+		a.celebration_left = 0.0
 		a.anim_t = 0.0
 		a.pending = {}
 		a.facing = Vector3(_side(a.team), 0, 0)
@@ -690,11 +693,11 @@ func _physics_process(dt: float) -> void:
 				_show_message("VALENDO!", 0.8, VISUAL.YELLOW)
 		"goal":
 			for a in athletes:
-				a.celebrate = maxf(0.0, a.celebrate - dt)
+				a.celebration_left = maxf(0.0, a.celebration_left - dt)
 				a.intent = Vector3.ZERO
 			_step_athletes(dt, false)
 			_step_ball(dt)
-			if state_time >= 2.8:
+			if state_time >= restart_time:
 				if RULES.verdict(settings, score, match_seconds, golden_goal) == "finish":
 					_finish()
 				else:
@@ -807,7 +810,7 @@ func _control(seat: int, input: Dictionary, dt: float) -> void:
 		if pressed.call("pass"):
 			_pass(me, me.intent if me.intent.length() > 0.2 else me.facing)
 		if bool(input.get("shoot", false)):
-			charge = minf(1.0, maxf(charge, 0.0) + dt / CHARGE_TIME)
+			charge = minf(1.0, maxf(charge, 0.0) + dt / charge_time)
 		elif charge >= 0.0:
 			_shoot(me, charge, me.intent.z)
 			charge = -1.0
@@ -1089,10 +1092,10 @@ func _tackle(a: Athlete) -> void:
 	var dir := a.intent if a.intent.length() > 0.2 else a.facing
 	a.facing = _flat(dir).normalized()
 	a.velocity = a.facing * 10.0 * a.attr.mult("velocidade")
-	a.tackle_t = TACKLE_TIME
+	a.tackle_t = tackle_time
 	a.tackle_cool = 1.1
 	a.stamina -= 0.12 * a.attr.stamina_cost()
-	_play(a, "fut_carrinho", TACKLE_TIME + 0.26)
+	_play(a, "fut_carrinho", tackle_time + 0.26)
 
 
 # ----------------------------------------------------------------- physics ---
@@ -1112,20 +1115,20 @@ func _step_athletes(dt: float, live: bool) -> void:
 			a.velocity = a.velocity.move_toward(Vector3.ZERO, dt * 12.0)
 			if live:
 				_tackle_contact(a)
-		elif a.stun > 0.0 or not live or a.celebrate > 0.0:
-			a.velocity = a.velocity.move_toward(Vector3.ZERO, dt * ACCEL)
+		elif a.stun > 0.0 or not live or a.celebration_left > 0.0:
+			a.velocity = a.velocity.move_toward(Vector3.ZERO, dt * accel)
 		elif a.keeper and a.anim.begins_with("fut_defesa") and a.anim_t > 0.0:
 			a.velocity = a.velocity.move_toward(Vector3.ZERO, dt * 8.0)
 		else:
 			var can_sprint := a.sprinting and a.stamina > 0.08 and a.intent.length() > 0.3
-			var top: float = (SPRINT if can_sprint else RUN) * (1.0 if a.human else BOT_PACE) * a.attr.mult("velocidade")
+			var top: float = (sprint_pace if can_sprint else run_pace) * (1.0 if a.human else bot_pace) * a.attr.mult("velocidade")
 			if owner_index == a.index:
 				top *= 0.9
 			if not a.pending.is_empty():
 				top *= 0.35
 			if a.keeper:
 				top = (7.5 if a.sprinting else 4.5) * a.attr.mult("velocidade")
-			a.velocity = a.velocity.move_toward(a.intent * top, dt * ACCEL)
+			a.velocity = a.velocity.move_toward(a.intent * top, dt * accel)
 			var drain: float = 0.22 * a.attr.stamina_cost() if can_sprint else -0.14
 			a.stamina = clampf(a.stamina - drain * dt, 0.0, 1.0)
 		pos += a.velocity * dt
@@ -1140,7 +1143,7 @@ func _step_athletes(dt: float, live: bool) -> void:
 			if look.length() > 0.3:
 				a.facing = a.facing.slerp(look.normalized(), minf(1.0, dt * 8.0)).normalized()
 		elif flat_v.length() > 0.5 and a.tackle_t <= 0.0 and a.pending.is_empty():
-			var turn := lerpf(14.0, 7.0, clampf(flat_v.length() / SPRINT, 0.0, 1.0))
+			var turn := lerpf(14.0, 7.0, clampf(flat_v.length() / sprint_pace, 0.0, 1.0))
 			a.facing = a.facing.slerp(flat_v.normalized(), minf(1.0, dt * turn)).normalized()
 		a.node.rotation.y = atan2(a.facing.x, a.facing.z)
 	# Bodies do not overlap.
@@ -1166,10 +1169,10 @@ func _tackle_contact(a: Athlete) -> void:
 			if _rng.randf() > odds:
 				_show_message("DRIBLOU!", 0.6, VISUAL.LAVENDER)
 				return
-			victim.stun = STUN_TIME
+			victim.stun = stun_time
 			victim.velocity = a.facing * 3.0
 			victim.pending = {}
-			_play(victim, "fut_derrubado", STUN_TIME)
+			_play(victim, "fut_derrubado", stun_time)
 			owner_index = -1
 			last_touch_team = a.team
 			ball_velocity = a.facing * 7.5 + Vector3.UP * 1.5
@@ -1193,7 +1196,7 @@ func _step_ball(dt: float) -> void:
 			# runs onto it; standing still it rests at the foot.
 			var speed := _flat(o.velocity).length()
 			o.touch += speed * dt / 2.4
-			var lead := 0.42 + 0.34 * fmod(o.touch, 1.0) * clampf(speed / RUN, 0.0, 1.0)
+			var lead := 0.42 + 0.34 * fmod(o.touch, 1.0) * clampf(speed / run_pace, 0.0, 1.0)
 			hold = o.node.position + o.facing * lead + Vector3.UP * (BALL_R + 0.03 * absf(sin(o.touch * PI)))
 		ball.position = ball.position.lerp(hold, minf(1.0, dt * 16.0))
 		ball_velocity = o.velocity
@@ -1262,7 +1265,7 @@ func _unstick(dt: float) -> void:
 	var unreachable: bool = absf(ball.position.x) > HALF_LENGTH - 0.45 and _in_net == 0.0
 	if slow and unreachable:
 		_dead_ball += dt
-		if _dead_ball >= DEAD_BALL_TIME:
+		if _dead_ball >= dead_ball_time:
 			_dead_ball = 0.0
 			var inward := Vector3(-signf(ball.position.x) * 1.0, 0, -signf(ball.position.z) * 0.35).normalized()
 			ball_velocity = inward * 4.5 + Vector3.UP * 2.0
@@ -1274,7 +1277,7 @@ func _pickups() -> void:
 	var best: Athlete = null
 	var best_d := INF
 	for a in athletes:
-		if a.kick_cool > 0.0 or a.stun > 0.0 or a.tackle_t > 0.0 or a.keeper or a.celebrate > 0.0:
+		if a.kick_cool > 0.0 or a.stun > 0.0 or a.tackle_t > 0.0 or a.keeper or a.celebration_left > 0.0:
 			continue
 		var d := _flat(a.node.position + a.facing * 0.3).distance_to(_flat(ball.position))
 		if d < 0.8 * a.attr.mult("alcance") and ball.position.y < 0.9 and d < best_d:
@@ -1305,7 +1308,7 @@ func _check_goal() -> void:
 		for a in athletes:
 			a.intent = Vector3.ZERO
 			if a.team == scorer:
-				a.celebrate = 2.6
+				a.celebration_left = celebration_time
 				a.celebrate_clip = CELEBRATIONS[_rng.randi() % CELEBRATIONS.size()] if a == striker else ("nice1" if a.index % 2 == 0 else "fut_comemora_soco")
 				if a == striker:
 					a.attr.scored()
@@ -1313,11 +1316,11 @@ func _check_goal() -> void:
 					a.attr.team_won_point()
 			else:
 				a.attr.team_lost_point()
-		_crowd_jump = 2.6
+		_crowd_jump = celebration_time
 		_shake = 0.45
 		_sound(SOUND_CHEER, -2.0)
 		_sound(SOUND_WHISTLE, -8.0, 1.2)
-		_show_message("GOOOL!" if striker == null else "GOOOL DE %s!" % striker.name.to_upper(), 2.6, TEAM_COLORS[scorer])
+		_show_message("GOOOL!" if striker == null else "GOOOL DE %s!" % striker.name.to_upper(), celebration_time, TEAM_COLORS[scorer])
 		_goal_burst(scorer)
 
 func _goal_burst(team: int) -> void:
@@ -1379,7 +1382,7 @@ func _animate_all(dt: float) -> void:
 			continue
 		if a.anim_t > 0.0:
 			a.motion.animate(a.anim, dt, 1.0, false, clampf(1.0 - a.anim_t / maxf(a.anim_len, 0.01), 0.0, 1.0), true)
-		elif a.celebrate > 0.0:
+		elif a.celebration_left > 0.0:
 			a.motion.animate(a.celebrate_clip, dt, 1.0, true, -1.0, true)
 		else:
 			var speed := _flat(a.velocity).length()
@@ -1630,7 +1633,7 @@ func network_event(kind: String, args: Array) -> void:
 		"message":
 			_show_message(String(args[0]), float(args[1]), args[2] as Color, false)
 		"goal":
-			_crowd_jump = 2.6
+			_crowd_jump = celebration_time
 			_shake = 0.45
 			_goal_burst(int(args[0]))
 		"trigger":
@@ -1666,7 +1669,7 @@ func _guest_frame(dt: float) -> void:
 		var target: Vector3 = _net_targets[i]
 		a.node.position = a.node.position.lerp(target, weight) if a.node.position.distance_to(target) < 2.5 else target
 		a.anim_t = maxf(0.0, a.anim_t - dt)
-		a.celebrate = maxf(0.0, a.celebrate - dt)
+		a.celebration_left = maxf(0.0, a.celebration_left - dt)
 		a.node.rotation.y = atan2(a.facing.x, a.facing.z)
 		a.tag.modulate = VISUAL.YELLOW if a.mood == 1 else (VISUAL.MINT if a.mood == 2 else (TEAM_COLORS[a.team] as Color).lightened(0.35))
 	if not _net_targets.is_empty():

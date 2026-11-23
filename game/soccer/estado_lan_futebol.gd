@@ -31,7 +31,7 @@ static func pack(court: Node) -> Dictionary:
 		var p: Vector3 = a.node.position
 		var mood := 1 if a.attr.on_fire() else (2 if a.attr.comeback() else 0)
 		bodies.append([p.x, p.z, a.velocity.x, a.velocity.z, a.facing.x, a.facing.z,
-			a.anim, a.anim_t, a.anim_len, a.celebrate, a.celebrate_clip, a.stamina, mood])
+			a.anim, a.anim_t, a.anim_len, a.celebration_left, a.celebrate_clip, a.stamina, mood])
 	var b: Vector3 = court.ball.position
 	var v: Vector3 = court.ball_velocity
 	return {
@@ -66,7 +66,7 @@ static func apply(court: Node, data: Dictionary) -> bool:
 		a.anim = String(row[6])
 		a.anim_t = float(row[7])
 		a.anim_len = float(row[8])
-		a.celebrate = float(row[9])
+		a.celebration_left = float(row[9])
 		a.celebrate_clip = String(row[10])
 		a.stamina = float(row[11])
 		a.mood = int(row[12])
