@@ -1,5 +1,7 @@
 extends SceneTree
-## QA of the futebol prototype (game/soccer/soccer.tscn): starts a match,
+## QA of the futebol prototype (game/soccer/soccer.tscn): goes through the
+## menu (sport card, modes page, setup page: 3x3, away side, first to 3
+## goals), starts the match,
 ## lets the computer play both teams (autoplay) at 3x speed for about two
 ## match minutes and prints what happened (goals, passes, shots, tackles,
 ## saves, possession changes); fails when nothing moves. Saves screenshots
@@ -46,7 +48,28 @@ func _run() -> void:
 		quit(1)
 		return
 	card.pressed.emit()
-	root.get_node("GameConfig").set_meta("futebol_settings", {"duration": 120})
+	await _wait(1.0)
+	_shot("menu_futebol_modos")
+	menu.call("_apply_page", menu.get("_soccer_setup"))
+	await _wait(0.6)
+	_shot("menu_futebol_config")
+	# A 3x3 by goals as the away team, one bot chosen by name.
+	var size: Variant = menu.get("_soccer_size")
+	size.select(1)
+	size.item_selected.emit(1)
+	var side: Variant = menu.get("_soccer_side")
+	side.select(1)
+	side.item_selected.emit(1)
+	var mode: Variant = menu.get("_soccer_mode")
+	mode.select(1)
+	mode.item_selected.emit(1)
+	menu.get("_soccer_goals").select(0)
+	var keeper: OptionButton = menu.get("_soccer_pickers")[0][0]
+	keeper.select(keeper.get_item_count() - 1)
+	await _wait(0.6)
+	_shot("menu_futebol_config_3x3_gols")
+	menu.call("_soccer_launch")
+	print("FUTEBOL ajustes %s" % root.get_node("GameConfig").get_meta("futebol_settings"))
 	await _wait(0.6)
 	_shot("carregamento")
 	var waited := 0.0
@@ -73,7 +96,9 @@ func _run() -> void:
 	await _wait(0.6)
 	_shot("futebol_fim")
 	print("FUTEBOL placar %d x %d | estado %s | %s" % [court.score[0], court.score[1], court.state, court.stats])
+	print("FUTEBOL time %d por lado, você no time %d, atletas %s" % [court.team_size, court.human_team, court.athletes.map(func(a): return "%s(%d)" % [a.name, a.team])])
 	var moved: bool = court.stats.passes > 3 and court.stats.chutes > 1 and court.stats.posse_trocas > 1
+	moved = moved and court.athletes.size() == 6 and court.human_team == 1
 	print("CAPTURA_FUTEBOL_%s" % ("OK" if moved else "FALHOU"))
 	load("res://tools/save_seguro.gd").restore(BACKUP)
 	quit(0 if moved else 1)

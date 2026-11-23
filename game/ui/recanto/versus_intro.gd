@@ -201,7 +201,7 @@ func _build_team(side: int, team: Dictionary) -> void:
 	panel.add_child(plates)
 	var plate_list: Array = []
 	for athlete in athletes:
-		var plate := _plate(athlete, tint)
+		var plate := _plate(athlete, tint, athletes.size())
 		plates.add_child(plate)
 		plate_list.append(plate)
 		plate.modulate.a = 0.0
@@ -252,7 +252,9 @@ func _build_stage(viewport: SubViewport, side: int, athletes: Array, actors: Arr
 	camera.look_at(Vector3(0, 1.02, 0))
 	camera.make_current()
 
-func _plate(athlete: Dictionary, tint: Color) -> PanelContainer:
+## [param crowd] is how many plates share the team's width: with more than
+## two, the five attributes wrap into rows so every plate stays on screen.
+func _plate(athlete: Dictionary, tint: Color, crowd := 1) -> PanelContainer:
 	var plate := PanelContainer.new()
 	plate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -294,9 +296,11 @@ func _plate(athlete: Dictionary, tint: Color) -> PanelContainer:
 	var stats: Dictionary = athlete.get("stats", {})
 	if not stats.is_empty():
 		# Athlete card: the five attributes as short colored numbers.
-		var card := HBoxContainer.new()
-		card.alignment = BoxContainer.ALIGNMENT_CENTER
-		card.add_theme_constant_override("separation", 8)
+		var card := GridContainer.new()
+		card.columns = 5 if crowd <= 2 else (3 if crowd == 3 else 2)
+		card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		card.add_theme_constant_override("h_separation", 8)
+		card.add_theme_constant_override("v_separation", 0)
 		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var colors := {"velocidade": VISUAL.MINT, "forca": VISUAL.CORAL, "tecnica": VISUAL.LAVENDER, "alcance": VISUAL.YELLOW, "folego": Color("#6fc3ff")}
 		for stat in ATTR.STATS:

@@ -1,6 +1,6 @@
 extends Node3D
-## Futebol arcade: 4x4 (three outfield players and a computer goalkeeper per
-## team) on a small caged pitch inside the Arena Recanto. The ball bounces off
+## Futebol arcade: 2x2, 3x3 or 4x4 (outfield players and a computer goalkeeper
+## per team) on a small caged pitch inside the Arena Recanto. The ball bounces off
 ## the boards and the end walls; it only goes into the net through the goal
 ## mouth. The player controls one outfield athlete and takes over whoever gets
 ## the ball by pass (or Q). Original mode of Recanto Sports: our athletes, our
@@ -15,8 +15,10 @@ extends Node3D
 ## kept), reach (pickups, tackles, the keeper's saves; Muralha) and stamina;
 ## EM CHAMAS, VIRADA and DECISIVO switch on during the match.
 ##
-## Match settings: GameConfig meta "futebol_settings" ({duration: seconds});
-## a tie at full time goes to golden goal.
+## Match settings: GameConfig meta "futebol_settings", chosen on the menu's
+## setup page (team size, side, by time or by goals, the bots of each team;
+## game/soccer/regras_futebol.gd). A tie when the clock runs out goes to
+## golden goal.
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
@@ -25,11 +27,16 @@ const VERSUS := preload("res://game/ui/recanto/versus_intro.gd")
 const ATTR := preload("res://game/core/atributos_atleta.gd")
 const MOVES := preload("res://game/avatar/movimentos_futebol.gd")
 const PAUSE_SCENE := preload("res://game/ui/pause_menu.tscn")
+const RULES := preload("res://game/soccer/regras_futebol.gd")
+const NET_STATE := preload("res://game/soccer/estado_lan_futebol.gd")
+const FRIENDS := preload("res://game/volleyball/catalog.gd")
 const SOUND_KICK := preload("res://game/basketball/audio/pass.ogg")
 const SOUND_BOUNCE := preload("res://game/basketball/audio/bounce.ogg")
 const SOUND_WHISTLE := preload("res://game/basketball/audio/steal.ogg")
 const SOUND_CHEER := preload("res://game/sfx/Crowd/crowd_cheer.wav")
 const SOUND_CROWD := preload("res://game/sfx/Ambiance/freesound_community-audience-77867.mp3")
+## Sounds a LAN host tells the guests to play, by name.
+const SOUNDS := {"kick": SOUND_KICK, "bounce": SOUND_BOUNCE, "whistle": SOUND_WHISTLE, "cheer": SOUND_CHEER}
 
 const HALF_LENGTH := 17.0
 const HALF_WIDTH := 10.5
@@ -53,15 +60,13 @@ const CHARGE_TIME := 0.9
 const DEAD_BALL_TIME := 1.0
 const TEAM_COLORS := [VISUAL.CORAL, VISUAL.MINT]
 const TEAM_NAMES := ["CASA", "VISITANTE"]
-## Formation for the team attacking +x (mirrored for the other one).
-const FORMATION := [Vector3(-16.2, 0, 0), Vector3(-9.0, 0, 0), Vector3(-3.5, 0, -4.6), Vector3(-3.5, 0, 4.6)]
-const BOT_NAMES := ["Caio", "Duda", "Rafa", "Juca", "Bia", "Téo", "Nina", "Leo"]
-const BOT_STYLES := ["defensor", "velocista", "potencia", "tecnico", "saltador", "equilibrado"]
 
 ## One athlete on the pitch.
 class Athlete:
 	var index := 0
 	var team := 0
+	## Position in the team: 0 is the keeper.
+	var slot := 0
 	var keeper := false
 	var human := false
 	## The player's own athlete (look, name and VOCÊ tag); control can move.
@@ -90,6 +95,8 @@ class Athlete:
 	var anim_t := 0.0
 	var anim_len := 1.0
 	var touch := 0.0
+	## On a LAN guest: 1 on fire, 2 comeback (the host's card state).
+	var mood := 0
 	## Kick waiting for the foot to meet the ball: {velocity, left, shot}.
 	var pending := {}
 
@@ -103,11 +110,34 @@ var last_kicker := -1
 var score := [0, 0]
 var match_seconds := 180.0
 var golden_goal := false
+## The match's rules (RULES.normalize of the menu's choices).
+var settings: Dictionary = {}
+## Athletes per team, keeper included.
+var team_size := 4
+## The player's team: 0 casa, 1 visitante.
+var human_team := 0
 var state := "kickoff"           ## kickoff | play | goal | over
 var state_time := 0.0
 var kickoff_team := 0
 var human_index := 2
-var charge := -1.0
+## LAN session (game/soccer/lan_futebol.gd) when playing on the network.
+var lan: Node = null
+## Settings handed over by the LAN session (otherwise GameConfig's).
+var preset_settings: Dictionary = {}
+## This machine's player: the athlete they start as (their seat).
+var local_seat := -1
+## Who plays whom: seat (one person) -> athlete index they control now.
+var controllers: Dictionary = {}
+## Shot charge of each seat, -1 when not charging.
+var charges: Dictionary = {}
+## Buttons each seat held on the last frame (presses are the changes).
+var _held_before: Dictionary = {}
+## People on LAN: seat -> {name, look}.
+var _people: Dictionary = {}
+var _finished := false
+## LAN guest: where the last snapshot put the athletes and the ball.
+var _net_targets: Array = []
+var _net_ball := Vector3.ZERO
 var presenting := false
 ## QA: the computer also plays the player's athlete (tools/captura_futebol.gd).
 var autoplay := false
@@ -118,7 +148,6 @@ var camera: Camera3D
 var pause_menu: PauseMenu
 var _marker: MeshInstance3D
 var _rng := RandomNumberGenerator.new()
-var _keys := {}
 ## Side (+1 / -1) of the goal the ball is inside, 0 when it is not in a net.
 var _in_net := 0.0
 var _dead_ball := 0.0
@@ -142,8 +171,20 @@ var _result: PanelContainer
 
 func _ready() -> void:
 	_rng.randomize()
-	var settings: Dictionary = GameConfig.get_meta("futebol_settings", {}) if Engine.get_main_loop().root.has_node("GameConfig") else {}
-	match_seconds = float(settings.get("duration", 180))
+	var chosen: Dictionary = preset_settings
+	if chosen.is_empty() and Engine.get_main_loop().root.has_node("GameConfig"):
+		chosen = GameConfig.get_meta("futebol_settings", {})
+	settings = RULES.normalize(chosen)
+	team_size = int(settings.size)
+	_people = chosen.get("people", {})
+	if local_seat < 0:
+		local_seat = maxi(0, _seat_in(settings.roster, RULES.YOU))
+	human_team = RULES.seat_team(local_seat, team_size)
+	match_seconds = RULES.start_seconds(settings)
+	var lineup: Variant = chosen.get("lineup", [])
+	if not (lineup is Array and (lineup as Array).size() == 2):
+		lineup = RULES.resolve_names(settings.roster, _rng)
+	settings.lineup = lineup
 	_build_pitch()
 	_build_stadium()
 	_build_athletes()
@@ -164,7 +205,8 @@ func _ready() -> void:
 		_crowd_voice.finished.connect(_crowd_voice.play)
 	_reset_kickoff(0)
 	_update_camera(1.0)
-	_present_match.call_deferred()
+	if lan == null:
+		_present_match.call_deferred()
 
 
 # ------------------------------------------------------------------- pitch ---
@@ -518,22 +560,41 @@ func _build_ball() -> void:
 
 
 # ---------------------------------------------------------------- athletes ---
+## Athlete index of the first [param pick] in [param roster], -1 if none.
+func _seat_in(roster: Array, pick: String) -> int:
+	for team in roster.size():
+		var at: int = (roster[team] as Array).find(pick)
+		if at >= 0:
+			return team * team_size + at
+	return -1
+
 func _build_athletes() -> void:
-	var names := BOT_NAMES.duplicate()
-	names.shuffle()
+	var names: Array = settings.lineup
 	for team in 2:
-		for slot in FORMATION.size():
+		for slot in team_size:
 			var a := Athlete.new()
 			a.index = athletes.size()
 			a.team = team
+			a.slot = slot
 			a.keeper = slot == 0
-			a.own = team == 0 and slot == 2
-			a.human = a.own
-			a.name = VERSUS.player_name() if a.own else String(names.pop_back())
-			var look: Dictionary = LOOK.local_look().duplicate(true) if a.own else LOOK.bot_look(a.index, TEAM_COLORS[team])
+			a.own = a.index == local_seat
+			var person: bool = names[team][slot] == RULES.YOU
+			var guest: Dictionary = _people.get(a.index, {})
+			a.name = VERSUS.player_name() if a.own else (String(guest.get("name", "Jogador")) if person else String(names[team][slot]))
+			var look: Dictionary
+			if a.own:
+				look = LOOK.local_look().duplicate(true)
+			elif person:
+				look = LOOK.clean(guest.get("look", {}))
+			elif FRIENDS.BOTS.has(a.name):
+				look = FRIENDS.bot_look(a.name, TEAM_COLORS[team])
+			else:
+				look = LOOK.bot_look(a.index, TEAM_COLORS[team])
 			look.shirt = TEAM_COLORS[team] if not a.keeper else Color("#ffd45d")
 			a.look = look
-			var card: Dictionary = look.get("ficha", {}) if a.own else {"estilo": "defensor" if a.keeper else BOT_STYLES[(a.index * 2 + 1) % BOT_STYLES.size()]}
+			var card: Dictionary = look.get("ficha", {}) if person else {"estilo": String(RULES.BOTS.get(a.name, "equilibrado"))}
+			if person:
+				controllers[a.index] = a.index
 			a.attr = ATTR.live(ATTR.compute(float(look.get("height", 0.0)), float(look.get("weight", 0.0)), card), card)
 			a.attr.triggered.connect(_on_attribute_trigger.bind(a))
 			a.node = Node3D.new()
@@ -552,7 +613,7 @@ func _build_athletes() -> void:
 			a.tag.position = Vector3.UP * 2.0
 			a.node.add_child(a.tag)
 			athletes.append(a)
-	human_index = 2
+	_refresh_humans()
 	var ring := TorusMesh.new()
 	ring.inner_radius = 0.55
 	ring.outer_radius = 0.68
@@ -569,7 +630,7 @@ func _side(team: int) -> float:
 	return 1.0 if team == 0 else -1.0
 
 func _formation_spot(a: Athlete) -> Vector3:
-	var base: Vector3 = FORMATION[a.index % FORMATION.size()]
+	var base := RULES.formation_spot(team_size, a.slot)
 	return Vector3(base.x * _side(a.team), 0, base.z * _side(a.team))
 
 func _reset_kickoff(team: int) -> void:
@@ -581,7 +642,11 @@ func _reset_kickoff(team: int) -> void:
 	_dead_ball = 0.0
 	ball_velocity = Vector3.ZERO
 	ball.position = Vector3(0, BALL_R, 0)
-	charge = -1.0
+	charges.clear()
+	# Everyone starts the play on their own seat.
+	for seat in controllers.keys():
+		controllers[seat] = seat
+	_refresh_humans()
 	for a in athletes:
 		a.home = _formation_spot(a)
 		a.node.position = a.home
@@ -593,19 +658,20 @@ func _reset_kickoff(team: int) -> void:
 		a.pending = {}
 		a.facing = Vector3(_side(a.team), 0, 0)
 	# The kicking team's first forward takes the ball at the spot.
-	var taker := athletes[team * FORMATION.size() + 2]
+	var taker := athletes[team * team_size + RULES.own_slot(team_size)]
 	taker.node.position = Vector3(-0.55 * _side(team), 0, 0)
 	owner_index = taker.index
-	if team == 0:
-		_set_human(taker.index)
+	_hand_over(taker)
 	_show_message("PREPARAR...", 1.0, VISUAL.CREAM)
 
 
 # -------------------------------------------------------------------- loop ---
 func _physics_process(dt: float) -> void:
-	_read_keys()
+	if lan != null and not lan.is_host():
+		_guest_frame(dt)
+		return
 	_animate_stadium(dt)
-	if presenting or (pause_menu != null and pause_menu.is_open()):
+	if presenting or (lan == null and pause_menu != null and pause_menu.is_open()):
 		_animate_all(0.0)
 		return
 	state_time += dt
@@ -629,22 +695,22 @@ func _physics_process(dt: float) -> void:
 			_step_athletes(dt, false)
 			_step_ball(dt)
 			if state_time >= 2.8:
-				if golden_goal:
+				if RULES.verdict(settings, score, match_seconds, golden_goal) == "finish":
 					_finish()
 				else:
 					_reset_kickoff(kickoff_team)
 		"play":
 			if not golden_goal:
 				match_seconds = maxf(0.0, match_seconds - dt)
-				if match_seconds <= 0.0:
-					if score[0] == score[1]:
+				match RULES.verdict(settings, score, match_seconds, golden_goal):
+					"golden":
 						golden_goal = true
 						_sound(SOUND_WHISTLE, -6.0, 1.1)
 						_show_message("GOL DE OURO!", 2.0, VISUAL.YELLOW)
-					else:
+					"finish":
 						_finish()
 			if not autoplay:
-				_control_human(dt)
+				_control_people(dt)
 			for a in athletes:
 				if not a.human or autoplay:
 					_think(a, dt)
@@ -655,65 +721,122 @@ func _physics_process(dt: float) -> void:
 	_update_camera(dt)
 	_update_hud()
 
-func _read_keys() -> void:
-	for key in [KEY_J, KEY_K, KEY_L, KEY_Q]:
-		var down := Input.is_physical_key_pressed(key)
-		_keys["%d_pressed" % key] = down and not bool(_keys.get(key, false))
-		_keys[key] = down
-	for button in [JOY_BUTTON_A, JOY_BUTTON_X, JOY_BUTTON_B, JOY_BUTTON_LEFT_SHOULDER]:
-		var down := Input.is_joy_button_pressed(0, button)
-		_keys["j%d_pressed" % button] = down and not bool(_keys.get("j%d" % button, false))
-		_keys["j%d" % button] = down
-
-func _pressed(key: Key, button: JoyButton) -> bool:
-	return bool(_keys.get("%d_pressed" % key, false)) or bool(_keys.get("j%d_pressed" % button, false))
-
-func _held(key: Key, button: JoyButton) -> bool:
-	return bool(_keys.get(key, false)) or bool(_keys.get("j%d" % button, false))
-
-
-# ------------------------------------------------------------------- human ---
-func _set_human(index: int) -> void:
-	for a in athletes:
-		a.human = a.index == index
-	human_index = index
-
-func _control_human(dt: float) -> void:
-	var me := athletes[human_index]
-	var move := Vector3(
-		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)), 0,
+## This machine's buttons and move (keyboard or the first gamepad).
+func capture_input() -> Dictionary:
+	var move := Vector2(
+		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
 		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W)))
-	var stick := Vector3(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), 0, Input.get_joy_axis(0, JOY_AXIS_LEFT_Y))
+	var stick := Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), Input.get_joy_axis(0, JOY_AXIS_LEFT_Y))
 	if stick.length() > 0.25:
 		move = stick
-	me.intent = move.limit_length(1.0)
-	me.sprinting = Input.is_physical_key_pressed(KEY_SHIFT) or Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) > 0.4
-	if _pressed(KEY_Q, JOY_BUTTON_LEFT_SHOULDER) and owner_index != human_index:
-		_switch_to_nearest()
-	if owner_index == human_index and me.pending.is_empty():
-		if _pressed(KEY_J, JOY_BUTTON_A):
+	move = move.limit_length(1.0)
+	return {
+		"x": move.x, "z": move.y,
+		"sprint": Input.is_physical_key_pressed(KEY_SHIFT) or Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) > 0.4,
+		"pass": Input.is_physical_key_pressed(KEY_J) or Input.is_joy_button_pressed(0, JOY_BUTTON_A),
+		"shoot": Input.is_physical_key_pressed(KEY_K) or Input.is_joy_button_pressed(0, JOY_BUTTON_X),
+		"tackle": Input.is_physical_key_pressed(KEY_L) or Input.is_joy_button_pressed(0, JOY_BUTTON_B),
+		"switch": Input.is_physical_key_pressed(KEY_Q) or Input.is_joy_button_pressed(0, JOY_BUTTON_LEFT_SHOULDER),
+	}
+
+
+# ------------------------------------------------------------------ people ---
+## Marks who is played by a person and which athlete this machine follows.
+func _refresh_humans() -> void:
+	for a in athletes:
+		a.human = false
+	for seat in controllers:
+		athletes[int(controllers[seat])].human = true
+	human_index = int(controllers.get(local_seat, local_seat))
+
+func _give_control(seat: int, index: int) -> void:
+	controllers[seat] = index
+	_refresh_humans()
+
+## Seat of the person playing [param a], -1 for a bot.
+func _seat_of(a: Athlete) -> int:
+	for seat in controllers:
+		if int(controllers[seat]) == a.index:
+			return int(seat)
+	return -1
+
+## [param a] got the ball: a person of its team takes it over (the one who
+## passed, else the closest), unless someone already plays it.
+func _hand_over(a: Athlete, from_seat := -1) -> void:
+	if autoplay or a.keeper or a.human:
+		return
+	var seat := from_seat
+	if seat < 0:
+		var best_d := INF
+		for candidate in controllers:
+			var now: Athlete = athletes[int(controllers[candidate])]
+			if now.team != a.team:
+				continue
+			var d := _flat(now.node.position).distance_to(_flat(a.node.position))
+			if d < best_d:
+				best_d = d
+				seat = int(candidate)
+	if seat >= 0:
+		_give_control(seat, a.index)
+
+## Moves every person's athlete: this machine's from its keys, guests' from
+## what the LAN session received.
+func _control_people(dt: float) -> void:
+	for seat in controllers.keys():
+		var input: Dictionary
+		if int(seat) == local_seat:
+			input = {} if pause_menu != null and pause_menu.is_open() else capture_input()
+		elif lan != null:
+			input = lan.input_for(int(seat))
+		else:
+			continue
+		_control(int(seat), input, dt)
+
+func _control(seat: int, input: Dictionary, dt: float) -> void:
+	var me := athletes[int(controllers[seat])]
+	var before: Dictionary = _held_before.get(seat, {})
+	_held_before[seat] = input
+	var pressed := func(button: String) -> bool:
+		return bool(input.get(button, false)) and not bool(before.get(button, false))
+	me.intent = Vector3(float(input.get("x", 0.0)), 0, float(input.get("z", 0.0))).limit_length(1.0)
+	me.sprinting = bool(input.get("sprint", false))
+	var charge := float(charges.get(seat, -1.0))
+	if pressed.call("switch") and owner_index != me.index:
+		_switch_to_nearest(seat)
+	if owner_index == me.index and me.pending.is_empty():
+		if pressed.call("pass"):
 			_pass(me, me.intent if me.intent.length() > 0.2 else me.facing)
-		if _held(KEY_K, JOY_BUTTON_X):
+		if bool(input.get("shoot", false)):
 			charge = minf(1.0, maxf(charge, 0.0) + dt / CHARGE_TIME)
 		elif charge >= 0.0:
 			_shoot(me, charge, me.intent.z)
 			charge = -1.0
 	else:
 		charge = -1.0
-		if _pressed(KEY_L, JOY_BUTTON_B):
+		if pressed.call("tackle"):
 			_tackle(me)
+	charges[seat] = charge
 
-func _switch_to_nearest() -> void:
-	var best := human_index
+## Q: [param seat] takes the teammate closest to the ball nobody plays.
+func _switch_to_nearest(seat: int) -> void:
+	var team: int = athletes[int(controllers[seat])].team
+	var best := int(controllers[seat])
 	var best_d := INF
 	for a in athletes:
-		if a.team != 0 or a.keeper:
+		if a.team != team or a.keeper or (a.human and a.index != int(controllers[seat])):
 			continue
 		var d := _flat(a.node.position).distance_to(_flat(ball.position))
 		if d < best_d:
 			best_d = d
 			best = a.index
-	_set_human(best)
+	_give_control(seat, best)
+
+## A person left a LAN match: their athlete goes back to the computer.
+func drop_person(seat: int) -> void:
+	controllers.erase(seat)
+	charges.erase(seat)
+	_held_before.erase(seat)
+	_refresh_humans()
 
 
 # ---------------------------------------------------------------------- AI ---
@@ -939,8 +1062,7 @@ func _pass(a: Athlete, direction: Vector3) -> void:
 		gap = gap.rotated(Vector3.UP, _rng.randf_range(-0.12, 0.12) * maxf(0.0, miss + 0.15) * 4.0)
 		var speed := clampf(gap.length() * 1.5 + 5.0, 9.0, 19.0)
 		velocity = gap.normalized() * speed + Vector3.UP * 1.2
-		if a.team == 0 and not best.keeper and not autoplay:
-			_set_human(best.index)
+		_hand_over(best, _seat_of(a))
 	else:
 		velocity = dir * 12.0 + Vector3.UP * 1.2
 	_kick(a, velocity, false)
@@ -1168,8 +1290,7 @@ func _pickups() -> void:
 		stats.posse_trocas += 1
 	_grab(best)
 	best.touch = 0.0
-	if best.team == 0 and not best.keeper and not autoplay:
-		_set_human(best.index)
+	_hand_over(best)
 
 func _check_goal() -> void:
 	if _in_net != 0.0 and absf(ball.position.x) > HALF_LENGTH + BALL_R:
@@ -1200,6 +1321,7 @@ func _check_goal() -> void:
 		_goal_burst(scorer)
 
 func _goal_burst(team: int) -> void:
+	_share("goal", [team])
 	var burst := CPUParticles3D.new()
 	burst.position = Vector3(HALF_LENGTH * (1.0 if team == 0 else -1.0), 1.2, 0)
 	burst.amount = 110
@@ -1222,6 +1344,7 @@ func _goal_burst(team: int) -> void:
 	burst.finished.connect(burst.queue_free)
 
 func _on_attribute_trigger(kind: String, a: Athlete) -> void:
+	_share("trigger", [kind, a.index])
 	var words := {"chamas": ["EM CHAMAS!", VISUAL.CORAL], "virada": ["VIRADA!", VISUAL.MINT], "decisivo": ["DECISIVO!", VISUAL.YELLOW]}
 	var entry: Array = words.get(kind, [kind.to_upper(), VISUAL.CREAM])
 	var pop := Label3D.new()
@@ -1241,7 +1364,7 @@ func _on_attribute_trigger(kind: String, a: Athlete) -> void:
 	rise.tween_callback(pop.queue_free)
 	if a.own:
 		var specialty: String = {"chamas": "mao_quente", "virada": "resiliente", "decisivo": "decisivo"}.get(kind, kind)
-		_show_message("%s · %s" % [String(entry[0]).trim_suffix("!"), ATTR.specialty_name(specialty).to_upper()], 1.4, entry[1])
+		_show_message("%s · %s" % [String(entry[0]).trim_suffix("!"), ATTR.specialty_name(specialty).to_upper()], 1.4, entry[1], false)
 
 
 # --------------------------------------------------------------- animation ---
@@ -1291,6 +1414,8 @@ func _update_camera(dt: float) -> void:
 		camera.position += Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), 0) * _shake * 0.35
 
 func _sound(stream: AudioStream, volume_db := 0.0, pitch := 1.0) -> void:
+	if SOUNDS.values().has(stream):
+		_share("sound", [SOUNDS.find_key(stream), volume_db, pitch])
 	if DisplayServer.get_name() == "headless":
 		return
 	var voice := AudioStreamPlayer.new()
@@ -1366,11 +1491,17 @@ func _update_hud() -> void:
 	_score_label.text = "%s  %d  ×  %d  %s" % [TEAM_NAMES[0], score[0], score[1], TEAM_NAMES[1]]
 	var seconds := int(ceil(match_seconds))
 	_clock_label.text = "GOL DE OURO" if golden_goal else "%02d:%02d" % [seconds / 60, seconds % 60]
+	if settings.mode == "gols" and not golden_goal:
+		_clock_label.text = "%s  ·  %s" % [RULES.goal_line(settings).to_upper(), _clock_label.text]
 	_stamina_bar.value = athletes[human_index].stamina
+	var charge := float(charges.get(local_seat, -1.0))
 	_charge_bar.value = maxf(charge, 0.0)
 	_charge_bar.modulate.a = 1.0 if charge >= 0.0 else 0.25
 
-func _show_message(text: String, seconds: float, tint: Color) -> void:
+## [param share]: a LAN host shows it on the guests' screens too.
+func _show_message(text: String, seconds: float, tint: Color, share := true) -> void:
+	if share:
+		_share("message", [text, seconds, tint])
 	_message.text = text
 	_message.add_theme_color_override("font_color", tint)
 	_message_left = seconds
@@ -1391,18 +1522,23 @@ func _build_result(root: Control) -> void:
 	root.add_child(_result)
 
 func _finish() -> void:
+	if _finished:
+		return
+	_finished = true
 	state = "over"
 	_sound(SOUND_WHISTLE, -4.0, 0.9)
-	var won: bool = score[0] > score[1]
+	var mine: int = score[human_team]
+	var theirs: int = score[1 - human_team]
+	var won := mine > theirs
 	if Engine.get_main_loop().root.has_node("GameConfig"):
-		match_reward = PROGRESS.finish_match(won, {"sport": "futebol", "mine": score[0], "theirs": score[1], "unit": "gols"})
+		match_reward = PROGRESS.finish_match(won, {"sport": "futebol", "mine": mine, "theirs": theirs, "unit": "gols"})
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 12)
 	_result.add_child(box)
 	var title := VISUAL.label("VITÓRIA!" if won else "DERROTA", 52, VISUAL.YELLOW if won else VISUAL.CORAL, VISUAL.DISPLAY)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
-	var line := VISUAL.label("%d × %d" % [score[0], score[1]], 34, VISUAL.CREAM, VISUAL.NUMBERS)
+	var line := VISUAL.label("%s  %d × %d  %s" % [TEAM_NAMES[0], score[0], score[1], TEAM_NAMES[1]], 30, VISUAL.CREAM, VISUAL.NUMBERS)
 	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(line)
 	if not match_reward.is_empty():
@@ -1412,12 +1548,18 @@ func _finish() -> void:
 	var again := Button.new()
 	again.text = "Jogar de novo"
 	VISUAL.button(again, "primary")
-	again.pressed.connect(func(): get_tree().reload_current_scene())
+	if lan == null:
+		again.pressed.connect(func(): get_tree().reload_current_scene())
+	elif lan.is_host():
+		again.pressed.connect(func(): lan.restart_match())
+	else:
+		again.text = "Aguardando o anfitrião"
+		again.disabled = true
 	box.add_child(again)
 	var back := Button.new()
 	back.text = "Voltar ao menu"
 	VISUAL.button(back)
-	back.pressed.connect(func(): GameConfig.goto_scene("res://game/ui/menu.tscn"))
+	back.pressed.connect(_back_to_menu)
 	box.add_child(back)
 	_result.show()
 	again.grab_focus.call_deferred()
@@ -1432,10 +1574,19 @@ func _build_pause_menu() -> void:
 	pause_menu.sports_style = true
 	pause_menu.sport_label = "FUTEBOL"
 	pause_menu.sport_color = VISUAL.YELLOW
-	pause_menu.leave_override = func(): GameConfig.goto_scene("res://game/ui/menu.tscn")
+	# On LAN the match keeps going for everyone while one person pauses.
+	pause_menu.pauses_tree = lan == null
+	pause_menu.leave_override = _back_to_menu
 	overlay.add_child(pause_menu)
 	pause_menu.set_teams_available(false)
 	pause_menu.set_controls_text(CONTROLS_TEXT)
+
+## Back to the menu: after a local match, on the futebol setup page with
+## the same choices.
+func _back_to_menu() -> void:
+	if lan == null:
+		GameConfig.set_meta("futebol_return", true)
+	GameConfig.goto_scene("res://game/ui/menu.tscn")
 
 ## Controls, shared with the menu's controls page (hub_settings.gd).
 const CONTROLS_TEXT := "WASD ou analógico: mover  •  Shift ou RT: correr\nJ ou A: passe (para onde você aponta)  •  K ou X: chute (segure para carregar, aponte para o canto)\nL ou B: carrinho  •  Q ou LB: trocar para o jogador mais perto da bola\nA bola rebate nas placas e no alambrado. Empate no fim: gol de ouro."
@@ -1452,11 +1603,81 @@ func _present_match() -> void:
 	var teams := [{"label": TEAM_NAMES[0], "color": TEAM_COLORS[0], "athletes": []},
 		{"label": TEAM_NAMES[1], "color": TEAM_COLORS[1], "athletes": []}]
 	for a in athletes:
-		var entry := {"look": a.look, "name": a.name, "tag": "VOCÊ" if a.own else "CPU",
+		var entry := {"look": a.look, "name": a.name, "tag": "VOCÊ" if a.own else ("LAN" if _seat_of(a) >= 0 or a.index in controllers else "CPU"),
 			"info": "Goleiro" if a.keeper else ("NV %d" % int(PROGRESS.snapshot().level) if a.own else ""),
 			"stats": a.attr.base, "style": ATTR.style_name(String(a.attr.ficha.get("estilo", "")))}
 		teams[a.team].athletes.append(entry)
-	var minutes := roundi(match_seconds / 60.0)
-	var intro := VERSUS.play(self, {"sport": "futebol", "details": ["4x4", "Arena Recanto", "%d min" % minutes], "teams": teams, "skippable": true})
+	var details := ["%dx%d" % [team_size, team_size], "Arena Recanto", RULES.goal_line(settings)]
+	if lan != null:
+		details[1] = "LAN"
+	var intro := VERSUS.play(self, {"sport": "futebol", "details": details, "teams": teams, "skippable": lan == null})
 	await intro.finished
 	presenting = false
+
+
+# --------------------------------------------------------------- LAN guest ---
+## Sends an event to the guests when this machine hosts a LAN match.
+func _share(kind: String, args: Array) -> void:
+	if lan != null and lan.is_host():
+		lan.broadcast_event(kind, args)
+
+## An event from the host (sounds, messages, goals, card triggers).
+func network_event(kind: String, args: Array) -> void:
+	match kind:
+		"sound":
+			if SOUNDS.has(args[0]):
+				_sound(SOUNDS[args[0]], float(args[1]), float(args[2]))
+		"message":
+			_show_message(String(args[0]), float(args[1]), args[2] as Color, false)
+		"goal":
+			_crowd_jump = 2.6
+			_shake = 0.45
+			_goal_burst(int(args[0]))
+		"trigger":
+			if int(args[1]) >= 0 and int(args[1]) < athletes.size():
+				_on_attribute_trigger(String(args[0]), athletes[int(args[1])])
+
+## A snapshot from the host: the bodies glide to it instead of jumping.
+func apply_snapshot(data: Dictionary) -> void:
+	var before: Array = athletes.map(func(a): return a.node.position)
+	var ball_before := ball.position
+	if not NET_STATE.apply(self, data):
+		return
+	var first := _net_targets.is_empty()
+	_net_targets = athletes.map(func(a): return a.node.position)
+	_net_ball = ball.position
+	if not first:
+		for i in athletes.size():
+			athletes[i].node.position = before[i]
+		ball.position = ball_before
+	_refresh_humans()
+
+## A LAN guest's frame: no simulation, only the host's state drawn smoothly.
+func _guest_frame(dt: float) -> void:
+	_animate_stadium(dt)
+	_message_left -= dt
+	_message.visible = _message_left > 0.0
+	if presenting:
+		_animate_all(0.0)
+		return
+	var weight := 1.0 - exp(-dt * 20.0)
+	for i in mini(_net_targets.size(), athletes.size()):
+		var a := athletes[i]
+		var target: Vector3 = _net_targets[i]
+		a.node.position = a.node.position.lerp(target, weight) if a.node.position.distance_to(target) < 2.5 else target
+		a.anim_t = maxf(0.0, a.anim_t - dt)
+		a.celebrate = maxf(0.0, a.celebrate - dt)
+		a.node.rotation.y = atan2(a.facing.x, a.facing.z)
+		a.tag.modulate = VISUAL.YELLOW if a.mood == 1 else (VISUAL.MINT if a.mood == 2 else (TEAM_COLORS[a.team] as Color).lightened(0.35))
+	if not _net_targets.is_empty():
+		ball.position = ball.position.lerp(_net_ball, weight) if ball.position.distance_to(_net_ball) < 3.0 else _net_ball
+		var flat := Vector3(ball_velocity.x, 0, ball_velocity.z)
+		if flat.length() > 0.1:
+			ball.rotate(flat.normalized().cross(Vector3.DOWN).normalized(), flat.length() * dt / BALL_R)
+		ball_shadow.position = Vector3(ball.position.x, 0.012, ball.position.z)
+		ball_shadow.scale = Vector3.ONE * lerpf(1.0, 0.55, clampf(ball.position.y / 4.0, 0.0, 1.0))
+	_animate_all(dt)
+	_update_camera(dt)
+	_update_hud()
+	if state == "over":
+		_finish()
