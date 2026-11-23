@@ -1818,11 +1818,17 @@ func _build_pause_menu() -> void:
 	pause_menu.leave_override = func(): GameConfig.goto_scene("res://game/ui/menu.tscn")
 	overlay.add_child(pause_menu)
 	pause_menu.set_teams_available(false)
-	pause_menu.set_controls_text(KEYS.fill("basquete", "{mover}: mover  •  {correr}: correr  •  {pular}: pular\n{proteger}: proteger ou marcar na defesa  •  {roubar}: pegar, receber, roubar ou dar toco  •  {cancelar}: cancelar arremesso  ·  {crossover}: crossover  ·  {pesinho}: pesinho (aliado pula perto)\n{arremessar}: arremessar  •  {passar}: passar ou enterrar no ar perto do aro\nNa Selva, segure {cipo} no ar para pegar o cipó e use {mover} para balançar."))
+	pause_menu.set_controls_text(_controls_text())
+	# The on-screen hints are rebuilt every frame; only this text needs a refresh.
+	pause_menu.set_key_sport("basquete", func(): pause_menu.set_controls_text(_controls_text()))
 	pause_menu.opened.connect(func():
 		shot_charge = -1.0
 		pass_charge = -1.0
 		protecting = false)
+
+## "Como jogar" text of the pause menu, with the player's keys.
+func _controls_text() -> String:
+	return KEYS.fill("basquete", "{mover}: mover  •  {correr}: correr  •  {pular}: pular\n{proteger}: proteger ou marcar na defesa  •  {roubar}: pegar, receber, roubar ou dar toco  •  {cancelar}: cancelar arremesso  ·  {crossover}: crossover  ·  {pesinho}: pesinho (aliado pula perto)\n{arremessar}: arremessar  •  {passar}: passar ou enterrar no ar perto do aro\nNa Selva, segure {cipo} no ar para pegar o cipó e use {mover} para balançar.")
 
 var lan_labels: Array[Label3D] = []
 

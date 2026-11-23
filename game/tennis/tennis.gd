@@ -132,6 +132,9 @@ var gait_phase: Array[float] = []
 const PAD_CONTROLS = preload("res://game/tennis/pad_controls.gd")
 var pads_config = PAD_CONTROLS.new()
 var controller_panel: PanelContainer
+## Keyboard and mouse keys of tennis on the "Controles" panel (teclas_painel.gd).
+var key_list: Control
+var menu_help: Label
 const CONTROLLER_SETTINGS := preload("res://game/tennis/controller_settings.gd")
 var controller_settings: CONTROLLER_SETTINGS
 var menu_controls: Array[Control] = []
@@ -664,12 +667,16 @@ func _build_ui() -> void:
 	_setup_button(links, "Controles", _open_controller_menu, "secondary")
 	_setup_button(links, "Sala LAN", func(): lan.open_lobby(), "blue")
 	_setup_button(links, "Voltar ao Recanto", _back, "secondary")
-	var help := _label(box, "WASD / analógico para mover · J/K/L para golpear · segure para carregar
-Espaço / analógico direito para rolada · Esc / Start para pausar", 13)
+	var help := _label(box, _menu_help_text(), 13)
 	help.add_theme_color_override("font_color", VISUAL.MUTED)
+	menu_help = help
 	result_setup.assign([setup, help, resume_button])
 	_update_hud()
 	play_button.grab_focus.call_deferred()
+
+## Help line of the tennis menu, with the player's keys.
+func _menu_help_text() -> String:
+	return KEYS.fill("tenis", "{mover} / analógico para mover · {topspin}, {slice} e {flat} para golpear · segure para carregar\n{rolada} / analógico direito para rolada · Esc / Start para pausar · Controles: trocar teclas")
 
 func _setup_choice(parent: Node, title: String, choices: Array) -> OptionButton:
 	var column := VBoxContainer.new()
@@ -1867,12 +1874,12 @@ func _update_hud() -> void:
 	var own_name := _team_name(_team(own))
 	var other_name := _team_name(_team(other))
 	_update_scoreboard(_team(own), own_name, other_name)
-	var special_hint := _action_label(6, "Q") if show_game and not simple and energy[own] >= 100 and zone_owner < 0 and not pause and not menu.visible else ""
-	match_hud.update_values([energy[own], energy[other]], [spare[own], spare[other]], [durability[own], durability[other]], other_name, simple, _team(own), special_hint, _action_label(5, "E") if show_game and not menu.visible and _can_zone_shot(own) else "")
+	var special_hint := _action_label(6, KEYS.key("tenis", "especial")) if show_game and not simple and energy[own] >= 100 and zone_owner < 0 and not pause and not menu.visible else ""
+	match_hud.update_values([energy[own], energy[other]], [spare[own], spare[other]], [durability[own], durability[other]], other_name, simple, _team(own), special_hint, _action_label(5, KEYS.key("tenis", "zone")) if show_game and not menu.visible and _can_zone_shot(own) else "")
 	_update_charge_bars()
 	hint.text = KEYS.fill("tenis", "{mover} mover / mirar • {topspin} topspin • {slice} slice • {flat} flat • {lob} lob • {curta} curta • segure: carga • toque duplo: forte\n{especial} especial (100) • {zone} Zone (33) • {lento} Zone Speed • {rolada} trick • Esc pausa / controles" if not simple else "{mover} mover / mirar • {topspin} topspin • {slice} slice • {flat} flat • {lob} lob • {curta} curta • segure: carga • Esc pausa")
 	if state in ["serve", "toss"]:
-		hint.text = "SAQUE: toque J/K/L para lançar a bola; toque novamente próximo do ponto mais alto.\nWASD: posicionar / direcionar • dois saques por ponto • Esc: opções"
+		hint.text = KEYS.fill("tenis", "SAQUE: toque {topspin}, {slice} ou {flat} para lançar a bola; toque novamente próximo do ponto mais alto.\n{mover}: posicionar / direcionar • dois saques por ponto • Esc: opções")
 	if use_gamepad and active_pad in Input.get_connected_joypads():
 		var top: String = pads_config.label(active_pad, pads_config.binding(active_pad, 0))
 		var slice: String = pads_config.label(active_pad, pads_config.binding(active_pad, 1))
@@ -2415,21 +2422,35 @@ func _setup_controller_menu() -> void:
 	controller_panel.add_theme_stylebox_override("panel", _menu_style())
 	menu.get_parent().add_child(controller_panel)
 	controller_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	controller_panel.offset_left = -330
-	controller_panel.offset_right = 330
-	controller_panel.offset_top = -370
-	controller_panel.offset_bottom = 370
+	controller_panel.offset_left = -480
+	controller_panel.offset_right = 480
+	controller_panel.offset_top = -400
+	controller_panel.offset_bottom = 400
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 20)
 	controller_panel.add_child(margin)
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 8)
+	margin.add_child(outer)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# The panel sits in a CenterContainer, which sizes it to its content.
+	scroll.custom_minimum_size = Vector2(900, 640)
+	outer.add_child(scroll)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 5)
-	margin.add_child(box)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(box)
+	box.add_child(VISUAL.label("TECLADO E MOUSE", 27, VISUAL.CREAM, VISUAL.DISPLAY))
+	key_list = preload("res://game/ui/recanto/teclas_painel.gd").new("tenis", VISUAL.MINT)
+	key_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(key_list)
 	controller_settings = CONTROLLER_SETTINGS.new()
 	controller_settings.pads_config = pads_config
 	box.add_child(controller_settings)
-	_button(box, "VOLTAR", _close_controller_menu)
+	_button(outer, "VOLTAR", _close_controller_menu)
 	controller_panel.hide()
 	_wire_focus(menu)
 	_wire_focus(controller_panel)
@@ -2451,11 +2472,13 @@ func _wire_focus(node: Node) -> void:
 func _open_controller_menu() -> void:
 	menu.hide()
 	controller_settings.preferred_device = active_pad
+	key_list.call("refresh")
 	controller_panel.show()
 	controller_settings.focus_first()
 
 func _close_controller_menu() -> void:
 	controller_panel.hide()
+	menu_help.text = _menu_help_text()
 	menu.show()
 	play_button.grab_focus.call_deferred()
 

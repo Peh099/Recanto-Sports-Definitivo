@@ -264,7 +264,7 @@ func _build_hud() -> void:
 	_replay_tag.offset_right = 300
 	_replay_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_replay_tag.hide()
-	_hints = _label(ui, match_node.KEYS.fill("volei", "{mover} mover · {pular} pulo · {tocar} toque · {mergulhar} defesa · {levantar} levantar · {saque} saque · {camera}/{zoom} câmera · Esc menu" + ("  ·  {superataque} superataque · {superdefesa} superdefesa" if match_node.TABLE.venue(match_node.map_index).get("chaos", false) else "")), 14, VISUAL.CREAM)
+	_hints = _label(ui, match_node.hud_hint(), 14, VISUAL.CREAM)
 	_hints.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_hints.offset_top = -26
 	_end = _panel(ui, "", [["Voltar ao menu", func(): GameConfig.goto_scene("res://game/ui/menu.tscn")]])
@@ -694,3 +694,9 @@ func _update_aim(me) -> void:
 	if holding:
 		var hold: float = me.hold if me.holding_hit else me.hold_set
 		_charge.value = clampf(hold / float(TUNING.get_section("toque").carga_max), 0.0, 1.0)
+
+
+## Keys changed in the pause menu: the hint line shows the new ones.
+func refresh_hints() -> void:
+	if _hints != null:
+		_hints.text = match_node.hud_hint()

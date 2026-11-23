@@ -200,13 +200,24 @@ func _build_pause_menu() -> void:
 	pause_menu.leave_override = func(): GameConfig.goto_scene("res://game/ui/menu.tscn")
 	overlay.add_child(pause_menu)
 	pause_menu.set_teams_available(false)
-	pause_menu.set_controls_text(KEYS.fill("volei", "{mover}: mover  •  {correr}: correr  •  {lado}: de lado  •  {pular}: pular\n{tocar}: tocar na bola  •  {mergulhar}: defesa (mergulho ou bloqueio)\n{levantar}: levantar  •  {saque}: sacar  •  1 a 7: chamados para o time\n{camera}: trocar câmera  •  {zoom} ou roda do mouse: zoom" + ("\nModo Caos: {superataque} superataque  •  {superdefesa} superdefesa" if TABLE.venue(map_index).get("chaos", false) else "")))
+	pause_menu.set_controls_text(controls_text())
+	pause_menu.set_key_sport("volei", func():
+		pause_menu.set_controls_text(controls_text())
+		view.refresh_hints())
 	pause_menu.opened.connect(func():
 		if not paused:
 			_set_pause(true))
 	pause_menu.closed.connect(func():
 		if paused:
 			_set_pause(false))
+
+## "Como jogar" text of the pause menu, with the player's keys.
+func controls_text() -> String:
+	return KEYS.fill("volei", "{mover}: mover  •  {correr}: correr  •  {lado}: de lado  •  {pular}: pular\n{tocar}: tocar na bola  •  {mergulhar}: defesa (mergulho ou bloqueio)\n{levantar}: levantar  •  {saque}: sacar  •  1 a 7: chamados para o time\n{camera}: trocar câmera  •  {zoom} ou roda do mouse: zoom" + ("\nModo Caos: {superataque} superataque  •  {superdefesa} superdefesa" if TABLE.venue(map_index).get("chaos", false) else ""))
+
+## The hint line at the bottom of the screen, with the player's keys.
+func hud_hint() -> String:
+	return KEYS.fill("volei", "{mover} mover · {pular} pulo · {tocar} toque · {mergulhar} defesa · {levantar} levantar · {saque} saque · {camera}/{zoom} câmera · Esc menu" + ("  ·  {superataque} superataque · {superdefesa} superdefesa" if TABLE.venue(map_index).get("chaos", false) else ""))
 
 ## Pauses or resumes the match: locally at once, on LAN for everyone.
 func _set_pause(on: bool) -> void:

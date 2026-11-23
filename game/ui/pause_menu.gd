@@ -103,6 +103,12 @@ var _code_shown: = false
 
 var leave_override: = Callable()
 var _custom_controls := false
+var _controls_label: Label = null
+## Sports: the "Controles" submenu with the keys of the sport being played
+## (game/ui/recanto/teclas_painel.gd); null until set_key_sport.
+var _keys_popup: PanelContainer = null
+var _keys_list: Control = null
+var _keys_changed := Callable()
 
 func set_controls_text(text: String) -> void:
 	_custom_controls = true
@@ -111,7 +117,11 @@ func set_controls_text(text: String) -> void:
 		how.disabled = false
 		how.focus_mode = FOCUS_ALL
 	$HowToPopup/HowToBox/Manual.hide()
+	if _controls_label != null:
+		_controls_label.text = text
+		return
 	var controls := Label.new()
+	_controls_label = controls
 	controls.text = text
 	if sports_style:
 		controls.add_theme_color_override("font_color", SPORTS_VISUAL.CREAM)
@@ -123,6 +133,69 @@ func set_controls_text(text: String) -> void:
 	box.add_child(controls)
 	box.move_child(controls, box.get_child_count() - 2)
 var _tutorial_skip: = Callable()
+
+## Adds "Controles" to the pause menu: the keyboard and mouse keys of
+## [param sport] ("basquete", "volei", "futebol"; teclas_esportes.gd), each
+## one changeable. [param on_change] runs when the submenu closes, so the
+## match can redraw its hints with the new keys.
+func set_key_sport(sport: String, on_change := Callable()) -> void:
+	_keys_changed = on_change
+	var box: VBoxContainer = $PausePanel/PauseBox
+	var button := Button.new()
+	button.name = "KeysBtn"
+	button.text = "Controles"
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	SPORTS_VISUAL.button(button, "secondary")
+	box.add_child(button)
+	box.move_child(button, $PausePanel/PauseBox/SettingsBtn.get_index() + 1)
+	_keys_popup = PanelContainer.new()
+	_keys_popup.name = "KeysPopup"
+	_keys_popup.hide()
+	_keys_popup.add_theme_stylebox_override("panel", SPORTS_VISUAL.surface(SPORTS_VISUAL.PANEL, 24, 20, sport_color))
+	add_child(_keys_popup)
+	_keys_popup.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_keys_popup.offset_left = -470
+	_keys_popup.offset_right = 470
+	_keys_popup.offset_top = -330
+	_keys_popup.offset_bottom = 330
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 10)
+	_keys_popup.add_child(column)
+	column.add_child(SPORTS_VISUAL.label("CONTROLES  ·  " + sport_label, 36, SPORTS_VISUAL.CREAM, SPORTS_VISUAL.DISPLAY))
+	var note := SPORTS_VISUAL.label("Clique em uma tecla e aperte a nova (vale botão do mouse). Vale para este esporte; os outros ficam no menu CONTROLES.", 14, SPORTS_VISUAL.MUTED)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(note)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(scroll)
+	_keys_list = preload("res://game/ui/recanto/teclas_painel.gd").new(sport, sport_color)
+	_keys_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_keys_list)
+	var back := Button.new()
+	back.text = "Voltar"
+	SPORTS_VISUAL.button(back)
+	back.pressed.connect(_close_keys)
+	column.add_child(back)
+	button.pressed.connect(func():
+		$PausePanel.visible = false
+		_keys_list.call("refresh")
+		_keys_popup.visible = true)
+
+func _close_keys() -> void:
+	if _keys_popup == null or not _keys_popup.visible:
+		return
+	_keys_popup.visible = false
+	$PausePanel.visible = _open
+	if _keys_changed.is_valid():
+		_keys_changed.call()
+
+## The open submenus, the keys one included.
+func _popups() -> Array:
+	var popups: Array = [$SettingsPopup, $HowToPopup, $TeamsPopup]
+	if _keys_popup != null:
+		popups.append(_keys_popup)
+	return popups
 
 
 func set_tutorial_skip(cb: Callable) -> void :
@@ -493,6 +566,7 @@ func set_open(value: bool) -> void :
 		$SettingsPopup.visible = false
 		$HowToPopup.visible = false
 		$TeamsPopup.visible = false
+		_close_keys()
 
 		if is_instance_valid(_teams):
 			_teams.queue_free()
@@ -740,7 +814,7 @@ func _nav_root() -> Node:
 		return _teams
 	if _dropin_up():
 		return _dropin.nav_root()
-	for popup in [$SettingsPopup, $HowToPopup, $TeamsPopup]:
+	for popup in _popups():
 		if (popup as Control).visible:
 			return popup
 	return $PausePanel
@@ -763,6 +837,9 @@ func _nav_back() -> void :
 		$PausePanel.visible = true
 		return
 
+	if _keys_popup != null and _keys_popup.visible:
+		_close_keys()
+		return
 	for popup in [$SettingsPopup, $HowToPopup, $TeamsPopup]:
 		if (popup as Control).visible:
 			(popup as Control).visible = false
@@ -779,7 +856,7 @@ func _focus_first_visible() -> void :
 			first.grab_focus()
 		return
 	var root: Control = null
-	for c in [$PausePanel, $SettingsPopup, $HowToPopup, $TeamsPopup]:
+	for c in [$PausePanel] + _popups():
 		if (c as Control).visible:
 			root = c
 			break

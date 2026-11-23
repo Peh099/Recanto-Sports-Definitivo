@@ -172,6 +172,7 @@ var _message: Label
 var _message_left := 0.0
 var _stamina_bar: ProgressBar
 var _charge_bar: ProgressBar
+var _hint: Label
 var _result: PanelContainer
 
 
@@ -1482,6 +1483,7 @@ func _build_hud() -> void:
 	_charge_bar.max_value = 1.0
 	bars.add_child(_charge_bar)
 	var hint := VISUAL.label(KEYS.fill("futebol", HUD_HINT), 14, VISUAL.CREAM)
+	_hint = hint
 	hint.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
 	hint.add_theme_constant_override("outline_size", 6)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1584,6 +1586,7 @@ func _build_pause_menu() -> void:
 	overlay.add_child(pause_menu)
 	pause_menu.set_teams_available(false)
 	pause_menu.set_controls_text(controls_text())
+	pause_menu.set_key_sport("futebol", _keys_changed)
 
 ## Back to the menu: after a local match, on the futebol setup page with
 ## the same choices.
@@ -1599,6 +1602,11 @@ const HUD_HINT := "{mover} mover · {correr} correr · {chutar} chutar (segure) 
 
 static func controls_text() -> String:
 	return KEYS.fill("futebol", CONTROLS_TEXT)
+
+## Keys changed in the pause menu: hints show the new ones.
+func _keys_changed() -> void:
+	_hint.text = KEYS.fill("futebol", HUD_HINT)
+	pause_menu.set_controls_text(controls_text())
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") and not event.is_echo() and state != "over":
