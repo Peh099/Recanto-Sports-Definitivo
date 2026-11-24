@@ -3,7 +3,7 @@ extends GdUnitTestSuite
 ## (game/core/teclas_esportes.gd). Choices live in memory only.
 
 const KEYS := preload("res://game/core/teclas_esportes.gd")
-const MAIN := {"basquete": ["arremessar", "passar"], "volei": ["tocar", "mergulhar"], "futebol": ["chutar", "passar"], "sinuca": ["tacar", "recusar"]}
+const MAIN := {"basquete": ["arremessar", "passar"], "volei": ["tocar", "mergulhar"], "futebol": ["chutar", "passar"], "sinuca": ["tacar", "recusar"], "golfe": ["tacada"]}
 
 func before_test() -> void:
 	KEYS.use_store(KEYS.make_store())
@@ -21,12 +21,14 @@ func test_main_action_is_x_second_is_b_and_run_is_rt_in_every_pad_sport() -> voi
 	for sport in KEYS.PAD_SPORTS:
 		var pad := KEYS.pad_defaults(sport)
 		assert_bool(KEYS.same_bind(pad[MAIN[sport][0]], _b(JOY_BUTTON_X))).override_failure_message(sport).is_true()
-		assert_bool(KEYS.same_bind(pad[MAIN[sport][1]], _b(JOY_BUTTON_B))).override_failure_message(sport).is_true()
+		# Golf: one action (the swing), no running.
+		if MAIN[sport].size() > 1:
+			assert_bool(KEYS.same_bind(pad[MAIN[sport][1]], _b(JOY_BUTTON_B))).override_failure_message(sport).is_true()
 		if sport == "sinuca":
 			assert_bool(KEYS.same_bind(pad.precisao, _t(JOY_AXIS_TRIGGER_LEFT))).is_true()
 			assert_bool(KEYS.same_bind(pad.giz, _b(JOY_BUTTON_Y))).is_true()
 			assert_bool(KEYS.same_bind(pad.confirmar, _b(JOY_BUTTON_A))).is_true()
-		else:
+		elif sport != "golfe":
 			assert_bool(KEYS.same_bind(pad.correr, _t(JOY_AXIS_TRIGGER_RIGHT))).override_failure_message(sport).is_true()
 
 func test_jump_is_a_and_the_special_move_is_lt() -> void:

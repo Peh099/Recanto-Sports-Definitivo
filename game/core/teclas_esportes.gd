@@ -14,7 +14,7 @@ extends RefCounted
 ## Gamepads are not handled here.
 
 const PATH := "user://teclas_esportes.cfg"
-const SPORTS := {"basquete": "BASQUETE", "volei": "VÔLEI", "tenis": "TÊNIS", "futebol": "FUTEBOL"}
+const SPORTS := {"basquete": "BASQUETE", "volei": "VÔLEI", "tenis": "TÊNIS", "futebol": "FUTEBOL", "golfe": "GOLFE"}
 const MOVES := ["frente", "tras", "esquerda", "direita"]
 
 ## sport -> [[command, label, default key, default gamepad button], ...] in
@@ -96,11 +96,22 @@ const COMMANDS := {
 		["carrinho", "Carrinho", {"t": "key", "c": KEY_SHIFT}, {"t": "joya", "c": JOY_AXIS_TRIGGER_LEFT}],
 		["trocar", "Trocar de jogador", {"t": "key", "c": KEY_Q}, {"t": "joyb", "c": JOY_BUTTON_LEFT_SHOULDER}],
 	],
+	# Golf: left/right aim, forward/back are the spin held during the swing.
+	"golfe": [
+		["frente", "Efeito para frente (topspin)", {"t": "key", "c": KEY_W}, {}],
+		["tras", "Efeito para trás (backspin)", {"t": "key", "c": KEY_S}, {}],
+		["esquerda", "Mirar à esquerda (no swing: curva)", {"t": "key", "c": KEY_A}, {}],
+		["direita", "Mirar à direita (no swing: curva)", {"t": "key", "c": KEY_D}, {}],
+		["tacada", "Tacada (3 toques: começa, força, precisão)", {"t": "mouse", "c": MOUSE_BUTTON_LEFT}, {"t": "joyb", "c": JOY_BUTTON_X}],
+		["taco_anterior", "Taco anterior", {"t": "key", "c": KEY_Q}, {"t": "joyb", "c": JOY_BUTTON_LEFT_SHOULDER}],
+		["taco_proximo", "Próximo taco", {"t": "key", "c": KEY_E}, {"t": "joyb", "c": JOY_BUTTON_RIGHT_SHOULDER}],
+		["ver_campo", "Ver o campo", {"t": "key", "c": KEY_SPACE}, {"t": "joyb", "c": JOY_BUTTON_Y}],
+	],
 }
 
 ## Sports whose matches read the gamepad through this list (tennis keeps
 ## its own gamepad setup, game/tennis/pad_controls.gd).
-const PAD_SPORTS := ["basquete", "volei", "futebol", "sinuca"]
+const PAD_SPORTS := ["basquete", "volei", "futebol", "sinuca", "golfe"]
 ## Stick and trigger thresholds.
 const STICK_DEAD := 0.25
 const TRIGGER_DOWN := 0.4

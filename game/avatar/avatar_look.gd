@@ -29,6 +29,13 @@ const SPORTS_UNIFORMS := {
 	"uniform_fut_faixa_azul": {"name": "Futebol · Faixas azuis", "slot": "roupa", "price": 120, "base": Color("#f4f4f0"), "accent": Color("#1f4fa0"), "jersey_pattern": 2, "stripe": Color("#1f4fa0"), "shorts": Color("#1f4fa0"), "pattern": 4, "sport": "futebol", "top": "top_tshirt", "desc": "Camisa branca com faixas horizontais azuis, calção azul."},
 	"uniform_fut_canarinho": {"name": "Futebol · Canarinho", "slot": "roupa", "price": 115, "base": Color("#f7d21e"), "accent": Color("#1d8a4a"), "shorts": Color("#1f4fa0"), "pattern": 3, "sport": "futebol", "top": "top_tshirt", "desc": "Amarela com gola e punhos verdes, calção azul."},
 	"uniform_fut_grena": {"name": "Futebol · Tricolor grená", "slot": "roupa", "price": 140, "base": Color("#7a1730"), "accent": Color("#f4f4f0"), "jersey_pattern": 1, "stripe": Color("#2a6d3f"), "shorts": Color("#f4f4f0"), "pattern": 1, "sport": "futebol", "top": "top_tshirt", "desc": "Listras grená e verde com acabamento branco, calção branco."},
+	# Golfe kits: a polo (game/avatar: top_polo) and shorts of their own
+	# color; stripes or hoops as the futebol kits.
+	"uniform_golfe_verde_clube": {"name": "Golfe · Verde do clube", "slot": "roupa", "price": 120, "base": Color("#2f7a4b"), "accent": Color("#f4f1e6"), "shorts": Color("#f4f1e6"), "pattern": 3, "sport": "golfe", "top": "top_polo", "desc": "Polo verde-garrafa com gola e punhos creme, bermuda creme."},
+	"uniform_golfe_ceu_listrado": {"name": "Golfe · Céu listrado", "slot": "roupa", "price": 130, "base": Color("#f4f6f8"), "accent": Color("#7fb6e0"), "jersey_pattern": 2, "stripe": Color("#7fb6e0"), "shorts": Color("#1f2a44"), "pattern": 4, "sport": "golfe", "top": "top_polo", "desc": "Polo branca com faixas azul-céu, bermuda marinho."},
+	"uniform_golfe_rosa_caqui": {"name": "Golfe · Rosa e cáqui", "slot": "roupa", "price": 125, "base": Color("#f2a7b8"), "accent": Color("#f4f1e6"), "shorts": Color("#c9b48a"), "pattern": 2, "sport": "golfe", "top": "top_polo", "desc": "Polo rosa-claro, bermuda cáqui de domingo no campo."},
+	"uniform_golfe_marinho": {"name": "Golfe · Marinho clássico", "slot": "roupa", "price": 135, "base": Color("#1f2a44"), "accent": Color("#f4f1e6"), "jersey_pattern": 1, "stripe": Color("#2c3b5e"), "shorts": Color("#c9b48a"), "pattern": 1, "sport": "golfe", "top": "top_polo", "desc": "Polo marinho de listras finas em tom sobre tom, bermuda cáqui."},
+	"uniform_golfe_por_do_sol": {"name": "Golfe · Pôr do sol", "slot": "roupa", "price": 140, "base": Color("#f08a3c"), "accent": Color("#fff3da"), "jersey_pattern": 2, "stripe": Color("#f6c453"), "shorts": Color("#f4f1e6"), "pattern": 2, "sport": "golfe", "top": "top_polo", "desc": "Faixas laranja e amarelas como o fim de tarde na Orla, bermuda creme."},
 	"uniform_fut_goleiro_neon": {"name": "Futebol · Goleiro neon", "slot": "roupa", "price": 110, "base": Color("#b6f23a"), "accent": Color("#16171b"), "shorts": Color("#16171b"), "pattern": 2, "sport": "futebol", "top": "top_tshirt", "desc": "Verde-limão de goleiro, para ser visto na área. Calção preto."},
 }
 
@@ -140,6 +147,17 @@ const LEGACY_CATALOG := {
 	"caneleira_preta": {"name": "Caneleiras pretas", "slot": "pernas", "price": 70, "part": "shin_guards", "sport": "futebol", "colors": [Color("#1c1d22"), Color("#f4f4f0"), Color("#ff5b2e")], "desc": "Protetor curvo na frente das canelas, borda branca e faixa laranja."},
 	"caneleira_azul": {"name": "Caneleiras azuis", "slot": "pernas", "price": 75, "part": "shin_guards", "sport": "futebol", "colors": [Color("#1f4fa0"), Color("#f4f4f0"), Color("#f7d21e")], "desc": "Azuis com borda branca e faixa amarela."},
 	"bracadeira_capitao": {"name": "Braçadeira de capitão", "slot": "braços", "price": 60, "part": "armband_captain", "sport": "futebol", "colors": [Color("#f7d21e"), Color("#16171b"), Color("#16171b")], "desc": "Faixa amarela no braço esquerdo com o C de capitão."},
+	# Golfe gear (game/avatar/golfe, tools/blender/build_golfe.py): colors =
+	# main, second (saddle, wrist strap, collar and strap), third (sole and
+	# spikes, club heads).
+	"sapato_golfe_classico": {"name": "Sapato de golfe clássico", "slot": "calçados", "price": 150, "part": "shoes_golf", "sport": "golfe", "colors": [Color("#f4f1e6"), Color("#7a4a2c"), Color("#f4f1e6")], "desc": "Branco com sela marrom no peito do pé, sola clara e cravos baixos."},
+	"sapato_golfe_preto": {"name": "Sapato de golfe preto", "slot": "calçados", "price": 140, "part": "shoes_golf", "sport": "golfe", "colors": [Color("#1c1d22"), Color("#f4f1e6"), Color("#f4f1e6")], "desc": "Preto com sela branca, sola branca e cravos."},
+	"luva_golfe_branca": {"name": "Luva de golfe branca", "slot": "pulsos", "price": 70, "part": "glove_golf", "sport": "golfe", "colors": [Color("#f4f4f0"), Color("#2f7a4b"), Color("#f4f4f0")], "desc": "Só na mão esquerda, justa, com tira verde no punho."},
+	"luva_golfe_preta": {"name": "Luva de golfe preta", "slot": "pulsos", "price": 75, "part": "glove_golf", "sport": "golfe", "colors": [Color("#1c1d22"), Color("#ffd45d"), Color("#1c1d22")], "desc": "Couro preto na mão esquerda, tira amarela no punho."},
+	"bolsa_tacos_verde": {"name": "Bolsa de tacos verde", "slot": "costas", "price": 180, "part": "golf_bag", "sport": "golfe", "colors": [Color("#2f7a4b"), Color("#f4f1e6"), Color("#c9ccd3")], "desc": "Bolsa redonda na diagonal das costas, três tacos e capa de tricô creme."},
+	"bolsa_tacos_vermelha": {"name": "Bolsa de tacos vermelha", "slot": "costas", "price": 190, "part": "golf_bag", "sport": "golfe", "colors": [Color("#c8202b"), Color("#1c1d22"), Color("#e6c46a")], "desc": "Vermelha com base e alça pretas, tacos de cabeça dourada."},
+	"viseira_golfe": {"name": "Viseira de golfe", "slot": "cabeça", "price": 70, "part": "visor", "sport": "golfe", "colors": [Color("#f4f1e6"), Color("#2f7a4b")], "hair_band": [0.94, 0.85, 0.978, 0.89], "desc": "Faixa creme e aba verde, para o sol do Morro."},
+	"bone_golfe": {"name": "Boné de golfe", "slot": "cabeça", "price": 80, "part": "cap", "sport": "golfe", "colors": [Color("#f4f4f0"), Color("#f4f4f0"), Color("#2f7a4b")], "hair_clip": [0.975, 0.86], "desc": "Branco, aba curva e costura verde."},
 	"racket_back": {"name": "Raquete nas costas", "slot": "costas", "price": 135, "part": "racket_back", "colors": [Color("#26283a"), Color("#e0453a"), Color("#f2f2e8")], "desc": "Raquete de tênis presa na diagonal."},
 	# Wings.
 	"wings": {"name": "Asas de nuvem", "slot": "asas", "price": 180, "part": "wings_feather", "colors": [Color("#eef2fa"), Color("#cfd8ea")], "desc": "Penas brancas em camadas: primárias, secundárias e coberteiras."},
@@ -156,7 +174,7 @@ const SHOP_SLOTS := [["roupa", "Uniformes"], ["camisa", "Camisas"], ["calça", "
 const DEFAULT_PARTS := {"camisa": "top_tank", "calça": "bottom_shorts", "meias": "socks_high", "calçados": "shoes_high"}
 const SOCK_TOPS := {"socks_low": 0.105, "socks_high": 0.165, "socks_knee": 0.215}
 ## Height of each shoe's collar: socks are not drawn below it (rig_atleta_corpo.py: REF_SHOE_TOP, LOW_SHOE_TOP).
-const SHOE_TOPS := {"shoes_high": 0.118, "shoes_low": 0.062, "shoes_retro": 0.118, "shoes_court": 0.062, "shoes_runner": 0.062, "shoes_cleats": 0.062}
+const SHOE_TOPS := {"shoes_high": 0.118, "shoes_low": 0.062, "shoes_retro": 0.118, "shoes_court": 0.062, "shoes_runner": 0.062, "shoes_cleats": 0.062, "shoes_golf": 0.062}
 const DEFAULT_SHOE := Color("#d82e28")
 ## Rarity tiers by price: name and color.
 const RARITIES := [[80, "Comum", Color("#9aa4c4")], [120, "Raro", Color("#4fa3ff")], [170, "Épico", Color("#b77bff")], [100000, "Lendário", Color("#ffc533")]]
@@ -612,6 +630,8 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 	var kit: Dictionary = CATALOG.get(look.equipped.get("roupa", ""), {})
 	var trim: Color = kit.get("accent", JERSEY_TRIM)
 	var item_colors := _item_colors(look)
+	var covered := _covered_waist(avatar, shown)
+	var tucked := _waistband_top(avatar, shown)
 	for node in avatar.find_children("*", "MeshInstance3D", true, false):
 		var part := node as MeshInstance3D
 		if gear.is_ancestor_of(part) or part.mesh == null or part.name == "CabeloCorte":
@@ -631,6 +651,10 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 			match kind:
 				"Recanto_Skin":
 					material = _reference_face(look)
+					# Panel sneakers: the foot under them takes the lining's color.
+					for shoe in PANEL_SHOES:
+						if shown.has(shoe):
+							material.set_shader_parameter("lining_below", SHOE_TOPS[shoe] + LINING_ABOVE_COLLAR)
 				"Recanto_Socks":
 					material = _cloth(2, team, trim)
 					material.set_shader_parameter("sock_top", SOCK_TOPS.get(piece, BODY_SOCK_TOP))
@@ -649,6 +673,12 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 						material.set_shader_parameter("pattern_color", kit.get("stripe", trim))
 					material.set_shader_parameter("hip_joint", BODY_HIP)
 					material.set_shader_parameter("knee_joint", BODY_KNEE)
+					# Under a jacket or sweatshirt the shorts stop at its hem.
+					if not top and covered < 10.0:
+						material.set_shader_parameter("hidden_above", covered)
+						material.set_shader_parameter("waist_lift", 0.0)
+					if top and tucked > -10.0:
+						material.set_shader_parameter("hidden_below", tucked)
 					if piece.begins_with("top_"):
 						material.set_shader_parameter("folded_collar", piece == "top_polo")
 						material.set_shader_parameter("number_texture", _jersey_number(JERSEY_NUMBER))
@@ -674,6 +704,52 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 					material = _panel_material(item_colors.get(piece, []), piece)
 			if material != null:
 				part.set_surface_override_material(surface, material)
+
+## Sneakers built in panels (tools/blender/build_roupas.py and the sport
+## sets): open shells round the foot, with gaps at the collar.
+const PANEL_SHOES := ["shoes_court", "shoes_retro", "shoes_runner", "shoes_cleats", "shoes_golf"]
+## How far over the shoe's collar (m) the foot is drawn as its lining (the
+## sock covers it from there up).
+const LINING_ABOVE_COLLAR := 0.02
+
+## How far over its hem (m) a worn top hides the shorts under it: just
+## inside, since its ribbed band hugs the body as close as the shorts do
+## (any overlap fights for the same pixels and shows as teeth).
+const HEM_OVERLAP := 0.002
+
+## The rest height under which a worn top drawn in panels (a jacket, a
+## sweatshirt: tools/blender/build_roupas.py) covers the waist, plus
+## HEM_OVERLAP; 10 (nothing hidden) without one. The jerseys of the uniform
+## are not panels: the shorts' waist lift already sits over their hem.
+static func _covered_waist(avatar: Node3D, shown: Dictionary) -> float:
+	for node in avatar.find_children("Item__top_*", "MeshInstance3D", true, false):
+		var top := node as MeshInstance3D
+		var piece := String(top.name).substr(6)
+		if not shown.has(piece) or top.mesh == null or top.mesh.get_surface_count() == 0:
+			continue
+		var source := top.mesh.surface_get_material(0)
+		if source == null or not source.resource_name.begins_with("Item_P"):
+			continue
+		return top.mesh.get_aabb().position.y + HEM_OVERLAP
+	return 10.0
+
+## The rest height (m) a little under the top of worn pants or long shorts
+## drawn in panels, where a jersey tucks in; -10 (nothing hidden) without them.
+static func _waistband_top(avatar: Node3D, shown: Dictionary) -> float:
+	for pattern in ["Item__pants_*", "Item__shorts_*"]:
+		for node in avatar.find_children(pattern, "MeshInstance3D", true, false):
+			var bottom := node as MeshInstance3D
+			var piece := String(bottom.name).substr(6)
+			if not shown.has(piece) or bottom.mesh == null or bottom.mesh.get_surface_count() == 0:
+				continue
+			var source := bottom.mesh.surface_get_material(0)
+			if source == null or not source.resource_name.begins_with("Item_P"):
+				continue
+			return bottom.mesh.get_aabb().end.y - WAISTBAND_TUCK
+	return -10.0
+
+## How far under the waistband's top (m) a tucked jersey ends.
+const WAISTBAND_TUCK := 0.002
 
 ## Face shape, ear size and nose size sliders (-1..1) drive the base body's
 ## shape keys (tools/blender/rig_atleta_corpo.py, add_face_shapes).
@@ -726,7 +802,10 @@ static func _item_colors(look: Dictionary) -> Dictionary:
 ## follows, in the order of its bone indices).
 const PIECE_SETS := [["res://game/avatar/itens/itens.json", "res://game/avatar/itens"],
 	["res://game/avatar/roupas/roupas.json", "res://game/avatar/roupas"],
-	["res://game/avatar/futebol/futebol.json", "res://game/avatar/futebol"]]
+	["res://game/avatar/futebol/futebol.json", "res://game/avatar/futebol"],
+	["res://game/avatar/golfe/golfe.json", "res://game/avatar/golfe"],
+	# The uniform's sleeved jerseys with a crew neck, in place of the body's.
+	["res://game/avatar/golas/golas.json", "res://game/avatar/golas"]]
 static var piece_bones: Dictionary = {}
 static var piece_meshes: Dictionary = {}
 
@@ -896,6 +975,11 @@ static func _reference_face(look: Dictionary) -> ShaderMaterial:
 	material.set_shader_parameter("brow_size", 1.0 + float(look.brow_size) * 0.35)
 	material.set_shader_parameter("hair_cap", 1.0)
 	material.set_shader_parameter("hair_color", look.hair)
+	# Under a hat the forehead's hair-colored scalp would be a dark streak
+	# between the (cut) fringe and the brim: the hairline goes up under it.
+	var clip: Array = CATALOG.get(look.get("equipped", {}).get("cabeça", ""), {}).get("hair_clip", [])
+	if not clip.is_empty():
+		material.set_shader_parameter("hairline", Vector3(float(clip[0]) + 0.02, 0.925, 0.76))
 	return material
 
 ## Shows the chosen cut: the sculpted afro, or a fitted cut skinned to the Head bone.
@@ -941,6 +1025,10 @@ static func _reference_hair(avatar: Node3D, look: Dictionary, clip: Array = [], 
 	material.set_shader_parameter("clip_on", 0.0 if clip.is_empty() else 1.0)
 	if not clip.is_empty():
 		material.set_shader_parameter("clip_heights", Vector2(clip[0], clip[1]))
+		# Optional third value: how steeply the line drops away from the head
+		# (a wide drooping brim more than a beanie's cuff).
+		if clip.size() > 2:
+			material.set_shader_parameter("clip_drop", float(clip[2]))
 	material.set_shader_parameter("band_on", 0.0 if band.is_empty() else 1.0)
 	if not band.is_empty():
 		material.set_shader_parameter("band_low", Vector2(band[0], band[1]))

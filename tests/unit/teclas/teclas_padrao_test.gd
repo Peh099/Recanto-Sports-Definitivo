@@ -7,7 +7,7 @@ const LEFT := {"t": "mouse", "c": MOUSE_BUTTON_LEFT}
 const RIGHT := {"t": "mouse", "c": MOUSE_BUTTON_RIGHT}
 
 ## The main and second action of each sport (left and right mouse).
-const MAIN := {"basquete": ["arremessar", "passar"], "volei": ["tocar", "mergulhar"], "tenis": ["topspin", "slice"], "futebol": ["chutar", "passar"]}
+const MAIN := {"basquete": ["arremessar", "passar"], "volei": ["tocar", "mergulhar"], "tenis": ["topspin", "slice"], "futebol": ["chutar", "passar"], "golfe": ["tacada"]}
 
 func before_test() -> void:
 	# Choices in memory only: the player's file is never read or written.
@@ -25,7 +25,9 @@ func test_every_sport_moves_with_wasd_and_has_main_actions_on_the_mouse() -> voi
 		assert_bool(KEYS.same_bind(d.frente, _key(KEY_W)) and KEYS.same_bind(d.tras, _key(KEY_S))).is_true()
 		assert_bool(KEYS.same_bind(d.esquerda, _key(KEY_A)) and KEYS.same_bind(d.direita, _key(KEY_D))).is_true()
 		assert_bool(KEYS.same_bind(d[MAIN[sport][0]], LEFT)).override_failure_message(sport + " principal").is_true()
-		assert_bool(KEYS.same_bind(d[MAIN[sport][1]], RIGHT)).override_failure_message(sport + " secundária").is_true()
+		# Golf has one action (the swing): no second one on the right button.
+		if MAIN[sport].size() > 1:
+			assert_bool(KEYS.same_bind(d[MAIN[sport][1]], RIGHT)).override_failure_message(sport + " secundária").is_true()
 
 func test_run_is_ctrl_and_shift_is_the_special_move_wherever_they_exist() -> void:
 	for sport in ["basquete", "volei", "futebol"]:

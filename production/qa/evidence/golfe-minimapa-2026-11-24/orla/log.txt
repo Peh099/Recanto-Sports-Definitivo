@@ -1,0 +1,105 @@
+TACADA buraco 1 Profile 1: Driver, rough, 146 m do buraco, tacada 1
+TACADA buraco 1 Luis: Driver, fairway, 83 m do buraco, tacada 1
+TACADA buraco 1 Hian: Driver, rough, 164 m do buraco, tacada 1
+TACADA buraco 1 Samuel: Driver, fairway, 70 m do buraco, tacada 1
+TACADA buraco 1 Hian: Madeira 3, fairway, 22 m do buraco, tacada 2
+TACADA buraco 1 Profile 1: Madeira 3, fairway, 15 m do buraco, tacada 2
+TACADA buraco 1 Luis: Wedge, fairway, 17 m do buraco, tacada 2
+TACADA buraco 1 Samuel: Wedge, green, 4 m do buraco, tacada 2
+TACADA buraco 1 Hian: Wedge, green, 1 m do buraco, tacada 3
+TACADA buraco 1 Luis: Wedge, green, 2 m do buraco, tacada 3
+TACADA buraco 1 Profile 1: Wedge, green, 1 m do buraco, tacada 3
+TACADA buraco 1 Samuel: Putter, buraco, 0 m do buraco, tacada 3
+TACADA buraco 1 Luis: Putter, buraco, 0 m do buraco, tacada 4
+TACADA buraco 1 Profile 1: Putter, buraco, 0 m do buraco, tacada 4
+TACADA buraco 1 Hian: Putter, buraco, 0 m do buraco, tacada 4
+TACADA buraco 2 Profile 1: Ferro 5, green, 7 m do buraco, tacada 1
+TACADA buraco 2 Luis: Ferro 5, fairway, 14 m do buraco, tacada 1
+TACADA buraco 2 Hian: Ferro 5, rough, 14 m do buraco, tacada 1
+TACADA buraco 2 Samuel: Ferro 5, rough, 14 m do buraco, tacada 1
+TACADA buraco 2 Samuel: Wedge, green, 2 m do buraco, tacada 2
+TACADA buraco 2 Luis: Wedge, green, 1 m do buraco, tacada 2
+TACADA buraco 2 Hian: Wedge, green, 2 m do buraco, tacada 2
+TACADA buraco 2 Profile 1: Putter, green, 0 m do buraco, tacada 2
+TACADA buraco 2 Samuel: Putter, green, 0 m do buraco, tacada 3
+TACADA buraco 2 Hian: Putter, buraco, 0 m do buraco, tacada 3
+TACADA buraco 2 Luis: Putter, buraco, 0 m do buraco, tacada 3
+TACADA buraco 2 Profile 1: Putter, buraco, 0 m do buraco, tacada 3
+TACADA buraco 2 Samuel: Putter, buraco, 0 m do buraco, tacada 4
+TACADA buraco 3 Profile 1: Driver, fairway, 169 m do buraco, tacada 1
+TACADA buraco 3 Luis: Driver, fairway, 158 m do buraco, tacada 1
+TACADA buraco 3 Hian: Driver, fairway, 155 m do buraco, tacada 1
+TACADA buraco 3 Samuel: Driver, fairway, 159 m do buraco, tacada 1
+TACADA buraco 3 Profile 1: Ferro 5, fairway, 22 m do buraco, tacada 2
+TACADA buraco 3 Samuel: Ferro 5, green, 10 m do buraco, tacada 2
+TACADA buraco 3 Luis: Ferro 5, rough, 18 m do buraco, tacada 2
+TACADA buraco 3 Hian: Ferro 5, fairway, 14 m do buraco, tacada 2
+TACADA buraco 3 Profile 1: Wedge, green, 0 m do buraco, tacada 3
+TACADA buraco 3 Luis: Wedge, green, 2 m do buraco, tacada 3
+TACADA buraco 3 Hian: Wedge, green, 1 m do buraco, tacada 3
+TACADA buraco 3 Samuel: Putter, buraco, 0 m do buraco, tacada 3
+TACADA buraco 3 Luis: Putter, buraco, 0 m do buraco, tacada 4
+TACADA buraco 3 Hian: Putter, buraco, 0 m do buraco, tacada 4
+TACADA buraco 3 Profile 1: Putter, buraco, 0 m do buraco, tacada 4
+TACADA buraco 4 Profile 1: Driver, fairway, 311 m do buraco, tacada 1
+TACADA buraco 4 Luis: Driver, fairway, 293 m do buraco, tacada 1
+TACADA buraco 4 Hian: Driver, fairway, 296 m do buraco, tacada 1
+TACADA buraco 4 Samuel: Driver, fairway, 319 m do buraco, tacada 1
+TACADA buraco 4 Samuel: Madeira 3, fairway, 247 m do buraco, tacada 2
+TACADA buraco 4 Profile 1: Madeira 3, rough, 221 m do buraco, tacada 2
+TACADA buraco 4 Hian: Madeira 3, fairway, 253 m do buraco, tacada 2
+TACADA buraco 4 Luis: Madeira 3, fairway, 251 m do buraco, tacada 2
+TACADA buraco 4 Hian: Madeira 3, fairway, 80 m do buraco, tacada 3
+TACADA buraco 4 Luis: Madeira 3, fairway, 71 m do buraco, tacada 3
+TACADA buraco 4 Samuel: Madeira 3, fairway, 115 m do buraco, tacada 3
+TACADA buraco 4 Profile 1: Madeira 3, fairway, 112 m do buraco, tacada 3
+TACADA buraco 4 Samuel: Ferro 7, green, 7 m do buraco, tacada 4
+TACADA buraco 4 Profile 1: Ferro 7, rough, 15 m do buraco, tacada 4
+TACADA buraco 4 Hian: Wedge, green, 2 m do buraco, tacada 4
+TACADA buraco 4 Luis: Wedge, rough, 16 m do buraco, tacada 4
+TACADA buraco 4 Luis: Wedge, green, 0 m do buraco, tacada 5
+TACADA buraco 4 Profile 1: Wedge, green, 1 m do buraco, tacada 5
+TACADA buraco 4 Samuel: Putter, buraco, 0 m do buraco, tacada 5
+TACADA buraco 4 Hian: Putter, buraco, 0 m do buraco, tacada 5
+TACADA buraco 4 Profile 1: Putter, green, 0 m do buraco, tacada 6
+TACADA buraco 4 Profile 1: Putter, buraco, 0 m do buraco, tacada 7
+TACADA buraco 4 Luis: Putter, buraco, 0 m do buraco, tacada 6
+TACADA buraco 5 Profile 1: Driver, fairway, 109 m do buraco, tacada 1
+TACADA buraco 5 Luis: Driver, fairway, 179 m do buraco, tacada 1
+TACADA buraco 5 Hian: Driver, fairway, 120 m do buraco, tacada 1
+TACADA buraco 5 Samuel: Driver, fairway, 117 m do buraco, tacada 1
+TACADA buraco 5 Luis: Madeira 3, green, 11 m do buraco, tacada 2
+TACADA buraco 5 Hian: Ferro 7, rough, 19 m do buraco, tacada 2
+TACADA buraco 5 Samuel: Ferro 7, rough, 13 m do buraco, tacada 2
+TACADA buraco 5 Profile 1: Ferro 7, fairway, 19 m do buraco, tacada 2
+TACADA buraco 5 Profile 1: Wedge, green, 1 m do buraco, tacada 3
+TACADA buraco 5 Hian: Wedge, green, 3 m do buraco, tacada 3
+TACADA buraco 5 Samuel: Wedge, green, 1 m do buraco, tacada 3
+TACADA buraco 5 Luis: Putter, green, 1 m do buraco, tacada 3
+TACADA buraco 5 Hian: Putter, buraco, 0 m do buraco, tacada 4
+TACADA buraco 5 Profile 1: Putter, buraco, 0 m do buraco, tacada 4
+TACADA buraco 5 Luis: Putter, buraco, 0 m do buraco, tacada 4
+TACADA buraco 5 Samuel: Putter, buraco, 0 m do buraco, tacada 4
+TACADA buraco 6 Profile 1: Driver, fairway, 237 m do buraco, tacada 1
+TACADA buraco 6 Luis: Driver, fairway, 324 m do buraco, tacada 1
+TACADA buraco 6 Hian: Driver, rough, 327 m do buraco, tacada 1
+TACADA buraco 6 Samuel: Driver, fairway, 314 m do buraco, tacada 1
+TACADA buraco 6 Hian: Madeira 3, fairway, 174 m do buraco, tacada 2
+TACADA buraco 6 Luis: Madeira 3, fairway, 138 m do buraco, tacada 2
+TACADA buraco 6 Samuel: Madeira 3, fairway, 134 m do buraco, tacada 2
+TACADA buraco 6 Profile 1: Madeira 3, fairway, 49 m do buraco, tacada 2
+TACADA buraco 6 Hian: Madeira 3, fairway, 43 m do buraco, tacada 3
+TACADA buraco 6 Luis: Ferro 7, green, 9 m do buraco, tacada 3
+TACADA buraco 6 Samuel: Ferro 7, fairway, 16 m do buraco, tacada 3
+TACADA buraco 6 Profile 1: Wedge, green, 3 m do buraco, tacada 3
+TACADA buraco 6 Hian: Wedge, green, 6 m do buraco, tacada 4
+TACADA buraco 6 Samuel: Wedge, green, 1 m do buraco, tacada 4
+TACADA buraco 6 Luis: Putter, buraco, 0 m do buraco, tacada 4
+TACADA buraco 6 Hian: Putter, buraco, 0 m do buraco, tacada 5
+TACADA buraco 6 Profile 1: Putter, buraco, 0 m do buraco, tacada 4
+TACADA buraco 6 Samuel: Putter, buraco, 0 m do buraco, tacada 5
+CARTAO Profile 1 [4, 3, 4, 7, 4, 4] total 26
+CARTAO Luis [4, 3, 4, 6, 4, 4] total 25
+CARTAO Hian [4, 3, 4, 5, 4, 5] total 25
+CARTAO Samuel [3, 4, 3, 5, 4, 5] total 24
+VERIFICAR_GOLFE_OK []

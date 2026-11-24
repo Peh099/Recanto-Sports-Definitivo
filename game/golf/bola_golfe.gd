@@ -1,0 +1,209 @@
+extends RefCounted
+## The golf ball (game/golf/golfe.gd), pure: flight with drag, the lift of
+## backspin, a sideways curve and the wind; then bounces and roll that
+## depend on the ground (game/data/golfe.json "terrenos"), the slope of the
+## ground (greens break), and the cup. The ground is a Callable(x, z) ->
+## {h: height, n: normal, lie: "tee"|"fairway"|"rough"|"bunker"|"green"|
+## "agua"|"fora"|"lama"} (game/golf/campo_golfe.gd), so tests and the bots'
+## planning run it on any ground. Where an obstacle stands the ground also
+## gives "solid" {c, r, top, v} (a tree or rock: the ball bounces off it;
+## v, the velocity of something passing, is added to the ball),
+## "push" (a boost strip: the rolling ball speeds up along it) or "ring"
+## {low, high, push} (a wind arch: pushes the ball flying through it).
+##
+## Units: meters, seconds. state: "parada" (at rest), "voo", "rolando",
+## "buraco" (holed), "agua", "fora" (out of bounds).
+
+const DATA_PATH := "res://game/data/golfe.json"
+const DT := 1.0 / 120.0
+## Longest a shot is simulated (s): a ball still moving then stops.
+const MAX_TIME := 40.0
+## A bounce slower than this (m/s, into the ground) turns into a roll.
+const ROLL_BELOW := 1.1
+
+static var _tuning: Dictionary = {}
+
+var pos := Vector3.ZERO
+var vel := Vector3.ZERO
+## Backspin (lift in flight); side: sideways acceleration (m/s², + = right
+## of the travel direction: a fade / slice for a right-hander).
+var backspin := 0.0
+var side := 0.0
+## Share of the along-ground speed kept at the first landing (spin: backspin
+## stops the ball, topspin lets it run).
+var landing_keep := 0.75
+var state := "parada"
+var lie := "tee"
+var bounces := 0
+## Obstacles the ball hit (trees, rocks), for sounds.
+var hits := 0
+var time := 0.0
+## Where the ball first touched the ground (carry), and the distance.
+var landed_at := Vector3.INF
+
+
+static func tuning() -> Dictionary:
+	if _tuning.is_empty():
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(DATA_PATH))
+		_tuning = parsed if parsed is Dictionary else {}
+	return _tuning
+
+static func _phys(key: String) -> float:
+	return float(tuning().get("fisica", {}).get(key, 0.0))
+
+## Flat fairway everywhere (calibration and tests).
+static func flat(_x: float, _z: float) -> Dictionary:
+	return {"h": 0.0, "n": Vector3.UP, "lie": "fairway"}
+
+func launch(origin: Vector3, velocity: Vector3, spin_back: float, spin_side: float, keep: float) -> void:
+	pos = origin
+	vel = velocity
+	backspin = spin_back
+	side = spin_side
+	landing_keep = keep
+	bounces = 0
+	hits = 0
+	time = 0.0
+	landed_at = Vector3.INF
+	# A putt (no lift) starts rolling.
+	state = "rolando" if velocity.y <= 0.01 else "voo"
+
+func moving() -> bool:
+	return state in ["voo", "rolando"]
+
+## One step of [param dt] s. [param wind]: m/s (horizontal). [param cup]:
+## the hole's position.
+func step(dt: float, wind: Vector3, ground: Callable, cup: Vector3) -> void:
+	if not moving():
+		return
+	time += dt
+	if state == "voo":
+		_fly(dt, wind, ground, cup)
+	else:
+		_roll(dt, ground, cup)
+	if time > MAX_TIME and moving():
+		state = "parada"
+
+func _fly(dt: float, wind: Vector3, ground: Callable, cup: Vector3) -> void:
+	var speed := vel.length()
+	var acc := Vector3(0.0, -_phys("gravidade"), 0.0)
+	acc -= vel * _phys("arrasto") * speed
+	acc += Vector3.UP * _phys("sustentacao") * backspin * speed
+	var flat_vel := Vector3(vel.x, 0.0, vel.z)
+	if flat_vel.length() > 0.5:
+		var right := flat_vel.normalized().cross(Vector3.UP)
+		acc += right * side * _phys("curva")
+	acc += Vector3(wind.x, 0.0, wind.z) * float(tuning().get("vento", {}).get("efeito", 0.1))
+	backspin *= exp(-dt * 0.25)
+	vel += acc * dt
+	pos += vel * dt
+	var below: Dictionary = ground.call(pos.x, pos.z)
+	if below.has("ring"):
+		var ring: Dictionary = below.ring
+		if pos.y > float(ring.low) and pos.y < float(ring.high):
+			vel += (ring.push as Vector3) * dt
+	if below.has("solid") and pos.y < float(below.solid.top):
+		_bounce_off(below.solid, true)
+		below = ground.call(pos.x, pos.z)
+	if pos.y <= float(below.h):
+		pos.y = float(below.h)
+		_touch(below, cup)
+
+## The ball meets the ground: water and out of bounds end the shot; else
+## it bounces (the first landing keeps landing_keep of its run).
+func _touch(below: Dictionary, cup: Vector3) -> void:
+	lie = String(below.lie)
+	if landed_at == Vector3.INF:
+		landed_at = pos
+	if lie in ["agua", "fora"]:
+		state = lie
+		vel = Vector3.ZERO
+		return
+	# Straight into the cup (a slam dunk).
+	if Vector2(pos.x - cup.x, pos.z - cup.z).length() < _phys("buraco") and vel.length() < 9.0:
+		_holed(cup)
+		return
+	var n: Vector3 = below.n
+	var into := vel.dot(n)
+	var ground_info: Dictionary = tuning().get("terrenos", {}).get(lie, {})
+	var bounce := float(ground_info.get("quique", 0.2))
+	var along := vel - n * into
+	if bounces == 0:
+		# Spin decides the run; sand and long grass grab the ball as it lands.
+		along *= landing_keep * float(ground_info.get("retencao", 1.0))
+	bounces += 1
+	if -into < ROLL_BELOW / maxf(bounce, 0.05) * 0.5 or bounces > 6:
+		vel = along
+		state = "rolando"
+	else:
+		vel = along - n * into * bounce
+
+func _roll(dt: float, ground: Callable, cup: Vector3) -> void:
+	var here: Dictionary = ground.call(pos.x, pos.z)
+	lie = String(here.lie)
+	if lie in ["agua", "fora"]:
+		state = lie
+		vel = Vector3.ZERO
+		return
+	var n: Vector3 = here.n
+	var gravity := Vector3(0.0, -_phys("gravidade"), 0.0)
+	var downhill := (gravity - n * gravity.dot(n)) * _phys("inclinacao_green")
+	var friction := float(tuning().get("terrenos", {}).get(lie, {}).get("atrito", 1.0))
+	vel -= n * vel.dot(n)
+	if here.has("solid"):
+		_bounce_off(here.solid, false)
+	if here.has("push"):
+		vel += (here.push as Vector3) * dt
+	var speed := vel.length()
+	if speed > 0.0001:
+		var slowed := maxf(0.0, speed - friction * dt)
+		vel = vel / speed * slowed
+	vel += downhill * dt
+	pos += vel * dt
+	pos.y = float(ground.call(pos.x, pos.z).h)
+	var to_cup := Vector2(pos.x - cup.x, pos.z - cup.z).length()
+	if to_cup < _phys("buraco") and vel.length() < _phys("captura"):
+		_holed(cup)
+		return
+	# At rest when slow and the slope cannot overcome the grass.
+	if vel.length() < _phys("parada") and downhill.length() < friction * 0.9 and not here.has("push"):
+		vel = Vector3.ZERO
+		state = "parada"
+
+## The ball meets a tree or rock (a standing cylinder): it bounces back off
+## its side, slower, and is put just outside it.
+func _bounce_off(solid: Dictionary, flying: bool) -> void:
+	var c: Vector2 = solid.c
+	var out := Vector2(pos.x - c.x, pos.z - c.y)
+	var flat := Vector2(vel.x, vel.z)
+	if out.length() < 0.01:
+		out = -flat if flat.length() > 0.01 else Vector2(1, 0)
+	out = out.normalized()
+	if flat.dot(out) < 0.0:
+		flat -= out * 2.0 * flat.dot(out)
+	var keep := float(tuning().get("obstaculos", {}).get("solido_quique", 0.35))
+	flat *= keep
+	# Something moving (a cart, a bike) also carries the ball along with it.
+	var carry: Variant = solid.get("v")
+	if carry is Vector2:
+		flat += carry
+	vel = Vector3(flat.x, vel.y * (keep if flying else 1.0), flat.y)
+	var edge := c + out * (float(solid.r) + 0.05)
+	pos.x = edge.x
+	pos.z = edge.y
+	hits += 1
+
+func _holed(cup: Vector3) -> void:
+	pos = cup
+	vel = Vector3.ZERO
+	state = "buraco"
+
+## Runs the whole shot; returns the ball (state, pos, landed_at). For the
+## launch calibration and the bots' planning.
+static func simulate(origin: Vector3, velocity: Vector3, spin_back: float, spin_side: float, keep: float,
+		wind: Vector3, ground: Callable, cup: Vector3) -> RefCounted:
+	var ball := new()
+	ball.launch(origin, velocity, spin_back, spin_side, keep)
+	while ball.moving():
+		ball.step(DT, wind, ground, cup)
+	return ball

@@ -1,0 +1,155 @@
+extends Control
+## The golf mini map (game/golf/golfe.gd HUD): the hole seen from above,
+## turned so the tee is at the bottom and the cup at the top, with its
+## fairway, rough, green, bunkers, water, mud, trees and rocks; over it, live,
+## the balls, the line of the aim, the things that move across the hole
+## (campo_golfe.gd "movers") and, with the free camera on, where it looks.
+##
+## The picture of the ground is made once per hole (render()); the markers
+## are drawn every frame from the fields golfe.gd sets.
+
+const COURSE := preload("res://game/golf/campo_golfe.gd")
+
+## Screen pixels per sample of the ground picture (bigger: faster, blurrier).
+const SAMPLE := 2.0
+const PADDING := 8.0
+## Map colours of each lie ("fora" is see-through: the hole's shape shows).
+const TINTS := {
+	"tee": Color("#9fd77a"), "fairway": Color("#79c25a"), "rough": Color("#3f7f39"),
+	"green": Color("#b5ef8e"), "bunker": Color("#ecdca6"), "lama": Color("#7a5a38"),
+	"agua": Color("#3f8fc0"), "fora": Color(0.10, 0.16, 0.12, 0.0),
+}
+
+var hole: Dictionary = {}
+## Golfers' balls: [{p: Vector3, color: Color, own: bool, playing: bool}].
+var balls: Array = []
+## The aim of the golfer at the ball: from the ball to where a full swing lands.
+var aim_from := Vector3.INF
+var aim_to := Vector3.INF
+## The free camera: {focus: Vector3, forward: Vector3} (empty: off).
+var view: Dictionary = {}
+var _frame: Dictionary = {}
+var _texture: ImageTexture
+var _dots: Array = []
+
+
+## How a hole fits a box of [param box] pixels: {right, dir: the world axes
+## that become the map's x and up (world x, z as Vector2), origin: the map
+## corner in turned meters, scale: pixels per meter, offset: where it starts
+## in the box}.
+static func frame(h: Dictionary, box: Vector2) -> Dictionary:
+	var tee: Vector2 = h.path[0]
+	var pin: Vector2 = h.path[h.path.size() - 1]
+	var dir := (pin - tee).normalized() if tee.distance_to(pin) > 0.01 else Vector2(0, -1)
+	var right := Vector2(-dir.y, dir.x)
+	var turned := func(p: Vector2) -> Vector2: return Vector2(p.dot(right), -p.dot(dir))
+	var rect := Rect2(turned.call(tee), Vector2.ZERO)
+	for p in h.path:
+		rect = rect.expand(turned.call(p))
+	rect = rect.grow(float(h.corridor_half) + 4.0)
+	var room := box - Vector2.ONE * PADDING * 2.0
+	var scale := minf(room.x / rect.size.x, room.y / rect.size.y)
+	var offset := (box - rect.size * scale) * 0.5
+	return {"right": right, "dir": dir, "origin": rect.position, "size": rect.size, "scale": scale, "offset": offset}
+
+## Where the world point (x, z) of [param p] falls on the map (pixels).
+static func to_map(f: Dictionary, p: Vector3) -> Vector2:
+	var flat := Vector2(p.x, p.z)
+	var turned := Vector2(flat.dot(f.right), -flat.dot(f.dir))
+	return (turned - (f.origin as Vector2)) * float(f.scale) + (f.offset as Vector2)
+
+## The world point (x, z) under the map pixel [param pixel].
+static func to_world(f: Dictionary, pixel: Vector2) -> Vector2:
+	var turned: Vector2 = (pixel - (f.offset as Vector2)) / float(f.scale) + (f.origin as Vector2)
+	return (f.right as Vector2) * turned.x - (f.dir as Vector2) * turned.y
+
+## The ground picture of [param h] for frame [param f]: one sample every
+## SAMPLE pixels, coloured by the lie.
+static func render(h: Dictionary, f: Dictionary) -> Image:
+	var pixels: Vector2 = (f.size as Vector2) * float(f.scale)
+	var w := maxi(2, ceili(pixels.x / SAMPLE))
+	var hgt := maxi(2, ceili(pixels.y / SAMPLE))
+	var image := Image.create_empty(w, hgt, false, Image.FORMAT_RGBA8)
+	for j in hgt:
+		for i in w:
+			var spot := (f.offset as Vector2) + Vector2(i + 0.5, j + 0.5) * pixels / Vector2(w, hgt)
+			var world := to_world(f, spot)
+			image.set_pixel(i, j, TINTS.get(COURSE.lie(h, world.x, world.y), TINTS.rough))
+	return image
+
+## Shows hole [param h] (call once per hole, after the map has its size).
+func set_hole(h: Dictionary) -> void:
+	hole = h
+	_frame = frame(h, size)
+	_texture = ImageTexture.create_from_image(render(h, _frame))
+	# Trees and rocks inside the play area, as dots.
+	_dots.clear()
+	for tree in COURSE.all_trees(h):
+		if float(COURSE.along(h, tree.p.x, tree.p.y).d) <= float(h.corridor_half) + 3.0:
+			_dots.append([Vector3(tree.p.x, 0, tree.p.y), 1.5 * float(tree.size), Color("#1f4a25")])
+	for rock in h.get("rocks", []):
+		_dots.append([Vector3(rock[0].x, 0, rock[0].y), float(rock[1]), Color("#9a958c")])
+	queue_redraw()
+
+func _draw() -> void:
+	draw_style_box(_panel(), Rect2(Vector2.ZERO, size))
+	if hole.is_empty() or _texture == null:
+		return
+	var f := _frame
+	var picture := Rect2(f.offset, (f.size as Vector2) * float(f.scale))
+	draw_texture_rect(_texture, picture, false)
+	var scale := float(f.scale)
+	for dot in _dots:
+		draw_circle(to_map(f, dot[0]), maxf(1.6, float(dot[1]) * scale), dot[2])
+	for pad in hole.get("pads", []):
+		var c: Vector2 = pad[0]
+		var d: Vector2 = (pad[1] as Vector2).normalized() * float(pad[2]) * 0.5
+		draw_line(to_map(f, Vector3(c.x - d.x, 0, c.y - d.y)), to_map(f, Vector3(c.x + d.x, 0, c.y + d.y)), Color("#ffd23f"), 3.0)
+	for ring in hole.get("rings", []):
+		draw_arc(to_map(f, Vector3(ring[0].x, 0, ring[0].y)), maxf(3.0, float(ring[3]) * scale), 0, TAU, 16, Color("#8ff0ff"), 1.5)
+	# The things passing across: their track, and where they are now.
+	for k in (hole.get("movers", []) as Array).size():
+		var mover: Array = hole.movers[k]
+		draw_line(to_map(f, Vector3(mover[0].x, 0, mover[0].y)), to_map(f, Vector3(mover[1].x, 0, mover[1].y)), Color(1, 1, 1, 0.18), 2.0)
+		var now := COURSE.mover_at(hole, k, COURSE.clock)
+		var p: Vector2 = now.p
+		draw_circle(to_map(f, Vector3(p.x, 0, p.y)), maxf(2.5, float(now.r) * scale * 1.4), Color("#ff9d3c"))
+	# The cup.
+	var pin := to_map(f, COURSE.pin(hole))
+	draw_line(pin, pin + Vector2(0, -13), Color("#f4f4f0"), 1.5)
+	draw_colored_polygon(PackedVector2Array([pin + Vector2(0, -13), pin + Vector2(8, -10), pin + Vector2(0, -7)]), Color("#ff5a4f"))
+	draw_circle(pin, 2.0, Color("#141414"))
+	# The aim line.
+	if aim_from.is_finite() and aim_to.is_finite():
+		var a := to_map(f, aim_from)
+		var b := to_map(f, aim_to)
+		draw_dashed_line(a, b, Color("#ffc928"), 2.0, 5.0)
+		draw_arc(b, 4.0, 0, TAU, 12, Color("#ffc928"), 2.0)
+	# Where the free camera looks: a small cone toward its forward.
+	if not view.is_empty():
+		var at := to_map(f, view.focus)
+		var forward: Vector3 = view.forward
+		var ahead := to_map(f, (view.focus as Vector3) + forward * 10.0) - at
+		ahead = ahead.normalized() if ahead.length() > 0.01 else Vector2.UP
+		var side := Vector2(-ahead.y, ahead.x)
+		draw_colored_polygon(PackedVector2Array([at - ahead * 6.0, at + ahead * 12.0 + side * 8.0, at + ahead * 12.0 - side * 8.0]), Color(1, 1, 1, 0.35))
+		draw_arc(at, 5.0, 0, TAU, 14, Color.WHITE, 2.0)
+	# The balls: the one at play bigger, the own one with a white ring.
+	for ball in balls:
+		var at := to_map(f, ball.p)
+		var radius := 4.5 if ball.playing else 3.5
+		draw_circle(at, radius + 1.5, Color("#14172b"))
+		draw_circle(at, radius, ball.color)
+		if ball.own:
+			draw_arc(at, radius + 2.5, 0, TAU, 14, Color.WHITE, 1.5)
+
+static var _box: StyleBoxFlat
+
+static func _panel() -> StyleBoxFlat:
+	if _box == null:
+		_box = StyleBoxFlat.new()
+		_box.bg_color = Color("#14172b", 0.72)
+		_box.border_color = Color("#424969")
+		_box.set_border_width_all(2)
+		_box.set_corner_radius_all(12)
+	return _box

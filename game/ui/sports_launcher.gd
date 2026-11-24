@@ -7,6 +7,10 @@ const TENNIS_ART := preload("res://game/ui/recanto/tenis.png")
 const VOLLEYBALL_ART := preload("res://game/ui/recanto/volei.png")
 ## Futebol card art (tools/captura_futebol.gd renders it from the pitch).
 var SOCCER_ART: Texture2D = load("res://game/ui/recanto/futebol.png") if ResourceLoader.exists("res://game/ui/recanto/futebol.png") else null
+## Golfe card art (tools/verificar_golfe.gd --arte renders it from the course).
+var GOLF_ART: Texture2D = load("res://game/ui/recanto/golfe.png") if ResourceLoader.exists("res://game/ui/recanto/golfe.png") else null
+const GOLF_GREEN := Color("#8fdc6a")
+const FRIENDS := preload("res://game/core/bots_amigos.gd")
 const WARDROBE := preload("res://game/avatar/wardrobe.tscn")
 const HUB_SETTINGS := preload("res://game/ui/recanto/hub_settings.gd")
 const CHOICES := preload("res://game/ui/recanto/choice_buttons.gd")
@@ -84,6 +88,7 @@ func _ready() -> void:
 	_build_volleyball_setup()
 	_build_volleyball_modes()
 	_build_soccer_pages()
+	_build_golf_pages()
 	move_child(_header, get_child_count() - 1)
 	_show(_main_menu if Engine.has_meta("recanto_entered") else _home)
 	if GameConfig.has_meta("basketball_return"):
@@ -92,6 +97,10 @@ func _ready() -> void:
 		GameConfig.remove_meta("futebol_return")
 		_soccer_restore(GameConfig.get_meta("futebol_settings", {}))
 		_open_soccer_setup("")
+	elif GameConfig.has_meta("golfe_return"):
+		GameConfig.remove_meta("golfe_return")
+		_golf_restore(GameConfig.get_meta("golfe_settings", {}))
+		_open_golf_setup("")
 	elif GameConfig.has_meta("tennis_return"):
 		GameConfig.remove_meta("tennis_return")
 		_show(_tennis_modes)
@@ -364,6 +373,9 @@ func _build_opening() -> void:
 	actions.add_child(_menu_btn("Sair", "secondary", get_tree().quit))
 	_home.set_meta("focus", start)
 
+## Width of a sport's card on the choice screen (px).
+const SPORT_CARD_WIDTH := 200
+
 func _build_sport_cards() -> void:
 	var content := _box(_sport_choose)
 	content.add_child(VISUAL.label("ESCOLHA O ESPORTE", 58, VISUAL.CREAM, VISUAL.DISPLAY))
@@ -371,7 +383,8 @@ func _build_sport_cards() -> void:
 	cards.add_theme_constant_override("h_separation", 16)
 	cards.add_theme_constant_override("v_separation", 16)
 	content.add_child(cards)
-	var fit_cards := func(): cards.columns = clampi(floori((get_viewport_rect().size.x-40)/246),1,5)
+	# Six sports in one row at the default window; fewer columns when narrower.
+	var fit_cards := func(): cards.columns = clampi(floori((get_viewport_rect().size.x - 40) / (SPORT_CARD_WIDTH + 16)), 1, 6)
 	resized.connect(fit_cards)
 	fit_cards.call()
 	var first := _sport_card(cards, "BASQUETE", BASKET_ART,
@@ -384,6 +397,8 @@ func _build_sport_cards() -> void:
 		VISUAL.YELLOW, func(): _show(_soccer_modes))
 	_sport_card(cards, "SINUCA", load("res://game/ui/recanto/sinuca.svg"),
 		VISUAL.MINT, func(): _wipe_to("res://game/billiards/menu.tscn"))
+	_sport_card(cards, "GOLFE", GOLF_ART if GOLF_ART != null else BASKET_ART,
+		GOLF_GREEN, func(): _show(_golf_modes))
 	_sport_choose.set_meta("focus", first)
 
 func _sport_card(row: Container, title: String, art: Texture2D, accent: Color,
@@ -391,7 +406,7 @@ func _sport_card(row: Container, title: String, art: Texture2D, accent: Color,
 	var button := Button.new()
 	button.tooltip_text = title
 	VISUAL.button(button, "secondary", accent)
-	button.custom_minimum_size = Vector2(230, 245)
+	button.custom_minimum_size = Vector2(SPORT_CARD_WIDTH, 245)
 	button.pressed.connect(callback)
 	row.add_child(button)
 	var image := TextureRect.new()
@@ -451,7 +466,8 @@ func _is_parent_page(from: Control, to: Control) -> bool:
 	match from:
 		_main_menu: return to == _home
 		_sport_choose, _system, _controls, _wardrobe_page: return to == _main_menu
-		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes: return to == _sport_choose
+		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes, _golf_modes: return to == _sport_choose
+		_golf_setup, _golf_join: return to == _golf_modes
 		_basketball_page, _basketball_join: return to == _basketball_modes
 		_soccer_setup, _soccer_join: return to == _soccer_modes
 		_volleyball_setup, _volleyball_join: return to == _volleyball_modes
@@ -480,6 +496,8 @@ func _apply_page(page: Control, focus := true) -> void:
 		_backdrop.texture = VOLLEYBALL_ART
 	if page in [_soccer_modes, _soccer_setup, _soccer_join] and SOCCER_ART != null:
 		_backdrop.texture = SOCCER_ART
+	if page in [_golf_modes, _golf_setup, _golf_join] and GOLF_ART != null:
+		_backdrop.texture = GOLF_ART
 	_backdrop.modulate = Color.WHITE if page == _home else Color("#69718c")
 	_shade.texture = _gradient(PackedColorArray([
 		Color("#14172b"), Color("#14172bd9"), Color("#14172b45"), Color("#14172b10"),
@@ -510,7 +528,8 @@ func _navigate_back() -> void:
 	match _visible_page:
 		_main_menu: _show(_home)
 		_sport_choose, _system, _controls, _wardrobe_page: _show(_main_menu)
-		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes: _show(_sport_choose)
+		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes, _golf_modes: _show(_sport_choose)
+		_golf_setup, _golf_join: _show(_golf_modes)
 		_basketball_page, _basketball_join: _show(_basketball_modes)
 		_soccer_setup, _soccer_join: _show(_soccer_modes)
 		_volleyball_setup, _volleyball_join: _show(_volleyball_modes)
@@ -1106,3 +1125,129 @@ func _soccer_restore(previous: Dictionary) -> void:
 	_soccer_pickers = [[], []]
 	_soccer_rebuild_roster()
 	_soccer_fit_mode()
+
+
+# -------------------------------------------------------------------- golfe ---
+const GOLF := preload("res://game/golf/golfe.gd")
+var _golf_modes: Control
+var _golf_setup: Control
+var _golf_join: Control
+var _golf_title: Label
+var _golf_play: Button
+var _golf_network := ""
+var _golf_course: CHOICES.Options
+var _golf_holes: CHOICES.Options
+var _golf_count: CHOICES.Options
+var _golf_rivals: VBoxContainer
+var _golf_pickers: Array[OptionButton] = []
+var _golf_picks: Array = ["Aleatório", "Aleatório", "Aleatório"]
+
+## Modes page (a local round, host or join a LAN room, game/golf/LAN.md)
+## and the setup page: 3 or 9 holes, 1 to 3 friend bots. Settings:
+## golfe_settings {rivals, holes} (golfe.gd normalize()).
+func _build_golf_pages() -> void:
+	_golf_modes = _page(false, 36)
+	var groups := _mode_groups(_golf_modes, "Golfe")
+	var local := _mode_tile(groups[0], "Partida local", "gamepad", GOLF_GREEN,
+		_open_golf_setup.bind(""), "Morro ou Orla do Recanto, contra até 3 amigos bots.")
+	_mode_tile(groups[1], "Hospedar LAN", "multiplayer", VISUAL.LAVENDER,
+		_open_golf_setup.bind("host"), "Abra uma sala na rede local ou VPN; vagas livres ficam com amigos bots.")
+	_mode_tile(groups[1], "Entrar na LAN", "right", VISUAL.MINT,
+		func(): _show(_golf_join), "Conecte-se pelo IP do anfitrião.")
+	_golf_modes.set_meta("focus", local)
+	_golf_join = _page()
+	_join_page(_golf_join, func(address: String, _port: int):
+		GameConfig.set_meta("golfe_lan", {"network": "join", "address": address})
+		_wipe_to("res://game/golf/lan_golfe.tscn"))
+
+	_golf_setup = _page()
+	var page := _box(_golf_setup)
+	page.custom_minimum_size.x = 640
+	page.add_theme_constant_override("separation", 10)
+	_golf_title = VISUAL.label("PARTIDA LOCAL  ·  GOLFE", 44, VISUAL.CREAM, VISUAL.DISPLAY)
+	page.add_child(_golf_title)
+	page.add_child(VISUAL.label("Jogo por tacadas  ·  obstáculos no caminho", 18, VISUAL.MUTED, VISUAL.NUMBERS))
+	var courses: Array = []
+	for i in GOLF.COURSE.course_count():
+		courses.append(GOLF.COURSE.course_name(i))
+	_golf_course = CHOICES.add_to(page, "Campo", courses, "")
+	_golf_course.item_selected.connect(func(_index: int): _golf_fit_holes())
+	var grid := GridContainer.new()
+	grid.columns = 2
+	page.add_child(grid)
+	_golf_holes = CHOICES.add_to(grid, "Buracos", ["3 buracos", "Campo inteiro"], "target")
+	_golf_count = CHOICES.add_to(grid, "Adversários", ["1", "2", "3"], "multiplayer")
+	_golf_count.item_selected.connect(func(_index: int): _golf_rebuild_rivals())
+	page.add_child(VISUAL.label("RIVAIS", 17, VISUAL.MUTED, VISUAL.NUMBERS))
+	_golf_rivals = VBoxContainer.new()
+	_golf_rivals.add_theme_constant_override("separation", 6)
+	page.add_child(_golf_rivals)
+	_golf_rebuild_rivals()
+	_golf_fit_holes()
+	var play := _menu_btn("Jogar", "primary", _golf_launch)
+	_action_icon(play, "right", true, 22)
+	page.add_child(play)
+	_golf_play = play
+	_golf_setup.set_meta("focus", play)
+
+## The setup page for a local round ([param network] "") or a LAN room ("host").
+func _open_golf_setup(network: String) -> void:
+	_golf_network = network
+	var host := network == "host"
+	_golf_title.text = "CRIAR SALA  ·  GOLFE" if host else "PARTIDA LOCAL  ·  GOLFE"
+	_golf_play.text = "Criar sala" if host else "Jogar"
+	_show(_golf_setup)
+
+## "Campo inteiro" names how many holes the chosen course has.
+func _golf_fit_holes() -> void:
+	var course: Array = GOLF.COURSE.COURSES[_golf_course.selected].holes
+	_golf_holes.option(1).text = "Campo inteiro (%d)" % course.size()
+
+## One friend-bot picker per rival seat, keeping what was chosen.
+func _golf_rebuild_rivals() -> void:
+	for k in _golf_pickers.size():
+		_golf_picks[k] = _golf_pickers[k].get_item_text(_golf_pickers[k].selected)
+	for child in _golf_rivals.get_children():
+		_golf_rivals.remove_child(child)
+		child.queue_free()
+	_golf_pickers.clear()
+	for k in _golf_count.selected + 1:
+		var picker := OptionButton.new()
+		picker.custom_minimum_size.y = 40
+		picker.add_item(GOLF.RANDOM)
+		picker.set_item_tooltip(0, "Um amigo sorteado entre os que não foram escolhidos")
+		for bot in FRIENDS.STYLES:
+			picker.add_item(bot)
+			picker.set_item_tooltip(picker.item_count - 1, "%s: %s · %s" % [bot, ATTR.style_name(FRIENDS.STYLES[bot]), VOLLEYBALL.describe(bot)])
+		picker.tooltip_text = "Rival %d" % (k + 1)
+		for i in picker.item_count:
+			if picker.get_item_text(i) == String(_golf_picks[k]):
+				picker.select(i)
+		_golf_rivals.add_child(picker)
+		_golf_pickers.append(picker)
+
+func _golf_settings() -> Dictionary:
+	var rivals: Array = []
+	for picker in _golf_pickers:
+		rivals.append(picker.get_item_text(picker.selected))
+	return GOLF.normalize({"rivals": rivals, "holes": GOLF.ROUNDS[_golf_holes.selected], "course": _golf_course.selected})
+
+func _golf_launch() -> void:
+	GameConfig.set_meta("golfe_settings", _golf_settings())
+	if _golf_network == "host":
+		GameConfig.set_meta("golfe_lan", {"network": "host"})
+		_wipe_to("res://game/golf/lan_golfe.tscn")
+	else:
+		_wipe_to("res://game/golf/golfe.tscn")
+
+## Back from a match: the page shows the choices that were played.
+func _golf_restore(previous: Dictionary) -> void:
+	var settings := GOLF.normalize(previous)
+	_golf_course.select(int(settings.course))
+	_golf_holes.select(maxi(0, GOLF.ROUNDS.find(int(settings.holes))))
+	_golf_fit_holes()
+	for k in settings.rivals.size():
+		_golf_picks[k] = settings.rivals[k]
+	_golf_pickers.clear()
+	_golf_count.select(settings.rivals.size() - 1)
+	_golf_rebuild_rivals()
