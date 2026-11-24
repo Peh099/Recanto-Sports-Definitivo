@@ -31,6 +31,7 @@ var pocket := 0
 var bank := false
 var placement := PHYSICS.POOL_START
 var charging := false
+var aim_locked := false
 var clock := 0.0
 var stable := 0.0
 var ai_wait := 0.0
@@ -217,6 +218,7 @@ func _my_turn() -> bool:
 	return state == "aim" and rules.winner < 0 and (local_slot == rules.turn if not network.is_empty() else _human(rules.turn))
 
 func _request_shot() -> void:
+	if not aim_locked or not _my_turn() or rules.ball_in_hand: return
 	_command({"action":"shot","direction":Vector2.from_angle(angle),"power":power,"spin":spin.limit_length(0.72),"ball":called,"pocket":pocket,"bank":bank})
 
 func _command(data: Dictionary) -> void:
@@ -327,6 +329,7 @@ func _prepare_turn() -> void:
 	ai_wait = 1.6
 	stroke_time = -1
 	charging = false
+	aim_locked = false
 	spin = Vector2.ZERO
 	bank = false
 	if bank_toggle != null: bank_toggle.set_pressed_no_signal(false)
@@ -418,6 +421,21 @@ func _cpu(dt: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if KEYS.pressed("sinuca","camera",event): toggle_view()
 	if not _my_turn() or pause_menu.is_open(): return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		if not rules.ball_in_hand and not charging:
+			aim_locked = not aim_locked
+			options_panel.visible = aim_locked
+			return
+	if event is InputEventKey and event.keycode == KEY_SPACE and not event.echo:
+		if rules.ball_in_hand and event.pressed:
+			_command({"action":"place","p":placement})
+		elif aim_locked and event.pressed and not charging:
+			charging = true
+			power = 0.02
+		elif aim_locked and not event.pressed and charging:
+			charging = false
+			_request_shot()
+		return
 	if KEYS.pressed("sinuca","giz",event): _command({"action":"chalk"})
 	if KEYS.pressed("sinuca","recusar",event): spin = Vector2.ZERO
 	if KEYS.pressed("sinuca","confirmar",event) and rules.ball_in_hand: _command({"action":"place","p":placement})
@@ -433,7 +451,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var world := _mouse_table(event.position)
 		if rules.ball_in_hand: placement = world
-		elif not charging:
+		elif not charging and not aim_locked:
 			if camera_mode == 1: angle = (world-(physics.balls[0].p as Vector2)).angle()
 			elif event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 				angle += event.relative.x*(0.0004 if KEYS.held("sinuca","precisao") else 0.003)
@@ -600,7 +618,7 @@ func _hud() -> void:
 		spin_control.hit_point = spin
 		spin_control.coverage = quality
 		spin_control.queue_redraw()
-	shot_button.disabled = not _my_turn() or rules.ball_in_hand
+	shot_button.disabled = not _my_turn() or rules.ball_in_hand or not aim_locked
 	chalk_button.disabled = not _my_turn()
 	place_button.visible = _my_turn() and rules.ball_in_hand
 	refuse_button.visible = _my_turn() and rules.can_refuse
@@ -610,9 +628,9 @@ func _hud() -> void:
 	ball_picker.disabled = not _my_turn()
 	pocket_picker.disabled = not _my_turn()
 	view_button.text = "Primeira pessoa [C]" if camera_mode == 1 else "Visão superior [C]"
-	power_panel.visible = not options_panel.visible
-	controls_label.text = KEYS.fill("sinuca","Arraste botão direito: mirar • {tacar}: tacar\n{camera}: primeira pessoa / superior • {giz}: giz") if not rules.ball_in_hand else KEYS.fill("sinuca","Posicione a branca • {camera}: ver mesa\n{confirmar}: confirmar • Esc: pausa")
-	if camera_mode == 1 and not rules.ball_in_hand: controls_label.text = "Mouse: mirar • Dir.: cantar bola/caçapa\nC: voltar à primeira pessoa • E: giz"
+	power_panel.visible = not options_panel.visible or charging
+	controls_label.text = KEYS.fill("sinuca","Clique esquerdo: travar/destravar mira • Espaço: segure para força\n{camera}: primeira pessoa / superior • {giz}: giz") if not rules.ball_in_hand else KEYS.fill("sinuca","Posicione a branca • {camera}: ver mesa\n{confirmar}: confirmar • Esc: pausa")
+	if camera_mode == 1 and not rules.ball_in_hand: controls_label.text = "Mire com o mouse • Clique: travar/destravar • Espaço: força\nC: voltar à primeira pessoa • E: giz"
 	controls_label.visible = camera_mode == 0
 	result_panel.visible = rules.winner >= 0
 
