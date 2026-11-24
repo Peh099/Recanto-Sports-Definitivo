@@ -623,7 +623,7 @@ func _build_history() -> void:
 	var history := PROGRESS.history()
 	if history.is_empty():
 		var empty := _slot("ÚLTIMAS PARTIDAS")
-		var line := VISUAL.label("Nenhuma partida ainda. Jogue basquete, tênis ou vôlei para começar seu histórico!", 16, VISUAL.CREAM)
+		var line := VISUAL.label("Nenhuma partida ainda. Jogue basquete, tênis, vôlei, futebol, sinuca ou golfe para começar seu histórico!", 16, VISUAL.CREAM)
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		empty.add_child(line)
 		return

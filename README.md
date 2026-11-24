@@ -2,7 +2,7 @@
 
 Repositório: [Recanto-Sports-Definitivo](https://github.com/Peh099/Recanto-Sports-Definitivo).
 
-Jogo esportivo cartunesco com basquete, tênis e vôlei. Este repositório contém o projeto independente para **Godot 4.7.2**.
+Jogo esportivo cartunesco com seis jogos: basquete, tênis, vôlei, futebol, sinuca e golfe. Este repositório contém o projeto independente para **Godot 4.7.2**.
 
 ## Como testar
 

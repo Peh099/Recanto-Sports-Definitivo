@@ -23,20 +23,20 @@ Sobre fora do escopo: "ainda não".
 
 **Pitch:** Amigos se juntam online em times de até 3×3 para partidas rápidas de vários esportes cartunescos.
 
-**Genre:** esporte arcade multijogador (basquete, tênis, vôlei)
+**Genre:** esporte arcade multijogador (basquete, tênis, vôlei, futebol, sinuca e golfe)
 
 **Controls:** teclado e mouse; basquete: mover, arremesso e passe com carga, E rouba, Q protege a bola *(inferred (strong))*
 
 **Question:** jogar com amigos pela internet é divertido o bastante para voltarem toda semana? *(guessed)*
 
-**Hooks:** quadras brasileiras com personalidade (favela com Cristo Redentor, selva com cipó, órbita); atleta chibi personalizado que sobe de nível nos dois esportes *(inferred (strong))*
+**Hooks:** quadras brasileiras com personalidade (favela com Cristo Redentor, selva com cipó, órbita); atleta chibi personalizado que sobe de nível nos seis jogos *(inferred (strong))*
 
 ## Look and references
 - Look: chibi cartunesco, materiais foscos, paleta por quadra; guia em `docs/identidade-visual/`
 - View: 3D · Camera: terceira pessoa atrás do atleta *(inferred (strong))*
 
 ## Core loop
-- Entra numa partida com amigos (ou bots) e joga basquete, tênis ou vôlei
+- Entra numa partida com amigos (ou bots) e joga basquete, tênis, vôlei, futebol, sinuca ou golfe
 - Ganha XP e créditos (vitória 120 XP + 60 ¢, derrota 50 XP + 20 ¢; `design/progressao-atleta.md`)
 - Compra visual na loja e volta para a próxima partida
 
@@ -48,19 +48,24 @@ Sobre fora do escopo: "ainda não".
 - [x] Basquete 1×1 a 3×3 com bots, 3 quadras (urbana/favela, selva, órbita)
 - [x] Tênis 1v1 e 2v2 com bots, golpes especiais e energia
 - [x] Vôlei 2×2 e 3×3 com bots escolhidos (aliados e adversários), 5 quadras, Modo Caos
-- [x] LAN nos dois esportes
+- [x] Futebol 2×2 a 4×4 com os bots amigos
+- [x] Sinuca brasileira (regras de bar), efeito, giz, 1v1 e 2v2
+- [x] Golfe em dois campos (Morro do Recanto, 9 buracos; Orla do Recanto, 6), com bots
+- [x] LAN nos seis jogos
 - [x] Atleta personalizável, loja e inventário
 - [x] Progressão: XP, nível, recompensa diária
 - [ ] Partida online pela internet entre amigos (hoje só LAN)
 - [ ] Torneios e ligas
-- [ ] Novos jogos além de basquete e tênis — quais: INTENT UNKNOWN — inferred from implementation, not confirmed
 
 ## Your systems
 - basquete · in the slice
 - tênis · in the slice
+- vôlei · in the slice
+- futebol · in the slice
+- sinuca · in the slice
+- golfe · in the slice
 - online entre amigos · later
 - torneios e ligas · later
-- outros jogos · later
 
 ## Keep
 -
@@ -75,10 +80,9 @@ Sobre fora do escopo: "ainda não".
 
 ## Build order
 1. Ajustes do basquete (em andamento), com o tênis acompanhando
-2. Online pela internet para os dois esportes (basquete até 3×3, tênis até 2v2) *(guessed)*
+2. Online pela internet para os seis jogos (basquete até 3×3, tênis até 2v2) *(guessed)*
 3. Remover o código morto do vôlei, preservando `Net.local_display_name()` usado por `game/shop/shop.gd` e os autoloads de boot
 4. Torneios e ligas *(guessed)*
-5. Próximo jogo — INTENT UNKNOWN
 
 ---
 **Who it's for / what they feel:** grupos de amigos que querem uma partida rápida e engraçada juntos *(inferred (strong))*
