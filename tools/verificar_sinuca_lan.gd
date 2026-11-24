@@ -44,7 +44,7 @@ func _process(dt: float) -> bool:
 				stage = 1
 				wait = 0
 			elif stage == 1 and wait > 1.7 and game.chalk[1] > 0.99:
-				game._command({"action":"place","p":Vector2(0,0.90)})
+				game._command({"action":"place","p":Vector2(0.115,0.97)})
 				stage = 2
 				wait = 0
 			elif stage == 2 and wait > 0.3 and not game.rules.ball_in_hand:

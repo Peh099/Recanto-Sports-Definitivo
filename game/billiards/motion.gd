@@ -4,8 +4,8 @@ const LOOK := preload("res://game/avatar/avatar_look.gd")
 const MOTION := preload("res://game/avatar/athlete_motion.gd")
 const TABLE := preload("res://game/billiards/table.gd")
 const HAND := preload("res://game/tennis/hand_skin.gd")
-const CORNERS := [Vector3(-0.95,0,1.6),Vector3(0.95,0,1.6),Vector3(0.95,0,-1.6),Vector3(-0.95,0,-1.6)]
-const PERIMETER := 10.2
+const CORNERS := [Vector3(-1.025,0,1.75),Vector3(1.025,0,1.75),Vector3(1.025,0,-1.75),Vector3(-1.025,0,-1.75)]
+const PERIMETER := 11.1
 var root: Node3D
 var animator: MOTION
 var cue: Node3D

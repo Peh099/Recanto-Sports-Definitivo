@@ -42,7 +42,7 @@ func _ready() -> void:
 	row.add_child(address)
 	_button(row,"Entrar na sala",func(): _launch("join"))
 	local.grab_focus()
-	box.add_child(V.label("LAN/VPN • UDP 27648 • até 2 ou 4 pessoas • vagas vazias ficam com bots.\nMouse mira; segure/solte botão esquerdo para tacar; E aplica giz; C troca câmera.\nCante bola/caçapa e ajuste efeito no painel. Branca na mão fica no D.\nControle: esquerdo ajusta mira/força; direito escolhe efeito; X taca; Y aplica giz; A confirma.\nEsc abre pausa e controles configuráveis.",16,V.MUTED))
+	box.add_child(V.label("LAN/VPN • UDP 27648 • até 2 ou 4 pessoas • vagas vazias ficam com bots.\nPrimeira pessoa: arraste o botão direito para mirar; segure/solte o esquerdo para tacar.\nC alterna visão superior; E passa giz. Abra Tacada para cantar bola/caçapa e escolher efeito.\nBranca na mão fica no D. Controle: esquerdo mira/força, direito efeito, X taca, Y giz, A confirma.\nEsc abre pausa e controles configuráveis.",16,V.MUTED))
 	_button(box,"Voltar aos esportes",func(): GameConfig.set_meta("sinuca_return",true); GameConfig.goto_scene("res://game/ui/menu.tscn"))
 
 func _choice(parent: Node, title: String, options: Array) -> OptionButton:

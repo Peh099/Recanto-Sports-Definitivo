@@ -9,9 +9,20 @@ func isolated() -> P:
 	return p
 
 func test_bola_tem_massa_e_diametro_reais() -> void:
-	assert_float(P.R*2).is_equal_approx(0.05715,0.000001)
-	assert_float(P.MASS).is_equal(0.17)
+	assert_float(P.R*2).is_equal_approx(0.0525,0.000001)
+	assert_float(P.MASS).is_equal(0.142)
 	assert_int(P.new().balls.size()).is_equal(8)
+
+func test_marcas_e_mesa_correspondem_ao_diagrama_brasileiro() -> void:
+	# Vector2 components use float32: verify the drawing to one micrometre.
+	assert_float(P.HALF.x*2).is_equal_approx(1.42,0.000001)
+	assert_float(P.HALF.y*2).is_equal_approx(2.84,0.000001)
+	assert_float(P.SPOTS[1].x).is_equal_approx(0.355,0.000001)
+	assert_float(P.SPOTS[6].y).is_equal_approx(-0.71,0.000001)
+	assert_float(P.SPOTS[7].y).is_equal_approx(-1.16,0.000001)
+	assert_float(P.D_CENTER.y).is_equal_approx(0.85,0.000001)
+	assert_float(P.D_RADIUS).is_equal(0.23)
+	assert_bool(P.SPOTS[2].x > 0 and P.SPOTS[3].x < 0).is_true()
 
 func test_rolamento_para_na_distancia_analitica() -> void:
 	var p := isolated()

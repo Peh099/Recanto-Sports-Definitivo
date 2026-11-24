@@ -1,9 +1,9 @@
 extends RefCounted
 ## SI units, equal solid spheres, level cue. No engine-dependent rigid bodies.
 ## Cloth transitions analytically from sliding to rolling; contacts use impulses.
-const R := 0.028575
-const MASS := 0.17
-const HALF := Vector2(0.635, 1.27)
+const R := 0.02625
+const MASS := 0.142
+const HALF := Vector2(0.71, 1.42)
 const G := 9.81
 const SLIDE := 0.20
 const ROLL := 0.012
@@ -12,12 +12,11 @@ const RAIL_E := 0.82
 const BALL_MU := 0.045
 const RAIL_MU := 0.14
 const TICK := 1.0 / 240.0
-const POCKET_R := 0.058
-const D_CENTER := Vector2(0,0.76)
+const POCKET_R := 0.047
+const D_CENTER := Vector2(0,0.85)
 const D_RADIUS := 0.23
-const SPOTS := [Vector2(0,0.88),Vector2(0.30,-0.635),Vector2(-0.23,0.76),Vector2(0.23,0.76),Vector2(0,0.76),Vector2.ZERO,Vector2(0,-0.635),Vector2(0,-1.02)]
-const POCKETS := [Vector2(-0.635,-1.27), Vector2(0.635,-1.27),
-	Vector2(-0.68,0),Vector2(0.68,0),Vector2(-0.635,1.27),Vector2(0.635,1.27)]
+const SPOTS := [Vector2(0.115,0.97),Vector2(0.355,-0.71),Vector2(0.23,0.85),Vector2(-0.23,0.85),Vector2(0,0.85),Vector2.ZERO,Vector2(0,-0.71),Vector2(0,-1.16)]
+const POCKETS := [Vector2(0.71,1.42),Vector2(0.755,0),Vector2(0.71,-1.42),Vector2(-0.71,-1.42),Vector2(-0.755,0),Vector2(-0.71,1.42)]
 
 var balls: Array[Dictionary] = []
 var rails: Array[Array] = []
@@ -28,11 +27,11 @@ var elapsed := 0.0
 func _init() -> void:
 	for side in [-1.0, 1.0]:
 		for end in [-1.0, 1.0]:
-			rails.append([Vector2(side*HALF.x,end*0.078),Vector2(side*HALF.x,end*(HALF.y-0.09))])
-			rails.append([Vector2(side*HALF.x,end*0.078),Vector2(side*(HALF.x+0.065),end*0.052)])
-			rails.append([Vector2(side*HALF.x,end*(HALF.y-0.09)),Vector2(side*(HALF.x+0.045),end*(HALF.y-0.045))])
-			rails.append([Vector2(side*(HALF.x-0.09),end*HALF.y),Vector2(side*(HALF.x-0.045),end*(HALF.y+0.045))])
-		rails.append([Vector2(-HALF.x+0.09,side*HALF.y),Vector2(HALF.x-0.09,side*HALF.y)])
+			rails.append([Vector2(side*HALF.x,end*0.047),Vector2(side*HALF.x,end*(HALF.y-0.062))])
+			rails.append([Vector2(side*HALF.x,end*0.047),Vector2(side*(HALF.x+0.065),end*0.034)])
+			rails.append([Vector2(side*HALF.x,end*(HALF.y-0.062)),Vector2(side*(HALF.x+0.026),end*(HALF.y-0.026))])
+			rails.append([Vector2(side*(HALF.x-0.062),end*HALF.y),Vector2(side*(HALF.x-0.026),end*(HALF.y+0.026))])
+		rails.append([Vector2(-HALF.x+0.062,side*HALF.y),Vector2(HALF.x-0.062,side*HALF.y)])
 	rack()
 
 func rack() -> void:

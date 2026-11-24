@@ -8,9 +8,12 @@ alternam a cada tacada, inclusive nas continuações da equipe.
 
 ## Comandos
 
-Mouse mira sobre a mesa. Segure e solte o botão esquerdo para carregar/tacar,
-ou ajuste a força no painel e use **Dar tacada**. WASD ajusta mira/força; Shift
-reduz a velocidade da mira. E aplica giz, C alterna entre três câmeras. Com branca
+Em primeira pessoa, arraste o botão direito para mirar. Segure e solte o esquerdo
+para carregar/tacar, ou ajuste a força e use **Dar tacada**. WASD ajusta mira/força;
+Shift reduz a velocidade da mira. E aplica giz, C alterna primeira pessoa e vista
+superior ortográfica. Na vista superior, o mouse aponta sobre a mesa e o botão
+direito seleciona bola/caçapa. **Tacada** abre a cantada e o controle de efeito.
+Com branca
 na mão, posicione-a no D e confirme com Espaço ou pelo painel. Bola, caçapa e
 uso de tabela antes do primeiro contato são declarados no painel. Q recusa a
 jogada quando a regra permitir. O painel lateral tem rolagem em telas menores.
@@ -41,8 +44,8 @@ disciplinar. Defesa simples na bola da vez pode terminar sem encaçapar.
 ## Física
 
 `physics.gd` é uma simulação própria em metros, segundos e radianos, independente
-dos corpos rígidos do Godot. Superfície de 2,54 x 1,27 m; bolas iguais de 57,15 mm
-e 170 g. O passo fixo de 240 Hz se subdivide conforme a velocidade para impedir
+dos corpos rígidos do Godot. Superfície de 2,84 x 1,42 m; bolas iguais de 52,5 mm
+e massa calibrada em 142 g. O passo fixo de 240 Hz se subdivide conforme a velocidade para impedir
 que tacadas fortes atravessem outras bolas. O pano usa atrito de deslizamento
 0,20, resistência de rolamento 0,012 e transição analítica para rolamento puro.
 O impulso considera massa e inércia de esfera maciça. Colisões têm restituição
@@ -68,6 +71,19 @@ circulam pelo perímetro externo e o autor da tacada se posiciona antes do golpe
 A camada própria de sinuca controla inclinação, mãos, ponte, taco, giz e
 acompanhamento; não alonga os braços. Helpers de joelho/pescoço são atualizados
 depois das poses. A pegada é calculada a partir da palma medida do modelo.
+
+A câmera padrão é alinhada ao taco, com o corpo do autor da tacada oculto para
+não atravessar a lente. Os demais personagens continuam no salão. C ou o botão
+de câmera mostra a mesa inteira de cima e retorna à primeira pessoa, sem
+alterar a física. O HUD foi reduzido; a mesa usa pano verde, trilhos com seção
+de borracha, madeira escura, caçapas abertas e poços abaixo da ardósia.
+
+Dimensões e marcas seguem o [regulamento e anexos da CBBS](https://www.pdias.com.br/wp-content/uploads/2023/10/09-Regulamento-Esp-Bilhar-Anexos.pdf),
+Anexo B: vermelha 35,5 cm à direita da rosa; rosa 71 cm abaixo da tabela superior;
+preta a 26 cm dessa tabela; linha do D a 57 cm da inferior, com raio de 23 cm.
+As bolas lisas usam o [diâmetro de snooker do fabricante](https://aramith.com/regular-range-snooker-billiards/).
+A referência de enquadramento e controles foi a [apresentação do Real Pool 3D](https://eivaagames.com/games/real-pool-3d/);
+as regras continuam brasileiras e os modelos e materiais são próprios do projeto.
 
 A física e as regras pertencem ao anfitrião. Clientes enviam intenções, que são
 validadas por vaga, turno, fase, domínio numérico, parada das bolas e posição
@@ -95,8 +111,8 @@ Os testes não certificam qualidade artística: personagens de proporções
 estilizadas e efeitos de contato ainda devem ser avaliados jogando. Capturas
 incluem mesa, giz, tacada e vista superior.
 
-Resultado desta implementação: 280 testes unitários/de integração sem falhas,
-192 checagens da partida real também em renderização nativa e LAN exercitada
+Resultado desta revisão: 281 testes unitários/de integração sem falhas,
+203 checagens da partida real também em renderização nativa e LAN exercitada
 entre um anfitrião e três convidados. A captura de impacto mediu erro da
 pegada inferior a 0,01 mm; essa medida não substitui avaliação de toda a pele
-e dos movimentos. O snapshot observado ocupou 985 bytes antes do cabeçalho RPC.
+e dos movimentos. O snapshot observado ocupou cerca de 989 bytes antes do cabeçalho RPC.

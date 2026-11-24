@@ -45,7 +45,15 @@ var remote_state := {}
 var reward_sent := false
 var camera: Camera3D
 var camera_mode := 0
-var camera_now := Vector3(2.8,4.4,4.1)
+var camera_now := Vector3.ZERO
+var camera_initialized := false
+var view_actor := -1
+var view_pitch := 0.28
+var view_cue: Node3D
+var view_chalk: MeshInstance3D
+var options_panel: Control
+var power_panel: Control
+var view_button: Button
 var aim_line: MeshInstance3D
 var ghost: MeshInstance3D
 var score_label: Label
@@ -107,7 +115,8 @@ func _build_room() -> void:
 	sun.shadow_enabled = true
 	add_child(sun)
 	camera = Camera3D.new()
-	camera.fov = 43
+	camera.fov = 60
+	camera.near = 0.015
 	add_child(camera)
 	camera.current = true
 	aim_line = MeshInstance3D.new()
@@ -159,6 +168,12 @@ func _build_actors(count: int) -> void:
 		tag.position.y = 1.9
 		tag.modulate = tint
 		actor.root.add_child(tag)
+	if view_cue != null: view_cue.queue_free()
+	view_cue = actors[0].cue.duplicate() as Node3D
+	add_child(view_cue)
+	if view_chalk != null: view_chalk.queue_free()
+	view_chalk = TABLE.box(self,Vector3.ZERO,Vector3(0.022,0.022,0.022),Color("#4da2c2"))
+	view_chalk.hide()
 
 func _column(parent: Node, anchor: int, offset: Vector2, width: float) -> VBoxContainer:
 	var panel := PanelContainer.new()
@@ -193,110 +208,7 @@ func _button(parent: Node, title: String, callback: Callable) -> Button:
 	return b
 
 func _build_ui() -> void:
-	var layer := CanvasLayer.new()
-	add_child(layer)
-	var root := Control.new()
-	root.theme = VISUAL.build()
-	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(root)
-	var top := _column(root,Control.PRESET_TOP_LEFT,Vector2(18,16),285)
-	top.add_child(VISUAL.label("SINUCA BRASILEIRA",29,VISUAL.MINT,VISUAL.DISPLAY))
-	score_label = VISUAL.label("",32,VISUAL.CREAM,VISUAL.NUMBERS)
-	top.add_child(score_label)
-	turn_label = VISUAL.label("",17)
-	turn_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	top.add_child(turn_label)
-	status_label = VISUAL.label("",15,VISUAL.MUTED)
-	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status_label.custom_minimum_size.x = 250
-	top.add_child(status_label)
-	var controls := _column(root,Control.PRESET_TOP_RIGHT,Vector2(-260,16),240)
-	controls.add_child(VISUAL.label("SUA TACADA",24,VISUAL.YELLOW,VISUAL.DISPLAY))
-	ball_picker = OptionButton.new()
-	controls.add_child(VISUAL.label("Bola cantada",14,VISUAL.MUTED))
-	controls.add_child(ball_picker)
-	ball_picker.item_selected.connect(func(index): called = ball_picker.get_item_id(index))
-	pocket_picker = OptionButton.new()
-	for i in 6: pocket_picker.add_item("Caçapa %d" % (i+1))
-	pocket_picker.item_selected.connect(func(index): pocket = index)
-	controls.add_child(pocket_picker)
-	bank_toggle = CheckButton.new()
-	bank_toggle.text = "Via tabela"
-	bank_toggle.tooltip_text = "Declare quando a branca tocar uma tabela antes da bola cantada."
-	bank_toggle.toggled.connect(func(on): bank = on)
-	controls.add_child(bank_toggle)
-	spin_label = VISUAL.label("",15,VISUAL.MUTED)
-	spin_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	controls.add_child(spin_label)
-	spin_control = preload("res://game/billiards/spin_control.gd").new()
-	spin_control.changed.connect(func(value):
-		if _my_turn(): spin = value)
-	controls.add_child(spin_control)
-	var spin_row := HBoxContainer.new()
-	controls.add_child(spin_row)
-	_button(spin_row,"↶",func(): spin.x = clampf(spin.x-0.12,-0.7,0.7))
-	_button(spin_row,"Centro",func(): spin = Vector2.ZERO)
-	_button(spin_row,"↷",func(): spin.x = clampf(spin.x+0.12,-0.7,0.7))
-	var vertical := HBoxContainer.new()
-	controls.add_child(vertical)
-	_button(vertical,"Puxar",func(): spin.y = clampf(spin.y-0.12,-0.7,0.7))
-	_button(vertical,"Seguir",func(): spin.y = clampf(spin.y+0.12,-0.7,0.7))
-	controls.add_child(VISUAL.label("FORÇA",13,VISUAL.MUTED,VISUAL.NUMBERS))
-	power_bar = ProgressBar.new()
-	power_bar.custom_minimum_size.y = 16
-	power_bar.show_percentage = false
-	controls.add_child(power_bar)
-	var strength := HSlider.new()
-	strength.min_value = 0.02
-	strength.max_value = 1
-	strength.step = 0.01
-	strength.value = power
-	strength.value_changed.connect(func(value): power = value)
-	controls.add_child(strength)
-	shot_button = _button(controls,"Dar tacada",_request_shot)
-	chalk_label = VISUAL.label("",14,VISUAL.MUTED)
-	chalk_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	controls.add_child(chalk_label)
-	chalk_bar = ProgressBar.new()
-	chalk_bar.custom_minimum_size.y = 12
-	chalk_bar.show_percentage = false
-	controls.add_child(chalk_bar)
-	chalk_button = _button(controls,"Passar giz",func(): _command({"action":"chalk"}))
-	place_button = _button(controls,"Confirmar branca no D",func(): _command({"action":"place","p":placement}))
-	refuse_button = _button(controls,"Recusar jogada",func(): _command({"action":"refuse"}))
-	accept_break = _button(controls,"Aceitar mesa após saída",func(): _command({"action":"break_accept"}))
-	repeat_break = _button(controls,"Repetir saída bloqueada",func(): _command({"action":"break_repeat"}))
-	_button(controls,"Câmera",func(): camera_mode = (camera_mode+1)%3)
-	_button(controls,"Pausa / controles",func(): pause_menu.set_open(true))
-	var footer := _column(root,Control.PRESET_BOTTOM_LEFT,Vector2(18,-140),660)
-	var actions := HBoxContainer.new()
-	footer.add_child(actions)
-	shot_button.reparent(actions)
-	chalk_button.reparent(actions)
-	place_button.reparent(actions)
-	controls_label = VISUAL.label("",14,VISUAL.MUTED)
-	controls_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	controls_label.custom_minimum_size = Vector2(620,50)
-	footer.add_child(controls_label)
-	result_panel = PanelContainer.new()
-	root.add_child(result_panel)
-	result_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	result_panel.position -= Vector2(180,95)
-	var results := VBoxContainer.new()
-	result_panel.add_child(results)
-	results.add_child(VISUAL.label("FIM DA PARTIDA",38,VISUAL.YELLOW,VISUAL.DISPLAY))
-	_button(results,"Jogar novamente",func(): _command({"action":"restart"}))
-	_button(results,"Voltar aos esportes",_leave)
-	result_panel.hide()
-	pause_menu = preload("res://game/ui/pause_menu.tscn").instantiate()
-	pause_menu.sports_style = true
-	pause_menu.sport_label = "SINUCA"
-	pause_menu.sport_color = VISUAL.MINT
-	pause_menu.pauses_tree = network.is_empty()
-	pause_menu.leave_override = _leave
-	layer.add_child(pause_menu)
-	pause_menu.set_key_sport("sinuca")
+	preload("res://game/billiards/hud.gd").build(self)
 
 func _human(actor: int) -> bool:
 	return actor in peers.values() if not network.is_empty() else (bool(settings.get("hotseat",false)) or actor == 0)
@@ -421,7 +333,7 @@ func _prepare_turn() -> void:
 	var targets := rules.legal_targets(physics.balls)
 	called = targets[0] if not targets.is_empty() else 7
 	placement = physics.balls[0].p if physics.balls[0].live else PHYSICS.SPOTS[0]
-	if rules.ball_in_hand:
+	if rules.ball_in_hand and not physics.can_place(placement,true):
 		for i in 100:
 			var p := PHYSICS.D_CENTER+Vector2(sin(i*2.4),absf(cos(i*2.4)))*minf(0.20,0.012*i)
 			if physics.can_place(p,true):
@@ -525,7 +437,7 @@ func _cpu(dt: float) -> void:
 	_accept_command(rules.turn,{"action":"shot","direction":Vector2.from_angle(angle),"power":force,"spin":Vector2.ZERO,"ball":called,"pocket":pocket,"bank":best>12})
 
 func _unhandled_input(event: InputEvent) -> void:
-	if KEYS.pressed("sinuca","camera",event): camera_mode = (camera_mode+1)%3
+	if KEYS.pressed("sinuca","camera",event): toggle_view()
 	if not _my_turn() or pause_menu.is_open(): return
 	if KEYS.pressed("sinuca","giz",event): _command({"action":"chalk"})
 	if KEYS.pressed("sinuca","recusar",event): _command({"action":"refuse"})
@@ -542,8 +454,23 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var world := _mouse_table(event.position)
 		if rules.ball_in_hand: placement = world
-		elif not charging: angle = (world-(physics.balls[0].p as Vector2)).angle()
+		elif not charging:
+			if camera_mode == 1: angle = (world-(physics.balls[0].p as Vector2)).angle()
+			elif event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+				angle += event.relative.x*(0.0004 if KEYS.held("sinuca","precisao") else 0.003)
+				view_pitch = clampf(view_pitch+event.relative.y*0.001,0.16,0.72)
 	if event is InputEventMouseButton and event.pressed:
+		if camera_mode == 1 and event.button_index == MOUSE_BUTTON_RIGHT:
+			var point := _mouse_table(event.position)
+			for i in PHYSICS.POCKETS.size():
+				if point.distance_to(PHYSICS.POCKETS[i]) < 0.13:
+					pocket = i
+					pocket_picker.select(i)
+			for id in rules.legal_targets(physics.balls):
+				if point.distance_to(physics.balls[id].p) < PHYSICS.R*2:
+					called = id
+					for i in ball_picker.item_count:
+						if ball_picker.get_item_id(i) == id: ball_picker.select(i)
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP: power = minf(1,power+0.025)
 		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN: power = maxf(0.02,power-0.025)
 
@@ -578,8 +505,8 @@ func _process(dt: float) -> void:
 	var d := Vector3(shot_direction.x,0,shot_direction.y) if state in ["positioning","stroke","rolling"] else Vector3(cos(angle),0,sin(angle))
 	var back := -d
 	var t := INF
-	if absf(back.x) > 0.0001: t = minf(t,((0.95 if back.x > 0 else -0.95)-white.x)/back.x)
-	if absf(back.z) > 0.0001: t = minf(t,((1.60 if back.z > 0 else -1.60)-white.z)/back.z)
+	if absf(back.x) > 0.0001: t = minf(t,((1.025 if back.x > 0 else -1.025)-white.x)/back.x)
+	if absf(back.z) > 0.0001: t = minf(t,((1.75 if back.z > 0 else -1.75)-white.z)/back.z)
 	var behind := white+back*t
 	behind.y = 0
 	var active_goal := MOTION.nearest(behind)
@@ -588,16 +515,53 @@ func _process(dt: float) -> void:
 		var rest_goal := (active_goal+MOTION.PERIMETER*0.5+i*0.75) if not active else active_goal
 		actors[i].update(dt,rest_goal,white,active and (state != "rolling" or stroke_time < 0.85),white,d,stroke_time if active and stroke_time >= 0 and stroke_time < 0.8 else 0,state_time if active and state == "chalking" else 0)
 		actors[i].cue.visible = active
-	var target_camera := Vector3(2.8,4.4,4.1)
-	var focus := Vector3(0,0.6,0)
-	if camera_mode == 1: target_camera = Vector3(0,5.4,0.01)
-	elif camera_mode == 2:
-		focus = white+d*0.5
-		target_camera = white-d*1.7+Vector3.UP*1.05
-	camera_now = camera_now.lerp(target_camera,1-exp(-dt*4))
-	camera.look_at_from_position(camera_now,focus,Vector3.UP)
+		actors[i].root.visible = not (camera_mode == 0 and i == rules.turn)
+		if camera_mode == 0 and i == rules.turn:
+			actors[i].cue.hide()
+			actors[i].chalk_mesh.hide()
+	_update_view(dt,_world(PHYSICS.SPOTS[0]) if rules.ball_in_hand else white,d)
 	_draw_aim()
 	_hud()
+
+func toggle_view() -> void:
+	camera_mode = 1-camera_mode
+	camera_initialized = false
+
+func _update_view(dt: float, white: Vector3, direction: Vector3) -> void:
+	if view_actor != rules.turn:
+		camera_initialized = false
+		view_actor = rules.turn
+	var target: Vector3
+	var focus: Vector3
+	if camera_mode == 0:
+		camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+		camera.fov = 60
+		target = white-direction*0.72+Vector3.UP*view_pitch
+		focus = white+direction*0.75+Vector3.UP*0.025
+	else:
+		camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+		camera.keep_aspect = Camera3D.KEEP_HEIGHT
+		camera.size = 3.65
+		target = Vector3(0,5,0.001)
+		focus = Vector3(0,TABLE.H,0)
+	if not camera_initialized:
+		camera_now = target
+		camera_initialized = true
+	else: camera_now = camera_now.lerp(target,1-exp(-dt*12))
+	camera.look_at_from_position(camera_now,focus,Vector3.UP)
+	get_node("PocketLabels").visible = camera_mode == 1
+	view_cue.visible = camera_mode == 0 and state in ["aim","positioning","stroke","chalking","rolling"] and (state != "rolling" or stroke_time < 0.85) and not rules.ball_in_hand
+	var retract := 0.04
+	if stroke_time > 0 and stroke_time < 0.8:
+		if stroke_time < 0.22: retract = lerpf(0.2,0,smoothstep(0.0,0.22,stroke_time))
+		elif stroke_time < 0.36: retract = lerpf(0,-0.08,smoothstep(0.22,0.36,stroke_time))
+		else: retract = lerpf(-0.08,0.04,smoothstep(0.36,0.8,stroke_time))
+	view_cue.position = white-direction*(PHYSICS.R+retract)+Vector3.UP*0.003
+	view_cue.basis = Basis.looking_at(direction,Vector3.UP,true)
+	view_chalk.visible = camera_mode == 0 and state == "chalking"
+	if view_chalk.visible:
+		view_cue.position = white-direction*0.08+Vector3.UP*0.10
+		view_chalk.position = view_cue.position+Vector3.UP*(0.012+sin(state_time*26)*0.003)
 
 func _draw_aim() -> void:
 	var visible_aim := _my_turn() and not rules.ball_in_hand
@@ -608,7 +572,9 @@ func _draw_aim() -> void:
 	if not visible_aim: return
 	var start: Vector2 = physics.balls[0].p
 	var d := Vector2.from_angle(angle)
-	var distance := 2.8
+	var distance := 3.5
+	if absf(d.x) > 0.0001: distance = minf(distance,((PHYSICS.HALF.x-PHYSICS.R if d.x > 0 else -PHYSICS.HALF.x+PHYSICS.R)-start.x)/d.x)
+	if absf(d.y) > 0.0001: distance = minf(distance,((PHYSICS.HALF.y-PHYSICS.R if d.y > 0 else -PHYSICS.HALF.y+PHYSICS.R)-start.y)/d.y)
 	var object := -1
 	for b in physics.balls:
 		if not b.live or b.id == 0: continue
@@ -623,8 +589,8 @@ func _draw_aim() -> void:
 	var mesh := ImmediateMesh.new()
 	mesh.surface_begin(Mesh.PRIMITIVE_LINES)
 	mesh.surface_add_vertex(_world(start))
-	mesh.surface_add_vertex(_world(start+d*minf(distance,0.65)))
-	if object >= 0 and distance < 0.65:
+	mesh.surface_add_vertex(_world(start+d*distance))
+	if object >= 0:
 		var at: Vector2 = physics.balls[object].p
 		var normal := (at-(start+d*distance)).normalized()
 		mesh.surface_add_vertex(_world(at))
@@ -640,6 +606,8 @@ func _hud() -> void:
 	var turn_name := names[rules.turn] if rules.turn < names.size() else "Jogador"
 	turn_label.text = "%s • equipe %d\nBola da vez: %d" % [turn_name,rules.turn%2+1,rules.lowest(physics.balls)]
 	status_label.text = rules.message+"\n"+rules.phase_label()
+	status_label.tooltip_text = status_label.text
+	status_label.text = rules.message
 	if network == "host": status_label.text += "\nLAN • porta %d • %d/%d pessoas" % [PORT,peers.size(),actors.size()]
 	elif network == "join" and local_slot < 0: status_label.text = rules.message if state == "waiting" else "Conectando à sala…"
 	var quality := chalk[rules.turn] if rules.turn < chalk.size() else 0.0
@@ -661,7 +629,10 @@ func _hud() -> void:
 	repeat_break.visible = choose_break
 	ball_picker.disabled = not _my_turn()
 	pocket_picker.disabled = not _my_turn()
-	controls_label.text = KEYS.fill("sinuca","Mouse: mirar • {tacar}: segurar/soltar tacada • {giz}: giz\n{mover}: ajuste fino / colocar branca • {precisao}: precisão • {camera}: câmera • Esc: pausa")
+	view_button.text = "Primeira pessoa [C]" if camera_mode == 1 else "Visão superior [C]"
+	power_panel.visible = not options_panel.visible
+	controls_label.text = KEYS.fill("sinuca","Arraste botão direito: mirar • {tacar}: tacar\n{camera}: primeira pessoa / superior • {giz}: giz") if not rules.ball_in_hand else KEYS.fill("sinuca","Posicione a branca no D • {camera}: ver mesa\n{confirmar}: confirmar • Esc: pausa")
+	if camera_mode == 1 and not rules.ball_in_hand: controls_label.text = "Mouse: mirar • Dir.: cantar bola/caçapa\nC: voltar à primeira pessoa • E: giz"
 	result_panel.visible = rules.winner >= 0
 
 func _play_contacts() -> void:

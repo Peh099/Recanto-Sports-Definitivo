@@ -50,6 +50,8 @@ func _run() -> void:
 	check(game.actors.size() == 4,"four existing modeled athletes")
 	check(game.physics.balls.size() == 8,"white plus seven Brazilian colors")
 	tick(3)
+	check(game.camera_mode == 0 and game.camera.projection == Camera3D.PROJECTION_PERSPECTIVE,"first person is the default")
+	check(not game.actors[0].root.visible and game.actors[1].root.visible,"own head cannot occlude first-person aiming; opponents remain visible")
 	await _image("01-mesa")
 	check(not game._accept_command(1,{"action":"chalk"}),"wrong turn rejects chalk")
 	var old: float = game.chalk[0]
@@ -61,7 +63,27 @@ func _run() -> void:
 	tick(0.65)
 	check(game.chalk[0] == 1 and game.state == "aim","chalk finishes and restores coverage")
 	check(not game._accept_command(0,{"action":"place","p":Vector2.ZERO}),"white outside D rejected")
-	check(game._accept_command(0,{"action":"place","p":P.D_CENTER+Vector2(0,0.12)}),"white placed inside D")
+	check(game._accept_command(0,{"action":"place","p":P.SPOTS[0]}),"white placed inside D")
+	tick(0.05)
+	check(game.view_cue.visible,"first-person cue is visible while aiming")
+	var before_angle: float = game.angle
+	var motion := InputEventMouseMotion.new()
+	motion.relative = Vector2(12,0)
+	motion.position = Vector2(600,400)
+	game._unhandled_input(motion)
+	check(game.angle == before_angle,"hover does not move a first-person aim")
+	motion.button_mask = MOUSE_BUTTON_MASK_RIGHT
+	game._unhandled_input(motion)
+	check(game.angle > before_angle,"right drag adjusts first-person aim")
+	game.angle = before_angle
+	await _image("02b-mira-primeira-pessoa")
+	game.options_panel.show()
+	game._process(1.0/60)
+	check(not game.power_panel.visible,"effect controls are not covered by the force slider")
+	await _image("02c-opcoes")
+	game.options_panel.hide()
+	game._process(1.0/60)
+	check(game.power_panel.visible,"force slider returns when options close")
 	check(not game._accept_command(1,{"action":"shot","direction":Vector2.UP,"power":1,"spin":Vector2.ZERO,"ball":1,"pocket":0}),"wrong turn cannot shoot")
 	check(not game._accept_command(0,{"action":"shot","direction":Vector2.UP,"power":NAN,"spin":Vector2.ZERO,"ball":1,"pocket":0}),"invalid shot rejected")
 	var d: Vector2 = (game.physics.balls[1].p-game.physics.balls[0].p).normalized()
@@ -88,16 +110,23 @@ func _run() -> void:
 	for ball in game.physics.balls:
 		check(ball.p.is_finite() and ball.v.is_finite() and ball.w.is_finite(),"finite physical state")
 	for actor in game.actors:
-		check(absf(actor.root.position.x) >= 0.949 or absf(actor.root.position.z) >= 1.599,"athletes stay outside table")
+		check(absf(actor.root.position.x) >= 1.024 or absf(actor.root.position.z) >= 1.749,"athletes stay outside table")
 		var sk: Skeleton3D = actor.animator.experimental_skeleton
 		for bone in sk.get_bone_count(): check(sk.get_bone_global_pose(bone).is_finite(),"finite skeleton")
 		for side in [1.0,-1.0]: check(actor.animator.wrist_bend(side) <= 32.01,"wrist stays within anatomical bend limit")
 	var packet: PackedByteArray = game._snapshot()
 	var restored: Dictionary = bytes_to_var(packet.decompress_dynamic(32768,FileAccess.COMPRESSION_DEFLATE))
 	check(packet.size() < 1300 and restored.balls.size() == 8,"LAN snapshot fits one packet and round trips")
-	game.camera_mode = 1
+	var physical_white: Vector2 = game.physics.balls[0].p
+	game.toggle_view()
 	tick(2)
+	check(game.camera_mode == 1 and game.camera.projection == Camera3D.PROJECTION_ORTHOGONAL,"overview is a true orthographic table view")
+	check(game.physics.balls[0].p == physical_white,"changing view never moves the balls")
+	check(game.actors.all(func(actor): return actor.root.visible),"all characters remain visible in overview")
 	await _image("04-superior")
+	game.toggle_view()
+	tick(0.1)
+	check(game.camera_mode == 0,"one button returns to first person")
 	# Real match reset stays capped at 2v2 and restores all seven marks.
 	game.rules.winner = 0
 	check(game._accept_command(0,{"action":"restart"}),"host may restart completed match")
