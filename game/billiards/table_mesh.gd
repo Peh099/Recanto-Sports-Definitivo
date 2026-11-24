@@ -151,15 +151,19 @@ static func build(parent: Node3D, physics: RefCounted) -> void:
 		number.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		labels.add_child(number)
 		number.position = Vector3(p.x*1.15,T.H+0.08,p.y*1.07)
-	T.line(parent,[Vector3(-P.HALF.x,T.H+0.0006,P.D_CENTER.y),Vector3(P.HALF.x,T.H+0.0006,P.D_CENTER.y)],Color("#a7ba93"),0.0007)
-	var arc: Array[Vector3] = []
-	for i in 65:
-		var a := PI*i/64
-		arc.append(Vector3(cos(a)*P.D_RADIUS,T.H+0.0006,P.D_CENTER.y+sin(a)*P.D_RADIUS))
-	T.line(parent,arc,Color("#a7ba93"),0.0007)
-	for p: Vector2 in P.SPOTS:
-		T.rod(parent,Vector3(p.x,T.H,p.y),Vector3(p.x,T.H+0.0005,p.y),0.002,Color("#aec098"))
-	# Quiet club room; no floating lamps or oversized labels hiding the table.
+	if physics.pool_mode:
+		T.line(parent,[Vector3(-P.HALF.x,T.H+0.0006,P.HALF.y*0.5),Vector3(P.HALF.x,T.H+0.0006,P.HALF.y*0.5)],Color("#758a66"),0.0005)
+		T.rod(parent,Vector3(P.FOOT_SPOT.x,T.H,P.FOOT_SPOT.y),Vector3(P.FOOT_SPOT.x,T.H+0.0005,P.FOOT_SPOT.y),0.002,Color("#aec098"))
+	else:
+		T.line(parent,[Vector3(-P.HALF.x,T.H+0.0006,P.D_CENTER.y),Vector3(P.HALF.x,T.H+0.0006,P.D_CENTER.y)],Color("#a7ba93"),0.0007)
+		var arc: Array[Vector3] = []
+		for i in 65:
+			var a := PI*i/64
+			arc.append(Vector3(cos(a)*P.D_RADIUS,T.H+0.0006,P.D_CENTER.y+sin(a)*P.D_RADIUS))
+		T.line(parent,arc,Color("#a7ba93"),0.0007)
+		for p: Vector2 in P.SPOTS:
+			T.rod(parent,Vector3(p.x,T.H,p.y),Vector3(p.x,T.H+0.0005,p.y),0.002,Color("#aec098"))
+		# Quiet club room; no floating lamps or oversized labels hiding the table.
 	for side in [-1,1]:
 		T.box(parent,Vector3(side*3,1.35,0),Vector3(0.12,2.7,8),Color("#303b35"))
 		T.box(parent,Vector3(side*2.6,0.3,0),Vector3(0.45,0.6,3.4),Color("#282220"))

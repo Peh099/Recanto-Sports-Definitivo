@@ -1,0 +1,116 @@
+extends RefCounted
+## Called-shot eight ball, partners alternate strokes in doubles.
+var team_size := 1
+var turn := 0
+var next_partner := [0,0]
+var groups := [-1,-1]
+var scores := [0,0]
+var breaking := true
+var ball_in_hand := true
+var kitchen := true
+var winner := -1
+var message := "Saída • abra o triângulo"
+var phase := "open"
+var can_refuse := false
+var previous_actor := 0
+var called_ball := 1
+var called_pocket := 0
+var targets: Array[int] = []
+
+func setup(size: int) -> void:
+	team_size = clampi(size,1,2)
+
+func group(id: int) -> int:
+	return 0 if id in range(1,8) else (1 if id in range(9,16) else -1)
+
+func lowest(balls: Array[Dictionary]) -> int:
+	var legal := legal_targets(balls)
+	return legal[0] if not legal.is_empty() else 8
+
+func legal_targets(balls: Array[Dictionary]) -> Array[int]:
+	var result: Array[int] = []
+	for b in balls:
+		if b.live and b.id > 0 and b.id != 8 and (groups[turn%2] < 0 or group(b.id) == groups[turn%2]): result.append(b.id)
+	if result.is_empty(): result.append(8)
+	return result
+
+func begin(balls: Array[Dictionary], ball: int, pocket: int, _bank := false) -> bool:
+	targets = legal_targets(balls)
+	if winner >= 0 or ball not in targets or pocket not in range(6): return false
+	called_ball = ball
+	called_pocket = pocket
+	previous_actor = turn
+	ball_in_hand = false
+	can_refuse = false
+	return true
+
+func refuse() -> bool:
+	return false
+
+func resolve(events: Array[Dictionary], balls: Array[Dictionary]) -> Dictionary:
+	var team := turn%2
+	var first := -1
+	var pocketed: Array[int] = []
+	var rails := {}
+	var after_contact := false
+	var called := false
+	var scratch := false
+	var off := false
+	var eight_off := false
+	for e in events:
+		if e.type == "contact" and first < 0 and (e.a == 0 or e.b == 0): first = e.b if e.a == 0 else e.a
+		if e.type == "rail" and first >= 0:
+			after_contact = true
+			if e.ball != 0: rails[e.ball] = true
+		if e.type == "pocket":
+			pocketed.append(e.ball)
+			if e.ball == 0: scratch = true
+			if e.ball == called_ball and e.pocket == called_pocket: called = true
+		if e.type == "off":
+			off = true
+			if e.ball == 0: scratch = true
+			if e.ball == 8: eight_off = true
+	var foul := ""
+	if scratch: foul = "Branca encaçapada ou fora da mesa"
+	elif off: foul = "Bola fora da mesa"
+	elif first < 0: foul = "Não tocou em nenhuma bola"
+	elif not breaking and first not in targets: foul = "Primeiro contato em grupo incorreto"
+	elif not breaking and pocketed.is_empty() and not after_contact: foul = "Sem tabela após contato"
+	var object_potted := pocketed.any(func(id): return id > 0)
+	var illegal_break := breaking and not object_potted and rails.size() < 4
+	var respot: Array[int] = []
+	if breaking and (8 in pocketed or eight_off): respot.append(8)
+	if not breaking and (8 in pocketed or eight_off):
+		winner = team if targets == [8] and called and foul.is_empty() and not eight_off else 1-team
+		message = "Equipe %d venceu • bola 8" % (winner+1)
+		return {"foul":foul,"respot":respot,"rerack":false,"winner":winner}
+	if not breaking and foul.is_empty() and groups[team] < 0 and called and group(called_ball) >= 0:
+		groups[team] = group(called_ball)
+		groups[1-team] = 1-groups[team]
+	var keep: bool = foul.is_empty() and not illegal_break and ((breaking and object_potted) or (not breaking and called and group(called_ball) == groups[team]))
+	var was_break := breaking
+	breaking = illegal_break
+	ball_in_hand = not foul.is_empty() or illegal_break
+	kitchen = was_break and ball_in_hand
+	next_partner[team] = (turn/2+1)%team_size
+	var next_team := team if keep else 1-team
+	turn = next_team+2*next_partner[next_team]
+	scores = [0,0]
+	for b in balls:
+		if not b.live and group(b.id) >= 0:
+			for t in 2:
+				if groups[t] == group(b.id): scores[t] += 1
+	phase = "open" if groups[0] < 0 else "groups"
+	message = "Saída insuficiente • novo triângulo para a equipe %d" % (next_team+1) if illegal_break else ("Falta • %s • branca na mão" % foul if not foul.is_empty() else ("Bola convertida • continua a equipe %d" % (team+1) if keep else "Vez da equipe %d" % (next_team+1)))
+	return {"foul":foul,"respot":respot,"rerack":illegal_break,"winner":winner}
+
+func phase_label() -> String:
+	if groups[turn%2] < 0: return "Mesa aberta • lisas ou listradas"
+	return "Seu grupo: "+("lisas 1–7" if groups[turn%2] == 0 else "listradas 9–15")+" • bola 8 por último"
+
+func snapshot() -> Dictionary:
+	return {"team_size":team_size,"turn":turn,"next_partner":next_partner,"groups":groups,"scores":scores,"breaking":breaking,"ball_in_hand":ball_in_hand,"kitchen":kitchen,"winner":winner,"message":message,"phase":phase,"can_refuse":can_refuse,"previous_actor":previous_actor}
+
+func apply(data: Dictionary) -> void:
+	for key in snapshot():
+		if data.has(key): set(key,data[key])

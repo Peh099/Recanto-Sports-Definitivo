@@ -23,8 +23,12 @@ var rails: Array[Array] = []
 var events: Array[Dictionary] = []
 var accumulator := 0.0
 var elapsed := 0.0
+var pool_mode := false
+const POOL_START := Vector2(0,0.85)
+const FOOT_SPOT := Vector2(0,-0.71)
 
-func _init() -> void:
+func _init(pool := false) -> void:
+	pool_mode = pool
 	for side in [-1.0, 1.0]:
 		for end in [-1.0, 1.0]:
 			rails.append([Vector2(side*HALF.x,end*0.047),Vector2(side*HALF.x,end*(HALF.y-0.062))])
@@ -39,12 +43,22 @@ func rack() -> void:
 	events.clear()
 	accumulator = 0.0
 	elapsed = 0.0
-	for id in 8:
+	for id in (16 if pool_mode else 8):
 		balls.append({"id":id,"p":Vector2.ZERO,"v":Vector2.ZERO,"w":Vector3.ZERO,"live":true,"q":Quaternion.IDENTITY,"pocket":-1})
-	for id in 8: balls[id].p = SPOTS[id]
+	if pool_mode:
+		balls[0].p = POOL_START
+		var ids := [1,9,2,3,8,10,11,4,12,5,6,13,7,14,15]
+		var index := 0
+		for row in 5:
+			for col in row+1:
+				balls[ids[index]].p = FOOT_SPOT+Vector2((col-row*0.5)*(2*R+0.00002),-row*(2*R+0.00002)*sqrt(3.0)*0.5)
+				index += 1
+	else:
+		for id in 8: balls[id].p = SPOTS[id]
 
 func can_place(p: Vector2, kitchen := false) -> bool:
-	if not p.is_finite() or absf(p.x) > HALF.x-R or absf(p.y) > HALF.y-R or (kitchen and (p.y < D_CENTER.y or p.distance_to(D_CENTER) > D_RADIUS)):
+	var outside_start := p.y < HALF.y*0.5 if pool_mode else (p.y < D_CENTER.y or p.distance_to(D_CENTER) > D_RADIUS)
+	if not p.is_finite() or absf(p.x) > HALF.x-R or absf(p.y) > HALF.y-R or (kitchen and outside_start):
 		return false
 	for pocket: Vector2 in POCKETS:
 		if p.distance_to(pocket) < POCKET_R+R: return false

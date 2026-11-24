@@ -48,11 +48,27 @@ func _run() -> void:
 	game.set_process(false)
 	await process_frame
 	check(game.actors.size() == 4,"four existing modeled athletes")
-	check(game.physics.balls.size() == 8,"white plus seven Brazilian colors")
+	check(game.physics.balls.size() == 16,"white plus fifteen triangular-rack balls")
+	var waiting: Array[Vector3] = []
+	for actor in game.actors: waiting.append(actor.root.position)
 	tick(3)
+	for i in game.actors.size():
+		check(game.actors[i].root.position.distance_to(waiting[i]) < 0.0001,"waiting athletes do not wander")
+		check(game.actors[i].carry_grip_error < 0.008,"waiting cue stays in the real hand")
+		check(game.actors[i].carry_head_clearance > 0.015,"waiting cue clears head and hair")
+		if i != 0: check(game.actors[i].cue.visible,"opponents hold their own visible cues")
 	check(game.camera_mode == 0 and game.camera.projection == Camera3D.PROJECTION_PERSPECTIVE,"first person is the default")
 	check(not game.actors[0].root.visible and game.actors[1].root.visible,"own head cannot occlude first-person aiming; opponents remain visible")
 	await _image("01-mesa")
+	game.toggle_view()
+	tick(0.3)
+	await _image("01a-triangulo-inicial")
+	game.toggle_view()
+	tick(0.05)
+	if capture:
+		game.camera.look_at_from_position(game.actors[1].root.position+game.actors[1].root.basis*Vector3(1.0,1.1,1.8),game.actors[1].root.position+Vector3.UP*0.78)
+		await _image("01b-espera-segurando-taco")
+		game._process(1.0/60)
 	check(not game._accept_command(1,{"action":"chalk"}),"wrong turn rejects chalk")
 	var old: float = game.chalk[0]
 	check(game._accept_command(0,{"action":"chalk"}),"chalk starts intentionally")
@@ -87,7 +103,7 @@ func _run() -> void:
 	check(not game._accept_command(1,{"action":"shot","direction":Vector2.UP,"power":1,"spin":Vector2.ZERO,"ball":1,"pocket":0}),"wrong turn cannot shoot")
 	check(not game._accept_command(0,{"action":"shot","direction":Vector2.UP,"power":NAN,"spin":Vector2.ZERO,"ball":1,"pocket":0}),"invalid shot rejected")
 	var d: Vector2 = (game.physics.balls[1].p-game.physics.balls[0].p).normalized()
-	check(game._accept_command(0,{"action":"shot","direction":d,"power":0.32,"spin":Vector2.ZERO,"ball":1,"pocket":0}),"legal opening queued")
+	check(game._accept_command(0,{"action":"shot","direction":d,"power":0.86,"spin":Vector2.ZERO,"ball":1,"pocket":0}),"legal opening queued")
 	check(game.state == "positioning","shooter walks into stance before cue strike")
 	check(not game._accept_command(0,{"action":"chalk"}),"cannot chalk during pending strike")
 	var impact := false
@@ -116,7 +132,7 @@ func _run() -> void:
 		for side in [1.0,-1.0]: check(actor.animator.wrist_bend(side) <= 32.01,"wrist stays within anatomical bend limit")
 	var packet: PackedByteArray = game._snapshot()
 	var restored: Dictionary = bytes_to_var(packet.decompress_dynamic(32768,FileAccess.COMPRESSION_DEFLATE))
-	check(packet.size() < 1300 and restored.balls.size() == 8,"LAN snapshot fits one packet and round trips")
+	check(packet.size() < 1300 and restored.balls.size() == 16,"LAN snapshot fits one packet and round trips")
 	var physical_white: Vector2 = game.physics.balls[0].p
 	game.toggle_view()
 	tick(2)

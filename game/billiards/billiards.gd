@@ -1,6 +1,6 @@
 extends Node3D
 const PHYSICS := preload("res://game/billiards/physics.gd")
-const RULES := preload("res://game/billiards/rules.gd")
+const RULES := preload("res://game/billiards/pool_rules.gd")
 const TABLE := preload("res://game/billiards/table.gd")
 const MOTION := preload("res://game/billiards/motion.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
@@ -8,7 +8,7 @@ const FRIENDS := preload("res://game/volleyball/catalog.gd")
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const KEYS := preload("res://game/core/teclas_esportes.gd")
 const PORT := 27648
-var physics := PHYSICS.new()
+var physics := PHYSICS.new(true)
 var rules := RULES.new()
 var settings := {}
 var balls: Array[Node3D] = []
@@ -29,7 +29,7 @@ var spin := Vector2.ZERO
 var called := 1
 var pocket := 0
 var bank := false
-var placement := PHYSICS.SPOTS[0]
+var placement := PHYSICS.POOL_START
 var charging := false
 var clock := 0.0
 var stable := 0.0
@@ -98,7 +98,7 @@ func _ready() -> void:
 
 func _build_room() -> void:
 	TABLE.build(self,physics)
-	for id in 8: balls.append(TABLE.ball(self,id))
+	for id in physics.balls.size(): balls.append(TABLE.ball(self,id,true))
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
 	e.background_mode = Environment.BG_COLOR
@@ -253,7 +253,7 @@ func _accept_command(actor: int, data: Dictionary) -> bool:
 			return true
 		"place":
 			if not rules.ball_in_hand or not data.get("p") is Vector2: return false
-			if not physics.place(data.p,true): return false
+			if not physics.place(data.p,rules.kitchen): return false
 			rules.ball_in_hand = false
 			return true
 		"refuse":
@@ -332,11 +332,11 @@ func _prepare_turn() -> void:
 	if bank_toggle != null: bank_toggle.set_pressed_no_signal(false)
 	var targets := rules.legal_targets(physics.balls)
 	called = targets[0] if not targets.is_empty() else 7
-	placement = physics.balls[0].p if physics.balls[0].live else PHYSICS.SPOTS[0]
-	if rules.ball_in_hand and not physics.can_place(placement,true):
+	placement = physics.balls[0].p if physics.balls[0].live else PHYSICS.POOL_START
+	if rules.ball_in_hand and not physics.can_place(placement,rules.kitchen):
 		for i in 100:
 			var p := PHYSICS.D_CENTER+Vector2(sin(i*2.4),absf(cos(i*2.4)))*minf(0.20,0.012*i)
-			if physics.can_place(p,true):
+			if physics.can_place(p,rules.kitchen):
 				placement = p
 				break
 	angle = (physics.balls[called].p-placement).angle()
@@ -345,17 +345,14 @@ func _prepare_turn() -> void:
 func _refresh_targets() -> void:
 	ball_picker.clear()
 	for id in rules.legal_targets(physics.balls):
-		ball_picker.add_item("%d • %s" % [id,["Branca","Vermelha","Amarela","Verde","Marrom","Azul","Rosa","Preta"][id]],id)
+		ball_picker.add_item("%d • %s" % [id,("Preta" if id == 8 else "Lisa" if id < 8 else "Listrada")],id)
 		if id == called: ball_picker.select(ball_picker.item_count-1)
 
 func _respot(id: int) -> void:
-	var candidates: Array[Vector2] = [PHYSICS.SPOTS[id]]
-	for i in range(7,0,-1): candidates.append(PHYSICS.SPOTS[i])
-	candidates.append(PHYSICS.D_CENTER+Vector2(0,PHYSICS.D_RADIUS))
-	# If all marks are blocked, search the nearest free longitudinal point.
-	for i in 100:
-		candidates.append(PHYSICS.SPOTS[id]+Vector2(0,-i*PHYSICS.R*0.25))
-		candidates.append(PHYSICS.SPOTS[id]+Vector2(0,i*PHYSICS.R*0.25))
+	var candidates: Array[Vector2] = [PHYSICS.FOOT_SPOT]
+	for i in 150:
+		candidates.append(PHYSICS.FOOT_SPOT+Vector2(0,i*PHYSICS.R*0.25))
+		candidates.append(PHYSICS.FOOT_SPOT-Vector2(0,i*PHYSICS.R*0.25))
 	for p in candidates:
 		var blocked := absf(p.x) > PHYSICS.HALF.x-PHYSICS.R or absf(p.y) > PHYSICS.HALF.y-PHYSICS.R
 		for b in physics.balls:
@@ -366,7 +363,6 @@ func _respot(id: int) -> void:
 
 func _resolve() -> void:
 	last_shot_events = physics.events.duplicate(true)
-	var opening := rules.breaking
 	var verdict := rules.resolve(physics.events,physics.balls)
 	if verdict.rerack: physics.rack()
 	else:
@@ -375,22 +371,8 @@ func _resolve() -> void:
 		respots.reverse()
 		for id in respots: _respot(id)
 	state = "finished" if rules.winner >= 0 else "aim"
-	if opening and not verdict.rerack and not _opening_clear():
-		state = "break_choice"
-		rules.message = "Saída encobriu um lado da bola 1 • oponente pode aceitar a mesa ou repetir"
 	_prepare_turn()
 	if state == "finished": _reward()
-
-func _opening_clear() -> bool:
-	var white: Vector2 = physics.balls[0].p
-	var red: Vector2 = physics.balls[1].p
-	var along := white.direction_to(red)
-	var side := Vector2(-along.y,along.x)
-	for edge in [-1,1]:
-		var target: Vector2 = red+side*2*PHYSICS.R*edge
-		for b in physics.balls:
-			if b.live and b.id not in [0,1] and Geometry2D.get_closest_point_to_segment(b.p,white,target).distance_to(b.p) < 2*PHYSICS.R: return false
-	return true
 
 func _cpu(dt: float) -> void:
 	ai_wait -= dt
@@ -408,11 +390,8 @@ func _cpu(dt: float) -> void:
 	var target: Vector2 = physics.balls[selected].p
 	var cue: Vector2 = physics.balls[0].p
 	if rules.breaking:
-		var red: Vector2 = physics.balls[1].p
-		var line := cue.direction_to(red)
-		var thin := red+Vector2(-line.y,line.x)*PHYSICS.R*1.5
-		angle = cue.direction_to(thin).angle()
-		_accept_command(rules.turn,{"action":"shot","direction":Vector2.from_angle(angle),"power":0.22,"spin":Vector2.ZERO,"ball":1,"pocket":0,"bank":false})
+		angle = cue.direction_to(PHYSICS.FOOT_SPOT).angle()
+		_accept_command(rules.turn,{"action":"shot","direction":Vector2.from_angle(angle),"power":0.86,"spin":Vector2.ZERO,"ball":1,"pocket":0,"bank":false})
 		return
 	for id in rules.legal_targets(physics.balls):
 		for hole in PHYSICS.POCKETS.size():
@@ -440,7 +419,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if KEYS.pressed("sinuca","camera",event): toggle_view()
 	if not _my_turn() or pause_menu.is_open(): return
 	if KEYS.pressed("sinuca","giz",event): _command({"action":"chalk"})
-	if KEYS.pressed("sinuca","recusar",event): _command({"action":"refuse"})
+	if KEYS.pressed("sinuca","recusar",event): spin = Vector2.ZERO
 	if KEYS.pressed("sinuca","confirmar",event) and rules.ball_in_hand: _command({"action":"place","p":placement})
 	if KEYS.is_command("sinuca","tacar",event):
 		if KEYS.pressed("sinuca","tacar",event):
@@ -496,7 +475,7 @@ func _process(dt: float) -> void:
 		var english := KEYS.stick(JOY_AXIS_RIGHT_X,JOY_AXIS_RIGHT_Y)
 		if english.length_squared() > 0.02: spin = (spin+Vector2(english.x,-english.y)*dt*0.5).limit_length(0.72)
 		if charging: power = minf(1,power+dt*0.55)
-	for id in 8:
+	for id in physics.balls.size():
 		var b := physics.balls[id]
 		balls[id].visible = b.live
 		balls[id].position = _world(b.p)
@@ -512,14 +491,15 @@ func _process(dt: float) -> void:
 	var active_goal := MOTION.nearest(behind)
 	for i in actors.size():
 		var active := i == rules.turn and state in ["aim","positioning","stroke","chalking","rolling"]
-		var rest_goal := (active_goal+MOTION.PERIMETER*0.5+i*0.75) if not active else active_goal
-		actors[i].update(dt,rest_goal,white,active and (state != "rolling" or stroke_time < 0.85),white,d,stroke_time if active and stroke_time >= 0 and stroke_time < 0.8 else 0,state_time if active and state == "chalking" else 0)
-		actors[i].cue.visible = active
+		var preparing := active and (state in ["positioning","stroke"] or (state == "rolling" and stroke_time < 0.85))
+		var goal: float = active_goal if preparing else actors[i].track
+		actors[i].update(dt,goal,white if preparing else Vector3(0,TABLE.H,0),preparing,white,d,stroke_time if active and stroke_time >= 0 and stroke_time < 0.8 else 0,state_time if active and state == "chalking" else 0)
+		actors[i].cue.show()
 		actors[i].root.visible = not (camera_mode == 0 and i == rules.turn)
 		if camera_mode == 0 and i == rules.turn:
 			actors[i].cue.hide()
 			actors[i].chalk_mesh.hide()
-	_update_view(dt,_world(PHYSICS.SPOTS[0]) if rules.ball_in_hand else white,d)
+	_update_view(dt,_world(PHYSICS.POOL_START) if rules.ball_in_hand else white,d)
 	_draw_aim()
 	_hud()
 
@@ -541,14 +521,14 @@ func _update_view(dt: float, white: Vector3, direction: Vector3) -> void:
 	else:
 		camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 		camera.keep_aspect = Camera3D.KEEP_HEIGHT
-		camera.size = 3.65
+		camera.size = 2.5
 		target = Vector3(0,5,0.001)
 		focus = Vector3(0,TABLE.H,0)
 	if not camera_initialized:
 		camera_now = target
 		camera_initialized = true
 	else: camera_now = camera_now.lerp(target,1-exp(-dt*12))
-	camera.look_at_from_position(camera_now,focus,Vector3.UP)
+	camera.look_at_from_position(camera_now,focus,Vector3.UP if camera_mode == 0 else Vector3.LEFT)
 	get_node("PocketLabels").visible = camera_mode == 1
 	view_cue.visible = camera_mode == 0 and state in ["aim","positioning","stroke","chalking","rolling"] and (state != "rolling" or stroke_time < 0.85) and not rules.ball_in_hand
 	var retract := 0.04
@@ -568,7 +548,7 @@ func _draw_aim() -> void:
 	aim_line.visible = visible_aim
 	ghost.visible = _my_turn() and rules.ball_in_hand
 	ghost.position = _world(placement)
-	ghost.material_override.albedo_color = Color(0.4,1,0.7,0.5) if physics.can_place(placement,true) else Color(1,0.2,0.2,0.5)
+	ghost.material_override.albedo_color = Color(0.4,1,0.7,0.5) if physics.can_place(placement,rules.kitchen) else Color(1,0.2,0.2,0.5)
 	if not visible_aim: return
 	var start: Vector2 = physics.balls[0].p
 	var d := Vector2.from_angle(angle)
@@ -604,7 +584,7 @@ func _draw_aim() -> void:
 func _hud() -> void:
 	score_label.text = "%02d  ×  %02d" % [rules.scores[0],rules.scores[1]]
 	var turn_name := names[rules.turn] if rules.turn < names.size() else "Jogador"
-	turn_label.text = "%s • equipe %d\nBola da vez: %d" % [turn_name,rules.turn%2+1,rules.lowest(physics.balls)]
+	turn_label.text = "%s • equipe %d\n%s" % [turn_name,rules.turn%2+1,rules.phase_label()]
 	status_label.text = rules.message+"\n"+rules.phase_label()
 	status_label.tooltip_text = status_label.text
 	status_label.text = rules.message
@@ -631,8 +611,9 @@ func _hud() -> void:
 	pocket_picker.disabled = not _my_turn()
 	view_button.text = "Primeira pessoa [C]" if camera_mode == 1 else "Visão superior [C]"
 	power_panel.visible = not options_panel.visible
-	controls_label.text = KEYS.fill("sinuca","Arraste botão direito: mirar • {tacar}: tacar\n{camera}: primeira pessoa / superior • {giz}: giz") if not rules.ball_in_hand else KEYS.fill("sinuca","Posicione a branca no D • {camera}: ver mesa\n{confirmar}: confirmar • Esc: pausa")
+	controls_label.text = KEYS.fill("sinuca","Arraste botão direito: mirar • {tacar}: tacar\n{camera}: primeira pessoa / superior • {giz}: giz") if not rules.ball_in_hand else KEYS.fill("sinuca","Posicione a branca • {camera}: ver mesa\n{confirmar}: confirmar • Esc: pausa")
 	if camera_mode == 1 and not rules.ball_in_hand: controls_label.text = "Mouse: mirar • Dir.: cantar bola/caçapa\nC: voltar à primeira pessoa • E: giz"
+	controls_label.visible = camera_mode == 0
 	result_panel.visible = rules.winner >= 0
 
 func _play_contacts() -> void:
@@ -683,6 +664,7 @@ func _join(look: Dictionary) -> void:
 			names[slot] = "Jogador %d" % (slot+1)
 			if DisplayServer.get_name() != "headless": LOOK.apply(actors[slot].root.get_node("SportsAvatar"),looks[slot])
 			_assign.rpc_id(sender,slot,actors.size())
+			_roster.rpc(names,looks)
 			_snap.rpc_id(sender,_snapshot())
 			return
 
@@ -690,6 +672,16 @@ func _join(look: Dictionary) -> void:
 func _assign(slot: int, count: int) -> void:
 	local_slot = slot
 	if count != actors.size(): _build_actors(clampi(count,2,4))
+
+@rpc("authority","call_remote","reliable")
+func _roster(roster_names: Array, roster_looks: Array) -> void:
+	if host: return
+	names.assign(roster_names)
+	for i in mini(actors.size(),roster_looks.size()):
+		if looks[i] != roster_looks[i]:
+			looks[i] = roster_looks[i]
+			if DisplayServer.get_name() != "headless": LOOK.apply(actors[i].root.get_node("SportsAvatar"),looks[i])
+		(actors[i].root.get_node("Name") as Label3D).text = names[i]
 
 @rpc("any_peer","call_remote","reliable")
 func request(data: Dictionary) -> void:
@@ -702,7 +694,7 @@ func request(data: Dictionary) -> void:
 	_accept_command(peers[sender],data)
 
 func _snapshot() -> PackedByteArray:
-	var data := {"rules":rules.snapshot(),"balls":physics.balls,"state":state,"time":state_time,"stroke":stroke_time,"direction":shot_direction,"white":shot_white,"chalk":chalk,"names":names,"looks":looks,"angle":angle,"called":called,"pocket":pocket}
+	var data := {"rules":rules.snapshot(),"balls":physics.balls,"state":state,"time":state_time,"stroke":stroke_time,"direction":shot_direction,"white":shot_white,"chalk":chalk,"angle":angle,"called":called,"pocket":pocket}
 	return var_to_bytes(data).compress(FileAccess.COMPRESSION_DEFLATE)
 
 @rpc("authority","call_remote","unreliable_ordered")
@@ -718,15 +710,9 @@ func _snap(packet: PackedByteArray) -> void:
 	shot_direction = data.direction
 	shot_white = data.white
 	chalk.assign(data.chalk)
-	names.assign(data.names)
-	for i in mini(actors.size(),data.looks.size()):
-		if looks[i] != data.looks[i]:
-			looks[i] = data.looks[i]
-			if DisplayServer.get_name() != "headless": LOOK.apply(actors[i].root.get_node("SportsAvatar"),looks[i])
-		(actors[i].root.get_node("Name") as Label3D).text = names[i]
 	if old_turn != rules.turn or (old_state != "aim" and state == "aim"): _prepare_turn()
 	remote_state = data
-	for id in 8:
+	for id in physics.balls.size():
 		physics.balls[id].live = data.balls[id].live
 		physics.balls[id].v = data.balls[id].v
 		if state == "aim": physics.balls[id].p = data.balls[id].p
@@ -737,7 +723,7 @@ func _snap(packet: PackedByteArray) -> void:
 func _client_render(dt: float) -> void:
 	if remote_state.is_empty(): return
 	var blend := 1-exp(-dt*30)
-	for id in 8:
+	for id in physics.balls.size():
 		var source: Dictionary = remote_state.balls[id]
 		physics.balls[id].p = (physics.balls[id].p as Vector2).lerp(source.p,blend)
 		physics.balls[id].w = source.w

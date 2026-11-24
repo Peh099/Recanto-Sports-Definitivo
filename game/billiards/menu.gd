@@ -23,8 +23,8 @@ func _ready() -> void:
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(box)
 	box.add_child(V.label("RECANTO SPORTS / SINUCA",17,V.MINT,V.NUMBERS))
-	box.add_child(V.label("SINUCA BRASILEIRA",56,V.CREAM,V.DISPLAY))
-	box.add_child(V.label("Sete cores. Bola da vez, numeradas e castigo. Faltas dão 7 pontos ao adversário.",17,V.MUTED))
+	box.add_child(V.label("SINUCA • BOLA 8",56,V.CREAM,V.DISPLAY))
+	box.add_child(V.label("Bolas no triângulo. Lisas contra listradas. Encaçape seu grupo e deixe a 8 por último.",17,V.MUTED))
 	size_picker = _choice(box,"Equipes",["1 × 1","2 × 2 • parceiros alternam tacadas"])
 	size_picker.item_selected.connect(func(_i): _roster())
 	mode_picker = _choice(box,"Jogadores locais",["Você e bots dos amigos","Pessoas no mesmo aparelho • revezar controle"])
@@ -42,7 +42,7 @@ func _ready() -> void:
 	row.add_child(address)
 	_button(row,"Entrar na sala",func(): _launch("join"))
 	local.grab_focus()
-	box.add_child(V.label("LAN/VPN • UDP 27648 • até 2 ou 4 pessoas • vagas vazias ficam com bots.\nPrimeira pessoa: arraste o botão direito para mirar; segure/solte o esquerdo para tacar.\nC alterna visão superior; E passa giz. Abra Tacada para cantar bola/caçapa e escolher efeito.\nBranca na mão fica no D. Controle: esquerdo mira/força, direito efeito, X taca, Y giz, A confirma.\nEsc abre pausa e controles configuráveis.",16,V.MUTED))
+	box.add_child(V.label("LAN/VPN • UDP 27648 • até 2 ou 4 pessoas • vagas vazias ficam com bots.\nPrimeira pessoa: arraste o botão direito para mirar; segure/solte o esquerdo para tacar.\nC alterna visão superior; E passa giz. Abra Tacada para cantar bola/caçapa e escolher efeito.\nNa saída, branca atrás da linha. Após falta, branca livre na mesa. Controle: esquerdo mira/força, direito efeito, X taca, Y giz, A confirma.\nEsc abre pausa e controles configuráveis.",16,V.MUTED))
 	_button(box,"Voltar aos esportes",func(): GameConfig.set_meta("sinuca_return",true); GameConfig.goto_scene("res://game/ui/menu.tscn"))
 
 func _choice(parent: Node, title: String, options: Array) -> OptionButton:

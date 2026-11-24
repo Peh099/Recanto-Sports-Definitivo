@@ -82,7 +82,7 @@ const COMMANDS := {
 		["giz", "Passar giz", {"t":"key","c":KEY_E}, {"t":"joyb","c":JOY_BUTTON_Y}],
 		["confirmar", "Confirmar branca no D", {"t":"key","c":KEY_SPACE}, {"t":"joyb","c":JOY_BUTTON_A}],
 		["precisao", "Mira de precisão", {"t":"key","c":KEY_SHIFT}, {"t":"joya","c":JOY_AXIS_TRIGGER_LEFT}],
-		["recusar", "Recusar a jogada", {"t":"key","c":KEY_Q}, {"t":"joyb","c":JOY_BUTTON_B}],
+		["recusar", "Centralizar efeito", {"t":"key","c":KEY_Q}, {"t":"joyb","c":JOY_BUTTON_B}],
 		["camera", "Trocar câmera", {"t":"key","c":KEY_C}, {"t":"joyb","c":JOY_BUTTON_BACK}],
 	],
 	"futebol": [

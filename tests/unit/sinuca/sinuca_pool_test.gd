@@ -1,0 +1,83 @@
+extends GdUnitTestSuite
+const P := preload("res://game/billiards/physics.gd")
+const RULES := preload("res://game/billiards/pool_rules.gd")
+
+func contact(id: int) -> Dictionary:
+	return {"type":"contact","a":0,"b":id}
+
+func pot(id: int, hole := 0) -> Dictionary:
+	return {"type":"pocket","ball":id,"pocket":hole}
+
+func test_triangulo_tem_quinze_bolas_sem_sobreposicao() -> void:
+	var p := P.new(true)
+	assert_int(p.balls.size()).is_equal(16)
+	assert_bool(p.balls[1].p.is_equal_approx(P.FOOT_SPOT)).is_true()
+	assert_float(p.balls[8].p.x).is_equal_approx(0,0.000001)
+	for i in range(1,16):
+		for j in range(i+1,16): assert_float((p.balls[i].p as Vector2).distance_to(p.balls[j].p)).is_greater_equal(P.R*2-0.000001)
+	assert_bool(p.balls[6].p.x < 0 and p.balls[15].p.x > 0).is_true()
+
+func test_branca_livre_apos_falta_e_atras_da_linha_na_saida() -> void:
+	var p := P.new(true)
+	assert_bool(p.can_place(Vector2(0,0),true)).is_false()
+	assert_bool(p.can_place(Vector2(0,0),false)).is_true()
+	assert_bool(p.can_place(P.POOL_START,true)).is_true()
+
+func test_grupos_nao_sao_escolhidos_na_saida() -> void:
+	var p := P.new(true)
+	var r := RULES.new()
+	r.begin(p.balls,1,0)
+	r.resolve([contact(1),pot(1)],p.balls)
+	assert_int(r.groups[0]).is_equal(-1)
+	assert_bool(r.breaking).is_false()
+
+func test_conversao_cantada_define_grupos_e_alterna_parceiro() -> void:
+	var p := P.new(true)
+	var r := RULES.new()
+	r.setup(2)
+	r.breaking = false
+	r.begin(p.balls,9,2)
+	p.balls[9].live = false
+	r.resolve([contact(9),pot(9,2)],p.balls)
+	assert_int(r.groups[0]).is_equal(1)
+	assert_int(r.groups[1]).is_equal(0)
+	assert_int(r.turn).is_equal(2)
+
+func test_grupo_incorreto_e_sem_tabela_sao_faltas() -> void:
+	for wrong in [false,true]:
+		var p := P.new(true)
+		var r := RULES.new()
+		r.breaking = false
+		r.groups = [0,1]
+		r.begin(p.balls,1,0)
+		assert_str(r.resolve([contact(9 if wrong else 1)],p.balls).foul).is_not_empty()
+		assert_bool(r.ball_in_hand).is_true()
+		assert_bool(r.kitchen).is_false()
+
+func test_preta_antecipada_perde_e_preta_legal_vence() -> void:
+	for cleared in [false,true]:
+		var p := P.new(true)
+		var r := RULES.new()
+		r.breaking = false
+		r.groups = [0,1]
+		if cleared:
+			for id in range(1,8): p.balls[id].live = false
+		r.begin(p.balls,8 if cleared else 1,0)
+		r.resolve([contact(8 if cleared else 1),pot(8)],p.balls)
+		assert_int(r.winner).is_equal(0 if cleared else 1)
+
+func test_preta_na_saida_volta_a_mesa() -> void:
+	var p := P.new(true)
+	var r := RULES.new()
+	r.begin(p.balls,1,0)
+	var verdict := r.resolve([contact(1),pot(8)],p.balls)
+	assert_bool(8 in verdict.respot).is_true()
+	assert_int(r.winner).is_equal(-1)
+
+func test_saida_fraca_reorganiza_triangulo() -> void:
+	var p := P.new(true)
+	var r := RULES.new()
+	r.begin(p.balls,1,0)
+	assert_bool(r.resolve([contact(1)],p.balls).rerack).is_true()
+	assert_int(r.turn).is_equal(1)
+	assert_bool(r.kitchen).is_true()

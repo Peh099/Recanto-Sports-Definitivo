@@ -17,6 +17,11 @@ var last_grip_error := 0.0
 var grip_metrics := {}
 var chalk_weight := 0.0
 var chalk_phase := 0.0
+var walk_weight := 0.0
+var walk_phase := 0.0
+var carry_grip_error := 0.0
+var carry_head_clearance := 0.0
+const CARRY_TIP := 0.55
 
 func build(parent: Node3D, look: Dictionary, index: int) -> void:
 	root = Node3D.new()
@@ -30,8 +35,9 @@ func build(parent: Node3D, look: Dictionary, index: int) -> void:
 	animator.continuous_forearm_twist = true
 	animator.stretch_limit = 1.0
 	HAND.apply(model)
-	track = index*PERIMETER/4.0
+	track = [1.025,5.55,7.6,9.2][index%4]
 	root.position = point(track)
+	root.rotation.y = atan2(-root.position.x,-root.position.z)
 	cue = Node3D.new()
 	parent.add_child(cue)
 	TABLE.rod(cue,Vector3(0,0,-1.30),Vector3.ZERO,0.014,Color("#bb8954"),0.005)
@@ -75,27 +81,32 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 	var old := root.position
 	root.position = point(track)
 	var moving := root.position.distance_to(old) > dt*0.03
+	walk_weight = move_toward(walk_weight,1.0 if moving else 0.0,dt*4)
+	walk_phase += absf(step)/0.62*TAU
 	var desired := root.position.direction_to(facing)
 	if moving: desired = old.direction_to(root.position)
 	desired.y = 0
 	if desired.length_squared() > 0.0001: root.rotation.y = lerp_angle(root.rotation.y,atan2(desired.x,desired.z),1-exp(-dt*7))
 	stance = move_toward(stance,1.0 if active and absf(difference) < 0.08 and chalking <= 0 else 0.0,dt*2.5)
-	animator.alive = 0.35
-	animator.animate("jog" if moving else "idle",dt,0.48,true)
+	animator.alive = 0.12
+	animator.animate("idle",dt,1.0,true)
 	var sk := animator.experimental_skeleton
 	if sk != null:
-		if not moving:
-			# Cue sports use a standing, staggered base instead of a court crouch.
-			for side in [".R",".L"]:
-				for entry in [["Thigh",-0.06],["Shin",0.12],["Foot",-0.06]]:
-					var bone := sk.find_bone(entry[0]+side)
-					if bone >= 0: sk.set_bone_pose_rotation(bone,Quaternion(Vector3.RIGHT,float(entry[1])))
+		# Quiet standing base and a small cue-carrying walk, never the court jog.
+		for side in [".R",".L"]:
+			var phase := walk_phase+(PI if side == ".L" else 0.0)
+			var thigh := -0.06-0.28*sin(phase)*walk_weight
+			var shin := 0.12+0.40*maxf(0,sin(phase))*walk_weight
+			for entry in [["Thigh",thigh],["Shin",shin],["Foot",-thigh-shin]]:
+				var bone := sk.find_bone(entry[0]+side)
+				if bone >= 0: sk.set_bone_pose_rotation(bone,Quaternion(Vector3.RIGHT,float(entry[1])))
 		for entry in [["Spine",0.36],["Chest",0.40],["Neck",-0.30]]:
 			var bone := sk.find_bone(entry[0])
 			if bone >= 0: sk.set_bone_pose_rotation(bone,sk.get_bone_pose_rotation(bone)*Quaternion(Vector3.RIGHT,float(entry[1])*stance))
 		animator._sync_neck_support()
 		animator._sync_leg_supports()
 		for suffix in [".R",".L"]: animator._place_arm_joints(suffix,1.0)
+	_carry()
 	var back := -direction
 	var right := direction.cross(Vector3.UP)
 	var retract := 0.035+sin(time*2.6)*0.015
@@ -108,21 +119,17 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 		var shoulder := animator.experimental_shoulder(1)
 		var grip_length := clampf((shoulder-tip).dot(back)-0.20,0.40,1.12)
 		var weight := smoothstep(0.0,1.0,stance)
-		var carry_tip: Vector3 = animator.palm_surface(1)[0]+Vector3.UP*0.95
+		var carry_tip: Vector3 = cue.position
 		var carry := Basis.looking_at(Vector3.UP,Vector3.FORWARD,true).get_rotation_quaternion()
 		cue.position = carry_tip.lerp(tip,weight)
 		cue.quaternion = carry.slerp(Basis.looking_at(direction,Vector3.UP,true).get_rotation_quaternion(),weight)
-		var grip := cue.position-cue.basis.z*lerpf(0.95,grip_length,weight)
+		var grip := cue.position-cue.basis.z*lerpf(CARRY_TIP,grip_length,weight)
 		var bridge := cue.position-cue.basis.z*0.22+right*0.012-Vector3.UP*0.015
 		bridge = (animator.palm_surface(-1)[0] as Vector3).lerp(bridge,weight)
 		_reach(1,grip,root.position+right*0.5+Vector3.UP*0.9,Vector3.DOWN,-right,Vector2(1.1,1.05))
 		_reach(-1,bridge,root.position-right*0.5+Vector3.UP*0.8,direction,Vector3.DOWN,Vector2(0.18,0.35))
 		last_grip_error = animator.palm_surface(1)[0].distance_to(grip)
 		grip_metrics = {"target":grip,"shoulder":shoulder,"arm":animator.experimental_arm_length(1),"palm":animator.palm_surface(1)[0],"stance":stance}
-	else:
-		var hand := animator.palm_surface(1)
-		cue.position = hand[0]+Vector3.UP*0.95
-		cue.basis = Basis.looking_at(Vector3.UP,Vector3.FORWARD,true)
 	if chalk_weight > 0:
 		var center := root.to_global(Vector3(0.12,1.0,0.25))
 		var w := smoothstep(0.0,1.0,chalk_weight)
@@ -130,10 +137,25 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 		var left_goal: Vector3 = (animator.palm_surface(-1)[0] as Vector3).lerp(center+Vector3.UP*(0.175+0.008*sin(chalk_phase*30)),w)
 		_reach(1,right_goal,root.to_global(Vector3(0.45,0.95,0)),Vector3.UP,Vector3.BACK,Vector2(1,1))
 		_reach(-1,left_goal,root.to_global(Vector3(-0.4,1,0)),Vector3.RIGHT,Vector3.DOWN,Vector2(0.65,0.8))
-		cue.position = (animator.palm_surface(1)[0] as Vector3)+Vector3.UP*lerpf(0.95,0.16,w)
+		cue.position = (animator.palm_surface(1)[0] as Vector3)+Vector3.UP*lerpf(CARRY_TIP,0.16,w)
 		cue.basis = Basis.looking_at(Vector3.UP,Vector3.FORWARD,true)
 		chalk_mesh.position = animator.palm_surface(-1)[0]
 	chalk_mesh.visible = chalk_weight > 0.1
+
+func _carry() -> void:
+	var basis := root.global_basis.orthonormalized()
+	_reach(1,root.to_global(Vector3(0.32,0.84,0.22)),root.to_global(Vector3(0.44,0.83,-0.03)),basis*Vector3(0,-0.2,1).normalized(),-basis.x,Vector2(1.0,1.05))
+	_reach(-1,root.to_global(Vector3(-0.16,0.78,0.10)),root.to_global(Vector3(-0.40,0.8,-0.02)),Vector3.DOWN,basis.z,Vector2(0.22,0.35))
+	var palm := animator.palm_surface(1)
+	var axis := (Vector3.UP+basis.z*0.08*walk_weight).normalized()
+	var contact: Vector3 = palm[0]+palm[1]*0.006
+	cue.position = contact+axis*CARRY_TIP
+	cue.basis = Basis.looking_at(axis,basis.z,true)
+	carry_grip_error = (cue.position-axis*CARRY_TIP).distance_to(palm[0])
+	var sk := animator.experimental_skeleton
+	var head := sk.global_transform*sk.get_bone_global_pose(sk.find_bone("Head"))
+	var center := head.origin+head.basis.y.normalized()*0.22
+	carry_head_clearance = Geometry3D.get_closest_point_to_segment(center,cue.position,cue.position-axis*1.3).distance_to(center)-0.27
 
 func _reach(side: float, target: Vector3, pole: Vector3, fingers: Vector3, normal: Vector3, wrap: Vector2) -> void:
 	animator.set_hand_wrap(side,wrap)

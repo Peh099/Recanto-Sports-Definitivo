@@ -28,7 +28,7 @@ static func build(g: Node3D) -> void:
 	var top := panel(root,Control.PRESET_TOP_LEFT,Vector2(14,12),315)
 	var score_row := HBoxContainer.new()
 	top.add_child(score_row)
-	score_row.add_child(V.label("SINUCA BRASILEIRA",18,V.MINT,V.DISPLAY))
+	score_row.add_child(V.label("SINUCA • BOLA 8",18,V.MINT,V.DISPLAY))
 	g.score_label = V.label("",24,V.CREAM,V.NUMBERS)
 	score_row.add_child(g.score_label)
 	g.turn_label = V.label("",13)
@@ -59,6 +59,7 @@ static func build(g: Node3D) -> void:
 	g.bank_toggle.text = "Via tabela"
 	g.bank_toggle.toggled.connect(func(on): g.bank = on)
 	options.add_child(g.bank_toggle)
+	g.bank_toggle.hide()
 	g.spin_label = V.label("",13,V.MUTED)
 	g.spin_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	options.add_child(g.spin_label)
@@ -85,7 +86,7 @@ static func build(g: Node3D) -> void:
 	footer.add_child(actions)
 	g.shot_button = g._button(actions,"Dar tacada",g._request_shot)
 	g.chalk_button = g._button(actions,"Passar giz",func(): g._command({"action":"chalk"}))
-	g.place_button = g._button(footer,"Confirmar branca no D",func(): g._command({"action":"place","p":g.placement}))
+	g.place_button = g._button(footer,"Confirmar branca",func(): g._command({"action":"place","p":g.placement}))
 	g.refuse_button = g._button(footer,"Recusar jogada",func(): g._command({"action":"refuse"}))
 	g.accept_break = g._button(footer,"Aceitar mesa após saída",func(): g._command({"action":"break_accept"}))
 	g.repeat_break = g._button(footer,"Repetir saída bloqueada",func(): g._command({"action":"break_repeat"}))
