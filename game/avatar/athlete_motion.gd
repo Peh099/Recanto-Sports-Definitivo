@@ -39,6 +39,7 @@ var _stance_hinge := 1.0
 ## stretched (reach as a fraction of the stretched arm length). Both are on
 ## top of the model's own arm length (arm_length_scale()).
 var stretch_limit := 1.0
+var arm_length_override := -1.0
 ## Head tilt back about the neck (radians, 0 = upright, positive = chin up and
 ## head back), e.g. under the ball at a jump shot's set point. Eased per pose call.
 var head_tilt := 0.0
@@ -117,6 +118,8 @@ var wrist_limit := 32.0
 ## Twist the forearm so the palm faces where the pose asks (jump shot only;
 ## other moves keep the solver's untwisted forearm).
 var forearm_roll := false
+var continuous_forearm_twist := false
+var forearm_twist_step := INF
 const FOREARM_ROLL_MAX := 110.0
 ## Most a forearm turns about itself (pronation / supination) when the hand
 ## is oriented by its measured frame (degrees).
@@ -144,6 +147,9 @@ const FINGER_BONES := ["Fingers1", "Fingers2", "Thumb"]
 ## direction and the direction the palm faces. Off by default, because other
 ## moves were tuned against the older approximate frame.
 var measured_palm := false
+## Tennis measures the wrist from a straight metacarpal/forearm frame,
+## rather than the sculpt's angled bind hand. Opt-in for existing sports.
+var anatomical_wrist := false
 ## Curl per side (> 0 = ".R"): x = fingers (radians, split over the knuckles
 ## and the middle joints), y = thumb toward the palm. Reset by animate().
 var hand_wrap := {1.0: Vector2.ZERO, -1.0: Vector2.ZERO}
@@ -222,6 +228,9 @@ static func arm_length_scale() -> float:
 ## The imported body's weighted neck stretches with the head offset. Headwear
 ## and facial features still follow the same Head bone. The arms take their
 ## length (arm_length_scale()).
+func current_arm_length_scale() -> float:
+	return arm_length_override if arm_length_override > 0.0 else arm_length_scale()
+
 func apply_head_proportions() -> void:
 	if experimental_skeleton == null:
 		return
@@ -755,8 +764,8 @@ func reach_experimental_arm(side: float, world_target: Vector3, world_pole: Vect
 		return
 	var start := rig.get_bone_global_pose(upper).origin
 	var target := rig.to_local(world_target)
-	var a := rig.get_bone_rest(lower).origin.length() * arm_length_scale()
-	var b := rig.get_bone_rest(hand).origin.length() * arm_length_scale()
+	var a := rig.get_bone_rest(lower).origin.length() * current_arm_length_scale()
+	var b := rig.get_bone_rest(hand).origin.length() * current_arm_length_scale()
 	var axis := start.direction_to(target)
 	if axis.is_zero_approx():
 		return
@@ -834,7 +843,9 @@ func _twist_and_bend(lower: int, hand: int, goal: Basis, along: Vector3) -> void
 	var rig := experimental_skeleton
 	var forearm := rig.get_bone_global_pose(lower)
 	var forearm_basis := forearm.basis.orthonormalized()
-	var relative := (forearm_basis.inverse() * goal.orthonormalized()).get_rotation_quaternion()
+	var side := 1.0 if String(rig.get_bone_name(hand)).ends_with(".R") else -1.0
+	var neutral := wrist_neutral(side)
+	var relative := ((forearm_basis.inverse() * goal.orthonormalized()).get_rotation_quaternion() * neutral.inverse()).normalized()
 	if relative.w < 0.0:
 		relative = -relative
 	var axis := (forearm_basis.inverse() * along).normalized()
@@ -842,7 +853,15 @@ func _twist_and_bend(lower: int, hand: int, goal: Basis, along: Vector3) -> void
 		return
 	# Swing-twist split: the twist is the rotation's part about the forearm axis.
 	var twist_angle := 2.0 * atan2(Vector3(relative.x, relative.y, relative.z).dot(axis), relative.w)
-	twist_angle = clampf(wrapf(twist_angle, -PI, PI), -deg_to_rad(FOREARM_TWIST_MAX), deg_to_rad(FOREARM_TWIST_MAX))
+	twist_angle = wrapf(twist_angle, -PI, PI)
+	if continuous_forearm_twist and last_roll.has(lower):
+		var previous := deg_to_rad(float(last_roll[lower]))
+		# Equivalent rotations on either side of +/-PI must keep the same
+		# pronation branch. Otherwise a nearly constant carry pose flips the
+		# racket from +100 to -100 degrees as the chest counter-rotates.
+		twist_angle = previous + wrapf(twist_angle - previous, -PI, PI)
+		twist_angle = clampf(twist_angle, previous - forearm_twist_step, previous + forearm_twist_step)
+	twist_angle = clampf(twist_angle, -deg_to_rad(FOREARM_TWIST_MAX), deg_to_rad(FOREARM_TWIST_MAX))
 	last_roll[lower] = rad_to_deg(twist_angle)
 	var twist := Quaternion(axis, twist_angle)
 	forearm.basis = forearm.basis * Basis(twist)
@@ -854,8 +873,22 @@ func _twist_and_bend(lower: int, hand: int, goal: Basis, along: Vector3) -> void
 	if bend.get_angle() > limit:
 		bend = Quaternion.IDENTITY.slerp(bend, limit / bend.get_angle())
 	var pose := rig.get_bone_global_pose(hand)
-	pose.basis = forearm_basis * Basis(twist * bend)
+	pose.basis = forearm_basis * Basis(twist * bend * neutral)
 	rig.set_bone_global_pose(hand, pose)
+
+## Straight hand: the measured wrist-to-fingertips axis continues the
+## forearm-to-wrist axis. The source mesh itself is angled in its bind pose.
+func wrist_neutral(side: float) -> Quaternion:
+	if not anatomical_wrist or not has_finger_bones(side):
+		return Quaternion.IDENTITY
+	var hand := experimental_skeleton.find_bone("Hand.R" if side > 0.0 else "Hand.L")
+	var rest := experimental_skeleton.get_bone_rest(hand)
+	var fingers := (rest.basis * _hand_axis(HAND_FINGERS, side)).normalized()
+	return (Quaternion(fingers, rest.origin.normalized()) * rest.basis.get_rotation_quaternion()).normalized()
+
+func wrist_bend(side: float) -> float:
+	var hand := experimental_skeleton.find_bone("Hand.R" if side > 0.0 else "Hand.L")
+	return rad_to_deg((experimental_skeleton.get_bone_pose_rotation(hand) * wrist_neutral(side).inverse()).normalized().get_angle())
 
 ## Curls the fingers of [param side] by [param wrap] (see hand_wrap) now; it
 ## lasts until the next animate(), and reach_experimental_arm keeps it.
@@ -933,7 +966,7 @@ func experimental_arm_length(side: float) -> float:
 	var hand := rig.find_bone("Hand" + suffix)
 	if lower < 0 or hand < 0:
 		return 0.3
-	var scale := rig.global_basis.get_scale().x * arm_length_scale()
+	var scale := rig.global_basis.get_scale().x * current_arm_length_scale()
 	return (rig.get_bone_rest(lower).origin.length() + rig.get_bone_rest(hand).origin.length()) * scale
 
 ## Middle of the palm and the forearm direction (wrist → fingers), world space.
@@ -1000,7 +1033,7 @@ func _place_arm_joints(suffix: String, factor: float) -> void:
 	for name in ["Forearm", "ElbowBlend", "Hand", "WristBlend", "ForearmTwist"]:
 		var bone := rig.find_bone(name + suffix)
 		if bone >= 0:
-			rig.set_bone_pose_position(bone, rig.get_bone_rest(bone).origin * factor * arm_length_scale())
+			rig.set_bone_pose_position(bone, rig.get_bone_rest(bone).origin * factor * current_arm_length_scale())
 
 ## Current stretch of one arm (1 = normal length).
 func arm_stretch(side: float) -> float:

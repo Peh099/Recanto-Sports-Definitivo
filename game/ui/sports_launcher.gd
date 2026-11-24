@@ -561,6 +561,9 @@ func _build_tennis_pages() -> void:
 		_open_tennis_setup.bind("host"), "Abra uma sala privada na rede local ou VPN.")
 	_mode_tile(groups[1], "Entrar na LAN", "right", VISUAL.YELLOW,
 		func(): _show(_tennis_join), "Conecte-se pelo IP do anfitrião.")
+	_mode_tile(groups[0], "Laboratório de movimentos", "settings", VISUAL.LAVENDER,
+		func(): _wipe_to("res://tools/tennis_animation_viewer.tscn"),
+		"Confira mãos, raquete e articulações, com câmera livre e avanço por quadro.")
 	_tennis_modes.set_meta("focus", local)
 
 	_tennis_setup = _page()

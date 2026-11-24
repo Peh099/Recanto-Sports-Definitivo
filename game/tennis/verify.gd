@@ -158,10 +158,9 @@ func _run() -> void:
 	court.ball.position = court.athletes[0].position + Vector3(0, 1.1, -3.0)
 	court.service_flight = true
 	court._press(0, 6)
-	check(court.zone_owner == -1, "a served ball must bounce before the special can receive it")
-	court.bounces = 1
-	court._physics_process(1.0 / 120.0)
-	check(court.zone_owner == -1, "the special requires a new press on a valid return")
+	check(court.zone_owner == 0 and court.zone_phase == "intro", "full special can intercept an incoming serve on its own half")
+	court._tick_special_intro(court.SPECIAL_INTRO)
+	check(court.zone_phase == "aim", "serve interception reaches full-special aiming normally")
 	fresh()
 	court.state = "rally"
 	court.last_hit = 1
@@ -385,7 +384,7 @@ func _run() -> void:
 	check(controls.slow_button_for_guid("legacy") == -1, "old Zone and Zone Speed overlap is ignored")
 	controls.config.set_value("legacy", "8", JOY_BUTTON_LEFT_SHOULDER)
 	check(controls.slow_button_for_guid("legacy") == -1, "old special and Zone Speed overlap is ignored")
-	check(court.binding_buttons.size() == 9, "all nine controller actions remappable")
+	check(court.controller_settings.binding_buttons.size() == 9, "all nine controller actions remappable")
 	check(not court.play_button.focus_neighbor_top.is_empty() and not court.play_button.focus_neighbor_bottom.is_empty(), "menu has explicit controller focus routes")
 	var pad_wake := InputEventJoypadMotion.new()
 	pad_wake.device = 0
@@ -394,7 +393,7 @@ func _run() -> void:
 	court._input(pad_wake)
 	court._open_controller_menu()
 	await get_tree().process_frame
-	check(court.get_viewport().gui_get_focus_owner() == court.binding_buttons[0], "controller setup receives actual GUI focus")
+	check(court.get_viewport().gui_get_focus_owner() == court.controller_settings.binding_buttons[0], "controller setup receives actual GUI focus")
 	court._close_controller_menu()
 	await get_tree().process_frame
 	check(court.get_viewport().gui_get_focus_owner() == court.play_button, "return from controller setup restores menu focus")

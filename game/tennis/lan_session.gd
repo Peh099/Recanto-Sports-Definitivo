@@ -737,14 +737,16 @@ func render_client(delta: float) -> void:
 	var blend := 1.0 - exp(-delta * 48.0)
 	for slot in range(court.player_count):
 		var position_goal: Vector3 = target_positions[slot]
-		var live_movement: bool = court.state == "rally" and not court.pause and court.zone_owner < 0
+		var released_receiver: bool = court.zone_owner >= 0 and court.zone_phase == "windup" and court._team(slot) != court._team(court.zone_owner)
+		var live_movement: bool = court.state == "rally" and not court.pause and (court.zone_owner < 0 or released_receiver)
 		if slot == local_slot and live_movement and court.trick_left[slot] <= 0 and court.stun[slot] <= 0.0:
 			var direction: Vector2 = (_test_move() if auto_test else court._local_move(0)) * court._side(slot)
 			var speed: float = court.charge_movement_speed if court.charging[slot] else court.movement_speed
 			var lead := minf(0.085, snapshot_age + 0.025)
 			position_goal = court._bounded_position(slot, position_goal + Vector3(direction.x, 0, direction.y) * speed * lead)
 		var athlete: Node3D = court.athletes[slot]
-		athlete.position = position_goal if athlete.position.distance_squared_to(position_goal) > 16.0 else athlete.position.lerp(position_goal, blend)
+		var locked_receiver: bool = court._special_aim_locked() and court._team(slot) != court._team(court.zone_owner)
+		athlete.position = position_goal if locked_receiver or athlete.position.distance_squared_to(position_goal) > 16.0 else athlete.position.lerp(position_goal, blend)
 		var airborne := athlete.position.y > 0.06
 		court.rigs[slot].drive(court.motion[slot].length(), not airborne, 0.0, _client_animation(slot))
 		court._update_racket(slot, delta)
@@ -753,7 +755,10 @@ func render_client(delta: float) -> void:
 		var lead: float = minf(snapshot_age, SNAPSHOT_INTERVAL) * court.special_slow_scale
 		ball_goal += court.velocity * lead + Vector3.DOWN * 0.5 * court.G * lead * lead
 		ball_goal.y = maxf(ball_goal.y, court.R)
-	court.ball.position = ball_goal if court.ball.position.distance_squared_to(ball_goal) > 16.0 else court.ball.position.lerp(ball_goal, blend)
+	if court.state == "serve":
+		court._ball_to_server()
+	else:
+		court.ball.position = ball_goal if court.ball.position.distance_squared_to(ball_goal) > 16.0 else court.ball.position.lerp(ball_goal, blend)
 	court.shadow.position = Vector3(court.ball.position.x, 0.045, court.ball.position.z)
 	court._update_trail(delta)
 

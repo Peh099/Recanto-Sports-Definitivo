@@ -1,0 +1,239 @@
+extends SceneTree
+## Exercise the real tennis scene, both teams, doubles and every visual action.
+## Add -- --capture to retain rendered evidence (run without --headless).
+## godot --path . -s res://tools/verificar_tenis_animacoes.gd -- --capture
+
+const MOTION := preload("res://game/avatar/athlete_motion.gd")
+const TENNIS_VISUAL := preload("res://game/tennis/athlete_visual.gd")
+const OUTPUT := "res://production/qa/evidence/tenis-personagens"
+const CASES := ["pronto", "corrida", "lateral", "recuo", "forehand-carga", "forehand",
+	"backhand-carga", "backhand", "saque-preparo", "saque-contato", "saque-final", "trick", "especial"]
+var checks := 0
+var failures: Array[String] = []
+var court: Node3D
+var _camera: Camera3D
+var _capture := false
+var _hands := false
+var _output := OUTPUT
+
+func _initialize() -> void:
+	load("res://tools/janela_oculta.gd").hide_window()
+	_capture = "--capture" in OS.get_cmdline_user_args()
+	_hands = "--capture-hands" in OS.get_cmdline_user_args()
+	_capture = _capture or _hands
+	if _hands:
+		_output = OUTPUT.path_join("pegada-antes" if "--before" in OS.get_cmdline_user_args() else "pegada-depois")
+	var args := OS.get_cmdline_user_args()
+	if "--capture-output" in args:
+		_output = args[args.find("--capture-output") + 1]
+	_run.call_deferred()
+
+func _check(ok: bool, label: String) -> void:
+	checks += 1
+	if not ok:
+		failures.append(label)
+		printerr("TENNIS_ANIMATION_FAIL ", label)
+
+func _run() -> void:
+	court = load("res://game/tennis/tennis.tscn").instantiate()
+	root.add_child(court)
+	court.set_physics_process(false)
+	court.set_process_input(false)
+	court._start_match()
+	court._prepare_players(4)
+	court._reset_point()
+	court.state = "rally"
+	await process_frame
+	for layer in court.find_children("*", "CanvasLayer", true, false):
+		layer.visible = false
+	for tag in court.actor_tags:
+		tag.hide()
+	if _hands:
+		court.ball.hide() # Diagnostic close-ups: the ball must not hide the grip.
+	if _capture:
+		DirAccess.make_dir_recursive_absolute(_output)
+		_camera = Camera3D.new()
+		_camera.fov = 35.0
+		root.add_child(_camera)
+		_camera.current = true
+	# Actor root, racket grip and bone constraints are checked in each pose,
+	# including movement while charging/returning, on both sides of the net.
+	for actor in range(4):
+		var model: Node3D = court.rigs[actor].get_node_or_null("SportsAvatar")
+		_check(model != null and model.has_meta("reference_model"), "existing skinned model %d" % actor)
+		var motion := MOTION.from_rig(court.rigs[actor]) as MOTION
+		_check(motion != null and motion.has_finger_bones(1.0), "real fingers %d" % actor)
+		if motion == null or motion.experimental_skeleton == null:
+			continue
+		for pose: String in CASES:
+			var clearance := INF
+			var previous_rotations := {}
+			court.state = "rally"
+			court.zone_owner = -1
+			court.swing_time[actor] = 0.0
+			court.serve_pose[actor] = 0.0
+			court.trick_left[actor] = 0.0
+			court.charging[actor] = false
+			court.held[actor] = false
+			court.athletes[actor].position.y = 0.0
+			court.server = actor
+			court.serve_pending = false
+			court._update_racket(actor, 0.0)
+			for frame in range(60):
+				var player: Node3D = court.athletes[actor]
+				var moving := pose in ["corrida", "lateral", "recuo", "forehand-carga", "backhand-carga"]
+				var velocity := Vector3.ZERO
+				if moving:
+					velocity = player.basis * (Vector3.RIGHT * 3.0 if pose == "lateral" else Vector3(0, 0, -2.0 if pose == "recuo" else 3.0))
+					player.position += velocity / 120.0
+				court.motion[actor] = Vector2(velocity.x, velocity.z)
+				var backhand := pose.begins_with("backhand")
+				court.stroke_side[actor] = -1.0 if backhand else 1.0
+				court.ball.position = player.to_global(Vector3(-0.6 if backhand else 0.6, 1.0, 0.4))
+				if pose.ends_with("carga"):
+					court.charging[actor] = true
+					court.held[actor] = true
+				elif pose in ["forehand", "backhand"]:
+					court.swing_time[actor] = maxf(0.0, 0.21 - maxf(0.0, float(frame - 20) / 120.0)) if frame >= 20 else 0.0
+				elif pose == "saque-preparo":
+					court.state = "toss"
+					court.toss = minf(0.6, float(frame) / 100.0)
+				elif pose == "saque-contato":
+					court.serve_pose[actor] = 0.38
+				elif pose == "saque-final":
+					court.serve_pose[actor] = 0.12
+				elif pose == "trick":
+					court.trick_left[actor] = 0.15
+				elif pose == "especial":
+					court.zone_owner = actor
+					court.zone_phase = "intro"
+					player.position.y = 0.6
+				var before := player.transform
+				var ball_before: Vector3 = court.ball.position
+				court._update_racket(actor, 1.0 / 120.0)
+				_check(player.transform.is_equal_approx(before) and court.ball.position == ball_before, "visual preserves gameplay %d %s %d" % [actor, pose, frame])
+				var surface := motion.palm_surface(1.0)
+				var grip: Vector3 = surface[0] + (surface[1] as Vector3) * TENNIS_VISUAL.GRIP_DEPTH + (surface[2] as Vector3) * TENNIS_VISUAL.GRIP_SHIFT
+				_check(court.rackets[actor].global_position.distance_to(grip) < 0.002, "racket attached to real palm %d %s %d" % [actor, pose, frame])
+				var skeleton := motion.experimental_skeleton
+				for suffix: String in [".R", ".L"]:
+					_check(motion.wrist_bend(1.0 if suffix == ".R" else -1.0) <= TENNIS_VISUAL.WRIST_LIMIT + 0.01, "anatomical wrist bend %d %s %s" % [actor, pose, suffix])
+					for entry in [["UpperArm", 520.0], ["Forearm", 420.0], ["Hand", 220.0]]:
+						var bone := skeleton.find_bone(String(entry[0]) + suffix)
+						var turned := skeleton.get_bone_pose_rotation(bone)
+						if previous_rotations.has(bone):
+							var previous: Quaternion = previous_rotations[bone]
+							_check(rad_to_deg(previous.angle_to(turned)) <= float(entry[1]) / 120.0 + 0.02,
+								"continuous arm rotation %d %s %s%d" % [actor, pose, suffix, bone])
+						previous_rotations[bone] = turned
+				var head_pose := skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone("Head"))
+				var head_center := head_pose.origin + head_pose.basis.y.normalized() * 0.22
+				for rim in range(16):
+					var angle := TAU * rim / 16.0
+					var center: Vector3 = court.rackets[actor].get_meta("head_center")
+					var radii: Vector2 = court.rackets[actor].get_meta("head_radius")
+					var at: Vector3 = court.rackets[actor].to_global(center + Vector3(cos(angle) * (radii.x + 0.012), sin(angle) * (radii.y + 0.012), 0))
+					clearance = minf(clearance, at.distance_to(head_center) - 0.25)
+				var valid := true
+				for bone in range(skeleton.get_bone_count()):
+					var transform := skeleton.get_bone_global_pose(bone)
+					valid = valid and transform.origin.is_finite() and transform.basis.is_finite()
+				_check(valid, "finite skeleton %d %s %d" % [actor, pose, frame])
+				if _capture and actor == 1:
+					_camera.look_at_from_position(player.global_position + player.global_basis * Vector3(2.4, 1.3, 3.0), player.global_position + Vector3.UP * 0.75)
+					if _hands:
+						var grip_at: Vector3 = motion.palm_surface(1.0)[0]
+						_camera.fov = 28.0
+						_camera.look_at_from_position(grip_at + player.global_basis * Vector3(0.40, 0.20, 0.60), grip_at)
+					await process_frame
+					if frame in [30, 59]:
+						await RenderingServer.frame_post_draw
+						_check(root.get_texture().get_image().save_png(_output.path_join("%s-%02d.png" % [pose, frame])) == OK, "saved close-up %s %d" % [pose, frame])
+						if _hands and frame == 59 and pose in ["pronto", "forehand-carga", "backhand-carga", "saque-contato"]:
+							var palm_frame := motion.palm_surface(1.0)
+							for view in [-1.0]:
+								var center: Vector3 = palm_frame[0]
+								var offset: Vector3 = (palm_frame[1] as Vector3) * view * 0.62 + (palm_frame[2] as Vector3) * 0.08
+								_camera.look_at_from_position(center + offset, center)
+								await process_frame
+								await RenderingServer.frame_post_draw
+								_check(root.get_texture().get_image().save_png(_output.path_join("%s-dorso.png" % pose)) == OK, "saved hand detail %s" % pose)
+			for hand in court.palms[actor]:
+				_check(not hand.visible, "no duplicate hands %d %s" % [actor, pose])
+			_check(clearance >= 0.0, "racket clears head %d %s (%.3f m)" % [actor, pose, clearance])
+	# Local roster can shrink and grow without leaving mismatched controllers.
+	court._prepare_players(2)
+	_check(court.tennis_visuals.size() == 2, "singles visual roster")
+	court._prepare_players(4)
+	court._reset_point()
+	_check(court.tennis_visuals.size() == 4, "doubles visual roster")
+	_verify_defense_input()
+	_verify_serve_hold()
+	print("TENNIS_ANIMATION_VERIFY ", JSON.stringify({"checks": checks, "failures": failures, "poses": CASES.size(), "players": 4}))
+	quit(0 if failures.is_empty() else 1)
+
+func _verify_defense_input() -> void:
+	# Exercise the match's actual right-stick handler and movement timer,
+	# rather than injecting a laboratory animation state.
+	court.simple = false
+	court.state = "rally"
+	court.zone_owner = -1
+	for actor in [0, 1]:
+		for direction in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
+			court.last_hit = 1 - court._team(actor)
+			court.athletes[actor].position = Vector3(0, 0, court._side(actor) * 6.0)
+			court.ball.position = Vector3(30, 1, 0)
+			court.velocity = Vector3.ZERO
+			court.energy[actor] = 100.0
+			court.trick_cooldown[actor] = 0.0
+			court._update_racket(actor, 0.0)
+			court._stick_trick(actor, Vector2.ZERO)
+			court._stick_trick(actor, direction)
+			_check(court.trick_left[actor] > 0.0, "right stick starts the match defense")
+			var peak_angle := 0.0
+			var frames := ceili((float(court.trick_duration[actor]) + 0.65) * 120.0)
+			for frame in frames:
+				court._advance_trick(actor, 1.0 / 120.0)
+				var physical: Transform3D = court.athletes[actor].transform
+				var ball_before: Vector3 = court.ball.position
+				court._update_racket(actor, 1.0 / 120.0)
+				_check(court.athletes[actor].transform.is_equal_approx(physical) and court.ball.position == ball_before, "match roll preserves player and ball physics")
+				peak_angle = maxf(peak_angle, court.tennis_visuals[actor].roll_angle)
+				if court.tennis_visuals[actor].roll_active:
+					_check(court.tennis_visuals[actor].roll_clearance >= 0.006, "match roll clears the court")
+			_check(peak_angle > TAU - 0.01, "right-stick defense uses the complete ground roll in the match")
+			_check(not court.tennis_visuals[actor].roll_active, "match defense recovers after rolling")
+
+func _verify_serve_hold() -> void:
+	for actor in [0, 1]:
+		court.server = actor
+		court._reset_point()
+		var animator := MOTION.from_rig(court.rigs[actor]) as MOTION
+		for frame in 90:
+			court._update_racket(actor, 1.0 / 120.0)
+			var palm := animator.palm_surface(-1.0)
+			var center: Vector3 = palm[0] + palm[1] * court.R
+			_check(court.ball.position.distance_to(center) < 0.0001, "waiting serve ball touches the actual free palm on both court sides")
+		_check(not court.tennis_visuals[actor].support_active, "serving hand holds ball instead of racket throat")
+		court.lan.target_positions = court.athletes.map(func(player): return player.position)
+		court.lan.target_ball = court.ball.position + Vector3.UP * 0.5
+		court.lan.render_client(1.0 / 60.0)
+		var client_palm := animator.palm_surface(-1.0)
+		_check(court.ball.position.distance_to(client_palm[0] + client_palm[1] * court.R) < 0.0001, "LAN interpolation cannot detach waiting ball from hand")
+		var held: Vector3 = court.ball.position
+		court._press(actor, 0)
+		_check(court.state == "toss" and court.ball.position.distance_to(held) < 0.0001, "toss begins without teleporting the held ball")
+		_check(court._toss_position(0.0).distance_to(held) < 0.0001, "toss trajectory starts at the actual hand")
+		_check(court._toss_position(1.0 / 120.0).distance_to(held) < 0.10, "first released ball frame is continuous")
+		var peak: Vector3 = court.athletes[actor].position + Vector3(court.TOSS_LATERAL * court._side(actor), court.TOSS_HEIGHT + 0.5 * court.TOSS_SPEED * court.TOSS_PEAK, -court._side(actor) * 0.3)
+		_check(court._toss_position(court.TOSS_PEAK).distance_to(peak) < 0.0001, "held-ball release preserves serve apex and ideal timing")
+		court.toss = 0.20
+		court.ball.position = court._toss_position(court.toss)
+		var released: Vector3 = court.ball.position
+		court._update_racket(actor, 1.0 / 120.0)
+		_check(court.ball.position.is_equal_approx(released), "released ball no longer follows hand")
+		var snapshot: Dictionary = court._lan_snapshot()
+		var origin: Vector3 = court.serve_toss_origin
+		court.serve_toss_valid = false
+		court._apply_lan_snapshot(snapshot)
+		_check(court.serve_toss_valid and court.serve_toss_origin.is_equal_approx(origin), "LAN preserves hand release origin")

@@ -1,0 +1,449 @@
+extends RefCounted
+## Tennis presentation for the existing sports skeleton. Never moves the actor,
+## ball or collision shapes: gameplay remains entirely in tennis.gd.
+
+const MOTION := preload("res://game/avatar/athlete_motion.gd")
+const HAND_SKIN := preload("res://game/tennis/hand_skin.gd")
+const RACKET := preload("res://game/tennis/racket.gd")
+const GROUND_ROLL := preload("res://game/tennis/ground_roll.gd")
+const TENNIS_BODY := preload("res://game/tennis/tennis_body.gd")
+const RACKET_SCALE := 0.72
+const GRIP_WRAP := Vector2(2.05, 0.95)
+const GRIP_DEPTH := 0.012
+const GRIP_SHIFT := 0.008
+const WRIST_LIMIT := 32.0
+const GRIP_TURN := PI * 0.5 - atan(0.42 / 0.82)
+const READY := [Vector3(0.08, 0.67, 0.18), Vector3(0.70, 0.50, 0.50), Vector3(-0.58, 0.81, 0.0)]
+# Palm, handle direction, string normal. Coordinates follow the sports model
+# (+Z toward the net, +X the model's right hand), as in the opening's grip.
+const FOREHAND := [
+	[0.0, Vector3(0.42, 0.73, -0.12), Vector3(0.45, 0.55, -0.70), Vector3.BACK],
+	[0.45, Vector3(0.44, 0.68, -0.10), Vector3(0.25, 0.85, -0.20), Vector3.BACK],
+	[1.0, Vector3(0.40, 0.80, 0.28), Vector3(0.80, 0.50, 0.30), Vector3(0, 0.12, 1)],
+]
+const BACKHAND := [
+	[0.0, Vector3(0.03, 0.69, 0.16), Vector3(-0.85, 0.40, -0.20), Vector3.BACK],
+	[0.45, Vector3(0.02, 0.70, 0.20), Vector3(-0.85, 0.35, 0.10), Vector3.BACK],
+	[1.0, Vector3(0.03, 0.77, 0.30), Vector3(-0.82, 0.45, 0.20), Vector3.BACK],
+]
+const SERVE := [
+	[0.0, Vector3(0.18, 0.71, 0.23), Vector3(0.05, 0.95, 0.20), Vector3.LEFT],
+	[0.45, Vector3(0.40, 1.02, -0.12), Vector3(0.30, 0.85, -0.35), Vector3.BACK],
+	[1.0, Vector3(0.38, 1.08, -0.14), Vector3(0.15, 0.75, -0.65), Vector3.RIGHT],
+]
+const OVERHEAD := [
+	[0.0, Vector3(0.36, 1.00, -0.12), Vector3(0.15, 0.75, -0.65), Vector3.RIGHT],
+	[0.35, Vector3(0.34, 1.16, 0.12), Vector3(0.25, 0.95, 0.15), Vector3.BACK],
+	[0.65, Vector3(0.30, 0.84, 0.35), Vector3(0.60, 0.10, 0.80), Vector3.LEFT],
+	[1.0, Vector3(0.25, 0.66, 0.22), Vector3(0.65, 0.10, 0.70), Vector3.LEFT],
+]
+const STROKE_DURATION := 0.42
+
+var body := TENNIS_BODY.new()
+var _last_position := Vector3.ZERO
+var _initialized := false
+var _palm := READY[0] as Vector3
+var _handle := (READY[1] as Vector3).normalized()
+var _strings := (READY[2] as Vector3).normalized()
+var _free := Vector3(-0.12, 0.67, 0.31)
+var _last_swing := 0.0
+var _stroke_time := STROKE_DURATION
+var _stroke_from: Array = READY.duplicate()
+var _last_twist := 0.0
+var _stroke_twist_from := 0.0
+var _side := 1.0
+var _skeleton_id := 0
+var _model_scale := Vector3.ZERO
+var _elbow_hint := Vector3(0.65, -0.65, -0.15)
+var _overhead_pose := false
+var _ready_clock := 0.0
+var _ready_weight := 0.0
+var _roll_direction := Vector3.RIGHT
+var _roll_duration := 0.4
+var _last_trick := false
+var roll_active := false
+var roll_phase := 1.0
+var roll_angle := 0.0
+var roll_clearance := 0.0
+var _arm_rotations := {}
+var support_active := false
+var support_target := Vector3.ZERO
+var support_error := 0.0
+var skin_repairs := 0
+
+## Poses the imported athlete and its held racket; returns false for the
+## legacy, unskinned avatar so the court can use its original fallback.
+func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Dictionary, delta: float) -> bool:
+	var motion := MOTION.from_rig(rig) as MOTION
+	if motion == null or motion.experimental_skeleton == null:
+		return false
+	var skeleton := motion.experimental_skeleton
+	if _skeleton_id != skeleton.get_instance_id():
+		_skeleton_id = skeleton.get_instance_id()
+		motion.arm_length_override = 1.0
+		if not rig.has_meta("tennis_rest_height"):
+			rig.set_meta("tennis_rest_height", rig.position.y)
+		if not rig.has_meta("tennis_rest_position"):
+			rig.set_meta("tennis_rest_position", Vector3(rig.position.x, float(rig.get_meta("tennis_rest_height")), rig.position.z))
+		var avatar := rig.get_node_or_null("SportsAvatar") as Node3D
+		if avatar != null:
+			skin_repairs = HAND_SKIN.apply(avatar)
+		_initialized = false
+		_arm_rotations.clear()
+	if not _model_scale.is_equal_approx(skeleton.global_basis.get_scale()):
+		_model_scale = skeleton.global_basis.get_scale()
+		_initialized = false
+	var reset := not _initialized or delta <= 0.0 or actor.global_position.distance_to(_last_position) > 2.0
+	if reset:
+		roll_active = false
+		roll_phase = 1.0
+		roll_angle = 0.0
+		_last_trick = false
+		_ready_clock = 0.0
+		_ready_weight = 0.0
+		motion.last_roll.clear()
+		_stroke_time = STROKE_DURATION
+		_last_swing = 0.0
+		_last_twist = 0.0
+		_stroke_twist_from = 0.0
+		_palm = READY[0]
+		_handle = (READY[1] as Vector3).normalized()
+		_strings = (READY[2] as Vector3).normalized()
+		_arm_rotations.clear()
+	var velocity := Vector3.ZERO if reset else (actor.global_position - _last_position) / maxf(delta, 0.0001)
+	_last_position = actor.global_position
+	velocity.y = 0.0
+	var active: bool = state.active
+	if not active:
+		velocity = Vector3.ZERO
+	var speed := velocity.length()
+	var grounded := actor.position.y < 0.04
+	var commanded_trick: bool = state.trick and active
+	if commanded_trick:
+		if not _last_trick:
+			roll_active = true
+			roll_phase = 0.0
+			_roll_direction = state.get("trick_direction", actor.global_basis.x * (-1.0 if float(state.trick_side) < 0.0 else 1.0))
+			_roll_direction.y = 0.0
+			_roll_direction = _roll_direction.normalized() if _roll_direction.length_squared() > 0.001 else actor.global_basis.x
+			_roll_duration = maxf(0.2, float(state.get("trick_duration", 0.4)))
+		roll_phase = maxf(roll_phase, clampf(float(state.trick_phase), 0.0, 1.0))
+	elif roll_active:
+		# A successful return can end the gameplay trick early. Finish the
+		# visual rotation instead of snapping a half-rolled body upright.
+		roll_phase = minf(1.0, roll_phase + delta / _roll_duration)
+		roll_active = roll_phase < 1.0 and active
+	_last_trick = commanded_trick
+	var trick := roll_active
+	var tuck := smoothstep(0.0, 0.18, roll_phase) * (1.0 - smoothstep(0.80, 1.0, roll_phase)) if trick else 0.0
+	var swing: float = state.swing if active else 0.0
+	var serving: bool = state.serving and active
+	var holding_ball := bool(state.get("holding_ball", false)) and active
+	var overhead: float = state.overhead if active else 0.0
+	var charging: bool = state.charging and active
+	var special: bool = state.special and active
+	_overhead_pose = serving or overhead > 0.0
+	var to_ball := actor.to_local(ball)
+	if swing > _last_swing + 0.01:
+		_side = float(state.side)
+		_stroke_time = 0.0
+		_stroke_from = [_palm, _handle, _strings]
+		_stroke_twist_from = _last_twist
+	elif not reset:
+		_stroke_time += delta
+	var stroking := _stroke_time < STROKE_DURATION and active and not serving and overhead <= 0.0
+	if charging and swing <= 0.0 and not stroking and absf(to_ball.x) > 0.12:
+		_side = signf(to_ball.x)
+	_last_swing = swing
+	var weight := 1.0 if reset or stroking else 1.0 - exp(-18.0 * delta)
+	var twist := 0.0
+	if charging:
+		twist = _side * 0.85
+	if stroking:
+		twist = lerpf(_stroke_twist_from, -_side * 0.70, smoothstep(0.05, 0.85, _stroke_time / STROKE_DURATION))
+	if serving:
+		twist = lerpf(0.10, 0.78, smoothstep(0.0, 0.6, float(state.toss)))
+	elif overhead > 0.0:
+		twist = lerpf(0.78, -0.55, smoothstep(0.0, 1.0, 1.0 - clampf(overhead / 0.38, 0.0, 1.0)))
+	elif special:
+		twist = -0.16
+	_last_twist = twist
+	# Reference: shoulders stay facing the court during lateral recovery.
+	rig.rotation = Vector3.ZERO
+	var warming := active and grounded and speed < 0.12 and not (charging or stroking or serving or overhead > 0.0 or special or trick)
+	_ready_clock += delta
+	_ready_weight = lerpf(_ready_weight, 1.0 if warming else 0.0, 1.0 - exp(-16.0 * delta))
+	var warmup := TENNIS_BODY.ready_hop(_ready_clock, body.tuning) * _ready_weight
+	rig.position = (rig.get_meta("tennis_rest_position", Vector3.ZERO) as Vector3) + Vector3.UP * warmup.x
+	var basis := rig.global_basis.orthonormalized()
+	var stepping := grounded and speed > 0.12 and not trick and not serving
+	var run := smoothstep(2.0, 6.3, speed)
+	var body_state := state.duplicate()
+	body_state.grounded = grounded
+	body_state.ready_compression = warmup.y
+	body_state.ready_airborne = warmup.x > 0.002
+	body_state.ready_pitch = warmup.z
+	body_state.trick = trick
+	body_state.roll_tuck = tuck
+	body.pose(skeleton, rig, velocity, body_state, twist, ball, delta, reset)
+	# The imported body's knee/neck blend bones were still carrying the
+	# previous generic pose after the tennis IK changed the main joints.
+	motion.gait_weight = maxf(body.moving_weight, _ready_weight)
+	motion._sync_leg_supports()
+	motion._sync_neck_support()
+	# Keep a moving player's leg cycle while the upper body plays a stroke.
+	var key: Array = READY.duplicate()
+	var free_goal := Vector3(-0.14, 0.67, 0.33)
+	if holding_ball:
+		free_goal = Vector3(-0.28, 0.72, 0.19)
+	elif serving:
+		key = sample(SERVE, clampf(float(state.toss) / 0.6, 0.0, 1.0))
+		free_goal = Vector3(-0.14, lerpf(0.72, 1.14, clampf(float(state.toss) / 0.6, 0.0, 1.0)), 0.25)
+		if state.serve_pending:
+			key = sample(OVERHEAD, 0.35 * (1.0 - clampf((float(state.hit_at) - float(state.toss)) / 0.105, 0.0, 1.0)))
+	elif overhead > 0.0:
+		key = sample(OVERHEAD, lerpf(0.35, 1.0, 1.0 - clampf(overhead / 0.38, 0.0, 1.0)))
+		free_goal = Vector3(-0.28, 0.72, 0.18)
+	elif special:
+		key = [Vector3(0.40, 0.78, 0.23), Vector3(0.70, 0.45, 0.50), Vector3.BACK]
+		free_goal = Vector3(-0.28, 0.82, 0.20)
+	elif stroking:
+		var contact := sample(FOREHAND if _side > 0.0 else BACKHAND, 1.0)
+		var finish := [Vector3(-0.06 if _side > 0.0 else 0.42, 0.73, 0.28),
+			Vector3(-0.85, 0.30, 0.40) if _side > 0.0 else Vector3(0.85, -0.15, 0.80), Vector3.BACK]
+		var keys := [[0.0, _stroke_from[0], _stroke_from[1], _stroke_from[2]]]
+		if _side < 0.0:
+			# A tap backhand drops the head forward before crossing sides;
+			# the shortest upward arc from the ready pose cuts through the face.
+			keys.append([0.09, Vector3(0.16, 0.62, 0.31), Vector3(0.20, -0.35, 1), Vector3.LEFT])
+		keys.append([0.27 if _side < 0.0 else 0.18, contact[0], contact[1], contact[2]])
+		keys.append([0.65, finish[0], finish[1], finish[2]])
+		keys.append([1.0, READY[0], READY[1], READY[2]])
+		key = sample(keys, _stroke_time / STROKE_DURATION)
+		free_goal = Vector3(-0.32, 0.76, -0.03 if _side > 0.0 else 0.20)
+	elif charging:
+		key = sample(FOREHAND if _side > 0.0 else BACKHAND, 0.0)
+		free_goal = Vector3(-0.25, 0.76, 0.27) if _side > 0.0 else Vector3(-0.26, 0.73, 0.30)
+	elif stepping:
+		# Reference: controlled travel keeps the racket in the ready corridor.
+		var pump := cos(body.phase * TAU) * lerpf(0.06, 0.13, run)
+		key[0] += Vector3(0.0, absf(pump) * 0.05, 0.015 - pump * 0.15)
+		free_goal = Vector3(-0.27, lerpf(0.62, 0.71, run) + pump * 0.12, 0.13 + pump)
+		var body_travel := basis.inverse() * velocity
+		if absf(body_travel.x) > absf(body_travel.z) * 1.3 or body_travel.z < -0.3:
+			# Shuffles and backpedals stay ready to return the ball.
+			key = READY.duplicate()
+			key[0] += Vector3(0.0, 0.005, 0.015)
+			free_goal = Vector3(-0.28, 0.70, 0.18)
+	if trick:
+		free_goal = Vector3(-0.32, 0.77, 0.10)
+		key = [Vector3(0.39, 0.78, 0.05), rig.global_basis.inverse() * Vector3.UP.cross(_roll_direction).normalized(), Vector3.UP]
+	_palm = _palm.lerp(key[0], weight)
+	_handle = _turn_direction(_handle, key[1], weight)
+	_strings = _turn_direction(_strings, key[2], weight)
+	_free = _free.lerp(free_goal, weight)
+	motion.measured_palm = true
+	motion.anatomical_wrist = true
+	motion.wrist_limit = WRIST_LIMIT
+	motion.forearm_roll = true
+	motion.continuous_forearm_twist = true
+	motion.forearm_twist_step = INF if reset else deg_to_rad(540.0 if stroking or serving or overhead > 0.0 else 180.0) * delta
+	motion.stretch_limit = 1.0
+	# Overhead strokes need the elbow raised outside the head. The generic
+	# downward elbow hint made the wrist supply the entire racket lift.
+	_elbow_hint = Vector3(0.80, 0.55, -0.35) if serving or overhead > 0.0 else Vector3(0.65, -0.65, -0.15)
+	# Global-pose IK introduces tiny round-off translations. Restore the
+	# authored joint offsets every update so repeated solves cannot creep.
+	for suffix in [".R", ".L"]:
+		motion._place_arm_joints(suffix, 1.0)
+	motion.set_hand_wrap(1.0, GRIP_WRAP)
+	_pose_hand(rig, motion, 1.0, _palm, _handle, _strings)
+	_grip(racket, motion)
+	_clear_head(rig, motion, racket)
+	_smooth_arm(motion, 1.0, delta, reset)
+	_grip(racket, motion)
+	# One-handed backhand: lead with the hitting shoulder while the free arm
+	# balances. The short model's arms cannot overlap on a two-handed grip
+	# without forcing a hand through the torso or interpenetrating fingers.
+	var support := not (holding_ball or serving or overhead > 0.0 or special or trick or charging or stroking) and speed < 2.0
+	# After a serve or stroke, wait until the handle returns within reach.
+	# Chasing an overhead racket with the off hand folds the elbow and pulls
+	# the hand across the chest during recovery.
+	if support:
+		var normal := -racket.global_basis.z.normalized()
+		var fingers := racket.global_basis.y.normalized().rotated(normal, GRIP_TURN)
+		var at := racket.to_global(racket.get_meta("support_point", Vector3(0, 0.09, 0))) - normal * GRIP_DEPTH
+		var wrist := at - motion.palm_offset(-1.0, fingers, normal)
+		# The requested palm frame can be corrected by wrist IK, so include
+		# its offset rather than treating the palm as the wrist joint.
+		support = wrist.distance_to(motion.experimental_shoulder(-1.0)) <= motion.experimental_arm_length(-1.0) + 0.035
+	support_active = support
+	var free_fingers := Vector3(0.35, 0.25, 0.90).normalized()
+	var free_normal := Vector3.RIGHT
+	var free_at := _fit_point(rig, motion, -1.0, _free)
+	free_fingers = basis * free_fingers
+	free_normal = basis * free_normal
+	if stepping:
+		free_fingers = basis * Vector3(-0.10, -0.95, 0.15).normalized()
+	elif serving:
+		free_fingers = basis * Vector3(-0.10, 0.95, 0.25).normalized()
+		free_normal = basis * Vector3(0, -0.25, 0.95).normalized()
+	if holding_ball:
+		free_fingers = basis * Vector3(0, 0.15, 1).normalized()
+		free_normal = basis * Vector3.UP
+	if support:
+		# The second hand closes on the upper handle. This is already a world
+		# target: fitting it a second time used to displace the support hand.
+		free_normal = -racket.global_basis.z.normalized()
+		free_fingers = racket.global_basis.y.normalized().rotated(free_normal, GRIP_TURN)
+		free_at = racket.to_global(racket.get_meta("support_point", Vector3(0, 0.09, 0))) - free_normal * GRIP_DEPTH
+	support_target = free_at
+	motion.set_hand_wrap(-1.0, Vector2(0.65, 0.35) if holding_ball else (Vector2(0.40, 0.35) if support else (Vector2(0.85, 0.40) if stepping else Vector2(0.18, 0.15))))
+	var free_wrist := free_at - motion.palm_offset(-1.0, free_fingers, free_normal)
+	for attempt in (6 if support else 1):
+		motion.reach_experimental_arm(-1.0, free_wrist,
+			basis * Vector3(-0.65, -0.65, -0.15), free_fingers, free_normal)
+		if not support:
+			break
+		# The wrist's bend limit can change the requested hand orientation.
+		# Correct from the actual palm, rather than assuming that orientation
+		# was achieved. The arm solver still enforces its unchanged lengths.
+		var correction := free_at - (motion.palm_surface(-1.0)[0] as Vector3)
+		if correction.length() < 0.001:
+			break
+		free_wrist += correction.limit_length(0.035)
+	if stepping and not support and not holding_ball:
+		# A relaxed free hand follows the forearm. Asking it to point down
+		# while the forearm pumps forward bends the wrist to its limit and
+		# makes the runner appear to cup an invisible ball.
+		skeleton.set_bone_pose_rotation(skeleton.find_bone("Hand.L"), motion.wrist_neutral(-1.0))
+		motion._update_arm_blends(".L")
+	_smooth_arm(motion, -1.0, delta, reset)
+	support_error = (motion.palm_surface(-1.0)[0] as Vector3).distance_to(support_target) if support else 0.0
+	roll_angle = 0.0
+	if trick:
+		roll_angle = GROUND_ROLL.apply(rig, skeleton, _roll_direction, roll_phase)
+		_grip(racket, motion)
+		var clearance := GROUND_ROLL.lowest(skeleton, racket, body)
+		rig.global_position.y += actor.global_position.y + 0.008 - clearance
+		_grip(racket, motion)
+		roll_clearance = GROUND_ROLL.lowest(skeleton, racket, body) - actor.global_position.y
+	_initialized = true
+	return true
+
+func _fit_point(actor: Node3D, motion: MOTION, side: float, point: Vector3) -> Vector3:
+	# Match the authored pose to the player's height and build, including
+	# the chest's current crouch/twist; never stretch the skinned arms.
+	var shoulder := motion.experimental_shoulder(side)
+	var rest := Vector3(side * 0.22, 0.88, 0.0)
+	var size := motion.experimental_arm_length(side) / 0.32
+	return shoulder + actor.global_basis.orthonormalized() * ((point - rest) * size)
+
+func _pose_hand(actor: Node3D, motion: MOTION, side: float, point: Vector3, handle: Vector3, strings: Vector3) -> void:
+	var basis := actor.global_basis.orthonormalized()
+	var direction := (basis * handle).normalized()
+	var normal := basis * strings
+	normal = (normal - direction * normal.dot(direction)).normalized()
+	var fingers := direction.rotated(normal, -GRIP_TURN)
+	var wrist := _fit_point(actor, motion, side, point) - motion.palm_offset(side, fingers, normal)
+	motion.reach_experimental_arm(side, wrist, basis * Vector3(_elbow_hint.x * side, _elbow_hint.y, _elbow_hint.z), fingers, normal)
+
+func _grip(racket: Node3D, motion: MOTION) -> void:
+	var surface := motion.palm_surface(1.0)
+	var facing: Vector3 = surface[1]
+	var fingers: Vector3 = surface[2]
+	var across := fingers.cross(-facing).normalized()
+	var handle := (across * 0.82 + fingers * 0.42).normalized()
+	var face := handle.cross(facing).normalized()
+	var at: Vector3 = surface[0] + facing * GRIP_DEPTH + fingers * GRIP_SHIFT
+	racket.global_transform = Transform3D(Basis(face, handle, face.cross(handle)).scaled(Vector3.ONE * RACKET_SCALE), at)
+
+func _smooth_arm(motion: MOTION, side: float, delta: float, reset: bool) -> void:
+	# Keep the forearm's pronation continuous across the solver's +/-PI seam.
+	# The wrist stays within its small anatomical bend instead of supplying
+	# a ninety-degree turn to satisfy an arbitrary racket orientation.
+	var skeleton := motion.experimental_skeleton
+	var suffix := ".R" if side > 0.0 else ".L"
+	for entry in [["UpperArm", 520.0], ["Forearm", 420.0], ["Hand", 220.0]]:
+		var bone := skeleton.find_bone(String(entry[0]) + suffix)
+		var target := skeleton.get_bone_pose_rotation(bone).normalized()
+		var previous: Quaternion = _arm_rotations.get(bone, target)
+		var blend := 1.0
+		if not reset:
+			var angle := previous.angle_to(target)
+			blend = minf(1.0, deg_to_rad(float(entry[1])) * delta / maxf(angle, 0.00001))
+		var turned := previous.slerp(target, blend).normalized()
+		skeleton.set_bone_pose_rotation(bone, turned)
+		_arm_rotations[bone] = turned
+	# Interpolating pronation and elbow flexion together can briefly leave
+	# the allowed elbow cone even when both authored poses are valid.
+	var upper := skeleton.find_bone("UpperArm" + suffix)
+	var lower := skeleton.find_bone("Forearm" + suffix)
+	var hand := skeleton.find_bone("Hand" + suffix)
+	var upper_at := skeleton.get_bone_global_pose(upper).origin
+	var elbow_at := skeleton.get_bone_global_pose(lower).origin
+	var wrist_at := skeleton.get_bone_global_pose(hand).origin
+	var upper_dir := upper_at.direction_to(elbow_at)
+	var lower_dir := elbow_at.direction_to(wrist_at)
+	var flex := upper_dir.angle_to(lower_dir)
+	if flex > deg_to_rad(115.0):
+		var axis := upper_dir.cross(lower_dir).normalized()
+		var bounded := upper_dir.rotated(axis, deg_to_rad(115.0))
+		var forearm := skeleton.get_bone_global_pose(lower)
+		forearm.basis = Basis(Quaternion(lower_dir, bounded)) * forearm.basis
+		skeleton.set_bone_global_pose(lower, forearm)
+		_arm_rotations[lower] = skeleton.get_bone_pose_rotation(lower).normalized()
+	motion._update_arm_blends(suffix)
+
+func _clear_head(actor: Node3D, motion: MOTION, racket: Node3D) -> void:
+	# The chibi head is large compared with the forearm. During a unit turn
+	# or trophy transition, guide the wrist around it while keeping the grip
+	# attached to the hand. Never move the prop independently of the skeleton.
+	var skeleton := motion.experimental_skeleton
+	var head := skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone("Head"))
+	var center := head.origin + head.basis.y.normalized() * 0.22
+	for attempt in range(12):
+		var gap := INF
+		for index in range(16):
+			var angle := TAU * index / 16.0
+			var center_local: Vector3 = racket.get_meta("head_center", Vector3(0, 0.48, 0))
+			var radii: Vector2 = racket.get_meta("head_radius", Vector2(0.30, 0.30))
+			var at := racket.to_global(center_local + Vector3(cos(angle) * (radii.x + 0.012), sin(angle) * (radii.y + 0.012), 0))
+			gap = minf(gap, at.distance_to(center) - 0.25)
+		if gap >= 0.075:
+			return
+		var side := -1.0 if _handle.x < -0.15 else 1.0
+		var escape := Vector3(side * 0.25, 0.98, 0.10) if _overhead_pose else Vector3(side, -0.25, 0.65)
+		_handle = _turn_direction(_handle, escape, 0.35)
+		_palm.x += side * 0.012
+		_palm.z = maxf(_palm.z, 0.08 if _overhead_pose else 0.20)
+		_pose_hand(actor, motion, 1.0, _palm, _handle, _strings)
+		_grip(racket, motion)
+
+## Interpolates a pose without changing the authored keys.
+static func sample(keys: Array, phase: float) -> Array:
+	if phase <= float(keys[0][0]):
+		return keys[0].slice(1)
+	for index in range(1, keys.size()):
+		var next: Array = keys[index]
+		if phase <= float(next[0]):
+			var previous: Array = keys[index - 1]
+			return _blend_key(previous.slice(1), next.slice(1), smoothstep(float(previous[0]), float(next[0]), phase))
+	return keys[-1].slice(1)
+
+static func _blend_key(a: Array, b: Array, weight: float) -> Array:
+	return [(a[0] as Vector3).lerp(b[0], weight),
+		_turn_direction(a[1], b[1], weight), _turn_direction(a[2], b[2], weight)]
+
+# Normalize the rotation axis explicitly: Vector3.slerp can produce a
+# non-unit axis near opposite directions (serve strings turning over).
+static func _turn_direction(from: Vector3, to: Vector3, weight: float) -> Vector3:
+	var start := from.normalized()
+	var end := to.normalized()
+	var dot := clampf(start.dot(end), -1.0, 1.0)
+	if dot > 0.9995:
+		return start.lerp(end, weight).normalized()
+	var axis := start.cross(end)
+	if axis.length_squared() < 0.000001:
+		axis = start.cross(Vector3.RIGHT if absf(start.x) < 0.9 else Vector3.UP)
+	return start.rotated(axis.normalized(), acos(dot) * weight).normalized()
