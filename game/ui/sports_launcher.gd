@@ -5,6 +5,8 @@ const BASKET_ART := preload("res://game/ui/recanto/basquete.png")
 const TENNIS_ART := preload("res://game/ui/recanto/tenis.png")
 ## Volleyball key art (tools/render_arte_volei.gd), in the cards' style.
 const VOLLEYBALL_ART := preload("res://game/ui/recanto/volei.png")
+## Futebol card art (tools/captura_futebol.gd renders it from the pitch).
+var SOCCER_ART: Texture2D = load("res://game/ui/recanto/futebol.png") if ResourceLoader.exists("res://game/ui/recanto/futebol.png") else null
 const WARDROBE := preload("res://game/avatar/wardrobe.tscn")
 const HUB_SETTINGS := preload("res://game/ui/recanto/hub_settings.gd")
 const CHOICES := preload("res://game/ui/recanto/choice_buttons.gd")
@@ -12,6 +14,8 @@ const FX := preload("res://game/ui/recanto/menu_fx.gd")
 const WIDGETS := preload("res://game/ui/recanto/progress_widgets.gd")
 const PROPS := preload("res://game/ui/recanto/sports_props.gd")
 const VOLLEYBALL := preload("res://game/volleyball/catalog.gd")
+const SOCCER := preload("res://game/soccer/regras_futebol.gd")
+const ATTR := preload("res://game/core/atributos_atleta.gd")
 const BASKETBALL_ARENAS := ["basketball_2v2", "basketball_jungle", "basketball_space"]
 
 var _home: Control
@@ -30,12 +34,21 @@ var _tennis_modes: Control
 var _tennis_setup: Control
 var _tennis_join: Control
 var _tennis_setup_panel: VBoxContainer
+var _soccer_modes: Control
+var _soccer_setup: Control
+var _soccer_join: Control
+## "" local, "host" for a LAN room.
+var _soccer_network := ""
+var _soccer_title: Label
+var _soccer_play: Button
 var _visible_page: Control
 var _backdrop: TextureRect
 var _shade: TextureRect
 var _system: Control
 var _controls: Control
 var _wardrobe_page: MarginContainer
+## Section open on the wardrobe page: 0 profile, 1 inventory, 2 shop.
+var _wardrobe_section := 0
 var _wardrobe: Control
 var _header_back: Button
 var _player_chip: WIDGETS.PlayerChip
@@ -70,10 +83,15 @@ func _ready() -> void:
 	_volleyball_setup = _page()
 	_build_volleyball_setup()
 	_build_volleyball_modes()
+	_build_soccer_pages()
 	move_child(_header, get_child_count() - 1)
 	_show(_main_menu if Engine.has_meta("recanto_entered") else _home)
 	if GameConfig.has_meta("basketball_return"):
 		_restore_basketball()
+	elif GameConfig.has_meta("futebol_return"):
+		GameConfig.remove_meta("futebol_return")
+		_soccer_restore(GameConfig.get_meta("futebol_settings", {}))
+		_open_soccer_setup("")
 	elif GameConfig.has_meta("tennis_return"):
 		GameConfig.remove_meta("tennis_return")
 		_show(_tennis_modes)
@@ -243,8 +261,24 @@ func _open_wardrobe(index: int) -> void:
 		_wardrobe_page.add_child(_wardrobe)
 		# Spending in the shop updates the header's credits right away.
 		_wardrobe.connect("credits_changed", func(_credits: int): _player_chip.roll_credits())
+		_wardrobe.connect("profile_renamed", func(_name: String): _player_chip.refresh())
 	_wardrobe.call("open_section", index)
+	_wardrobe_section = index
+	var switching := _visible_page == _wardrobe_page
 	_show(_wardrobe_page)
+	if switching:
+		_wardrobe.call_deferred("focus_default")
+	# Already on the page (switching section): pick the music now.
+	_pick_page_music(_wardrobe_page)
+
+## Shop and inventory have their own track; the profile and the rest of the
+## menu play the main menu track.
+func _pick_page_music(page: Control) -> void:
+	if page == _wardrobe_page and _wardrobe_section != 0:
+		if MusicManager.current() != "vestiario":
+			MusicManager.play("vestiario", 0.8)
+	elif MusicManager.current() == "vestiario":
+		MusicManager.play("recanto_menu", 0.8)
 
 func _page_margin() -> MarginContainer:
 	var page := MarginContainer.new()
@@ -339,6 +373,8 @@ func _build_sport_cards() -> void:
 		VISUAL.MINT, func(): _show(_tennis_modes))
 	_sport_card(cards, "VÔLEI", VOLLEYBALL_ART,
 		VISUAL.LAVENDER, func(): _show(_volleyball_modes))
+	_sport_card(cards, "FUTEBOL", SOCCER_ART if SOCCER_ART != null else BASKET_ART,
+		VISUAL.YELLOW, func(): _show(_soccer_modes))
 	_sport_choose.set_meta("focus", first)
 
 func _sport_card(row: HBoxContainer, title: String, art: Texture2D, accent: Color,
@@ -346,7 +382,7 @@ func _sport_card(row: HBoxContainer, title: String, art: Texture2D, accent: Colo
 	var button := Button.new()
 	button.tooltip_text = title
 	VISUAL.button(button, "secondary", accent)
-	button.custom_minimum_size = Vector2(326, 245)
+	button.custom_minimum_size = Vector2(286, 245)
 	button.pressed.connect(callback)
 	row.add_child(button)
 	var image := TextureRect.new()
@@ -381,6 +417,10 @@ func _show(page: Control) -> void:
 		_apply_page(page)
 		return
 	_page_blocker.show()
+	# Coming back to this page, the gamepad lands on the button it left from.
+	var focused := get_viewport().gui_get_focus_owner()
+	if focused != null and _visible_page.is_ancestor_of(focused):
+		_visible_page.set_meta("last_focus", focused)
 	get_viewport().gui_release_focus()
 	var back := _is_parent_page(_visible_page, page)
 	# Swap pages at full opacity so layout changes stay out of view.
@@ -402,8 +442,9 @@ func _is_parent_page(from: Control, to: Control) -> bool:
 	match from:
 		_main_menu: return to == _home
 		_sport_choose, _system, _controls, _wardrobe_page: return to == _main_menu
-		_basketball_modes, _tennis_modes, _volleyball_modes: return to == _sport_choose
+		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes: return to == _sport_choose
 		_basketball_page, _basketball_join: return to == _basketball_modes
+		_soccer_setup, _soccer_join: return to == _soccer_modes
 		_volleyball_setup, _volleyball_join: return to == _volleyball_modes
 		_tennis_setup, _tennis_join: return to == _tennis_modes
 	return false
@@ -424,13 +465,12 @@ func _apply_page(page: Control, focus := true) -> void:
 		_player_chip.refresh()
 		if page == _main_menu:
 			_daily.refresh()
-	if page == _wardrobe_page:
-		MusicManager.play("vestiario", 0.8)
-	elif MusicManager.current() == "vestiario":
-		MusicManager.play("recanto_menu", 0.8)
+	_pick_page_music(page)
 	_backdrop.texture = _basketball_map_art if page == _basketball_page else (TENNIS_ART if tennis else BASKET_ART)
 	if volleyball:
 		_backdrop.texture = VOLLEYBALL_ART
+	if page in [_soccer_modes, _soccer_setup, _soccer_join] and SOCCER_ART != null:
+		_backdrop.texture = SOCCER_ART
 	_backdrop.modulate = Color.WHITE if page == _home else Color("#69718c")
 	_shade.texture = _gradient(PackedColorArray([
 		Color("#14172b"), Color("#14172bd9"), Color("#14172b45"), Color("#14172b10"),
@@ -442,7 +482,13 @@ func _apply_page(page: Control, focus := true) -> void:
 
 
 func _focus_page(page: Control) -> void:
+	if page == _wardrobe_page and _wardrobe != null:
+		_wardrobe.call_deferred("focus_default")
+		return
 	var target := page.get_meta("focus") as Control if page.has_meta("focus") else null
+	var last: Variant = page.get_meta("last_focus") if page.has_meta("last_focus") else null
+	if last is Control and is_instance_valid(last) and (last as Control).is_visible_in_tree():
+		target = last
 	if target == null and page.has_meta("content"):
 		for button in _box(page).find_children("*", "Button", true, false):
 			if button.is_visible_in_tree() and not button.disabled:
@@ -455,12 +501,20 @@ func _navigate_back() -> void:
 	match _visible_page:
 		_main_menu: _show(_home)
 		_sport_choose, _system, _controls, _wardrobe_page: _show(_main_menu)
-		_basketball_modes, _tennis_modes, _volleyball_modes: _show(_sport_choose)
+		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes: _show(_sport_choose)
 		_basketball_page, _basketball_join: _show(_basketball_modes)
+		_soccer_setup, _soccer_join: _show(_soccer_modes)
 		_volleyball_setup, _volleyball_join: _show(_volleyball_modes)
 		_tennis_setup, _tennis_join: _show(_tennis_modes)
 
 func _unhandled_input(event: InputEvent) -> void:
+	# LB / RB: previous / next section of the wardrobe (profile, inventory, shop).
+	if _visible_page == _wardrobe_page and event is InputEventJoypadButton and event.pressed \
+			and event.button_index in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER]:
+		var step := 1 if event.button_index == JOY_BUTTON_RIGHT_SHOULDER else -1
+		_open_wardrobe(posmod(_wardrobe_section + step, 3))
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("ui_cancel") and _visible_page != _home:
 		_navigate_back()
 		get_viewport().set_input_as_handled()
@@ -869,3 +923,177 @@ func _basketball_launch(network: String, practice := false) -> void:
 		"network": network, "address": address, "practice": practice})
 	_wipe_to(scene if network.is_empty() else "res://game/basketball/basketball_session.tscn")
 
+
+
+# ------------------------------------------------------------------ futebol ---
+var _soccer_size: CHOICES.Options
+var _soccer_side: CHOICES.Options
+var _soccer_mode: CHOICES.Options
+var _soccer_duration: CHOICES.Options
+var _soccer_goals: CHOICES.Options
+var _soccer_roster: HBoxContainer
+## Bot pickers by team, keeper first; the player's seat holds null.
+var _soccer_pickers: Array = [[], []]
+## Last pick of every seat ("team:slot" -> name), kept across roster rebuilds.
+var _soccer_picks := {}
+
+## Modes page (local match, host or join a LAN room, game/soccer/LAN.md)
+## and setup page: teams, side, end of the match by time or by goals and
+## the line-ups.
+func _build_soccer_pages() -> void:
+	_soccer_modes = _page(false, 36)
+	var groups := _mode_groups(_soccer_modes, "Futebol")
+	var local := _mode_tile(groups[0], "Partida local", "gamepad", VISUAL.YELLOW,
+		_open_soccer_setup.bind(""), "Escolha as equipes, o fim da partida e a escalação.")
+	_mode_tile(groups[1], "Hospedar LAN", "multiplayer", VISUAL.LAVENDER,
+		_open_soccer_setup.bind("host"), "Abra uma sala na rede local ou VPN; vagas livres e goleiros ficam com bots.")
+	_mode_tile(groups[1], "Entrar na LAN", "right", VISUAL.MINT,
+		func(): _show(_soccer_join), "Conecte-se pelo IP do anfitrião.")
+	_soccer_modes.set_meta("focus", local)
+	_soccer_join = _page()
+	_join_page(_soccer_join, func(address: String, _port: int):
+		GameConfig.set_meta("futebol_lan", {"network": "join", "address": address})
+		_wipe_to("res://game/soccer/lan_futebol.tscn"))
+
+	_soccer_setup = _page()
+	var page := _box(_soccer_setup)
+	_soccer_setup.add_theme_constant_override("margin_top", 88)
+	_soccer_setup.add_theme_constant_override("margin_bottom", 40)
+	page.custom_minimum_size.x = 680
+	page.add_theme_constant_override("separation", 7)
+	_soccer_title = VISUAL.label("PARTIDA LOCAL  ·  FUTEBOL", 44, VISUAL.CREAM, VISUAL.DISPLAY)
+	page.add_child(_soccer_title)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	page.add_child(grid)
+	_soccer_size = CHOICES.add_to(grid, "Equipes", SOCCER.SIZE_LABELS, "multiplayer")
+	_soccer_size.select(SOCCER.SIZES.find(4))
+	_soccer_side = CHOICES.add_to(grid, "Seu lado", ["Casa", "Visitante"], "singleplayer", [VISUAL.CORAL, VISUAL.MINT])
+	_soccer_mode = CHOICES.add_to(grid, "Fim da partida", ["Por tempo", "Por gols"], "target")
+	_soccer_duration = CHOICES.add_to(grid, "Tempo de jogo", SOCCER.DURATION_LABELS, "")
+	_soccer_goals = CHOICES.add_to(grid, "Primeiro a (até %d min)" % (SOCCER.GOALS_TIME_LIMIT / 60), SOCCER.GOAL_LABELS, "")
+	_soccer_goals.select(1)
+	_soccer_mode.item_selected.connect(func(_index: int): _soccer_fit_mode())
+	_soccer_size.item_selected.connect(func(_index: int): _soccer_rebuild_roster())
+	_soccer_side.item_selected.connect(func(_index: int): _soccer_rebuild_roster())
+	page.add_child(VISUAL.label("ESCALAÇÃO", 17, VISUAL.MUTED, VISUAL.NUMBERS))
+	_soccer_roster = HBoxContainer.new()
+	_soccer_roster.add_theme_constant_override("separation", 8)
+	page.add_child(_soccer_roster)
+	_soccer_rebuild_roster()
+	_soccer_fit_mode()
+	var play := _menu_btn("Jogar", "primary", _soccer_launch)
+	_action_icon(play, "right", true, 22)
+	page.add_child(play)
+	_soccer_play = play
+	_soccer_setup.set_meta("focus", play)
+
+## The setup page for a local match ([param network] "") or a LAN room ("host").
+func _open_soccer_setup(network: String) -> void:
+	_soccer_network = network
+	var host := network == "host"
+	_soccer_title.text = "CRIAR SALA  ·  FUTEBOL" if host else "PARTIDA LOCAL  ·  FUTEBOL"
+	_soccer_play.text = "Criar sala" if host else "Jogar"
+	_show(_soccer_setup)
+
+## Shows the time choice or the goals choice, as the end of the match says.
+func _soccer_fit_mode() -> void:
+	var by_goals := _soccer_mode.selected == 1
+	_soccer_section(_soccer_duration).visible = not by_goals
+	_soccer_section(_soccer_goals).visible = by_goals
+
+func _soccer_section(options: CHOICES.Options) -> Control:
+	return options.get_parent().get_parent() as Control
+
+## One card per team: the keeper and the outfield players, each seat a bot
+## picker ("Aleatório" or a named bot, its style as the tooltip); the
+## player's seat is fixed.
+func _soccer_rebuild_roster() -> void:
+	_soccer_store_picks()
+	for child in _soccer_roster.get_children():
+		_soccer_roster.remove_child(child)
+		child.queue_free()
+	var size: int = SOCCER.SIZES[_soccer_size.selected]
+	var own := SOCCER.own_slot(size)
+	_soccer_pickers = [[], []]
+	for team in 2:
+		var accent := VISUAL.CORAL if team == 0 else VISUAL.MINT
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_stylebox_override("panel", VISUAL.surface(VISUAL.NIGHT, 12, 12, accent))
+		_soccer_roster.add_child(card)
+		var column := VBoxContainer.new()
+		column.add_theme_constant_override("separation", 6)
+		card.add_child(column)
+		column.add_child(VISUAL.label("CASA" if team == 0 else "VISITANTE", 28, accent, VISUAL.DISPLAY))
+		for slot in size:
+			var seat := HBoxContainer.new()
+			seat.add_theme_constant_override("separation", 8)
+			column.add_child(seat)
+			var role := VISUAL.label("Goleiro" if slot == 0 else "Linha", 15, VISUAL.MUTED)
+			role.custom_minimum_size.x = 64
+			seat.add_child(role)
+			var picker := OptionButton.new()
+			picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			seat.add_child(picker)
+			if team == _soccer_side.selected and slot == own:
+				picker.add_item(SOCCER.YOU)
+				picker.disabled = true
+				picker.tooltip_text = "Você joga aqui; durante a partida o controle passa para quem recebe a bola. Na LAN, cada um escolhe a vaga na sala; as vagas sem gente ficam com estes bots."
+				_soccer_pickers[team].append(null)
+				continue
+			picker.add_item(SOCCER.RANDOM)
+			picker.set_item_tooltip(0, "Um bot sorteado entre os que não foram escolhidos")
+			for bot in SOCCER.BOTS:
+				picker.add_item(bot)
+				picker.set_item_tooltip(picker.item_count - 1, "%s: %s · %s" % [bot, ATTR.style_name(SOCCER.BOTS[bot]), VOLLEYBALL.describe(bot)])
+			var previous := String(_soccer_picks.get("%d:%d" % [team, slot], SOCCER.RANDOM))
+			picker.select(maxi(0, SOCCER.BOTS.keys().find(previous) + 1))
+			picker.tooltip_text = "Escolha o bot desta vaga"
+			_soccer_pickers[team].append(picker)
+
+func _soccer_store_picks() -> void:
+	for team in _soccer_pickers.size():
+		for slot in _soccer_pickers[team].size():
+			var picker: OptionButton = _soccer_pickers[team][slot]
+			if picker != null:
+				_soccer_picks["%d:%d" % [team, slot]] = picker.get_item_text(picker.selected)
+
+## The choices on the page, as futebol_settings (regras_futebol.gd).
+func _soccer_settings() -> Dictionary:
+	var roster: Array = [[], []]
+	for team in 2:
+		for picker in _soccer_pickers[team]:
+			roster[team].append(SOCCER.YOU if picker == null else (picker as OptionButton).get_item_text((picker as OptionButton).selected))
+	return SOCCER.normalize({
+		"size": SOCCER.SIZES[_soccer_size.selected],
+		"side": _soccer_side.selected,
+		"mode": "gols" if _soccer_mode.selected == 1 else "tempo",
+		"duration": SOCCER.DURATIONS[_soccer_duration.selected],
+		"goals": SOCCER.GOAL_TARGETS[_soccer_goals.selected],
+		"roster": roster,
+	})
+
+func _soccer_launch() -> void:
+	GameConfig.set_meta("futebol_settings", _soccer_settings())
+	if _soccer_network == "host":
+		GameConfig.set_meta("futebol_lan", {"network": "host"})
+		_wipe_to("res://game/soccer/lan_futebol.tscn")
+	else:
+		_wipe_to("res://game/soccer/soccer.tscn")
+
+## Back from a match: the page shows the choices that were played.
+func _soccer_restore(previous: Dictionary) -> void:
+	var settings := SOCCER.normalize(previous)
+	_soccer_size.select(SOCCER.SIZES.find(settings.size))
+	_soccer_side.select(settings.side)
+	_soccer_mode.select(1 if settings.mode == "gols" else 0)
+	_soccer_duration.select(maxi(0, SOCCER.DURATIONS.find(settings.duration)))
+	_soccer_goals.select(maxi(0, SOCCER.GOAL_TARGETS.find(settings.goals)))
+	_soccer_picks.clear()
+	for team in 2:
+		for slot in settings.roster[team].size():
+			_soccer_picks["%d:%d" % [team, slot]] = settings.roster[team][slot]
+	_soccer_pickers = [[], []]
+	_soccer_rebuild_roster()
+	_soccer_fit_mode()

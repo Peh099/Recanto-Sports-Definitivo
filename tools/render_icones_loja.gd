@@ -5,7 +5,8 @@ extends SceneTree
 ## Each icon shows only the item's own part, worn on the base athlete in its
 ## rest pose and framed on the part (color kits show the jersey and shorts).
 ## Re-run after changing the catalog or tools/blender/itens_atleta.py:
-##   godot --path . --windowed -s tools/render_icones_loja.gd
+##   godot --path . --windowed -s tools/render_icones_loja.gd [-- id id ...]
+## (with ids, only those icons are rendered)
 ## (needs a window: the GPU renders the icons.)
 
 const OUT := "res://game/avatar/loja/icones"
@@ -53,7 +54,11 @@ func _run() -> void:
 	viewport.add_child(camera)
 	camera.current = true
 	var count := 0
+	# Optional: only the ids given after "--" (new items), else every item.
+	var only: Array = Array(OS.get_cmdline_user_args())
 	for id in look_script.CATALOG:
+		if not only.is_empty() and id not in only:
+			continue
 		await _render(id)
 		count += 1
 	print("ICONES %d em %s" % [count, OUT])
@@ -68,7 +73,7 @@ func _render(id: String) -> void:
 	var item: Dictionary = look_script.CATALOG[id]
 	var look := {"skin": Color("#b97950"), "hair_style": 2, "equipped": {item.slot: id}}
 	var avatar: Node3D = look_script.attach(stage, look, true)
-	var parts: Array = [item.part] if item.has("part") else KIT_PARTS
+	var parts: Array = [item.part] if item.has("part") else ([item.top, KIT_PARTS[1]] if item.has("top") else KIT_PARTS)
 	var box := AABB()
 	var first := true
 	for node in avatar.find_children("*", "MeshInstance3D", true, false):

@@ -109,8 +109,8 @@ func walk(hand: MeshInstance3D, shoulder_anchor: Vector3, side: float, cycle: Ve
 	var swing := 0.0 if resting else -cos(angle) * effort
 	# Running form: shoulders drive the elbows forward and back, with a bent arm
 	# and a small outward track so the hands do not swing across the chest.
-	var upper_angle := swing * lerpf(lerpf(0.34, 0.49, run), lerpf(0.55, 0.85, run), athletic) + 0.025
-	var flex := 0.16 if resting else lerpf(lerpf(0.43, 0.93, run), lerpf(1.15, 1.45, run), athletic) + maxf(swing, 0.0) * lerpf(0.09, 0.25, athletic)
+	var upper_angle := swing * lerpf(lerpf(0.34, 0.49, run), lerpf(0.42, 0.62, run), athletic) + 0.025
+	var flex := 0.16 if resting else lerpf(lerpf(0.43, 0.93, run), lerpf(1.05, 1.28, run), athletic) + maxf(swing, 0.0) * lerpf(0.09, 0.25, athletic)
 	if resting:
 		upper_angle += 0.20 * ready
 		flex = lerpf(flex, 0.95, ready)
@@ -121,7 +121,7 @@ func walk(hand: MeshInstance3D, shoulder_anchor: Vector3, side: float, cycle: Ve
 	var forearm := (Vector3.RIGHT * side * lerpf(0.045, 0.015, maxf(swing, 0.0)) +
 		Vector3.DOWN * cos(lower_angle) + forward * sin(lower_angle)).normalized()
 	var glide := Vector3(side * (0.014 + absf(swing) * 0.012),
-		(0.0 if resting else sin(angle) * effort * 0.020) + maxf(swing, 0.0) * 0.014, 0) + forward * swing * lerpf(0.065, 0.090, run)
+		(0.0 if resting else sin(angle) * effort * 0.020) + maxf(swing, 0.0) * 0.014, 0) + forward * swing * lerpf(0.025, 0.040, run)
 	var shoulder := shoulder_anchor + glide
 	var size := 0.84 + height * 0.09
 	var elbow := shoulder + upper_dir * UPPER * size

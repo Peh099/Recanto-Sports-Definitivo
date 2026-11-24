@@ -28,6 +28,9 @@ var facing := Vector3.FORWARD
 var move_scale := 1.0
 var reach_scale := 1.0
 var endless_stamina := false
+## Multiplier of the stamina spent sprinting and diving (athlete card fôlego,
+## game/core/atributos_atleta.gd).
+var stamina_scale := 1.0
 var is_bot := false
 var stamina := 100.0
 var burned_out := false
@@ -74,6 +77,9 @@ var planted := 0.0
 ## Chaos states.
 var chaos_out := 0.0
 var chaos_trapped := 0.0
+## Modo Caos: dashing to the ball on a super defense or counter (chaos_rules
+## drives the body; it plays no other touch meanwhile).
+var chaos_dash := false
 var on_ice := false
 var slow_accel := 1.0
 var slow_speed := 1.0
@@ -125,7 +131,7 @@ func jump_meter() -> Dictionary:
 	return {"charging": _charge_time > 0.0 and not airborne, "charge": jump_charge, "bam": bam_now}
 
 func is_free() -> bool:
-	return down <= 0.0 and diving <= 0.0 and chaos_out <= 0.0 and chaos_trapped <= 0.0
+	return down <= 0.0 and diving <= 0.0 and chaos_out <= 0.0 and chaos_trapped <= 0.0 and not chaos_dash
 
 ## Advances the body by [param dt] with [param intent].
 func step(dt: float, intent: Intent, gravity: float) -> void:
@@ -163,7 +169,7 @@ func _stamina_step(dt: float, intent: Intent) -> void:
 	if endless_stamina:
 		stamina = float(_a.estamina)
 	elif sprinting:
-		stamina = maxf(0.0, stamina - float(_a.disparada_gasto) * dt)
+		stamina = maxf(0.0, stamina - float(_a.disparada_gasto) * stamina_scale * dt)
 		_idle_time = 0.0
 	else:
 		_idle_time += dt
@@ -215,6 +221,10 @@ func _ground_step(dt: float, intent: Intent) -> void:
 	approach_speed = flat.length()
 	# Facing: toward the aim when strafing, else toward the run.
 	var look := (intent.aim - position) if intent.strafe else flat
+	# Short defensive steps keep the chest facing the net. A longer sprint
+	# still turns into the run so recovery across court remains unrestricted.
+	if not intent.strafe and not intent.sprint and flat.length() < 3.6 and _charge_time <= 0.0:
+		look = Vector3(0.0, 0.0, -1.0 if team == 0 else 1.0)
 	look.y = 0.0
 	if look.length() > 0.3:
 		var target_dir := look.normalized()
@@ -342,7 +352,7 @@ func start_dive(direction: Vector3, distance := INF) -> void:
 	direction = direction.normalized()
 	var side := rad_to_deg(facing.angle_to(direction)) > float(_d.lateral_graus)
 	dive_side = 0 if not side else (1 if direction.dot(facing.cross(Vector3.UP)) > 0.0 else 2)
-	var cost := float(_d.custo)
+	var cost := float(_d.custo) * stamina_scale
 	if side and not endless_stamina and stamina - cost < float(_d.lateral_minima):
 		return
 	_dive_power = 1.0 if (endless_stamina or stamina >= cost) else lerpf(0.55, 1.0, stamina / cost)

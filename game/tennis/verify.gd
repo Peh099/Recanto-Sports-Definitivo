@@ -5,6 +5,9 @@ var failures: Array[String] = []
 
 func _ready() -> void:
 	Engine.set_meta("tennis_verify_running", true)
+	# The standard keys, whatever the player saved.
+	var keys := preload("res://game/core/teclas_esportes.gd")
+	keys.use_store(keys.make_store())
 	_run.call_deferred()
 
 func check(ok: bool, label: String) -> void:
@@ -393,28 +396,32 @@ func _run() -> void:
 	court._input(pad_wake)
 	court._open_controller_menu()
 	await get_tree().process_frame
-	check(court.get_viewport().gui_get_focus_owner() == court.controller_settings.binding_buttons[0], "controller setup receives actual GUI focus")
+	if not Input.get_connected_joypads().is_empty():
+		check(court.get_viewport().gui_get_focus_owner() == court.controller_settings.binding_buttons[0], "controller setup receives actual GUI focus")
+	else:
+		check(court.controller_settings.binding_buttons[0].disabled, "remapping requires a connected controller")
 	court._close_controller_menu()
 	await get_tree().process_frame
 	check(court.get_viewport().gui_get_focus_owner() == court.play_button, "return from controller setup restores menu focus")
 	fresh()
 	court.state = "rally"
 	court.last_hit = 1
+	# Standard keys (teclas_esportes.gd): topspin on the left mouse, flat on L.
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	court._input(click)
 	var key := InputEventKey.new()
-	key.physical_keycode = KEY_J
+	key.physical_keycode = KEY_L
 	key.pressed = true
 	court._input(key)
-	key = InputEventKey.new()
-	key.physical_keycode = KEY_K
-	key.pressed = true
-	court._input(key)
-	key = InputEventKey.new()
-	key.physical_keycode = KEY_J
-	key.pressed = false
-	court._input(key)
+	click = InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = false
+	court._input(click)
 	check(court.held[0], "releasing one shot button does not release another held button")
 	key = InputEventKey.new()
-	key.physical_keycode = KEY_K
+	key.physical_keycode = KEY_L
 	key.pressed = false
 	court._input(key)
 	check(not court.held[0], "releasing final held shot ends charge hold")
@@ -554,7 +561,7 @@ func _run() -> void:
 	court.toss = court.TOSS_PEAK
 	court.state = "toss"
 	court._update_hud()
-	check(court.charge_bars[0].value == 1.0 and "NICE" in court.charge_labels[0].text, "serve bar marks the ideal timing")
+	check(court.charge_bars[0].value == 1.0 and "REBATA AGORA" in court.charge_labels[0].text, "serve bar marks the ideal timing")
 	court.state = "rally"
 	court.charging[1] = true
 	court.charge_value[1] = 1.0
@@ -634,6 +641,27 @@ func _run() -> void:
 	network.local_slot = 3
 	court._update_camera(0.0)
 	check(court.special_overlay.phase == "aim" and court.aim_camera.current and court.aim.y > 0.0, "far-side attacker sees their aim on the opposite half")
+	# The exact reliable keyboard/button command used by guests must move every
+	# seat, including the far side and the second player of each doubles team.
+	for slot in range(4):
+		court.zone_owner = -1
+		court.pause = false
+		court.state = "rally"
+		court.simple = false
+		court.last_hit = 1 - court._team(slot)
+		court.trick_cooldown[slot] = 0.0
+		court.athletes[slot].position = Vector3(0, 0, court._side(slot) * 6)
+		court.ball.position = Vector3(0, 2, -court._side(slot) * 7)
+		var before: Vector3 = court.athletes[slot].position
+		network._apply_command(slot, {"kind":"shot", "shot":7, "down":true, "direction":Vector2.RIGHT})
+		check(court.trick_left[slot] > 0 and court.trick_dir[slot].x > 0, "guest dash accepted for seat %d" % slot)
+		var dash_state: Dictionary = court._lan_snapshot().duplicate(true)
+		check(dash_state.has("trick_target") and dash_state.has("trick_duration"), "dash trajectory replicated")
+		for tick in range(120): court._advance_trick(slot, 1.0/120)
+		check(court.athletes[slot].position.x > before.x + 0.5, "guest dash moves seat %d" % slot)
+		court._apply_lan_snapshot(dash_state)
+		check(court.trick_target[slot] == dash_state.trick_target[slot], "client restores authoritative dash destination")
+		court.trick_left[slot] = 0.0
 	network.started = false
 	court._prepare_players(2)
 	check(court.athletes.size() == 2 and court.energy.size() == 2, "leaving doubles restores offline singles safely")

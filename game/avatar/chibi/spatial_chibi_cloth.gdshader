@@ -1,7 +1,11 @@
 // spatial_chibi_cloth — jersey, shorts and socks of the chibi athlete.
 // Author: Recanto Sports (generated with Claude Code). Design: design/atleta-chibi-plano.md, Etapa 5.
 //
-// Target: Forward+ desktop (Windows). Budget: 1 texture sample (number), ~40 ALU ops.
+// Target: Forward+ desktop (Windows). Budget: 1 texture sample (number), ~50 ALU ops.
+//
+// Jersey patterns (futebol kits, game/avatar/avatar_look.gd SPORTS_UNIFORMS
+// "jersey_pattern"): 0 plain, 1 vertical stripes, 2 horizontal hoops, in
+// pattern_color over base_color; the trims and the number stay on top.
 //
 // Rest position comes from the UVs (tools/blender/build_atleta_chibi.py):
 // UV = rest (x, z), UV2.x = rest y (-y = front), UV2.y = distance to the
@@ -31,6 +35,11 @@ uniform float sock_top = 0.150;
 // Socks: everything below this height is inside the shoe and is not drawn,
 // so the sock never pokes through the shoe's sides (set from the worn shoe).
 uniform float sock_hidden_below = 0.0;
+// The shorts' waist is pushed out this far (m) so a longer jersey hem stays
+// tucked under it instead of flickering through (two colors meet there).
+uniform float waist_lift : hint_range(0.0, 0.01) = 0.004;
+// Height band (m, rest z, below the hip joint) the lift fades in over.
+uniform float waist_lift_band : hint_range(0.01, 0.12) = 0.06;
 
 group_uniforms number;
 uniform sampler2D number_texture : hint_default_black, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -40,6 +49,14 @@ uniform float number_enabled : hint_range(0.0, 1.0) = 1.0;
 uniform vec2 number_center = vec2(0.0, 0.488);
 uniform vec2 number_size = vec2(0.13, 0.11);
 uniform float number_front_y = -0.03;
+group_uniforms pattern;
+// 0 plain, 1 vertical stripes, 2 horizontal hoops.
+uniform int jersey_pattern : hint_range(0, 2) = 0;
+uniform vec3 pattern_color : source_color = vec3(0.96, 0.96, 0.94);
+// Distance between two stripes or two hoops (m, rest coordinates).
+uniform float pattern_spacing : hint_range(0.01, 0.1) = 0.046;
+// Share of each period painted in pattern_color.
+uniform float pattern_fill : hint_range(0.1, 0.9) = 0.5;
 group_uniforms;
 
 // Anti-aliased coverage of a band [0, width] on a distance value.
@@ -49,6 +66,10 @@ float band(float d, float width) {
 }
 
 void vertex() {
+	if (piece == 1) {
+		// UV.y is the rest height: full lift at the waist, none down the leg.
+		VERTEX += NORMAL * (waist_lift * smoothstep(hip_joint.z - waist_lift_band, hip_joint.z, UV.y));
+	}
 	if (piece == 0) {
 		// Keep the cloth edge off the shoulder as the skinned neck and arms move.
 		float shoulder = smoothstep(0.52, 0.59, UV.y);
@@ -66,6 +87,12 @@ void fragment() {
 		// Jersey: trim band at every opening, thin dark line on its inner side.
 		float neckline = smoothstep(0.53, 0.59, rest.z)
 			* (1.0 - smoothstep(0.07, 0.105, abs(rest.x)));
+		// Stripes run along x, hoops along the height; the band is centered on
+		// the chest's center line so the pattern is symmetric.
+		float along = jersey_pattern == 1 ? rest.x : rest.z;
+		float phase = abs(fract(along / pattern_spacing + 0.5) - 0.5);   // 0 at a band center, 0.5 between
+		float pattern = band(phase, pattern_fill * 0.5) * step(0.5, float(jersey_pattern));
+		col = mix(col, pattern_color, pattern);
 		float width = trim_width + neckline * 0.0025;
 		float trim = band(to_edge, width);
 		float edge = band(abs(to_edge - width), edge_width) * step(0.0005, width);

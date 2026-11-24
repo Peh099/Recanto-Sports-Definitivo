@@ -1,0 +1,146 @@
+extends SceneTree
+## QA of futebol on LAN (game/soccer/LAN.md): run two Godot processes on this
+## computer, the host and a guest. The guest joins, marks Pronto and plays its
+## athlete from a scripted input (runs toward the host's goal, sprinting,
+## pressing pass); the host starts a 3x3 and checks that the guest's athlete
+## obeyed, the guest checks that snapshots arrive and follow the host's clock
+## and score. Then the guest leaves and the host checks a bot took over.
+##
+##   godot --headless --path . -s res://tools/verificar_futebol_lan.gd -- --papel=anfitriao
+##   godot --path . --resolution 1600x900 -s res://tools/verificar_futebol_lan.gd -- --papel=convidado [pasta-de-capturas]
+##
+## Prints VERIFICAR_FUTEBOL_LAN_OK or _FALHOU (exit code 0 / 1).
+
+const BACKUP := "user://atleta_inventario.verificar_futebol_lan_%s.cfg"
+var _role := ""
+var _out := ""
+
+func _initialize() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--papel="):
+			_role = arg.trim_prefix("--papel=")
+		elif not arg.begins_with("--"):
+			_out = arg
+	if DisplayServer.get_name() != "headless":
+		load("res://tools/janela_oculta.gd").hide_window()
+	load("res://tools/save_seguro.gd").protect(self, BACKUP % _role, 110.0)
+	_run.call_deferred()
+
+func _wait(seconds: float) -> void:
+	await create_timer(seconds, true, false, true).timeout
+
+func _shot(name: String) -> void:
+	if _out.is_empty() or DisplayServer.get_name() == "headless":
+		return
+	await RenderingServer.frame_post_draw
+	DirAccess.make_dir_recursive_absolute(_out)
+	root.get_texture().get_image().save_png(_out.path_join(name + ".png"))
+
+func _end(ok: bool, why: String) -> void:
+	print("VERIFICAR_FUTEBOL_LAN_%s %s: %s" % ["OK" if ok else "FALHOU", _role, why])
+	load("res://tools/save_seguro.gd").restore(BACKUP % _role)
+	quit(0 if ok else 1)
+
+func _run() -> void:
+	var config := root.get_node("GameConfig")
+	if _role == "anfitriao":
+		config.set_meta("futebol_settings", {"size": 3, "mode": "tempo", "duration": 300, "roster": [["Luis", "Aleatório", "Você"], ["Marcos", "Aleatório", "Aleatório"]]})
+		config.set_meta("futebol_lan", {"network": "host"})
+	elif _role == "convidado":
+		config.set_meta("futebol_lan", {"network": "join", "address": "127.0.0.1"})
+		await _wait(1.5)
+	else:
+		_end(false, "use --papel=anfitriao ou --papel=convidado")
+		return
+	change_scene_to_file("res://game/soccer/lan_futebol.tscn")
+	await _wait(0.5)
+	var session := current_scene
+	if _role == "anfitriao":
+		await _host(session)
+	else:
+		await _guest(session)
+
+func _host(session: Node) -> void:
+	var waited := 0.0
+	while waited < 25.0:
+		var guests: Array = session.players.keys().filter(func(id): return int(id) != 1)
+		if guests.size() == 1 and bool(session.players[guests[0]].ready):
+			break
+		await _wait(0.25)
+		waited += 0.25
+	if session.players.size() != 2:
+		_end(false, "o convidado não entrou")
+		return
+	var guest_id: int = session.players.keys().filter(func(id): return int(id) != 1)[0]
+	var guest_seat := int(session.players[guest_id].seat)
+	session._host_start()
+	await _wait(1.0)
+	var court: Node = session.court
+	if court == null:
+		_end(false, "a partida não começou")
+		return
+	# Skip the presentation on the host (the guest's stays on screen).
+	court.presenting = false
+	var names: Array = court.athletes.map(func(a): return a.name)
+	print("FUTEBOL LAN atletas %s · vaga do convidado %d" % [names, guest_seat])
+	var bots: Array = names.filter(func(n): return n != names[court.local_seat] and n != names[guest_seat])
+	var friends_only: bool = bots.all(func(n): return preload("res://game/soccer/regras_futebol.gd").BOTS.has(n))
+	var start_x: float = court.athletes[guest_seat].node.position.x
+	var waited_move := 0.0
+	while start_x - court.athletes[guest_seat].node.position.x < 3.0 and waited_move < 15.0:
+		await _wait(0.25)
+		waited_move += 0.25
+	var guest_athlete: int = int(court.controllers.get(guest_seat, guest_seat))
+	var moved: float = start_x - court.athletes[guest_seat].node.position.x
+	print("FUTEBOL LAN convidado andou %.1f m para o gol da casa; controla %d; passes %d" % [moved, guest_athlete, court.stats.passes])
+	var waited_leave := 0.0
+	while court.controllers.has(guest_seat) and waited_leave < 20.0:
+		await _wait(0.25)
+		waited_leave += 0.25
+	var bot_took_over: bool = not court.controllers.has(guest_seat) and not court.athletes[guest_seat].human
+	print("FUTEBOL LAN depois da saída: controles %s" % [court.controllers])
+	var ok: bool = friends_only and court.athletes[guest_seat].name != "" and moved > 3.0 and bot_took_over
+	_end(ok, "bots amigos %s · convidado andou %.1f m · bot assumiu %s" % [friends_only, moved, bot_took_over])
+
+func _guest(session: Node) -> void:
+	var waited := 0.0
+	while not session.connected and waited < 10.0:
+		await _wait(0.25)
+		waited += 0.25
+	await _wait(0.8)
+	await _shot("lan_sala_convidado")
+	session._toggle_ready()
+	waited = 0.0
+	while session.court == null and waited < 15.0:
+		await _wait(0.25)
+		waited += 0.25
+	if session.court == null:
+		_end(false, "a partida não chegou")
+		return
+	var court: Node = session.court
+	await _wait(1.2)
+	await _shot("lan_apresentacao_convidado")
+	waited = 0.0
+	while court.presenting and waited < 12.0:
+		await _wait(0.25)
+		waited += 0.25
+	# Run toward the home goal (-x), sprinting, pressing pass now and then.
+	var t := 0.0
+	var clock_start := -1.0
+	while t < 4.0:
+		session.test_input = {"x": -1.0, "z": 0.0, "sprint": true, "pass": int(t * 2.0) % 2 == 1}
+		await _wait(0.1)
+		t += 0.1
+		if clock_start < 0.0 and session.snapshots_received > 0:
+			clock_start = float(court.match_seconds)
+	await _shot("lan_jogo_convidado")
+	var snapshots: int = session.snapshots_received
+	var clock_ran: bool = clock_start > 0.0 and float(court.match_seconds) < clock_start
+	print("FUTEBOL LAN convidado: %d estados recebidos, relógio %.1f → %.1f, placar %s, você é %d (%s)" % [
+		snapshots, clock_start, court.match_seconds, court.score, court.local_seat, court.athletes[court.local_seat].name])
+	session.test_input = {}
+	var ok: bool = snapshots > 40 and clock_ran and court.athletes[court.local_seat].own
+	_end(ok, "%d estados · relógio andou %s" % [snapshots, clock_ran])
+
+func _finalize() -> void:
+	load("res://tools/save_seguro.gd").restore(BACKUP % _role)

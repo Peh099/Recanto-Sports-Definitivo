@@ -1,8 +1,12 @@
 extends Node3D
 
 const ART := preload("res://game/ui/recanto/court_art.gd")
+## Keys of the standard of every sport, changeable in the menu.
+const KEYS := preload("res://game/core/teclas_esportes.gd")
 const MOTION := preload("res://game/avatar/athlete_motion.gd")
 const ATHLETE_ARM := preload("res://game/avatar/athlete_arm.gd")
+const LOCOMOTION := preload("res://game/basketball/locomotion.gd")
+var locomotion_states: Dictionary = {}
 const AVATAR_LOOK := preload("res://game/avatar/avatar_look.gd")
 
 const HALF := Vector2(7.0, 12.0)
@@ -48,7 +52,8 @@ const DEV_ZOOM_STEP := 1.15
 var developer_camera_label: Label
 const LOOK_LIMIT := 1.54
 const GOAL := 11
-const GRAVITY := 15.0
+const GRAVITY := 9.81
+const BALL_DYNAMICS := preload("res://game/basketball/ball_dynamics.gd")
 var roster: Array[Node3D] = []
 var rigs: Array[ModelRig] = []
 ## Per athlete, the drawn body (rig, hands and arms), a child of the athlete
@@ -99,6 +104,16 @@ var finished: bool = false
 var result_left := 3.5
 const PROGRESS := preload("res://game/core/progresso_atleta.gd")
 const FAVELA := preload("res://game/basketball/favela_builder.gd")
+const VERSUS := preload("res://game/ui/recanto/versus_intro.gd")
+## True while the pre-match presentation is on screen (play is on hold).
+var presenting := false
+const ATTR := preload("res://game/core/atributos_atleta.gd")
+## Play styles given to bots by slot (people use their profile card).
+const BOT_STYLES := ["equilibrado", "velocista", "potencia", "tecnico", "defensor", "saltador"]
+## Athlete card in play per slot (game/core/atributos_atleta.gd Live).
+var athlete_attrs: Array = []
+## Slot of the last shot taken (-1 when nobody in particular: tip, putback).
+var shot_shooter := -1
 ## Reward of the finished match ({} until it ends, see PROGRESS.finish_match).
 var match_reward := {}
 var match_rewarded := false
@@ -169,7 +184,7 @@ const FIRST_PERSON_DRIBBLE_WIDTH := 0.30
 ## athlete_motion.arm_length_scale()) to keep the palm on a ball bounced
 ## clear of the legs (rubber-hose stretch). Total ~1.31 of the sculpted arm
 ## (was 1.40), so the arm stays bent more of the time.
-const DRIBBLE_STRETCH := 1.05
+const DRIBBLE_STRETCH := 1.0
 ## Third-person dribble: a real bounce (dribble_path.gd) timed to the steps.
 ## Tuning in game/data/movimento_basquete.json ("drible_*").
 const DRIBBLE_PATH := preload("res://game/basketball/dribble_path.gd")
@@ -213,7 +228,6 @@ var brake_speeds := {}
 var settle_times := {}
 const STOP_STEPS_MAX := 0.7
 ## On the floor, the velocity eases toward the wanted one at this rate (1/s).
-const MOVE_EASE := 15.0
 const HIP_BACK_HOLD := deg_to_rad(165.0)
 const HIP_TURN_RATE := 9.0
 ## Defensive stance (production/qa/evidence reference: arms out at the
@@ -301,7 +315,7 @@ func _charging_shot(index: int) -> bool:
 ## Rise of the ball during the charge (0 = dip, 1 = set point).
 func _shot_lift(index: int) -> float:
 	var charge: float = shot_charge if index == local_slot else float(remote_controls.get(index, {}).get("charge", 0.0))
-	return smoothstep(0.0, 0.52, maxf(charge, 0.0))
+	return smoothstep(0.0, 0.36, maxf(charge, 0.0))
 
 ## Release progress of a jump shot by [param index] (0..1), or -1 if none.
 func _shot_release(index: int) -> float:
@@ -310,7 +324,7 @@ func _shot_release(index: int) -> float:
 	return clampf(1.0 - court_release_left / SHOT_RELEASE_TIME, 0.0, 1.0)
 var visible_hand := DRIBBLE_WIDTH
 var ball_gathered := false
-const SHOT_FULL_CHARGE := 0.9
+const SHOT_FULL_CHARGE := 0.62
 var notice_left: float = 0.0
 var steal_notice: Label
 var shot_energy_notice: PanelContainer
@@ -431,8 +445,6 @@ const DUNK_TOLERANCE := 0.055
 var steal_attempts: Dictionary = {}
 const SWIPE_TIME := 0.34
 const STEAL_RECOVERY := 1.15
-const CLOCK_FLIGHT_LIMIT := 5.0
-var clock_flight_left := CLOCK_FLIGHT_LIMIT
 const STEAL_ENERGY := 0.11
 var session: Node
 var match_settings: Dictionary = {}
@@ -440,6 +452,8 @@ var team_size: int = 2
 var local_slot: int = 0
 var remote_controls: Dictionary = {}
 const FRIEND_SKINS = preload("res://game/core/friend_bot_skins.gd")
+## The friends' athlete cards, the same in every sport.
+const FRIEND_BOTS = preload("res://game/core/bots_amigos.gd")
 
 static func profile_look() -> Dictionary:
 	var cfg := GameConfig.character if GameConfig.character != null else CharacterConfig.new()
@@ -450,13 +464,11 @@ static func profile_look() -> Dictionary:
 func lan_input() -> Dictionary:
 	if is_instance_valid(pause_menu) and pause_menu.is_open():
 		return {"k": "input", "move": Vector2.ZERO, "yaw": camera_yaw, "pitch": camera_pitch, "guard": false, "shoot": false, "pass": false, "paused": true}
-	return {"k": "input", "move": Vector2(
-		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
-		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))),
-		"yaw": camera_yaw, "pitch": camera.rotation.x if camera != null and not developer_third_person else camera_pitch, "cancel_shot": Input.is_physical_key_pressed(KEY_X), "hand": preferred_hand, "fake": Input.is_physical_key_pressed(KEY_V), "jump": Input.is_physical_key_pressed(KEY_SPACE),
-		"shoot": Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT), "pass": Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT),
-		"steal": Input.is_physical_key_pressed(KEY_E), "guard": Input.is_physical_key_pressed(KEY_Q),
-		"run": Input.is_physical_key_pressed(KEY_CTRL), "grab": Input.is_physical_key_pressed(KEY_SHIFT)}
+	return {"k": "input", "move": KEYS.move("basquete"),
+		"yaw": camera_yaw, "pitch": camera.rotation.x if camera != null and not developer_third_person else camera_pitch, "cancel_shot": KEYS.held("basquete", "cancelar"), "hand": preferred_hand, "fake": KEYS.held("basquete", "pesinho"), "jump": KEYS.held("basquete", "pular"),
+		"shoot": KEYS.held("basquete", "arremessar"), "pass": KEYS.held("basquete", "passar"),
+		"steal": KEYS.held("basquete", "roubar"), "guard": KEYS.held("basquete", "proteger"),
+		"run": KEYS.held("basquete", "correr"), "grab": KEYS.held("basquete", "cipo")}
 
 func lan_state() -> Dictionary:
 	var poses: Array[Vector3] = []
@@ -619,7 +631,10 @@ func _remote_tick(index: int, data: Dictionary, dt: float) -> void:
 			state.erase("charge")
 			state.erase("pass_charge")
 			if stealing and not state.get("steal", false):
-				_request_steal(index)
+				if owner_index < 0:
+					request_catch(index)
+				else:
+					_request_steal(index)
 		state["shoot"] = shooting
 		state["pass"] = passing
 		state["steal"] = stealing
@@ -637,6 +652,16 @@ func _pass_partner(index: int, facing: Vector3 = Vector3.ZERO) -> int:
 			choice = i
 			best = quality
 	return choice
+
+func _eye_height(index: int) -> float:
+	var animator := MOTION.from_rig(rigs[index]) as MOTION
+	if animator != null and animator.experimental_skeleton != null:
+		var skeleton := animator.experimental_skeleton
+		var head := skeleton.find_bone("Head")
+		if head >= 0:
+			var neck := skeleton.to_global(skeleton.get_bone_global_pose(head).origin)
+			return neck.y - roster[index].global_position.y + 0.24 * MOTION.head_scale() * MOTION.SKELETON_TO_WORLD
+	return 1.38 + float(arm_looks[index].height) * 0.20
 
 func _gravity() -> float:
 	return 8.4 if arena_kind == "space" else GRAVITY
@@ -989,13 +1014,12 @@ func _vine_takeoff_speed(index: int) -> float:
 func _vine_local_drive() -> Vector3:
 	if pause_menu.is_open():
 		return Vector3.ZERO
-	var x := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
-	var z := float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
-	return Vector3(x, 0, z).rotated(Vector3.UP, view_yaw)
+	var keys := KEYS.move("basquete")
+	return Vector3(keys.x, 0, keys.y).rotated(Vector3.UP, view_yaw)
 
 func _tick_jump(dt: float, jumping: bool) -> void:
 	var was_riding := _riding_vine(0)
-	if _tick_vine(0, dt, not pause_menu.is_open() and Input.is_physical_key_pressed(KEY_SHIFT), jumping and not jump_held, _vine_local_drive()):
+	if _tick_vine(0, dt, not pause_menu.is_open() and KEYS.held("basquete", "cipo"), jumping and not jump_held, _vine_local_drive()):
 		jump_height = roster[0].position.y
 		jump_held = jumping
 		return
@@ -1017,6 +1041,7 @@ func _award_basket() -> void:
 	_basket_sound(SCORE_AUDIO)
 	score[shot_team] += shot_value
 	message = "Cesta de %d pontos!" % shot_value
+	_attributes_on_basket(shot_team)
 	basket_display_left = BASKET_DISPLAY_TIME
 	ball_velocity = Vector3(ball_velocity.x * 0.28, clampf(ball_velocity.y * 0.26, -2.0, -0.8), ball_velocity.z * 0.28)
 	flight_kind = "scored"
@@ -1180,7 +1205,7 @@ func _held_position() -> Vector3:
 		if protecting:
 			offset = GRIP.center(guard_side, Vector3.FORWARD)
 		elif shot_charge >= 0.0:
-			var lift := smoothstep(0.0, 0.52, shot_charge)
+			var lift := smoothstep(0.0, 0.36, shot_charge)
 			offset = _shot_ball(preferred_hand, lift)
 		elif pass_charge >= 0.0:
 			offset = Vector3(0.04, BALL_PASS_Y, lerpf(-0.36, -0.44, clampf(pass_charge / 0.35, 0.0, 1.0)))
@@ -1193,7 +1218,7 @@ func _held_position() -> Vector3:
 	if protecting:
 		return camera.to_global(Vector3(_guard_side(local_slot, preferred_hand) * 0.40, -0.65, -0.55))
 	if shot_charge >= 0.0:
-		var lift := smoothstep(0.0, 0.52, shot_charge)
+		var lift := smoothstep(0.0, 0.36, shot_charge)
 		return camera.to_global(Vector3(preferred_hand * lerpf(0.23, 0.31, lift), lerpf(-0.43, -0.19, lift), lerpf(-0.66, -0.60, lift)))
 	if pass_charge >= 0.0:
 		return camera.to_global(Vector3(0.0, -0.37, lerpf(-0.59, -0.76, smoothstep(0.0, 0.35, pass_charge))))
@@ -1381,7 +1406,7 @@ func _animate_hands(dt: float) -> void:
 		if relaxed:
 			var swing := step * running
 			target = Vector3(side * 0.35, -0.65 + swing * 0.13, -0.60 - swing * 0.11)
-			shoulder = Vector3(side * 0.31, -0.09, -0.13)
+			shoulder = Vector3(side * 0.25, -0.42, 0.02)
 			grip_axis = Vector3(-side * 0.11, -0.72 + swing * 0.18, -0.69).normalized()
 			bend = Vector3(side * 0.28, -0.72, 0.16)
 		var tracking := 32.0 if relaxed else (response if grip_axis == Vector3.ZERO else 1000.0)
@@ -1392,7 +1417,7 @@ func _animate_hands(dt: float) -> void:
 			var reach_offset := wrist_goal - shoulder - shoulder_glide
 			shoulder_glide += reach_offset - reach_offset.limit_length(0.82)
 		var arm := view_arms[i]
-		arm.pose(hand, shoulder, goal, bend, 2.02, dt, wrist, Vector3.FORWARD, shoulder_glide, grip_axis, palm_normal, bend_strength)
+		arm.pose(hand, shoulder, goal, bend, 1.20 + float(arm_looks[local_slot].height) * 0.13, dt, wrist, Vector3.FORWARD, shoulder_glide, grip_axis, palm_normal, bend_strength)
 		var active_dribble_hand := (i == 1) == (_dribble_side() > 0.0)
 		var holding_vine := _riding_vine(local_slot) and i == 1
 		var show_relaxed := downward_look > 0.10 or running > 0.05
@@ -1421,7 +1446,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_set_developer_third_person(not developer_third_person)
 		get_viewport().set_input_as_handled()
 		return
-	if event.is_action_pressed("ui_cancel") and not event.is_echo():
+	if KEYS.is_pause(event):
 		pause_menu.set_open(true)
 		get_viewport().set_input_as_handled()
 		return
@@ -1434,11 +1459,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		developer_orbit_distance = clampf(developer_orbit_distance * factor, DEV_ZOOM_MIN, DEV_ZOOM_MAX)
 		get_viewport().set_input_as_handled()
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_V:
+	if KEYS.pressed("basquete", "pesinho", event):
 		if session == null or session.hosting:
 			_request_boost_support(local_slot)
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_C:
+	if KEYS.pressed("basquete", "crossover", event):
 		preferred_hand *= -1.0
 		if owner_index == local_slot and not _air_carry(local_slot):
 			crossover_left[local_slot] = 0.24
@@ -1452,7 +1477,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		message = "Ponte aérea preparada · Pule perto da cesta"
 		get_viewport().set_input_as_handled()
 		return
-	if event is InputEventKey and event.physical_keycode == KEY_Q and event.pressed and not event.echo and owner_index < 0:
+	if KEYS.pressed("basquete", "roubar", event) and owner_index < 0:
 		if session != null and not session.hosting:
 			session.request_catch()
 		else:
@@ -1469,6 +1494,24 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			view_yaw -= look_x
 			view_pitch = clampf(view_pitch - look_y, -LOOK_LIMIT, LOOK_LIMIT)
+
+## Gamepad camera: the right stick turns and tilts the view, as the mouse
+## does (sensitivity and inverted axes from the settings).
+func _pad_look(delta: float) -> void:
+	if pause_menu != null and pause_menu.is_open():
+		return
+	var look := KEYS.stick(JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y)
+	if look == Vector2.ZERO:
+		return
+	var speed: float = 2.6 * GameConfig.basketball_mouse_sensitivity * delta
+	var look_x: float = look.x * speed * (-1.0 if GameConfig.invert_cam_x else 1.0)
+	var look_y: float = look.y * speed * 0.7 * (-1.0 if GameConfig.invert_cam_y else 1.0)
+	if developer_third_person:
+		developer_orbit_yaw -= look_x
+		developer_orbit_pitch = clampf(developer_orbit_pitch - look_y, -0.72, 0.72)
+	else:
+		view_yaw -= look_x
+		view_pitch = clampf(view_pitch - look_y, -LOOK_LIMIT, LOOK_LIMIT)
 
 func _update_view(dt := 1.0 / 60.0) -> void:
 	var blend := 1.0 if not camera_initialized else 1.0 - exp(-32.0 * dt)
@@ -1495,7 +1538,7 @@ func _update_view(dt := 1.0 / 60.0) -> void:
 	else:
 		var look_down := (0.11 if hanging or finishing else 0.05) * view_action_weight
 		camera.rotation = Vector3(clampf(camera_pitch - look_down, -LOOK_LIMIT, LOOK_LIMIT), camera_yaw, fall * 0.32)
-		camera.position = roster[local_slot].position + Vector3.UP * (1.62 - fall * 0.62)
+		camera.position = roster[local_slot].position + Vector3.UP * (_eye_height(local_slot) - fall * 0.40)
 		camera.fov = 88.0 + maxf(8.0 * view_action_weight, 5.0 * view_arm_weight)
 		var framing := 1.0 if finishing else (smoothstep(0.36, 0.64, court_release_left) if recovering else 0.0)
 		view_dunk_weight = lerpf(view_dunk_weight, framing, 1.0 - exp(-24.0 * dt))
@@ -1631,6 +1674,7 @@ func _ready() -> void:
 		label.modulate = color.lightened(0.35)
 		athlete.add_child(label)
 		lan_labels.append(label)
+	_build_athlete_attrs()
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.23
 	sphere.height = 0.46
@@ -1679,6 +1723,121 @@ func _ready() -> void:
 	flight_time = 0.0
 	message = "BOLA AO ALTO  ·  Corra para o círculo central."
 	_update_view()
+	_present_match.call_deferred()
+
+# --- Athlete card (game/core/atributos_atleta.gd) ------------------------------
+
+## One card in play per slot: people use their profile card (the look's ficha,
+## height and build); a friend bot chosen by name its own card, the same in
+## every sport (game/core/bots_amigos.gd); other bots their body and a style
+## by slot.
+func _build_athlete_attrs() -> void:
+	athlete_attrs.clear()
+	var chosen_bots: Array = match_settings.get("bots", [])
+	for i in roster.size():
+		var look: Dictionary = AVATAR_LOOK.clean(lan_looks[i].avatar) if i < lan_looks.size() else {}
+		var card: Dictionary = look.get("ficha", {})
+		var height := float(look.get("height", 0.0))
+		var build := float(look.get("weight", 0.0))
+		if not _human_slot(i) and i != local_slot:
+			var chosen := String(chosen_bots[i]) if i < chosen_bots.size() else ""
+			if FRIEND_BOTS.is_friend(chosen):
+				card = FRIEND_BOTS.card(chosen)
+				height = float(FRIEND_BOTS.body(chosen).height)
+				build = float(FRIEND_BOTS.body(chosen).weight)
+			else:
+				card = {"estilo": BOT_STYLES[(i * 2 + 1) % BOT_STYLES.size()]}
+		var live := ATTR.live(ATTR.compute(height, build, card), card)
+		live.triggered.connect(_on_attribute_trigger.bind(i))
+		athlete_attrs.append(live)
+
+## Multiplier of an attribute of slot [param index] now (1.0 without a card).
+func _attr(index: int, stat: String, context := "") -> float:
+	return athlete_attrs[index].mult(stat, context) if index >= 0 and index < athlete_attrs.size() else 1.0
+
+## Per physics frame on the simulating machine: timers, fatigue, the decisive
+## minute and the name tag glow of EM CHAMAS / VIRADA.
+func _tick_attributes(dt: float) -> void:
+	var decisive := (timed_match and match_seconds <= 60.0) or (not timed_match and maxi(score[0], score[1]) >= GOAL - 2)
+	for i in athlete_attrs.size():
+		var live = athlete_attrs[i]
+		live.tick(dt)
+		live.set_stamina(float(stamina[i]))
+		live.set_decisive(decisive and not opening_tip)
+		if i < lan_labels.size():
+			var base_tint: Color = (VISUAL.CORAL if _team(i) == 0 else VISUAL.MINT).lightened(0.35)
+			lan_labels[i].modulate = VISUAL.YELLOW if live.on_fire() else (VISUAL.CREAM if live.comeback() else base_tint)
+
+## A basket: the shooter scores; the rest of the team won the point, the
+## other team lost it.
+func _attributes_on_basket(team: int) -> void:
+	for i in athlete_attrs.size():
+		if _team(i) != team:
+			athlete_attrs[i].team_lost_point()
+		elif i == shot_shooter:
+			athlete_attrs[i].scored()
+		else:
+			athlete_attrs[i].team_won_point()
+
+func _on_attribute_trigger(kind: String, index: int) -> void:
+	var words := {"chamas": ["EM CHAMAS!", VISUAL.CORAL], "virada": ["VIRADA!", VISUAL.MINT], "decisivo": ["DECISIVO!", VISUAL.YELLOW]}
+	var entry: Array = words.get(kind, [kind.to_upper(), VISUAL.CREAM])
+	var pop := Label3D.new()
+	pop.text = String(entry[0])
+	pop.font = VISUAL.DISPLAY
+	pop.font_size = 96
+	pop.outline_size = 22
+	pop.modulate = entry[1]
+	pop.outline_modulate = VISUAL.NIGHT
+	pop.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	pop.no_depth_test = true
+	pop.position = Vector3.UP * 2.5
+	roster[index].add_child(pop)
+	var rise := pop.create_tween()
+	rise.tween_property(pop, "position:y", 3.2, 1.6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	rise.parallel().tween_property(pop, "modulate:a", 0.0, 0.5).set_delay(1.1)
+	rise.tween_callback(pop.queue_free)
+	if index == local_slot:
+		var specialty: String = {"chamas": "mao_quente", "virada": "resiliente", "decisivo": "decisivo"}.get(kind, kind)
+		message = "%s  ·  %s" % [String(entry[0]).trim_suffix("!"), ATTR.specialty_name(specialty).to_upper()]
+
+## Pre-match presentation (game/ui/recanto/versus_intro.gd). The host keeps
+## the simulation on hold until it ends; LAN guests only show it.
+func _present_match() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	presenting = true
+	await get_tree().process_frame
+	var lan_names: Dictionary = session.player_names if session != null else {}
+	var bots: Array = match_settings.get("bots", [])
+	var teams := [{"label": "CASA", "color": VISUAL.CORAL, "athletes": []},
+		{"label": "VISITANTE", "color": VISUAL.MINT, "athletes": []}]
+	for i in roster.size():
+		var look: Dictionary = lan_looks[i].avatar if i < lan_looks.size() else {}
+		var live = athlete_attrs[i] if i < athlete_attrs.size() else null
+		var athlete := {"look": look, "tag": "CPU", "info": "",
+			"stats": live.base if live != null else {},
+			"style": ATTR.style_name(String(live.ficha.get("estilo", ""))) if live != null else ""}
+		if i == local_slot:
+			athlete.tag = "VOCÊ"
+			athlete.name = VERSUS.player_name()
+			athlete.info = "NV %d" % int(PROGRESS.snapshot().level)
+		elif lan_names.has(i):
+			athlete.tag = "LAN"
+			athlete.name = String(lan_names[i])
+		else:
+			var chosen := String(bots[i]) if i < bots.size() else ""
+			athlete.name = chosen if chosen not in ["", "Automático", "Você"] else "Bot %d" % (i + 1)
+		teams[_team(i)].athletes.append(athlete)
+	var venue: String = {"street": "Quadra Urbana", "jungle": "Selva", "space": "Espaço"}.get(arena_kind, "Quadra")
+	var details := ["%dx%d" % [team_size, team_size], venue,
+		"%d min" % roundi(match_seconds / 60.0) if timed_match else "Sem tempo"]
+	if session != null:
+		details.append("LAN")
+	var intro := VERSUS.play(self, {"sport": "basquete", "details": details, "teams": teams,
+		"skippable": session == null})
+	await intro.finished
+	presenting = false
 
 func _build_pause_menu() -> void:
 	var overlay := CanvasLayer.new()
@@ -1690,11 +1849,21 @@ func _build_pause_menu() -> void:
 	pause_menu.leave_override = func(): GameConfig.goto_scene("res://game/ui/menu.tscn")
 	overlay.add_child(pause_menu)
 	pause_menu.set_teams_available(false)
-	pause_menu.set_controls_text("WASD: mover  •  Ctrl: correr  •  Espaço: pular\nQ: pegar, receber, proteger ou marcar na defesa  •  E: roubar ou levantar o braço no ar  •  X: cancelar arremesso  ·  C: crossover  ·  V: pesinho (aliado pula perto)\nMouse esquerdo: arremessar  •  Mouse direito: passar ou enterrar no ar perto do aro\nNa Selva, segure Shift no ar para pegar o cipó e use WASD para balançar.")
+	pause_menu.set_controls_text(_controls_text())
+	# The on-screen hints are rebuilt every frame; only this text needs a refresh.
+	pause_menu.set_key_sport("basquete", func(): pause_menu.set_controls_text(_controls_text()))
+	# Keyboard ↔ gamepad: the pause text follows the device in use.
+	var prompts := get_node_or_null("/root/InputPrompts")
+	if prompts != null:
+		prompts.device_changed.connect(func(_kind: int): pause_menu.set_controls_text(_controls_text()))
 	pause_menu.opened.connect(func():
 		shot_charge = -1.0
 		pass_charge = -1.0
 		protecting = false)
+
+## "Como jogar" text of the pause menu, with the player's keys.
+func _controls_text() -> String:
+	return KEYS.fill("basquete", "{mover}: mover  •  {correr}: correr  •  {pular}: pular\n{proteger}: proteger ou marcar na defesa  •  {roubar}: pegar, receber, roubar ou dar toco  •  {cancelar}: cancelar arremesso  ·  {crossover}: crossover  ·  {pesinho}: pesinho (aliado pula perto)\n{arremessar}: arremessar  •  {passar}: passar ou enterrar no ar perto do aro\nNa Selva, segure {cipo} no ar para pegar o cipó e use {mover} para balançar.")
 
 var lan_labels: Array[Label3D] = []
 
@@ -1741,6 +1910,7 @@ func _render_lan(dt: float) -> void:
 	_update_hud()
 
 func _process(delta: float) -> void:
+	_pad_look(delta)
 	for vine in vine_ropes.size():
 		vine_ropes[vine].step(delta, _vine_tip(vine), vine_riders[vine] >= 0)
 	if ball == null:
@@ -1767,6 +1937,10 @@ func _physics_process(dt: float) -> void:
 	if session != null and not session.hosting:
 		_render_lan(dt)
 		return
+	if presenting:
+		_update_view(dt)
+		return
+	_tick_attributes(dt)
 	for vine in vine_riders.size():
 		if vine_riders[vine] < 0:
 			_swing_vine(vine, dt, Vector2.ZERO)
@@ -1816,12 +1990,10 @@ func _physics_process(dt: float) -> void:
 	var match_expired: bool = timed_match and not opening_tip and match_seconds <= 0.0 and score[0] != score[1]
 	var possession_expired: bool = not opening_tip and not shooting_practice and clock <= 0.0
 	var clock_expired := match_expired or possession_expired
-	if not clock_expired:
-		clock_flight_left = CLOCK_FLIGHT_LIMIT
-	elif owner_index >= 0 or (ball.position.y <= BALL_GROUND_CONTACT and dunk_left <= 0.0):
+	if clock_expired and (owner_index >= 0 or (ball.position.y <= BALL_GROUND_CONTACT and dunk_left <= 0.0)):
 		_resolve_expired_clock(match_expired)
 		return
-	if _ball_lodged(dt):
+	if not clock_expired and _ball_lodged(dt):
 		_reset_play(1 - shot_team)
 		message = "Bola presa! Posse da defesa"
 		_update_hud()
@@ -1837,18 +2009,16 @@ func _physics_process(dt: float) -> void:
 		cooldown[i] = maxf(0.0, cooldown[i] - dt)
 		knock_time[i] = maxf(0.0, knock_time[i] - dt)
 	var controls_active := not pause_menu.is_open()
-	protecting = controls_active and owner_index == 0 and Input.is_physical_key_pressed(KEY_Q)
-	var movement := Vector2(
-		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
-		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W)))
+	protecting = controls_active and owner_index == 0 and KEYS.held("basquete", "proteger")
+	var movement := KEYS.move("basquete")
 	if not controls_active:
 		movement = Vector2.ZERO
-	var marking := controls_active and _marking(0, Input.is_physical_key_pressed(KEY_Q))
-	_move(0, Vector3(movement.x, 0, movement.y).rotated(Vector3.UP, view_yaw), dt, _run_speed(0, dt, Input.is_physical_key_pressed(KEY_CTRL) and not movement.is_zero_approx(), protecting or marking))
+	var marking := controls_active and _marking(0, KEYS.held("basquete", "proteger"))
+	_move(0, Vector3(movement.x, 0, movement.y).rotated(Vector3.UP, view_yaw), dt, _run_speed(0, dt, KEYS.held("basquete", "correr") and not movement.is_zero_approx(), protecting or marking))
 	if not opening_tip and not _riding_vine(0):
 		roster[0].rotation.y = view_yaw
 	rigs[0].rotation.y = PI
-	var jumping := controls_active and Input.is_physical_key_pressed(KEY_SPACE)
+	var jumping := controls_active and KEYS.held("basquete", "pular")
 	var prior_heights: Array = roster.map(func(actor: Node3D): return actor.position.y)
 	_tick_jump(dt, jumping)
 	if controls_active and practice_lob_queued:
@@ -1870,8 +2040,7 @@ func _physics_process(dt: float) -> void:
 	if basket_display_left > 0.0:
 		return
 	if clock_expired:
-		clock_flight_left -= dt
-		if (ball.position.y <= BALL_GROUND_CONTACT and dunk_left <= 0.0) or clock_flight_left <= 0.0:
+		if ball.position.y <= BALL_GROUND_CONTACT and dunk_left <= 0.0:
 			_resolve_expired_clock(match_expired)
 			return
 	else:
@@ -1918,14 +2087,14 @@ func _settle_dunk_landing(dt: float) -> void:
 	_pose_athlete(dunk_actor, Vector3.UP * speed, dt)
 
 func _player_actions(dt: float) -> void:
-	var shoot := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
-	if Input.is_physical_key_pressed(KEY_X):
+	var shoot := KEYS.held("basquete", "arremessar")
+	if KEYS.held("basquete", "cancelar"):
 		shot_cancelled = true
 		shot_charge = -1.0
 	if not shoot:
 		shot_cancelled = false
-	var pass_down := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
-	var steal := Input.is_physical_key_pressed(KEY_E)
+	var pass_down := KEYS.held("basquete", "passar")
+	var steal := KEYS.held("basquete", "roubar")
 	var aim := -camera.basis.z
 	if developer_third_person:
 		# F3 camera orbits freely, so shots and passes follow the athlete's
@@ -1957,9 +2126,12 @@ func _player_actions(dt: float) -> void:
 			if not pass_down and pass_held:
 				_release_pass_or_dunk(0, pass_charge, aim)
 	elif steal and not steal_held:
-		release_motion = 0.28
-		release_style = "steal"
-		_request_steal(0)
+		if owner_index < 0:
+			request_catch(0)
+		else:
+			release_motion = 0.28
+			release_style = "steal"
+			_request_steal(0)
 	shot_held = shoot
 	pass_held = pass_down
 	steal_held = steal
@@ -1991,7 +2163,7 @@ func _bots(dt: float) -> void:
 			&"jump":
 				if airtime[i] <= 0.0 and roster[i].position.y <= 0.04 and _spend_energy(i, 0.10):
 					airtime[i] = 1.12
-					air_speed[i] = 7.1 if opening_tip else 6.8
+					air_speed[i] = (7.1 if opening_tip else 6.8) * sqrt(_attr(i, "alcance"))
 			&"steal":
 				_request_steal(i)
 			&"shoot":
@@ -2041,6 +2213,8 @@ func _steer_bot(index: int, target: Vector3, facing: Vector3, speed: float, dt: 
 			direction += offset / gap * (1.25 - gap) * 1.20 * give
 	var old_yaw := roster[index].rotation.y
 	_move(index, direction.limit_length(), dt, speed)
+	if _bot_defending(index):
+		facing = ball.position - roster[index].position
 	facing.y = 0.0
 	var desired_yaw := roster[index].rotation.y
 	if facing.length_squared() > 0.09:
@@ -2048,6 +2222,8 @@ func _steer_bot(index: int, target: Vector3, facing: Vector3, speed: float, dt: 
 	roster[index].rotation.y = lerp_angle(old_yaw, desired_yaw, 1.0 - exp(-11.0 * dt))
 
 func request_catch(index: int) -> void:
+	if _ball_in_basket():
+		return
 	if not finished and basket_display_left <= 0.0 and flight_kind not in ["scored", "dunk_reach"] and owner_index < 0 and knock_time[index] <= 0.0:
 		catch_attempts[index] = 0.30
 
@@ -2056,7 +2232,7 @@ func _spend_energy(index: int, cost: float) -> bool:
 		if index == 0:
 			message = "Sem estamina · pare ou caminhe para recuperar"
 		return false
-	stamina[index] -= cost
+	stamina[index] -= cost * _stamina_cost(index)
 	return true
 
 func _request_boost_support(index: int) -> void:
@@ -2082,8 +2258,10 @@ func _request_boost_support(index: int) -> void:
 
 func _jump_with_support(index: int) -> float:
 	boosted_jump[index] = false
+	# Alcance raises the jump: height grows with the multiplier (speed with its root).
+	var takeoff := 7.1 * sqrt(_attr(index, "alcance"))
 	if owner_index != index:
-		return 7.1
+		return takeoff
 	for mate in roster.size():
 		if mate == index or _team(mate) != _team(index) or boost_support[mate] <= 0.0:
 			continue
@@ -2092,14 +2270,20 @@ func _jump_with_support(index: int) -> float:
 			boosted_jump[index] = true
 			message = "Impulso do aliado! Mire para enterrar."
 			return sqrt(2.0 * _jump_gravity() * 2.85)
-	return 7.1
+	return takeoff
 
 func _run_speed(index: int, dt: float, wants_run: bool, guarding: bool) -> float:
 	var running: bool = wants_run and not guarding and not _riding_vine(index) and knock_time[index] <= 0.0
+	# Velocidade (and fatigue, Arranque) scales every pace; fôlego the drain.
+	var pace := _attr(index, "velocidade")
 	if running and stamina[index] > 0.07:
-		stamina[index] = maxf(0.0, stamina[index] - dt * 0.43)
-		return RUN_SPEED
-	return 2.65 if guarding else WALK_SPEED
+		stamina[index] = maxf(0.0, stamina[index] - dt * 0.43 * _stamina_cost(index))
+		return RUN_SPEED * pace
+	return (2.65 if guarding else WALK_SPEED) * pace
+
+## Multiplier of the stamina slot [param index] spends (fôlego, Pulmão de aço).
+func _stamina_cost(index: int) -> float:
+	return athlete_attrs[index].stamina_cost() if index >= 0 and index < athlete_attrs.size() else 1.0
 
 func _move(index: int, direction: Vector3, dt: float, speed: float) -> void:
 	if knock_time[index] > 0.0 or _riding_vine(index) or boost_support[index] > 0.0:
@@ -2114,7 +2298,7 @@ func _move(index: int, direction: Vector3, dt: float, speed: float) -> void:
 	var desired := direction.limit_length() * speed
 	if vine_flight:
 		desired = previous if direction.is_zero_approx() else direction.normalized() * maxf(previous.length(), speed)
-	var next := previous.lerp(desired, 1.0 - exp(-(0.9 if vine_flight else MOVE_EASE) * dt))
+	var next := previous.lerp(desired, 1.0 - exp(-0.9 * dt)) if vine_flight else LOCOMOTION.velocity(previous, desired, dt)
 	movement_velocity[index] = next
 	var athlete := roster[index]
 	var start := athlete.position
@@ -2170,6 +2354,10 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	_turn_body(index, velocity, dt)
 	var speed := Vector2(velocity.x, velocity.z).length()
 	var grounded := roster[index].position.y <= 0.04
+	if not locomotion_states.has(index):
+		locomotion_states[index] = LOCOMOTION.new()
+	var locomotion: LOCOMOTION = locomotion_states[index]
+	locomotion.update(dt, speed, grounded, velocity.y, _bot_defending(index) or _defending(index))
 	var weight := 1.0 - exp(-16.0 * dt)
 	var air_pitch := clampf(-velocity.y * 0.016, -0.14, 0.14)
 	rig.rotation.x = lerpf(rig.rotation.x, 0.0 if grounded else air_pitch, weight)
@@ -2178,6 +2366,7 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	if gait == null:
 		gait = GAIT.new()
 		gaits[index] = gait
+	gait.defensive = _bot_defending(index)
 	var corner := _transitions(index, gait, velocity, grounded, dt)
 	var swipe_lean := -_steal_side(index) * 0.045 if steal_attempts.has(index) else 0.0
 	# Leaning into a curve or a cut (the rig is turned half a turn: + tilts
@@ -2229,16 +2418,18 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		clip = "sprint" if speed >= 4.8 else "jog"
 	var moving := clip in ["sprint", "jog"]
 	_turn_hips(index, velocity, dt, moving and grounded and _third_person_dribble(index) \
-		and not (owner_index == index and ball_gathered))
+		and not gait.defensive and not (owner_index == index and ball_gathered))
 	# The head follows the body (the way it moves); at most a glance back to
 	# the play (cabeca_olhar_jogo_max, radians).
 	var glance := float(tuning.get("cabeca_olhar_jogo_max", 0.0))
 	animator.hip_look = clampf(-body_frames[index].rotation.y, -glance, glance)
-	var run_intensity := smoothstep(2.0, RUN_SPEED * 0.92, speed)
+	var run_intensity := locomotion.run
 	var stride := Vector2(gait_phase[index], run_intensity) if moving else Vector2(-1.0, 0.0)
 	var pivoting := not moving and grounded and float(turn_rates.get(index, 0.0)) > PIVOT_FROM
 	_drive_stride(index, animator, gait, grounded and _shot_release(index) < 0.0, moving or pivoting, velocity, dt)
-	animator.lean = float(lean_now.get(index, 0.0))
+	if grounded:
+		animator.gait_bounce -= locomotion.landing
+	animator.lean = float(lean_now.get(index, 0.0)) + locomotion.landing * 0.45
 	# Keep the source clip subtle; the synced procedural stride drives the actual run.
 	var animation_pace := lerpf(0.86, 1.18, run_intensity) if moving else 1.0
 	var avatar_motion := rig.global_basis.inverse() * Vector3(velocity.x, 0.0, velocity.z)
@@ -2260,6 +2451,9 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		# the set point; the shooting-side foot slightly ahead.
 		var shooting_hand := preferred_hand if index == local_slot else float(remote_controls.get(index, {}).get("hand", 1.0))
 		animator.apply_basketball_stance(1.0, signf(shooting_hand) if shooting_hand != 0.0 else 1.0, lerpf(2.2, 0.8, _shot_lift(index)))
+	elif grounded and not moving and locomotion.landing > 0.001:
+		# With no travelling stride, bend the planted legs to absorb the landing.
+		animator.apply_basketball_stance(1.0, 0.0, 0.8 + locomotion.landing * 16.0)
 	elif grounded and not moving and _is_guarding(index):
 		var controls: Dictionary = remote_controls.get(index, {})
 		var dominant := preferred_hand if index == local_slot else float(controls.get("hand", 1.0))
@@ -2379,6 +2573,9 @@ func _drive_stride(index: int, animator: MOTION, gait: GAIT, on_floor: bool, ste
 	# Sliding, the knees stay out over the toes.
 	# Sliding or backpedalling: the low defensive carriage.
 	animator.gait_slide = maxf(gait.slide_weight, gait.backpedal_weight)
+	if locomotion_states.has(index):
+		# Blend the low torso when entering or leaving defense, including forwards.
+		animator.gait_slide = maxf(animator.gait_slide, locomotion_states[index].defense * 0.65)
 	animator.gait_knees_out = gait.slide_weight * 0.6
 	animator.gait_weight = share
 
@@ -2404,8 +2601,8 @@ func _transitions(index: int, gait: GAIT, velocity: Vector3, grounded: bool, dt:
 		gait.brake = 1.0
 	else:
 		gait.brake = maxf(0.0, gait.brake - dt / float(tuning.get("frenagem_tempo", 0.3)))
-	# What is left of the stop: the movement eases to rest at MOVE_EASE (1/s).
-	gait.brake_reach = speed / MOVE_EASE
+	# Match the planted braking foot to the body's remaining stopping distance.
+	gait.brake_reach = speed * speed / (2.0 * LOCOMOTION.BRAKING)
 	if speed_before < 0.3 and speed >= 0.3 and float(gait_shares.get(index, 0.0)) < 0.1:
 		# Off at once: one foot is already pushing, the other steps.
 		gait.start = 1.0
@@ -2423,7 +2620,17 @@ func _transitions(index: int, gait: GAIT, velocity: Vector3, grounded: bool, dt:
 
 ## On the ground, not on the ball and the other team has it: the athlete
 ## takes a defensive stance (body) and spreads the arms (hands).
+func _bot_defending(index: int) -> bool:
+	if _human_slot(index) or opening_tip or finished or knock_time[index] > 0.0 \
+			or roster[index].position.y > 0.1 or _riding_vine(index):
+		return false
+	if owner_index >= 0:
+		return _team(owner_index) != _team(index)
+	return flight_kind in ["pass", "shot", "dunk_reach"] and shot_team != _team(index)
+
 func _defending(index: int) -> bool:
+	if _bot_defending(index):
+		return not steal_attempts.has(index)
 	return owner_index >= 0 and _team(owner_index) != _team(index) and roster[index].position.y < 0.1 \
 		and Vector2(movement_velocity[index].x, movement_velocity[index].z).length() < 3.0 \
 		and not steal_attempts.has(index) and not _riding_vine(index)
@@ -2484,8 +2691,10 @@ func _shoot(index: int, duration: float, aim: Vector3) -> void:
 	var from := _held_position() if index == local_slot else ball.position
 	var distance := _flat_distance(from, rim)
 	var dunk := _can_dunk(index)
-	if dunk and not last_vine.has(index) and aerial_finish != index and absf(duration - DUNK_RELEASE) > DUNK_TOLERANCE:
+	# Força widens the dunk timing window.
+	if dunk and not last_vine.has(index) and aerial_finish != index and absf(duration - DUNK_RELEASE) > DUNK_TOLERANCE * _attr(index, "forca"):
 		var miss_target := rim + Vector3(0.66 if duration > DUNK_RELEASE else -0.66, 0.0, 0.22)
+		shot_shooter = index
 		shot_team = _team(index)
 		shot_value = 2
 		_begin_flight(from, miss_target, 0.42, "loose")
@@ -2498,11 +2707,13 @@ func _shoot(index: int, duration: float, aim: Vector3) -> void:
 		for other in roster.size():
 			if _team(other) != _team(index):
 				nearest = minf(nearest, _flat_distance(roster[other].position, roster[index].position))
-		var spread := BOT_ROLES.shot_spread(BOT_ROLES.tuning(), distance, Vector2(bot_motion.x, bot_motion.z).length(), nearest)
+		# Técnica tightens the bot's aim (spread shrinks as the multiplier grows).
+		var spread := BOT_ROLES.shot_spread(BOT_ROLES.tuning(), distance, Vector2(bot_motion.x, bot_motion.z).length(), nearest) * maxf(0.4, 2.0 - _attr(index, "tecnica"))
 		var angle := randf_range(0.0, TAU)
 		var miss := sqrt(randf()) * spread
 		target += Vector3(cos(angle), 0.0, sin(angle)) * miss
 	if dunk:
+		shot_shooter = index
 		shot_team = _team(index)
 		shot_value = 2
 		dunk_actor = index
@@ -2513,6 +2724,7 @@ func _shoot(index: int, duration: float, aim: Vector3) -> void:
 		court_release_left = 0.64
 		message = "Enterrada!"
 		return
+	shot_shooter = index
 	shot_team = _team(index)
 	shot_value = 3 if _is_three_point(roster[index].position, rim) else 2
 	var force := clampf(duration / SHOT_FULL_CHARGE, 0.0, 1.0)
@@ -2531,7 +2743,12 @@ func _shoot(index: int, duration: float, aim: Vector3) -> void:
 		if flat_direction.dot(Vector3(toward.x, 0, toward.z).normalized()) > 0.985 and not _air_carry(index):
 			var t := clampf(distance / maxf(launch_speed * Vector2(arc_direction.x, arc_direction.z).length(), 1.0), 0.3, 2.0)
 			var ideal := (toward + Vector3.UP * (0.5 * _gravity() * t * t)).normalized()
-			arc_direction = arc_direction.slerp(ideal, 0.15)
+			# Técnica pulls the shot toward the ideal arc (0.15 at the base);
+			# on threes Força (Canhão) helps too.
+			var assist := 0.15 + (_attr(index, "tecnica") - 1.0) * 2.0
+			if shot_value == 3:
+				assist += (_attr(index, "forca", "saque") - 1.0) * 1.0
+			arc_direction = arc_direction.slerp(ideal, clampf(assist, 0.0, 0.5))
 		var airborne := _air_carry(index)
 		var carry := lerpf(0.30, 0.04, supported)
 		if airborne:
@@ -2943,13 +3160,15 @@ func _steal_side(index: int) -> float:
 func _swipe_hand(index: int, phase: float) -> Vector3:
 	var side := _steal_side(index)
 	var actor := roster[index]
-	var shoulder := Vector3(side * 0.20, 1.13, 0.0)
 	var ball_local := actor.to_local(ball.position)
+	# A low dribble is reached by lowering the body and sweeping down, rather
+	# than measuring every attempt from the old, tall avatar's shoulder.
+	var shoulder := Vector3(side * 0.20, clampf(ball_local.y + 0.18, 0.55, 1.13), 0.0)
 	var rest := Vector3(side * 0.29, 0.51, -0.045)
 	var windup := Vector3(side * 0.43, 1.05, 0.02)
 	var contact := ball_local + Vector3(side * 0.11, 0.075, 0.10)
 	var reach := contact - shoulder
-	contact = shoulder + reach.limit_length(0.60)
+	contact = shoulder + reach.limit_length(0.72)
 	var recoil := Vector3(side * 0.33, 0.83, -0.10)
 	return _tap_trajectory(phase, rest, windup, contact, recoil)
 
@@ -2969,6 +3188,8 @@ func _tap_trajectory(phase: float, rest: Vector3, windup: Vector3, contact: Vect
 	return contact.lerp(recoil, smoothstep(0.55, 1.0, t))
 
 func _can_reach_dribble(index: int) -> bool:
+	if _ball_in_basket():
+		return false
 	if owner_index < 0 or possession_guard > 0.0 or _team(index) == _team(owner_index) or not _faces(index, ball.position):
 		return false
 	if _flat_distance(roster[index].position, ball.position) > 1.18:
@@ -3005,8 +3226,19 @@ func _tick_steal_attempts(dt: float) -> void:
 		var start := athlete.to_global(_block_hand(side, phase_before) if airborne else _swipe_hand(index, phase_before))
 		var end := athlete.to_global(_block_hand(side, phase_after) if airborne else _swipe_hand(index, phase_after))
 		var touch := Geometry3D.get_closest_point_to_segment(ball.position, start, end)
-		if touch.distance_squared_to(ball.position) > pow(BALL_RADIUS + 0.10, 2.0):
+		# Técnica (Defensor nato) of the thief against Força of the ball handler.
+		var steal_reach := BALL_RADIUS + 0.10 + (_attr(index, "tecnica", "recepcao") - 1.0) * 0.5 - (_attr(owner_index, "forca") - 1.0) * 0.3
+		if touch.distance_squared_to(ball.position) > pow(maxf(BALL_RADIUS, steal_reach), 2.0):
 			continue
+		if not airborne:
+			# A successful grounded steal controls the exposed ball. Leaving it
+			# loose lets the bot's automatic pickup immediately undo the contact.
+			_take(index)
+			ball_gathered = false
+			dribble_actor = -1
+			_basket_sound(STEAL_AUDIO)
+			message = "Bola roubada!"
+			return
 		var push := (end - start) / maxf(dt, 0.001)
 		owner_index = -1
 		flight_kind = "swatted"
@@ -3047,6 +3279,31 @@ func _launch_ball(from: Vector3, velocity: Vector3, kind: String) -> void:
 	owner_index = -1
 	shot_charge = -1.0
 	pass_charge = -1.0
+
+func _ball_in_basket() -> bool:
+	if flight_kind == "scored" or basket_display_left > 0.0:
+		return true
+	if ball_velocity.y > 0.0 or ball.position.y > HOOP_Y or ball.position.y < HOOP_Y - NET_DEPTH - BALL_RADIUS:
+		return false
+	for team in range(2):
+		if _flat_distance(ball.position, _hoop(team)) <= RIM_RADIUS - BALL_RADIUS + 0.008:
+			return true
+	return false
+
+func _try_score_crossing(previous: Vector3) -> bool:
+	if not opening_tip and not ball_from_pass and not backstop_hit and flight_kind not in ["scored", "swatted"] and previous.y >= HOOP_Y and ball.position.y < HOOP_Y and ball_velocity.y < 0.0:
+		var fraction := (previous.y - HOOP_Y) / (previous.y - ball.position.y)
+		var crossing := previous.lerp(ball.position, fraction)
+		for team in range(2):
+			if (upward_rim_crossings & (1 << team)) != 0:
+				continue
+			if _flat_distance(crossing, _hoop(team)) <= RIM_RADIUS - BALL_RADIUS + 0.008:
+				if team != shot_team or flight_kind != "shot":
+					shot_value = 2
+				shot_team = team
+				_award_basket()
+				return true
+	return false
 
 func _step_ball(dt: float, wait_for_bounce := false) -> void:
 	if dunk_left > 0.0:
@@ -3109,7 +3366,7 @@ func _step_ball(dt: float, wait_for_bounce := false) -> void:
 				var guard_side := _guard_side(owner_index, hand)
 				offset = GRIP.center(guard_side, Vector3.FORWARD)
 			elif owner_index != local_slot and controls.has("charge"):
-				offset = _shot_ball(hand, smoothstep(0.0, 0.52, float(controls.charge)))
+				offset = _shot_ball(hand, smoothstep(0.0, 0.36, float(controls.charge)))
 			elif owner_index != local_slot and controls.has("pass_charge"):
 				offset = Vector3(0.04, BALL_PASS_Y, -0.38)
 			if _riding_vine(owner_index) or (last_vine.has(owner_index) and _air_carry(owner_index) and not charging):
@@ -3132,25 +3389,23 @@ func _step_ball(dt: float, wait_for_bounce := false) -> void:
 			for team in range(2):
 				if _flat_distance(crossing, _hoop(team)) <= RIM_RADIUS:
 					upward_rim_crossings |= 1 << team
+		hoop_sound_cooldown = maxf(0.0, hoop_sound_cooldown - step)
+		_collide_hoops(previous)
+		_bounce_perimeter()
+		# Resolve the rim first; a valid entry then wins over player collisions.
+		if _try_score_crossing(previous):
+			return
 		if flight_kind == "shot" and _block_shot(previous):
 			continue
 		if flight_kind == "pass" and _hard_pass_head_hit(previous):
 			continue
-		hoop_sound_cooldown = maxf(0.0, hoop_sound_cooldown - step)
-		_collide_hoops(previous)
-		_bounce_perimeter()
-		if not opening_tip and not ball_from_pass and not backstop_hit and flight_kind not in ["scored", "swatted"] and previous.y >= HOOP_Y and ball.position.y < HOOP_Y and ball_velocity.y < 0.0:
-			var fraction := (previous.y - HOOP_Y) / (previous.y - ball.position.y)
-			var crossing := previous.lerp(ball.position, fraction)
-			for team in range(2):
-				if (upward_rim_crossings & (1 << team)) != 0:
-					continue
-				if _flat_distance(crossing, _hoop(team)) <= RIM_RADIUS - BALL_RADIUS + 0.008:
-					if team != shot_team or flight_kind != "shot":
-						shot_value = 2
-					shot_team = team
-					_award_basket()
-					return
+		if ball.position.y <= BALL_RADIUS and not opening_tip:
+			ball.position.y = BALL_RADIUS
+			ball_velocity = BALL_DYNAMICS.floor_velocity(ball_velocity)
+			if is_zero_approx(ball_velocity.y):
+				ball_velocity = BALL_DYNAMICS.rolling_velocity(ball_velocity, step)
+			flight_kind = "loose"
+			upward_rim_crossings = 0
 		if wait_for_bounce and ball.position.y <= BALL_GROUND_CONTACT:
 			break
 	if opening_tip and ball.position.y <= 0.23:
@@ -3159,14 +3414,9 @@ func _step_ball(dt: float, wait_for_bounce := false) -> void:
 		tip_hold = 0.8
 		flight_time = 0.0
 		return
-	if ball.position.y <= BALL_RADIUS:
-		ball.position.y = BALL_RADIUS
-		ball_velocity.y = absf(ball_velocity.y) * 0.49
-		ball_velocity.x *= 0.68
-		ball_velocity.z *= 0.68
-		flight_kind = "loose"
-		upward_rim_crossings = 0
 	if wait_for_bounce:
+		return
+	if _ball_in_basket():
 		return
 	if flight_kind == "swatted" or flight_time < 0.15 or (flight_kind == "shot" and ball.position.y >= HOOP_Y - 0.25):
 		return
@@ -3194,10 +3444,10 @@ func _step_ball(dt: float, wait_for_bounce := false) -> void:
 		_take(closest)
 		if caught_air:
 			aerial_finish = closest
-			message = "Recepção aérea! Clique direito para enterrar."
+			message = KEYS.fill("basquete", "Recepção aérea! {passar} para enterrar.")
 			var wants_finish := not _human_slot(closest)
 			if closest == 0:
-				wants_finish = not pause_menu.is_open() and (Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
+				wants_finish = not pause_menu.is_open() and (KEYS.held("basquete", "passar") or KEYS.held("basquete", "arremessar"))
 			elif _human_slot(closest):
 				var receiver_input: Dictionary = session.inputs.get(closest, {})
 				wants_finish = bool(receiver_input.get("pass", false)) or bool(receiver_input.get("shoot", false))
@@ -3443,7 +3693,7 @@ func _bounce_off(contact: Vector3, radius: float, bounce: float, friction: float
 	if normal_speed >= 0.0:
 		return
 	var tangent := ball_velocity - normal * normal_speed
-	var rebound := minf(-normal_speed * bounce, 4.0) if normal_speed < -0.85 else 0.0
+	var rebound := -normal_speed * bounce if normal_speed < -0.32 else 0.0
 	ball_velocity = tangent * friction + normal * rebound
 	if normal_speed < -1.0 and hoop_sound_cooldown <= 0.0:
 		hoop_sound_cooldown = 0.12
@@ -3496,6 +3746,8 @@ func _block_hand(side: float, phase: float) -> Vector3:
 
 
 func _block_shot(previous: Vector3) -> bool:
+	if _ball_in_basket():
+		return false
 	var best_distance := INF
 	var best_contact := PackedVector3Array()
 	var best_radius := 0.0
@@ -3523,7 +3775,8 @@ func _block_shot(previous: Vector3) -> bool:
 		var elbow := Vector3(side * 0.26, 1.17, -0.04).lerp(hand, 0.47)
 		var arm := Geometry3D.get_closest_points_between_segments(previous, ball.position,
 			athlete.to_global(elbow), athlete.to_global(hand))
-		var arm_radius := BALL_RADIUS + 0.10
+		# Alcance (Saltador, Muralha) lengthens the blocking arm.
+		var arm_radius := BALL_RADIUS + 0.10 + maxf(0.0, (_attr(i, "alcance", "bloqueio") - 1.0) * 0.8)
 		var arm_distance := previous.distance_squared_to(arm[0])
 		if arm[0].distance_squared_to(arm[1]) <= arm_radius * arm_radius and arm_distance <= best_distance:
 			best_contact = arm
@@ -3551,7 +3804,9 @@ func _block_shot(previous: Vector3) -> bool:
 	message = "Toco! Bola solta." if arm_block else "Bloqueio com o corpo!"
 	return true
 
-func _take(index: int) -> void:
+func _take(index: int, restart := false) -> void:
+	if not restart and _ball_in_basket():
+		return
 	ball_from_pass = false
 	upward_rim_crossings = 0
 	aerial_finish = -1
@@ -3565,6 +3820,7 @@ func _take(index: int) -> void:
 	if _team(index) != shot_team:
 		clock = POSSESSION_SECONDS
 	shot_team = _team(index)
+	shot_shooter = -1
 	owner_index = index
 	dribble_contact = -1
 	if aerial_target != index:
@@ -3611,10 +3867,11 @@ func _recall_practice_ball() -> void:
 	dunk_actor = -1
 	basket_display_left = 0.0
 	ball_velocity = Vector3.ZERO
-	_take(0)
+	_take(0, true)
 	ball.position = _held_position()
 
 func _reset_play(team: int, receiver := 0) -> void:
+	locomotion_states.clear()
 	last_vine.clear()
 	aerial_finish = -1
 	dunk_left = 0.0
@@ -3638,7 +3895,7 @@ func _reset_play(team: int, receiver := 0) -> void:
 	for index in roster.size():
 		if _team(index) == team:
 			candidates.append(index)
-	_take(candidates[clampi(receiver, 0, candidates.size() - 1)])
+	_take(candidates[clampi(receiver, 0, candidates.size() - 1)], true)
 
 func _show_possession_change(index: int, previous: int) -> void:
 	var stolen := previous >= 0 and _team(previous) != _team(index)
@@ -3774,7 +4031,8 @@ func _update_hud() -> void:
 	if finished and not match_rewarded and not shooting_practice:
 		match_rewarded = true
 		var mine := _team(local_slot)
-		match_reward = PROGRESS.finish_match(score[mine] > score[1 - mine])
+		match_reward = PROGRESS.finish_match(score[mine] > score[1 - mine],
+			{"sport": "basquete", "mine": score[mine], "theirs": score[1 - mine], "unit": "pontos"})
 	if finished:
 		var winner := "CASA" if score[0] > score[1] else "VISITANTE"
 		result_overlay.text = "%s VENCEU!" % winner
@@ -3802,12 +4060,12 @@ func _update_hud() -> void:
 	var reserve := stamina[local_slot]
 	var stamina_color := VISUAL.CORAL if reserve < 0.25 else VISUAL.MINT
 	stamina_meter.display(reserve, "ESTAMINA", "%d%%" % roundi(reserve * 100), stamina_color)
-	var hint := "Q pegar / receber  ·  Ctrl correr  ·  Espaço pular  ·  E roubar / toco no ar"
+	var hint := KEYS.fill("basquete", "{roubar} pegar / receber / roubar  ·  {correr} correr  ·  {pular} pular  ·  {proteger} marcar")
 	var dunk_ready := owner_index == local_slot and _can_dunk(local_slot)
 	if owner_index == local_slot:
-		hint = "Esquerdo: arremesso  ·  Direito: passe  ·  Q: proteger  ·  C: trocar mão"
+		hint = KEYS.fill("basquete", "{arremessar}: arremesso  ·  {passar}: passe  ·  {proteger}: proteger  ·  {crossover}: trocar mão")
 		if dunk_ready:
-			hint = "ENTERRADA  ·  Clique direito no ar"
+			hint = KEYS.fill("basquete", "ENTERRADA  ·  {passar} no ar")
 		elif shot_charge >= 0.0:
 			hint = "Mire no aro e solte para arremessar"
 		elif pass_charge >= 0.0:
@@ -3815,17 +4073,17 @@ func _update_hud() -> void:
 	if not opening_tip and not finished and not steal_attempts.has(local_slot) \
 		and cooldown[local_slot] <= 0.0 and knock_time[local_slot] <= 0.0 \
 		and stamina[local_slot] >= STEAL_ENERGY and _can_reach_dribble(local_slot):
-		hint = "E · Dê o bote na bola"
+		hint = KEYS.fill("basquete", "{roubar} · Dê o bote na bola")
 	if opening_tip:
-		hint = "Corra para o círculo central" if tip_hold > 0.0 or ball_velocity.y > 0.0 else "Bola descendo · Espaço para pular + Q para pegar"
+		hint = "Corra para o círculo central" if tip_hold > 0.0 or ball_velocity.y > 0.0 else KEYS.fill("basquete", "Bola descendo · {pular} para pular + {roubar} para pegar")
 	if finished:
 		hint = "Vitória!" if score[_team(local_slot)] > score[1 - _team(local_slot)] else "Os adversários venceram."
 
 	var charging := shot_charge >= 0.0 or pass_charge >= 0.0
 	charge_meter.visible = charging and owner_index == local_slot and not finished
 	if charge_meter.visible:
-		var ideal := (DUNK_RELEASE if dunk_ready else 0.52) if shot_charge >= 0.0 else 0.35
-		var tolerance := DUNK_TOLERANCE if dunk_ready and shot_charge >= 0.0 else (0.045 if shot_charge >= 0.0 else 0.065)
+		var ideal := (DUNK_RELEASE if dunk_ready else 0.36) if shot_charge >= 0.0 else 0.35
+		var tolerance := DUNK_TOLERANCE * _attr(local_slot, "forca") if dunk_ready and shot_charge >= 0.0 else (0.045 if shot_charge >= 0.0 else 0.065)
 		var held := maxf(shot_charge, pass_charge)
 		var force := clampf(held / (0.72 if shot_charge < 0.0 else (SHOT_FULL_CHARGE if not dunk_ready else ideal * 1.45)), 0.0, 1.0)
 		var good := (dunk_ready and shot_charge >= 0.0) or absf(held - ideal) <= tolerance
@@ -3836,14 +4094,14 @@ func _update_hud() -> void:
 	if possession_guard > 0.0 and owner_index == local_slot and not finished:
 		hint += "  ·  Posse protegida"
 	if arena_kind == "jungle" and not finished:
-		hint += "  ·  Shift: segurar cipó  ·  WASD: balançar  ·  Espaço: saltar do cipó"
+		hint += KEYS.fill("basquete", "  ·  {cipo}: segurar cipó  ·  {mover}: balançar  ·  {pular}: saltar do cipó")
 	if shooting_practice:
 		score_home.hide()
 		score_away.hide()
 		hud.text = "Treino de arremesso"
 		possession_text.text = "%d pontos   ·   R chamar a bola   ·   T ponte aérea" % score[0]
 		if practice_lob_queued:
-			hint = "Espaço: pular para receber  ·  R: cancelar"
+			hint = KEYS.fill("basquete", "{pular}: pular para receber  ·  R: cancelar")
 	feedback.text = message
 	feedback_hint.text = hint
 	feedback_hint.visible = GameConfig.show_control_hints

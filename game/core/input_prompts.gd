@@ -221,6 +221,11 @@ func _ready() -> void :
 
 
 	get_tree().root.window_input.connect(_on_window_input)
+	# Every scrolling list follows the focus, so a gamepad reaches what is
+	# below the visible part (the D-pad moves the focus, not the scroll).
+	get_tree().node_added.connect(func(node: Node):
+		if node is ScrollContainer:
+			(node as ScrollContainer).follow_focus = true)
 
 func _on_window_input(event: InputEvent) -> void :
 
@@ -235,6 +240,8 @@ func _on_window_input(event: InputEvent) -> void :
 		var f: = get_viewport().gui_get_focus_owner()
 		if f is LineEdit or f is TextEdit:
 			PAD_KEYBOARD.open(f)
+	if _wants_focus(event):
+		_recover_focus.call_deferred()
 	var new_kind: = _kind
 	if event is InputEventKey:
 		new_kind = Kind.KBM
@@ -261,6 +268,67 @@ func _on_window_input(event: InputEvent) -> void :
 		_cache.clear()
 		device_changed.emit(_kind)
 		changed.emit()
+
+## Group of the control a screen wants focused when the gamepad arrives and
+## nothing has the focus yet (its main button).
+const FOCUS_GROUP := "foco_controle"
+var _last_focus: WeakRef = null
+
+## A gamepad press (or stick or D-pad push) while no control has the focus:
+## the menus would not react, so the focus comes back first.
+func _wants_focus(event: InputEvent) -> bool:
+	if PAD_KEYBOARD.is_open() or get_viewport().gui_get_focus_owner() != null:
+		return false
+	if event is InputEventJoypadButton:
+		return (event as InputEventJoypadButton).pressed
+	if event is InputEventJoypadMotion:
+		var motion := event as InputEventJoypadMotion
+		return motion.axis in [JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y] and absf(motion.axis_value) > JOY_WAKE
+	return false
+
+## Gives the focus back after a gamepad press found none: the last focused
+## control if it is still on screen, else the screen's main control (group
+## FOCUS_GROUP), else the first button of the top layer. Deferred, so the
+## press that woke it only shows the focus.
+func _recover_focus() -> void:
+	if get_viewport().gui_get_focus_owner() != null:
+		return
+	var last: Control = _last_focus.get_ref() as Control if _last_focus != null else null
+	if _usable(last):
+		last.grab_focus()
+		return
+	var best: Control = null
+	var best_layer := -INF
+	var best_main := false
+	for node in get_tree().root.find_children("*", "Control", true, false):
+		var control := node as Control
+		if not _usable(control):
+			continue
+		var layer := _layer_of(control)
+		var main := control.is_in_group(FOCUS_GROUP)
+		if layer > best_layer or (layer == best_layer and main and not best_main):
+			best = control
+			best_layer = layer
+			best_main = main
+	if best != null:
+		best.grab_focus()
+
+func _usable(control: Control) -> bool:
+	if control == null or not is_instance_valid(control) or not control.is_inside_tree():
+		return false
+	if control.focus_mode != Control.FOCUS_ALL or not control.is_visible_in_tree():
+		return false
+	if control is BaseButton and (control as BaseButton).disabled:
+		return false
+	return control.get_global_rect().intersects(get_viewport().get_visible_rect())
+
+func _layer_of(control: Control) -> float:
+	var node: Node = control
+	while node != null:
+		if node is CanvasLayer:
+			return float((node as CanvasLayer).layer)
+		node = node.get_parent()
+	return 0.0
 
 func _from_couch_guest(event: InputEvent) -> bool:
 	if LocalPlayers.slots.size() <= 1:
@@ -508,7 +576,12 @@ const _KEY_FILE: = {
 
 
 func _on_focus_changed(ctrl: Control) -> void :
-	if ctrl == null or not _pointer:
+	if ctrl == null:
+		return
+	# Remembered even in mouse mode, where the focus is cleared right away:
+	# the gamepad comes back to it (_recover_focus).
+	_last_focus = weakref(ctrl)
+	if not _pointer:
 		return
 	if ctrl is LineEdit or ctrl is TextEdit:
 		return

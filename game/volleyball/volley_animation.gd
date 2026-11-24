@@ -18,8 +18,8 @@ const CONTACT_HOLD := 0.16
 ## touch with the ball up to toque.alcance from the chest, farther than the
 ## arm; the body lunges toward it (LUNGE_*) so the arm needs less. Overhead
 ## poses stretch less. Totals 1.69 / 1.38 of the sculpted arm (were 2.6 / 1.5).
-const REACH_STRETCH := 1.35
-const POSE_STRETCH := 1.1
+const REACH_STRETCH := 1.22
+const POSE_STRETCH := 1.06
 ## Hands go to the ball once it is this much past the playing reach.
 const REACH_AHEAD := 0.4
 ## Reaching for the ball, the drawn body also leans out toward it (at most
@@ -27,6 +27,15 @@ const REACH_AHEAD := 0.4
 const LUNGE_FLAT := 0.25
 const LUNGE_UP := 0.35
 const LUNGE_RATE := 10.0
+## Modo Caos super attack swing (seat.power_swing): the arm stays cocked
+## behind the head until SWING_WHIP of the wind-up, then whips to the ball;
+## after the contact it follows through across the body to the far hip
+## over SWING_FOLLOW s. The body arches back to SWING_ARCH (radians) and
+## jackknifes forward to SWING_CRUNCH on the hit.
+const SWING_WHIP := 0.55
+const SWING_FOLLOW := 0.32
+const SWING_ARCH := -0.24
+const SWING_CRUNCH := 0.32
 ## Hands get ready for a ball coming within this distance of the chest (m).
 const READY_RANGE := 2.2
 const BALL_RADIUS := 0.26
@@ -62,13 +71,32 @@ const STOP_STEPS_MAX := 0.7
 const MOVE_EASE := 15.0
 const RUN_SPEED := 6.1
 ## Blocking, the body leans this much toward the block's lane.
-const BLOCK_LANE_LEAN := 0.22
+const BLOCK_LANE_LEAN := 0.10
 ## Forearm pass ready: wrists together in front of the hips (athlete space).
 const BUMP_HANDS := Vector3(0.05, 0.72, 0.3)
+## Hitting arm (spike, serve, dump) in the model's side convention: +1 is the
+## ".R" bone, which on this athlete model is the LEFT hand; -1 = right-handed.
+const HIT_SIDE := -1.0
+
+## A point written for the +1 hitting arm, mirrored onto HIT_SIDE.
+static func hit_x(v: Vector3) -> Vector3:
+	return Vector3(v.x * HIT_SIDE, v.y, v.z)
 
 ## Per athlete id: {gait, share, settle, last_flat, brake_speed, lean,
 ## last_yaw, turn_rate, ankle, sprint_for, was_sprinting}.
 var _state := {}
+var _court_stride: Dictionary = {}
+
+## Volleyball uses lower, wider recovery steps with less vertical bounce.
+## Keep a private copy so basketball and tennis retain their own gait.
+func court_stride() -> Dictionary:
+	if _court_stride.is_empty():
+		_court_stride = DRIBBLE_PATH.tuning().duplicate(true)
+		_court_stride.passada_cadencia = [[0.0, 1.8], [1.5, 2.4], [3.0, 3.1], [5.8, 3.9]]
+		_court_stride.passada_altura_pe = [[0.0, 0.035], [1.5, 0.045], [3.8, 0.08], [6.1, 0.12]]
+		_court_stride.passada_quique = [[0.0, 0.004], [1.5, 0.008], [3.8, 0.015], [6.1, 0.025]]
+		_court_stride.passada_meia_largura = 0.11
+	return _court_stride
 
 func _seat_state(id: int) -> Dictionary:
 	if not _state.has(id):
@@ -140,7 +168,7 @@ static func _clip(s, motion) -> String:
 		if s.intent.move.length() < 0.2 and speed > STOP_SPEED:
 			return "stop"
 		return "jog"
-	return "idle_alt" if s.intent.strafe else "idle"
+	return "idle_alt"
 
 ## Poses seat [param s]'s avatar this frame: clip, stride, lean, head and
 ## arm reaches. [param ball] is the ball's world position.
@@ -178,7 +206,11 @@ func animate(s, dt: float, ball: Vector3, clock := 0.0, ball_velocity := Vector3
 	else:
 		st.spin_angle = lerp_angle(float(st.get("spin_angle", 0.0)), 0.0, 1.0 - exp(-10.0 * dt))
 	var air_pitch := clampf(-b.velocity.y * 0.016, -0.14, 0.14)
-	st.pitch = lerpf(float(st.get("pitch", 0.0)), 0.0 if grounded else air_pitch, weight)
+	var swing_pitch := _swing_pitch(s, clock)
+	if swing_pitch != INF:
+		st.pitch = lerpf(float(st.get("pitch", 0.0)), swing_pitch, 1.0 - exp(-30.0 * dt))
+	else:
+		st.pitch = lerpf(float(st.get("pitch", 0.0)), 0.0 if grounded else air_pitch, weight)
 	var tilt := -clampf(corner * CORNER_LEAN, -CORNER_LEAN_MAX, CORNER_LEAN_MAX) if grounded else 0.0
 	if b.airborne and b.blocking:
 		tilt = -float(b.block_lane) * BLOCK_LANE_LEAN * _team_right_sign(b, face)
@@ -204,7 +236,7 @@ func animate(s, dt: float, ball: Vector3, clock := 0.0, ball_velocity := Vector3
 	if motion == null:
 		return
 	var gait: GAIT = st.gait
-	var tuning := DRIBBLE_PATH.tuning()
+	var tuning := court_stride()
 	var moving := clip in STRIDE_CLIPS and grounded
 	gait.advance(tuning, dt, maxf(speed, gait.brake * float(st.brake_speed)))
 	var pivoting := not moving and grounded and float(st.turn_rate) > PIVOT_FROM and clip in ["idle", "idle_alt", "stop"]
@@ -231,6 +263,8 @@ func animate(s, dt: float, ball: Vector3, clock := 0.0, ball_velocity := Vector3
 	if grounded and clip in ["idle", "idle_alt"]:
 		motion.alive = 1.0
 	if motion.experimental_skeleton != null:
+		motion.measured_palm = true
+		motion.wrist_limit = 65.0
 		st.reaching = Vector3.INF
 		_reach_arms(s, motion, node, clip, ball, ball_velocity, clock)
 		_lunge(s, st, motion, dt)
@@ -259,8 +293,23 @@ func _reach_arms(s, motion, node: Node3D, clip: String, ball: Vector3, ball_velo
 	var contact: Dictionary = s.contact
 	var since := clock - float(contact.get("clock", -INF))
 	motion.stretch_limit = POSE_STRETCH
+	if (b.down > 0.0 or b.diving > 0.0) and since > CONTACT_HOLD:
+		# Keep the support arms beside the body during floor recovery.
+		motion.stretch_limit = REACH_STRETCH
+		for side in [-1.0, 1.0]:
+			var way := (basis * Vector3(side * 0.65, -0.65, 0.5)).normalized()
+			var wrist := TOUCH.reach_point(motion, side, way, 0.92)
+			motion.reach_experimental_arm(side, wrist, basis * Vector3(side, -0.2, 0.0), basis.z, Vector3.DOWN)
+		TOUCH.keep_arms_out(motion, basis)
+		return
+	var swing: Dictionary = s.power_swing
+	if not swing.is_empty() and clock < float(swing.hit) + SWING_FOLLOW:
+		_swing_arms(s, motion, basis, swing, clock)
+		TOUCH.keep_arms_out(motion, basis)
+		return
 	if b.airborne and b.blocking:
-		_hands_at(motion, basis, ball if ball.distance_to(TOUCH.head_center(motion)) < 1.4 else Vector3.INF, KIND.BLOCK)
+		# A block forms a wall above the net: never chase a low ball down.
+		_hands_at(motion, basis, Vector3.INF, KIND.BLOCK)
 	elif b.on_ice and not b.airborne and since > CONTACT_HOLD:
 		# Arms out to the sides for balance on the ice.
 		for side in [-1.0, 1.0]:
@@ -273,9 +322,81 @@ func _reach_arms(s, motion, node: Node3D, clip: String, ball: Vector3, ball_velo
 			contact_at += attack_direction(basis) * 0.22 * smoothstep(0.03, CONTACT_HOLD, since)
 		_hands_at(motion, basis, contact_at, int(contact.kind))
 		_seat_state(s.id).reaching = contact.at
+	elif since >= CONTACT_HOLD and since < 0.36 and int(contact.get("kind", -1)) in [KIND.SPIKE, KIND.DUMP]:
+		# Recover from the hit through the front of the body to the opposite hip.
+		var u := smoothstep(CONTACT_HOLD, 0.36, since)
+		var head := TOUCH.head_center(motion)
+		var finish := node.global_position + basis * Vector3(-0.20, 0.72, 0.45)
+		var start: Vector3 = contact.at - attack_direction(basis) * (BALL_RADIUS + TOUCH.SKIN)
+		_pose_palm(motion, basis, 1.0, start.lerp(finish, u), attack_direction(basis), basis.z)
+		_pose_palm(motion, basis, -1.0, head + basis * Vector3(-0.28, -0.5, 0.30), basis.z, Vector3.DOWN)
 	else:
-		_ready_hands(s, motion, basis, ball, ball_velocity)
+		if clip == "serve" and since > CONTACT_HOLD:
+			var cocked := TOUCH.around_head(motion, basis * Vector3(0.95, 0.65, -0.35), 0.10)
+			_pose_palm(motion, basis, 1.0, cocked, basis.z, Vector3.UP)
+			_pose_palm(motion, basis, -1.0, TOUCH.head_center(motion) + basis * Vector3(-0.22, -0.12, 0.38), basis.z, Vector3.UP)
+		else:
+			_ready_hands(s, motion, basis, ball, ball_velocity)
+		if _seat_state(s.id).reaching == Vector3.INF and not b.airborne and b.diving <= 0.0 and b.down <= 0.0 and clip in ["idle", "idle_alt", "stop", "charge"]:
+			_ready_platform(motion, basis, node.global_position)
 	TOUCH.keep_arms_out(motion, basis)
+
+## Body pitch of the super attack swing at [param clock] (+ = forward), or
+## INF when there is none: arched back through the wind-up, jackknifing
+## forward on the hit and easing back over the follow-through.
+func _swing_pitch(s, clock: float) -> float:
+	var swing: Dictionary = s.power_swing
+	if swing.is_empty():
+		return INF
+	var from := float(swing.from)
+	var hit := float(swing.hit)
+	if clock < hit:
+		return SWING_ARCH * smoothstep(0.0, 0.6, (clock - from) / maxf(hit - from, 0.01))
+	var after := (clock - hit) / SWING_FOLLOW
+	if after >= 1.0:
+		return INF
+	return lerpf(SWING_CRUNCH, 0.0, smoothstep(0.35, 1.0, after)) * smoothstep(0.0, 0.25, after) \
+		+ SWING_ARCH * (1.0 - smoothstep(0.0, 0.25, after))
+
+## Arms of the super attack swing: the hitting arm (+x side, as in
+## _hands_at) cocked behind the head with the elbow high, whipping to the
+## ball and through to the far hip; the other arm points at the ball, then
+## pulls down to the waist.
+func _swing_arms(s, motion, basis: Basis, swing: Dictionary, clock: float) -> void:
+	var at: Vector3 = swing.at
+	var from := float(swing.from)
+	var hit := float(swing.hit)
+	var feet: Vector3 = s.node.global_position
+	var shoulder: Vector3 = motion.experimental_shoulder(HIT_SIDE)
+	var way := (at - shoulder).normalized()
+	var contact := at - way * (BALL_RADIUS + 0.06)
+	var cocked: Vector3 = TOUCH.around_head(motion, basis * hit_x(Vector3(0.95, 0.55, -0.7)), 0.12)
+	var follow := node_point(basis, feet, Vector3(-0.22, 0.62, 0.32), HIT_SIDE)
+	var front := node_point(basis, feet, Vector3(0.18, 1.05, 0.55), HIT_SIDE)
+	var wrist: Vector3
+	var pole: Vector3
+	var fingers: Vector3
+	var off_wrist: Vector3
+	motion.stretch_limit = REACH_STRETCH
+	if clock < hit:
+		var u := clampf((clock - from) / maxf(hit - from, 0.01), 0.0, 1.0)
+		var whip := pow(smoothstep(SWING_WHIP, 1.0, u), 2.0)
+		wrist = cocked.lerp(contact, whip)
+		pole = (basis * hit_x(Vector3(1.0, 0.7, -0.6))).lerp(basis * hit_x(Vector3(1.0, -0.2, -0.3)), whip)
+		fingers = (basis * hit_x(Vector3(0.2, 0.9, -0.5))).normalized().lerp(way, whip)
+		var off_shoulder: Vector3 = motion.experimental_shoulder(-HIT_SIDE)
+		off_wrist = TOUCH.reach_point(motion, -HIT_SIDE, (at - off_shoulder).normalized(), 0.95)
+	else:
+		var t := clampf((clock - hit) / SWING_FOLLOW, 0.0, 1.0)
+		var e := 1.0 - pow(1.0 - t, 2.0)
+		# Contact → in front of the chest → across to the far hip.
+		wrist = contact.lerp(front, e).lerp(front.lerp(follow, e), e)
+		pole = (basis * hit_x(Vector3(1.0, -0.2, -0.3))).lerp(basis * hit_x(Vector3(1.0, -0.6, -0.1)), e)
+		fingers = way.lerp((follow - front).normalized(), e)
+		off_wrist = node_point(basis, feet, Vector3(0.3, 0.72, 0.05), -HIT_SIDE)
+	motion.reach_experimental_arm(HIT_SIDE, wrist, pole, fingers, way)
+	motion.reach_experimental_arm(-HIT_SIDE, off_wrist, basis * hit_x(Vector3(-1.0, -0.4, -0.2)), basis * Vector3(0, -0.2, 1).normalized(), basis * Vector3(0, 0, 1))
+	_seat_state(s.id).reaching = Vector3.INF
 
 ## The drawn body leans out toward the ball the hands are reaching for
 ## (st.reaching), so they get to it; back to the body when not reaching.
@@ -300,16 +421,17 @@ func _hands_at(motion, basis: Basis, at: Vector3, kind: int) -> void:
 	if at != Vector3.INF:
 		at = TOUCH.clear_ball(motion, at, BALL_RADIUS, basis.z)
 	if at == Vector3.INF:
+		motion.stretch_limit = REACH_STRETCH
 		for side in [-1.0, 1.0]:
-			var wrist := TOUCH.overhead_wrist(motion, basis, side, 0.16, 0.08, 0.35)
-			motion.reach_experimental_arm(side, wrist, basis * Vector3(side, -0.2, 0.2), Vector3.UP, basis * Vector3(0, 0.3, 1))
+			var wrist := head + Vector3.UP * (TOUCH.head_radius() + 0.12) + basis * Vector3(side * 0.17, 0, 0.22)
+			_pose_palm(motion, basis, side, wrist, basis.z, Vector3.UP)
 		return
 	match kind:
 		KIND.SPIKE, KIND.DUMP:
 			motion.stretch_limit = REACH_STRETCH
 			# Palm above the ball, facing down and forward through the strike.
 			var way := attack_direction(basis)
-			_pose_palm(motion, basis, 1.0, at - way * (BALL_RADIUS + TOUCH.SKIN), way, basis.z)
+			_pose_palm(motion, basis, HIT_SIDE, at - way * (BALL_RADIUS + TOUCH.SKIN), way, basis.z)
 		KIND.BUMP, KIND.CAROM:
 			var chest := head + Vector3.DOWN * 0.45
 			var way := (at - chest).normalized()
@@ -321,8 +443,16 @@ func _hands_at(motion, basis: Basis, at: Vector3, kind: int) -> void:
 			# Set, block: both hands on the ball's near side, a hand's width apart.
 			var way := (at - head).normalized()
 			for side in [-1.0, 1.0]:
-				var wrist := at - way * (BALL_RADIUS + 0.05) + basis * Vector3(side * 0.1, 0.0, 0.0)
-				motion.reach_experimental_arm(side, wrist, basis * Vector3(side, -0.1, 0.4), Vector3.UP, way)
+				var apart := 0.10
+				var depth := sqrt(pow(BALL_RADIUS + TOUCH.SKIN, 2.0) - apart * apart)
+				var palm := at - way * depth + basis * Vector3(side * apart, 0.0, 0.0)
+				_pose_palm(motion, basis, side, palm, way, Vector3.UP)
+
+## Relaxed ready hands, ahead of the hips, with elbows away from the trunk.
+func _ready_platform(motion, basis: Basis, feet: Vector3) -> void:
+	for side in [-1.0, 1.0]:
+		var palm := feet + basis * Vector3(side * 0.13, 0.80, 0.40)
+		_pose_palm(motion, basis, side, palm, (Vector3.UP + basis.z).normalized(), basis.z)
 
 ## Downward attack direction also used when placing the ball against the palm.
 static func attack_direction(basis: Basis) -> Vector3:
@@ -341,7 +471,7 @@ func _pose_palm(motion, basis: Basis, side: float, at: Vector3, normal: Vector3,
 ## Serve preparation: the supporting hand cradles the bottom of the ball.
 func hold_serve(motion, basis: Basis, ball: Vector3) -> void:
 	motion.stretch_limit = POSE_STRETCH
-	_pose_palm(motion, basis, -1.0, ball + Vector3.DOWN * (BALL_RADIUS + TOUCH.SKIN), Vector3.UP, basis.z)
+	_pose_palm(motion, basis, -HIT_SIDE, ball + Vector3.DOWN * (BALL_RADIUS + TOUCH.SKIN), Vector3.UP, basis.z)
 	TOUCH.keep_arms_out(motion, basis)
 
 ## Ready for a ball coming close: forearm platform for a low ball, hands up
@@ -372,8 +502,8 @@ func _ready_hands(s, motion, basis: Basis, ball: Vector3, ball_velocity: Vector3
 	if to_ball.length() > READY_RANGE:
 		return
 	if b.airborne:
-		var cocked := TOUCH.around_head(motion, basis * Vector3(0.9, 0.45, -0.45), 0.1)
-		motion.reach_experimental_arm(1.0, cocked, basis * Vector3(1.0, -0.2, -0.3), basis * Vector3(0.9, 0.45, -0.45), basis * Vector3(0, 0.2, 1))
+		var cocked := TOUCH.around_head(motion, basis * hit_x(Vector3(0.9, 0.45, -0.45)), 0.1)
+		motion.reach_experimental_arm(HIT_SIDE, cocked, basis * hit_x(Vector3(1.0, -0.2, -0.3)), basis * hit_x(Vector3(0.9, 0.45, -0.45)), basis * Vector3(0, 0.2, 1))
 	elif to_ball.y > 0.0 or s.get("holding_set") == true:
 		for side in [-1.0, 1.0]:
 			var wrist := TOUCH.overhead_wrist(motion, basis, side, 0.1)
@@ -388,13 +518,13 @@ static func node_point(basis: Basis, origin: Vector3, local: Vector3, side: floa
 
 ## Palms that meet the ball on a touch of [param kind] (> 0 = ".R").
 static func touch_sides(kind: int) -> Array:
-	return [1.0] if kind == KIND.SPIKE or kind == KIND.DUMP else [-1.0, 1.0]
+	return [HIT_SIDE] if kind == KIND.SPIKE or kind == KIND.DUMP else [-1.0, 1.0]
 
 ## Stride transitions (basketball _transitions): a hard stop plants a
 ## braking step, a start from standing pushes off at once, a sharp turn at
 ## speed plants the outside foot. Returns the curving acceleration (+ left).
 func _transitions(st: Dictionary, flat: Vector3, grounded: bool, dt: float) -> float:
-	var tuning := DRIBBLE_PATH.tuning()
+	var tuning := court_stride()
 	var gait: GAIT = st.gait
 	var speed := flat.length()
 	var before: Vector3 = st.last_flat
@@ -426,7 +556,7 @@ func _transitions(st: Dictionary, flat: Vector3, grounded: bool, dt: float) -> f
 
 ## Hands the stride to the avatar while stepping (basketball _drive_stride).
 func _drive_stride(st: Dictionary, motion, gait: GAIT, node: Node3D, on_floor: bool, stepping: bool, flat: Vector3, face: Vector3, dt: float) -> void:
-	var tuning := DRIBBLE_PATH.tuning()
+	var tuning := court_stride()
 	var pivot := smoothstep(PIVOT_FROM * 0.8, PIVOT_FULL, float(st.turn_rate))
 	var wanted := maxf(maxf(GAIT.weight(tuning, flat.length()), pivot) if stepping else 0.0, gait.brake)
 	gait.rest_feet = motion.pose_ankles

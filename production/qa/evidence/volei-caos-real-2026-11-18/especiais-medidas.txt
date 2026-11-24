@@ -1,0 +1,18 @@
+Antes (mãos à bola no toque):
+superdefesa 2,48 m e 3,07 m; contra 9,89 m (captura de antes)
+
+Depois:
+superataque 1 por Hian (time 1)
+  mãos à bola no toque: 0.06 m (0.07 s depois do aperto)
+superataque 2 por Hian (time 1)
+  mãos à bola no toque: 0.08 m (0.07 s depois do aperto)
+superdefesa 1 por Luis (time 0)
+  mãos à bola no toque: 0.03 m (0.02 s depois do aperto)
+superataque 3 por Hian (time 1)
+  mãos à bola no toque: 0.09 m (0.08 s depois do aperto)
+contra 1 por Você (time 0)
+  mãos à bola no toque: 0.07 m (0.47 s depois do aperto)
+superdefesa 2 por Luis (time 0)
+contra 2 por Você (time 0)
+  mãos à bola no toque: 0.09 m (0.45 s depois do aperto)
+superdefesa 3 por Marcos (time 0)

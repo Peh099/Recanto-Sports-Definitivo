@@ -91,4 +91,6 @@ static func apply(court: Node3D, data: Dictionary) -> void:
 		var winner := 0 if int(court.referee.sets[0]) >= court.referee.sets_to_win else 1
 		court.view.finish(winner)
 		var progress := load("res://game/core/progresso_atleta.gd")
-		progress.finish_match(winner == court.seat_by_id(court.local_id).team)
+		var own: int = court.seat_by_id(court.local_id).team
+		progress.finish_match(winner == own, {"sport": "volei", "mine": int(court.referee.sets[own]),
+			"theirs": int(court.referee.sets[1 - own]), "unit": "sets"})

@@ -30,6 +30,15 @@ var _trail_next := 0.0
 var _markers: Array = []
 ## Pending super attack requested on the ground (waits for the jump).
 var _pending_super := {}
+## Super defense / counter dash in progress: {seat, kind ("defesa" | "contra"),
+## to (ball centre at the touch), from, stand (where the feet go), start and
+## at (rally clock of the press and of the touch), mode ("dive" | "run" |
+## "jump"), lift (jump height), touches and last (referee, to cancel it when
+## someone else plays the ball first)}.
+var _dash := {}
+## Super attack wind-up: {seat, aim, left (s)}: the ball and the attacker
+## hang in the air while the arm cocks (caos.preparo), then the flight.
+var _windup := {}
 var rng := RandomNumberGenerator.new()
 
 func setup(owner_match: Node3D) -> void:
@@ -41,9 +50,13 @@ func setup(owner_match: Node3D) -> void:
 	_wait = float(_c.espera_inicial)
 
 func blocks_rally() -> bool:
-	return flight_left > 0.0
+	return flight_left > 0.0 or not _windup.is_empty()
 
 func on_new_rally() -> void:
+	_end_dash()
+	_windup = {}
+	for seat in m.seats:
+		seat.power_swing = {}
 	flight_left = 0.0
 	_pending_super.clear()
 	_clear_markers()
@@ -96,8 +109,11 @@ func on_point(winner: int, reason: String) -> void:
 func request_power(seat, key: int, aim: Vector3) -> void:
 	if m.phase != m.Phase.LIVE or not m.referee.served:
 		return
+	if not _dash.is_empty():
+		return
 	if key == 2 and flight_left > 0.0 and _flight_team != seat.team:
-		_counter(seat)
+		if seat.body.is_free():
+			_start_dash(seat, "contra")
 		return
 	if seat.energy < 1.0 or not seat.body.is_free():
 		return
@@ -111,11 +127,32 @@ func request_power(seat, key: int, aim: Vector3) -> void:
 	else:
 		_super_defense(seat)
 
+## Super defense (X): checks it may be played, then the athlete dashes to
+## the ball (_start_dash) and plays it there (_super_defense_touch).
+func _super_defense(seat) -> void:
+	if hazards.plane_flying() and _carrying:
+		return
+	var ref = m.referee
+	if ref.touch_team == seat.team and (ref.last_toucher == seat.id or ref.touches >= 3):
+		return
+	_start_dash(seat, "defesa")
+
 func _super_attack(seat, aim: Vector3) -> bool:
 	var chest: Vector3 = seat.body.chest() + Vector3.UP * 0.45
 	if seat.body.position.y <= 0.08 or m.ball.position.distance_to(chest) > 2.0:
 		return false
 	seat.energy = 0.0
+	m.ball.frozen = true
+	m.ball.velocity = Vector3.ZERO
+	var wind := float(_c.preparo)
+	_windup = {"seat": seat.id, "aim": aim, "left": wind}
+	seat.power_swing = {"from": m.referee.clock, "hit": m.referee.clock + wind, "at": m.ball.position}
+	seat.action = "spike"
+	seat.action_time = 0.0
+	return true
+
+## The wind-up is over: the ball leaves the hand on the super attack flight.
+func _launch_super(seat, aim: Vector3) -> void:
 	var side: float = m.side(seat.team)
 	var hl: float = m.half_length
 	var hw: float = m.half_width
@@ -138,18 +175,12 @@ func _super_attack(seat, aim: Vector3) -> bool:
 	for k in 3:
 		m.fx.ring(seat.body.position + Vector3.UP * (0.3 + k * 0.5), 1.0 + k * 0.4, VISUAL.CORAL, 0.45, -1.0)
 	m.fx.big_spike(_flight_from, _flight_to - _flight_from, VISUAL.CORAL)
-	seat.action = "spike"
-	seat.action_time = 0.0
 	seat.contact = {"at": _flight_from, "kind": KIND.SPIKE, "clock": m.referee.clock}
-	return true
+	m.fx.shake(0.35)
+	m.view._play(m.view.SOUND_HARD, -2.0, 0.8)
 
-func _super_defense(seat) -> void:
-	if hazards.plane_flying() and _carrying:
-		return
+func _super_defense_touch(seat) -> void:
 	var ref = m.referee
-	if ref.touch_team == seat.team and (ref.last_toucher == seat.id or ref.touches >= 3):
-		return
-	seat.energy = 0.0
 	var side: float = m.side(seat.team)
 	var mate = _defense_mate(seat)
 	var from: Vector3 = m.ball.position
@@ -168,7 +199,12 @@ func _super_defense(seat) -> void:
 	m.fx.speed_lines(seat.body.position + Vector3.UP * 0.6, VISUAL.LAVENDER)
 	seat.action = "set" if mate != null else "recieve"
 	seat.action_time = 0.0
-	seat.contact = {"at": from, "kind": KIND.SET if mate != null else KIND.BUMP, "clock": m.referee.clock}
+	seat.contact = {"at": from, "kind": KIND.SET if mate != null or _overhead(seat, from) else KIND.BUMP, "clock": m.referee.clock}
+
+## True when a ball at [param at] is over [param seat]'s head: the hands
+## meet it up there (a set's hands) instead of the forearms of a pass.
+func _overhead(seat, at: Vector3) -> bool:
+	return at.y - seat.body.position.y > float(_c.arrancada.acima_cabeca)
 
 func _defense_mate(seat):
 	var ref = m.referee
@@ -188,20 +224,24 @@ func _defense_mate(seat):
 	return best
 
 func _counter(seat) -> void:
+	_start_dash(seat, "contra")
+
+func _counter_touch(seat) -> void:
 	flight_left = 0.0
 	_clear_markers()
 	m.ball.frozen = false
 	m.ball.launch(KIND.BUMP, m.ball.position, Vector3(0, 0, -m.side(seat.team) * 0.56 * m.half_length), 0.3)
 	m.referee.on_touch(seat.id, seat.team, KIND.BUMP)
-	seat.action = "recieve"
+	var high := _overhead(seat, m.ball.position)
+	seat.action = "set" if high else "recieve"
 	seat.action_time = 0.0
-	seat.contact = {"at": m.ball.position, "kind": KIND.BUMP, "clock": m.referee.clock}
+	seat.contact = {"at": m.ball.position, "kind": KIND.SET if high else KIND.BUMP, "clock": m.referee.clock}
 	m.fx.text(seat.body.position + Vector3.UP * 2.4, "CONTRA!", VISUAL.LAVENDER, 50)
 
-func _tick_flight(dt: float) -> void:
-	flight_left -= dt
+## Super attack ball with [param left] seconds of flight to go.
+func _flight_point(left: float) -> Vector3:
 	var total := float(_c.voo)
-	var t := clampf(1.0 - flight_left / total, 0.0, 1.0)
+	var t := clampf(1.0 - left / total, 0.0, 1.0)
 	var flat := _flight_from.lerp(_flight_to, t)
 	var apex := maxf(_flight_from.y, m.net_height + float(_c.apice))
 	var apex_t := float(_c.apice_t)
@@ -211,7 +251,12 @@ func _tick_flight(dt: float) -> void:
 	else:
 		var d := (t - apex_t) / (1.0 - apex_t)
 		y = lerpf(apex, _flight_to.y, pow(d, float(_c.queda)))
-	m.ball.position = Vector3(flat.x, y, flat.z)
+	return Vector3(flat.x, y, flat.z)
+
+func _tick_flight(dt: float) -> void:
+	flight_left -= dt
+	m.ball.position = _flight_point(flight_left)
+	var t := clampf(1.0 - flight_left / float(_c.voo), 0.0, 1.0)
 	if t >= _trail_next:
 		_trail_next += 0.11
 		m.fx.ring(m.ball.position, 0.52, VISUAL.YELLOW, 0.2, -1.0)
@@ -257,10 +302,174 @@ func _clear_markers() -> void:
 			marker.queue_free()
 	_markers.clear()
 
+# --- Dash to the ball (super defense, counter) ----------------------------------
+
+## Ball centre [param ahead] seconds from now: the super attack flight while
+## it flies, otherwise the free flight under gravity (no floor).
+func _ball_at(ahead: float) -> Vector3:
+	if flight_left > 0.0:
+		return _flight_point(flight_left - ahead)
+	return m.ball.position + m.ball.velocity * ahead + Vector3.DOWN * 0.5 * m.ball.gravity() * ahead * ahead
+
+## Starts the dash of [param seat] to where the ball can be met (see
+## _dash_time). False, and nothing spent, when the ball is out of reach:
+## "fora de alcance" over the athlete.
+func _start_dash(seat, kind: String) -> bool:
+	var best := _dash_time(seat, kind)
+	if best < 0.0:
+		m.fx.text(seat.body.position + Vector3.UP * 2.3, "fora de alcance", VISUAL.MUTED, 34, 0.4, 0.8)
+		return false
+	_begin_dash(seat, kind, best)
+	return true
+
+## Seconds from now to the touch of a dash by [param seat]: the earliest
+## point of the ball's path the athlete reaches at arrancada.velocidade
+## (hands arrancada.alcance ahead of the body; a high ball also needs the
+## jump's time), at most arrancada.max s ahead (a counter: until the flight
+## ends), above arrancada.baixa and below arrancada.alta. Arriving at most
+## arrancada.folga late still counts. −1 when there is none.
+func _dash_time(seat, kind: String) -> float:
+	var d: Dictionary = _c.arrancada
+	var speed := float(d.velocidade)
+	var reach := float(d.alcance)
+	var limit := float(d.max) if kind == "defesa" else flight_left - 0.05
+	var b = seat.body
+	var best := -1.0
+	var best_late := INF
+	var t := 1.0 / 60.0
+	while t <= limit:
+		var p := _ball_at(t)
+		if p.y < float(d.baixa):
+			break
+		if p.y <= float(d.alta):
+			var need := maxf(0.0, Vector2(p.x - b.position.x, p.z - b.position.z).length() - reach)
+			# A high ball also needs the time to jump up to it.
+			var rise := 0.0 if p.y <= float(d.pulo) else float(d.pulo_tempo) * sqrt((p.y - float(d.pulo)) / maxf(float(d.alta) - float(d.pulo), 0.01))
+			var late := maxf(need / speed, rise) - t
+			if late <= 0.0:
+				best = t
+				best_late = INF
+				break
+			if late < best_late:
+				best_late = late
+				best = t
+		t += 1.0 / 60.0
+	if best < 0.0 or best_late > float(d.folga) and best_late != INF:
+		return -1.0
+	return best
+
+func _begin_dash(seat, kind: String, best: float) -> void:
+	var d: Dictionary = _c.arrancada
+	var b = seat.body
+	var to := _ball_at(best)
+	var flat := Vector3(to.x - b.position.x, 0.0, to.z - b.position.z)
+	var way := flat.normalized() if flat.length() > 0.01 else Vector3(b.facing.x, 0.0, b.facing.z).normalized()
+	var stand: Vector3 = b.position + way * maxf(0.0, flat.length() - float(d.alcance))
+	stand.y = 0.0
+	var mode := "run"
+	if to.y < float(d.mergulho):
+		mode = "dive"
+	elif to.y > float(d.pulo):
+		mode = "jump"
+	seat.energy = 0.0
+	b.chaos_dash = true
+	_dash = {"seat": seat.id, "kind": kind, "to": to, "from": b.position, "stand": stand, "way": way,
+		"start": m.referee.clock, "at": m.referee.clock + best, "mode": mode,
+		"lift": maxf(0.0, to.y - float(d.pulo)) if mode == "jump" else 0.0,
+		"touches": m.referee.touches, "last": m.referee.last_toucher, "dived": false}
+	m.fx.speed_lines(b.position + Vector3.UP * 0.6, VISUAL.LAVENDER)
+	m.fx.ring(b.position, 1.0, VISUAL.LAVENDER, 0.35)
+
+## Moves the dashing [param s] (from the match's body step): toward the
+## stand point, a dive lands on the ball, a jump peaks at it. True when
+## this seat is dashing (its own step is skipped).
+func drive_dash(s, dt: float) -> bool:
+	if not _windup.is_empty() and int(_windup.seat) == s.id:
+		# Hang time: the attacker stays at the top while the arm cocks.
+		s.body.velocity = Vector3.ZERO
+		return true
+	if _dash.is_empty() or int(_dash.seat) != s.id:
+		return false
+	var b = s.body
+	var total := maxf(float(_dash.at) - float(_dash.start), 1.0 / 60.0)
+	var u := clampf((m.referee.clock - float(_dash.start)) / total, 0.0, 1.0)
+	var from: Vector3 = _dash.from
+	var stand: Vector3 = _dash.stand
+	var run := Vector2(stand.x - from.x, stand.z - from.z).length()
+	var speed := float(_c.arrancada.velocidade)
+	# Full speed until there (eased at the start), then planted for the touch.
+	var covered := minf(run, speed * total * u)
+	var go: Vector3 = _dash.way
+	var at := from + go * covered
+	at.y = from.y
+	if _dash.mode == "jump":
+		# Take-off late enough that the top of the jump meets the ball.
+		var up := clampf((u - 0.35) / 0.65, 0.0, 1.0)
+		at.y = float(_dash.lift) * sin(up * PI * 0.5)
+		b.airborne = up > 0.0
+	b.velocity = go * (speed if covered < run else 0.0)
+	b.position = at
+	b.face_toward(_dash.to)
+	if _dash.mode == "dive" and not _dash.dived and (float(_dash.at) - m.referee.clock) <= float(_c.arrancada.mergulho_antes):
+		_dash.dived = true
+		b.chaos_dash = false
+		b.start_dive(go, 0.0)
+		b.chaos_dash = true
+	return true
+
+## Plays the dash's touch when the ball gets there; cancels it when someone
+## else played the ball first.
+func _tick_dash() -> void:
+	if _dash.is_empty():
+		return
+	var seat = m.seat_by_id(int(_dash.seat))
+	var ref = m.referee
+	var played_by_other: bool = ref.touches != int(_dash.touches) or ref.last_toucher != int(_dash.last)
+	if played_by_other or (_dash.kind == "contra" and flight_left <= 0.0) or (_dash.kind == "defesa" and m.ball.frozen):
+		_end_dash()
+		return
+	if ref.clock < float(_dash.at):
+		return
+	var kind: String = _dash.kind
+	_end_dash()
+	if kind == "contra":
+		_counter_touch(seat)
+	else:
+		_super_defense_touch(seat)
+
+## Seat id the ball is reserved for (a dash on its way to it), or −1.
+func reserved_by() -> int:
+	return int(_dash.seat) if not _dash.is_empty() else -1
+
+func _end_dash() -> void:
+	if _dash.is_empty():
+		return
+	var seat = m.seat_by_id(int(_dash.seat))
+	_dash = {}
+	if seat == null:
+		return
+	var b = seat.body
+	b.chaos_dash = false
+	if b.position.y > 0.05:
+		b.airborne = true
+		b.velocity.y = 0.0
+	if b.diving <= 0.0:
+		b.velocity = Vector3(b.velocity.x, b.velocity.y, b.velocity.z) * 0.4
+
 # --- Per tick ------------------------------------------------------------------
 
 func tick(dt: float) -> void:
 	if m.phase != m.Phase.LIVE:
+		_end_dash()
+		return
+	_tick_dash()
+	if not _windup.is_empty():
+		_windup.left = float(_windup.left) - dt
+		if float(_windup.left) <= 0.0:
+			var attacker = m.seat_by_id(int(_windup.seat))
+			var aim: Vector3 = _windup.aim
+			_windup = {}
+			_launch_super(attacker, aim)
 		return
 	if flight_left > 0.0:
 		_tick_flight(dt)
@@ -385,7 +594,8 @@ func _bot_powers() -> void:
 		var my_side: bool = m.REFEREE.team_of_side(m.ball.position.z) == s.team
 		if s.body.airborne and my_side and m.ball.position.y >= 2.0 and m.ball.position.distance_to(s.body.chest()) < 2.1:
 			_super_attack(s, Vector3(rng.randf_range(-3, 3), 0, -m.side(s.team) * 6.0))
-		elif m.referee.last_team != s.team and my_side and m.ball.velocity.y < 0.0 and m.ball.position.y < 1.35:
+		elif m.referee.last_team != s.team and my_side and m.ball.velocity.y < 0.0 and m.ball.position.y < 1.35 \
+				and _dash_time(s, "defesa") >= 0.0:
 			_super_defense(s)
 
 # --- Replay ----------------------------------------------------------------------

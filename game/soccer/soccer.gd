@@ -1,0 +1,1795 @@
+extends Node3D
+## Futebol arcade: 2x2, 3x3 or 4x4 (outfield players and a computer goalkeeper
+## per team) on a small caged pitch inside the Arena Recanto. The ball bounces off
+## the boards and the end walls; it only goes into the net through the goal
+## mouth. The player controls one outfield athlete and takes over whoever gets
+## the ball by pass (or Q). Original mode of Recanto Sports: our athletes, our
+## art and our electro-funk music.
+##
+## Controls (the standard of every sport, changeable in the menu,
+## game/core/teclas_esportes.gd): WASD move · Ctrl sprint · left mouse shoot
+## (hold to charge) · right mouse pass · Shift slide tackle · Q switch
+## player · Esc pause. Gamepad: stick, A pass, X shoot, B tackle, LB switch,
+## RT sprint.
+##
+## Every athlete plays with their card (game/core/atributos_atleta.gd):
+## speed, shot power (Canhão on long shots), technique (aim, tackles won and
+## kept), reach (pickups, tackles, the keeper's saves; Muralha) and stamina;
+## EM CHAMAS, VIRADA and DECISIVO switch on during the match.
+##
+## Match settings: GameConfig meta "futebol_settings", chosen on the menu's
+## setup page (team size, side, by time or by goals, the bots of each team;
+## game/soccer/regras_futebol.gd). A tie when the clock runs out goes to
+## golden goal.
+
+const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+const LOOK := preload("res://game/avatar/avatar_look.gd")
+const PROGRESS := preload("res://game/core/progresso_atleta.gd")
+const VERSUS := preload("res://game/ui/recanto/versus_intro.gd")
+const ATTR := preload("res://game/core/atributos_atleta.gd")
+const MOVES := preload("res://game/avatar/movimentos_futebol.gd")
+const PAUSE_SCENE := preload("res://game/ui/pause_menu.tscn")
+const RULES := preload("res://game/soccer/regras_futebol.gd")
+const NET_STATE := preload("res://game/soccer/estado_lan_futebol.gd")
+const TUNING := preload("res://game/soccer/ajustes_futebol.gd")
+const KEYS := preload("res://game/core/teclas_esportes.gd")
+const FRIENDS := preload("res://game/volleyball/catalog.gd")
+const FRIEND_BOTS := preload("res://game/core/bots_amigos.gd")
+const SOUND_KICK := preload("res://game/basketball/audio/pass.ogg")
+const SOUND_BOUNCE := preload("res://game/basketball/audio/bounce.ogg")
+const SOUND_WHISTLE := preload("res://game/basketball/audio/steal.ogg")
+const SOUND_CHEER := preload("res://game/sfx/Crowd/crowd_cheer.wav")
+const SOUND_CROWD := preload("res://game/sfx/Ambiance/freesound_community-audience-77867.mp3")
+## Sounds a LAN host tells the guests to play, by name.
+const SOUNDS := {"kick": SOUND_KICK, "bounce": SOUND_BOUNCE, "whistle": SOUND_WHISTLE, "cheer": SOUND_CHEER}
+
+const HALF_LENGTH := 17.0
+const HALF_WIDTH := 10.5
+const GOAL_HALF := 2.8
+const GOAL_HEIGHT := 2.2
+const GOAL_DEPTH := 1.4
+const BALL_R := 0.22
+## Penalty area (as drawn on the pitch): depth from the goal line and half
+## width. The keeper uses the hands only inside it and never leaves it.
+const AREA_DEPTH := 4.0
+const AREA_HALF := 4.5
+## A ball kicked toward the own goal is turned this far past the post (m).
+const OWN_GOAL_MARGIN := 0.9
+const GRAVITY := 16.0
+## How long each kick plays (seconds); the ball leaves at the clip's contact
+## moment (movimentos_futebol.gd CONTACT).
+const KICK_CLIPS := {"shot": ["fut_chute", 0.5], "pass": ["fut_passe", 0.38], "throw": ["fut_lancamento", 0.6]}
+const CELEBRATIONS := ["fut_comemora_aviao", "fut_comemora_soco", "fut_comemora_joelho"]
+## Tuning from game/data/futebol.json (ajustes_futebol.gd documents each).
+var run_pace: float = TUNING.number("atletas", "corrida")
+var sprint_pace: float = TUNING.number("atletas", "arrancada")
+var bot_pace: float = TUNING.number("atletas", "ritmo_bots")
+var accel: float = TUNING.number("atletas", "aceleracao")
+var tackle_time: float = TUNING.number("acoes", "carrinho_s")
+var stun_time: float = TUNING.number("acoes", "atordoado_s")
+var charge_time: float = TUNING.number("acoes", "carga_chute_s")
+var dead_ball_time: float = TUNING.number("bola", "parada_s")
+var celebration_time: float = TUNING.number("gol", "comemoracao_s")
+var restart_time: float = TUNING.number("gol", "reinicio_s")
+const TEAM_COLORS := [VISUAL.CORAL, VISUAL.MINT]
+const TEAM_NAMES := ["CASA", "VISITANTE"]
+
+## One athlete on the pitch.
+class Athlete:
+	var index := 0
+	var team := 0
+	## Position in the team: 0 is the keeper.
+	var slot := 0
+	var keeper := false
+	var human := false
+	## The player's own athlete (look, name and VOCÊ tag); control can move.
+	var own := false
+	var name := ""
+	var look: Dictionary = {}
+	var node: Node3D
+	var motion: RefCounted
+	var tag: Label3D
+	var attr: RefCounted
+	var home := Vector3.ZERO
+	var velocity := Vector3.ZERO
+	var facing := Vector3.RIGHT
+	var intent := Vector3.ZERO
+	var sprinting := false
+	var stamina := 1.0
+	var stun := 0.0
+	var kick_cool := 0.0
+	var tackle_t := 0.0
+	var tackle_cool := 0.0
+	var think := 0.0
+	var hold := 0.0
+	var celebration_left := 0.0
+	var celebrate_clip := "nice1"
+	var anim := ""
+	var anim_t := 0.0
+	var anim_len := 1.0
+	var touch := 0.0
+	## On a LAN guest: 1 on fire, 2 comeback (the host's card state).
+	var mood := 0
+	## Kick waiting for the foot to meet the ball: {velocity, left, shot}.
+	var pending := {}
+
+var athletes: Array[Athlete] = []
+var ball: MeshInstance3D
+var ball_shadow: MeshInstance3D
+var ball_velocity := Vector3.ZERO
+var owner_index := -1
+var last_touch_team := -1
+var last_kicker := -1
+var score := [0, 0]
+var match_seconds := 180.0
+var golden_goal := false
+## The match's rules (RULES.normalize of the menu's choices).
+var settings: Dictionary = {}
+## Athletes per team, keeper included.
+var team_size := 4
+## The player's team: 0 casa, 1 visitante.
+var human_team := 0
+var state := "kickoff"           ## kickoff | play | goal | over
+var state_time := 0.0
+var kickoff_team := 0
+var human_index := 2
+## LAN session (game/soccer/lan_futebol.gd) when playing on the network.
+var lan: Node = null
+## Settings handed over by the LAN session (otherwise GameConfig's).
+var preset_settings: Dictionary = {}
+## This machine's player: the athlete they start as (their seat).
+var local_seat := -1
+## Who plays whom: seat (one person) -> athlete index they control now.
+var controllers: Dictionary = {}
+## Shot charge of each seat, -1 when not charging.
+var charges: Dictionary = {}
+## Buttons each seat held on the last frame (presses are the changes).
+var _held_before: Dictionary = {}
+## People on LAN: seat -> {name, look}.
+var _people: Dictionary = {}
+var _finished := false
+## LAN guest: where the last snapshot put the athletes and the ball.
+var _net_targets: Array = []
+var _net_ball := Vector3.ZERO
+var presenting := false
+## QA: the computer also plays the player's athlete (tools/captura_futebol.gd).
+var autoplay := false
+## QA counters: passes, shots, tackles that won the ball, keeper saves.
+var stats := {"passes": 0, "chutes": 0, "carrinhos": 0, "defesas": 0, "posse_trocas": 0, "bolas_destravadas": 0}
+var match_reward := {}
+var camera: Camera3D
+var pause_menu: PauseMenu
+var _marker: MeshInstance3D
+var _rng := RandomNumberGenerator.new()
+## Side (+1 / -1) of the goal the ball is inside, 0 when it is not in a net.
+var _in_net := 0.0
+var _dead_ball := 0.0
+var _shake := 0.0
+var _crowd: MultiMeshInstance3D
+var _crowd_heads: MultiMeshInstance3D
+var _crowd_base: Array[Transform3D] = []
+var _crowd_jump := 0.0
+var _crowd_voice: AudioStreamPlayer
+var _led_paint: Array[StandardMaterial3D] = []
+var _clock := 0.0
+# HUD
+var _score_label: Label
+var _clock_label: Label
+var _message: Label
+var _message_left := 0.0
+var _stamina_bar: ProgressBar
+var _charge_bar: ProgressBar
+var _hint: Label
+var _result: PanelContainer
+
+
+func _ready() -> void:
+	_rng.randomize()
+	var chosen: Dictionary = preset_settings
+	if chosen.is_empty() and Engine.get_main_loop().root.has_node("GameConfig"):
+		chosen = GameConfig.get_meta("futebol_settings", {})
+	settings = RULES.normalize(chosen)
+	team_size = int(settings.size)
+	_people = chosen.get("people", {})
+	if local_seat < 0:
+		local_seat = maxi(0, _seat_in(settings.roster, RULES.YOU))
+	human_team = RULES.seat_team(local_seat, team_size)
+	match_seconds = RULES.start_seconds(settings)
+	var lineup: Variant = chosen.get("lineup", [])
+	if not (lineup is Array and (lineup as Array).size() == 2):
+		lineup = RULES.resolve_names(settings.roster, _rng)
+	settings.lineup = lineup
+	_build_pitch()
+	_build_stadium()
+	_build_athletes()
+	_build_ball()
+	camera = Camera3D.new()
+	camera.fov = 48.0
+	add_child(camera)
+	camera.make_current()
+	_build_hud()
+	_build_pause_menu()
+	_crowd_voice = AudioStreamPlayer.new()
+	_crowd_voice.stream = SOUND_CROWD
+	_crowd_voice.volume_db = -20.0
+	_crowd_voice.bus = "sfx" if AudioServer.get_bus_index("sfx") >= 0 else "Master"
+	add_child(_crowd_voice)
+	if DisplayServer.get_name() != "headless":
+		_crowd_voice.play()
+		_crowd_voice.finished.connect(_crowd_voice.play)
+	_reset_kickoff(0)
+	_update_camera(1.0)
+	if lan == null:
+		_present_match.call_deferred()
+
+
+# ------------------------------------------------------------------- pitch ---
+func _paint(color: Color, rough := 0.85) -> StandardMaterial3D:
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = color
+	paint.roughness = rough
+	return paint
+
+func _box(at: Vector3, size: Vector3, color: Color, parent: Node3D = self) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = _paint(color)
+	node.position = at
+	parent.add_child(node)
+	return node
+
+func _cylinder(at: Vector3, radius: float, height: float, color: Color, sides := 16) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = height
+	mesh.radial_segments = sides
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = _paint(color, 0.4)
+	node.position = at
+	add_child(node)
+	return node
+
+func _build_pitch() -> void:
+	var world := WorldEnvironment.new()
+	world.environment = Environment.new()
+	var sky := Sky.new()
+	var sky_paint := ProceduralSkyMaterial.new()
+	sky_paint.sky_top_color = Color("#2b2f63")
+	sky_paint.sky_horizon_color = Color("#e98f73")
+	sky_paint.ground_horizon_color = Color("#e98f73")
+	sky_paint.ground_bottom_color = Color("#1f2036")
+	sky.sky_material = sky_paint
+	world.environment.background_mode = Environment.BG_SKY
+	world.environment.sky = sky
+	world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	world.environment.ambient_light_energy = 0.85
+	world.environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	world.environment.glow_enabled = true
+	world.environment.glow_intensity = 0.55
+	world.environment.glow_bloom = 0.05
+	world.environment.ssao_enabled = true
+	world.environment.ssao_intensity = 1.2
+	add_child(world)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-55, -30, 0)
+	sun.light_energy = 1.05
+	sun.light_color = Color("#ffe8d0")
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 60.0
+	add_child(sun)
+	var fill := DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(-35, 150, 0)
+	fill.light_energy = 0.35
+	fill.light_color = Color("#a9c4ff")
+	add_child(fill)
+	# Grass: mown stripes with a fine noise so it does not look flat.
+	var noise := FastNoiseLite.new()
+	noise.frequency = 0.08
+	var grain := NoiseTexture2D.new()
+	grain.noise = noise
+	grain.seamless = true
+	grain.width = 256
+	grain.height = 256
+	# Gentle variation only (±8%), so the stripes stay clean.
+	var tones := Gradient.new()
+	tones.set_color(0, Color(0.86, 0.88, 0.86))
+	tones.set_color(1, Color(1.0, 1.0, 1.0))
+	grain.color_ramp = tones
+	_box(Vector3(0, -0.09, 0), Vector3(90, 0.1, 70), Color("#2c2a42"))
+	var runoff := _box(Vector3(0, -0.045, 0), Vector3(HALF_LENGTH * 2.0 + 4.0, 0.05, HALF_WIDTH * 2.0 + 1.4), Color("#3f8a4a"))
+	var turf := runoff.material_override as StandardMaterial3D
+	turf.albedo_texture = grain
+	turf.uv1_triplanar = true
+	turf.uv1_scale = Vector3(0.35, 0.35, 0.35)
+	var stripes := 12
+	for i in stripes:
+		var width := HALF_LENGTH * 2.0 / stripes
+		var stripe := _box(Vector3(-HALF_LENGTH + width * (i + 0.5), -0.02, 0), Vector3(width, 0.04, HALF_WIDTH * 2.0),
+			Color("#58a85c") if i % 2 == 0 else Color("#63b567"))
+		var grass := stripe.material_override as StandardMaterial3D
+		grass.albedo_texture = grain
+		grass.uv1_triplanar = true
+		grass.uv1_scale = Vector3(0.35, 0.35, 0.35)
+		grass.roughness = 0.95
+	var line := Color("#f6f3e8")
+	_box(Vector3(0, 0.005, 0), Vector3(0.12, 0.012, HALF_WIDTH * 2.0), line)
+	for side in [-1.0, 1.0]:
+		_box(Vector3(0, 0.005, side * HALF_WIDTH), Vector3(HALF_LENGTH * 2.0 + 0.12, 0.012, 0.12), line)
+		_box(Vector3(side * HALF_LENGTH, 0.005, 0), Vector3(0.12, 0.012, HALF_WIDTH * 2.0), line)
+		# Penalty area, goal area and the penalty spot.
+		_box(Vector3(side * (HALF_LENGTH - AREA_DEPTH), 0.005, 0), Vector3(0.12, 0.012, AREA_HALF * 2.0), line)
+		_box(Vector3(side * (HALF_LENGTH - 1.6), 0.005, 0), Vector3(0.12, 0.012, 5.2), line)
+		for edge in [-1.0, 1.0]:
+			_box(Vector3(side * (HALF_LENGTH - AREA_DEPTH * 0.5), 0.005, edge * AREA_HALF), Vector3(AREA_DEPTH, 0.012, 0.12), line)
+			_box(Vector3(side * (HALF_LENGTH - 0.8), 0.005, edge * 2.6), Vector3(1.6, 0.012, 0.12), line)
+		var spot := _cylinder(Vector3(side * (HALF_LENGTH - 3.0), 0.006, 0), 0.12, 0.012, line)
+		spot.material_override = _paint(line)
+	_ring(Vector3(0, 0.006, 0), 2.9, 3.02, line)
+	_cylinder(Vector3(0, 0.006, 0), 0.14, 0.012, line).material_override = _paint(line)
+	for side in [-1.0, 1.0]:
+		_build_goal(side)
+
+func _ring(at: Vector3, inner: float, outer: float, color: Color) -> MeshInstance3D:
+	var torus := TorusMesh.new()
+	torus.inner_radius = inner
+	torus.outer_radius = outer
+	torus.rings = 64
+	var ring := MeshInstance3D.new()
+	ring.mesh = torus
+	ring.scale = Vector3(1, 0.02, 1)
+	ring.position = at
+	ring.material_override = _paint(color)
+	add_child(ring)
+	return ring
+
+## A net grid texture (white strings, transparent holes).
+func _net_material() -> StandardMaterial3D:
+	var image := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	image.fill(Color(1, 1, 1, 0))
+	for i in 64:
+		for k in [0, 1, 32, 33]:
+			image.set_pixel(i, k, Color(1, 1, 1, 0.85))
+			image.set_pixel(k, i, Color(1, 1, 1, 0.85))
+	var paint := StandardMaterial3D.new()
+	paint.albedo_texture = ImageTexture.create_from_image(image)
+	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	paint.alpha_scissor_threshold = 0.3
+	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	paint.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	return paint
+
+func _net_panel(center: Vector3, size: Vector2, rotation: Vector3, paint: StandardMaterial3D) -> void:
+	var quad := QuadMesh.new()
+	quad.size = size
+	var panel := MeshInstance3D.new()
+	panel.mesh = quad
+	var own := paint.duplicate() as StandardMaterial3D
+	own.uv1_scale = Vector3(size.x * 3.0, size.y * 3.0, 1)
+	panel.material_override = own
+	panel.position = center
+	panel.rotation = rotation
+	add_child(panel)
+
+func _build_goal(side: float) -> void:
+	var white := Color("#f7f7f7")
+	var x: float = side * HALF_LENGTH
+	for edge in [-1.0, 1.0]:
+		_cylinder(Vector3(x + side * 0.06, GOAL_HEIGHT * 0.5, edge * GOAL_HALF), 0.07, GOAL_HEIGHT, white)
+		# Back stanchions of the frame.
+		_cylinder(Vector3(x + side * GOAL_DEPTH, GOAL_HEIGHT * 0.5, edge * GOAL_HALF), 0.03, GOAL_HEIGHT, Color("#c9ccd6"))
+	var bar := _cylinder(Vector3(x + side * 0.06, GOAL_HEIGHT, 0), 0.07, GOAL_HALF * 2.0 + 0.14, white)
+	bar.rotation.x = PI * 0.5
+	var net := _net_material()
+	_net_panel(Vector3(x + side * GOAL_DEPTH, GOAL_HEIGHT * 0.5, 0), Vector2(GOAL_HALF * 2.0, GOAL_HEIGHT), Vector3(0, PI * 0.5, 0), net)
+	_net_panel(Vector3(x + side * GOAL_DEPTH * 0.5, GOAL_HEIGHT, 0), Vector2(GOAL_DEPTH, GOAL_HALF * 2.0), Vector3(-PI * 0.5, 0, 0), net)
+	for edge in [-1.0, 1.0]:
+		_net_panel(Vector3(x + side * GOAL_DEPTH * 0.5, GOAL_HEIGHT * 0.5, edge * GOAL_HALF), Vector2(GOAL_DEPTH, GOAL_HEIGHT), Vector3.ZERO, net)
+
+
+# ----------------------------------------------------------------- stadium ---
+func _build_stadium() -> void:
+	var board := Color("#262a4d")
+	# Boards: low on the camera side, LED strips on top, and the end walls.
+	for side in [-1.0, 1.0]:
+		_box(Vector3(0, 0.45, side * (HALF_WIDTH + 0.45)), Vector3(HALF_LENGTH * 2.0 + 1.0, 0.9, 0.2), board)
+		_led(Vector3(0, 0.62, side * (HALF_WIDTH + 0.33)), Vector3(HALF_LENGTH * 2.0, 0.36, 0.04), side)
+		for edge in [-1.0, 1.0]:
+			var length := HALF_WIDTH - GOAL_HALF + 0.5
+			_box(Vector3(side * (HALF_LENGTH + 0.45), 0.45, edge * (GOAL_HALF + 0.2 + length * 0.5)), Vector3(0.2, 0.9, length), board)
+		# Tall net fence behind each goal: the ball never leaves the cage.
+		var fence := _net_material()
+		_net_panel(Vector3(side * (HALF_LENGTH + 0.5), 2.7, 0), Vector2(HALF_WIDTH * 2.0, 3.6), Vector3(0, PI * 0.5, 0), fence)
+	# Glass above the far boards.
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.8, 0.9, 1.0, 0.07)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_box(Vector3(0, 2.0, -(HALF_WIDTH + 0.45)), Vector3(HALF_LENGTH * 2.0, 2.2, 0.05), Color.WHITE).material_override = glass
+	# Stands: far side and behind both goals, three tiers each, with a crowd.
+	var seats: Array[Transform3D] = []
+	var palette := [VISUAL.CORAL, VISUAL.MINT, VISUAL.YELLOW, VISUAL.LAVENDER, VISUAL.CREAM, Color("#ff9ad0"), Color("#79b8ff")]
+	for tier in 4:
+		var z := -(HALF_WIDTH + 2.2 + tier * 1.3)
+		var y := 0.5 + tier * 0.75
+		_box(Vector3(0, y * 0.5, z), Vector3(HALF_LENGTH * 2.0 + 6.0, y, 1.3), Color("#343a66").darkened(tier * 0.06))
+		for k in int((HALF_LENGTH * 2.0 + 4.0) / 0.62):
+			if _rng.randf() < 0.86:
+				seats.append(Transform3D(Basis(), Vector3(-HALF_LENGTH - 2.0 + k * 0.62 + _rng.randf_range(-0.1, 0.1), y + 0.42, z + 0.1)))
+		for side in [-1.0, 1.0]:
+			var x: float = side * (HALF_LENGTH + 2.4 + tier * 1.3)
+			_box(Vector3(x, y * 0.5, -1.5), Vector3(1.3, y, HALF_WIDTH * 2.0 + 4.0), Color("#343a66").darkened(tier * 0.06))
+			for k in int((HALF_WIDTH * 2.0 + 2.0) / 0.62):
+				if _rng.randf() < 0.82:
+					seats.append(Transform3D(Basis(), Vector3(x - side * 0.1, y + 0.42, -HALF_WIDTH - 2.5 + k * 0.62)))
+	var body := CapsuleMesh.new()
+	body.radius = 0.2
+	body.height = 0.78
+	var multi := MultiMesh.new()
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.use_colors = true
+	multi.mesh = body
+	multi.instance_count = seats.size()
+	for i in seats.size():
+		multi.set_instance_transform(i, seats[i])
+		multi.set_instance_color(i, palette[_rng.randi() % palette.size()])
+	_crowd = MultiMeshInstance3D.new()
+	_crowd.multimesh = multi
+	var crowd_paint := StandardMaterial3D.new()
+	crowd_paint.vertex_color_use_as_albedo = true
+	crowd_paint.roughness = 0.9
+	_crowd.material_override = crowd_paint
+	add_child(_crowd)
+	_crowd_base = seats
+	# Heads on the shirts (skin tones), moving with them.
+	var skull := SphereMesh.new()
+	skull.radius = 0.17
+	skull.height = 0.34
+	skull.radial_segments = 10
+	skull.rings = 6
+	var heads := MultiMesh.new()
+	heads.transform_format = MultiMesh.TRANSFORM_3D
+	heads.use_colors = true
+	heads.mesh = skull
+	heads.instance_count = seats.size()
+	var skins := [Color("#f3d3be"), Color("#e2b48f"), Color("#c58c65"), Color("#a76a48"), Color("#7b4a33"), Color("#5a3424")]
+	for i in seats.size():
+		heads.set_instance_transform(i, seats[i].translated(Vector3.UP * 0.55))
+		heads.set_instance_color(i, skins[_rng.randi() % skins.size()])
+	_crowd_heads = MultiMeshInstance3D.new()
+	_crowd_heads.multimesh = heads
+	_crowd_heads.material_override = crowd_paint
+	add_child(_crowd_heads)
+	# Floodlight towers at the corners: a mast and a glowing lamp head.
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var base := Vector3(sx * (HALF_LENGTH + 5.5), 0, sz * (HALF_WIDTH + 5.0))
+			_cylinder(base + Vector3.UP * 6.0, 0.18, 12.0, Color("#3b4170"), 8)
+			var lamp := _box(base + Vector3(0, 12.2, 0), Vector3(2.2, 1.0, 0.4), Color("#fff6d8"))
+			lamp.look_at_from_position(lamp.position, Vector3(0, 0, 0))
+			var glow := StandardMaterial3D.new()
+			glow.albedo_color = Color("#fff6d8")
+			glow.emission_enabled = true
+			glow.emission = Color("#fff1c2")
+			glow.emission_energy_multiplier = 4.0
+			lamp.material_override = glow
+	# Sponsor-free signs of the arena itself.
+	for side in [-1.0, 1.0]:
+		var sign := Label3D.new()
+		sign.text = "ARENA RECANTO"
+		VISUAL.world_label(sign, VISUAL.YELLOW)
+		sign.font_size = 260
+		sign.outline_size = 40
+		sign.position = Vector3(side * 9.0, 5.4, -(HALF_WIDTH + 7.6))
+		add_child(sign)
+
+## An LED strip on a board; its color pulses with the match (goals flash it).
+func _led(at: Vector3, size: Vector3, side: float) -> void:
+	var strip := _box(at, size, VISUAL.NIGHT)
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = Color("#141833")
+	paint.emission_enabled = true
+	paint.emission = VISUAL.LAVENDER
+	paint.emission_energy_multiplier = 1.4
+	strip.material_override = paint
+	_led_paint.append(paint)
+	for k in 5:
+		var text := Label3D.new()
+		text.text = "RECANTO SPORTS" if k % 2 == 0 else "FUTEBOL ARCADE"
+		VISUAL.world_label(text, VISUAL.CREAM)
+		text.font_size = 48
+		text.outline_size = 0
+		text.position = at + Vector3(-HALF_LENGTH + 3.4 + k * 7.0, 0, side * -0.03)
+		text.rotation.y = 0.0 if side > 0 else PI
+		add_child(text)
+
+func _animate_stadium(dt: float) -> void:
+	_clock += dt
+	_crowd_jump = maxf(0.0, _crowd_jump - dt)
+	var multi := _crowd.multimesh
+	var jump := smoothstep(0.0, 0.4, _crowd_jump)
+	for i in _crowd_base.size():
+		var t := _crowd_base[i]
+		var bob := sin(_clock * 3.0 + i * 1.7) * 0.03 + absf(sin(_clock * 9.0 + i)) * 0.35 * jump
+		multi.set_instance_transform(i, Transform3D(t.basis, t.origin + Vector3.UP * bob))
+		_crowd_heads.multimesh.set_instance_transform(i, Transform3D(t.basis, t.origin + Vector3.UP * (bob + 0.55)))
+	for k in _led_paint.size():
+		var paint := _led_paint[k]
+		if _crowd_jump > 0.0:
+			paint.emission = TEAM_COLORS[maxi(last_touch_team, 0)] if fmod(_clock * 6.0, 1.0) < 0.5 else VISUAL.YELLOW
+		else:
+			paint.emission = VISUAL.LAVENDER.lerp(VISUAL.MINT, 0.5 + 0.5 * sin(_clock * 0.8 + k))
+
+
+# -------------------------------------------------------------------- ball ---
+func _build_ball() -> void:
+	var sphere := SphereMesh.new()
+	sphere.radius = BALL_R
+	sphere.height = BALL_R * 2.0
+	ball = MeshInstance3D.new()
+	ball.mesh = sphere
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = Color("#fbfbf6")
+	paint.roughness = 0.45
+	ball.material_override = paint
+	add_child(ball)
+	# Twelve pentagon patches on the icosahedron's corners: a real football.
+	var phi := (1.0 + sqrt(5.0)) * 0.5
+	var corners: Array[Vector3] = []
+	for a in [-1.0, 1.0]:
+		for b in [-1.0, 1.0]:
+			corners.append(Vector3(0, a, b * phi).normalized())
+			corners.append(Vector3(a, b * phi, 0).normalized())
+			corners.append(Vector3(a * phi, 0, b).normalized())
+	var patch := CylinderMesh.new()
+	patch.top_radius = BALL_R * 0.36
+	patch.bottom_radius = BALL_R * 0.36
+	patch.height = 0.012
+	patch.radial_segments = 5
+	patch.rings = 1
+	var ink := _paint(Color("#1d2038"), 0.5)
+	for n in corners:
+		var piece := MeshInstance3D.new()
+		piece.mesh = patch
+		piece.material_override = ink
+		var up := n
+		var helper := Vector3.UP if absf(up.dot(Vector3.UP)) < 0.9 else Vector3.RIGHT
+		var right := helper.cross(up).normalized()
+		piece.transform = Transform3D(Basis(right, up, right.cross(up)), n * BALL_R * 0.985)
+		ball.add_child(piece)
+	var disc := CylinderMesh.new()
+	disc.top_radius = BALL_R * 1.1
+	disc.bottom_radius = BALL_R * 1.1
+	disc.height = 0.01
+	ball_shadow = MeshInstance3D.new()
+	ball_shadow.mesh = disc
+	var shade := StandardMaterial3D.new()
+	shade.albedo_color = Color(0, 0, 0, 0.35)
+	shade.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	shade.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ball_shadow.material_override = shade
+	add_child(ball_shadow)
+
+
+# ---------------------------------------------------------------- athletes ---
+## Athlete index of the first [param pick] in [param roster], -1 if none.
+func _seat_in(roster: Array, pick: String) -> int:
+	for team in roster.size():
+		var at: int = (roster[team] as Array).find(pick)
+		if at >= 0:
+			return team * team_size + at
+	return -1
+
+func _build_athletes() -> void:
+	var names: Array = settings.lineup
+	for team in 2:
+		for slot in team_size:
+			var a := Athlete.new()
+			a.index = athletes.size()
+			a.team = team
+			a.slot = slot
+			a.keeper = slot == 0
+			a.own = a.index == local_seat
+			var person: bool = names[team][slot] == RULES.YOU
+			var guest: Dictionary = _people.get(a.index, {})
+			a.name = VERSUS.player_name() if a.own else (String(guest.get("name", "Jogador")) if person else String(names[team][slot]))
+			var look: Dictionary
+			if a.own:
+				look = LOOK.local_look().duplicate(true)
+			elif person:
+				look = LOOK.clean(guest.get("look", {}))
+			elif FRIENDS.BOTS.has(a.name):
+				look = FRIENDS.bot_look(a.name, TEAM_COLORS[team])
+			else:
+				look = LOOK.bot_look(a.index, TEAM_COLORS[team])
+			look.shirt = TEAM_COLORS[team] if not a.keeper else Color("#ffd45d")
+			a.look = look
+			# Friends' bots: their card is the same in every sport (bots_amigos.gd).
+			var card: Dictionary = look.get("ficha", {}) if person else FRIEND_BOTS.card(a.name)
+			if person:
+				controllers[a.index] = a.index
+			a.attr = ATTR.live(ATTR.compute(float(look.get("height", 0.0)), float(look.get("weight", 0.0)), card), card)
+			a.attr.triggered.connect(_on_attribute_trigger.bind(a))
+			a.node = Node3D.new()
+			a.node.name = "Atleta%d" % a.index
+			add_child(a.node)
+			var avatar := LOOK.attach(a.node, look)
+			if avatar != null:
+				a.motion = avatar.get_meta("motion")
+			a.tag = Label3D.new()
+			a.tag.text = "VOCÊ" if a.own else a.name
+			VISUAL.world_label(a.tag, (TEAM_COLORS[team] as Color).lightened(0.35))
+			a.tag.font_size = 72
+			a.tag.outline_size = 12
+			a.tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			a.tag.no_depth_test = true
+			a.tag.position = Vector3.UP * 2.0
+			a.node.add_child(a.tag)
+			athletes.append(a)
+	_refresh_humans()
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.55
+	ring.outer_radius = 0.68
+	_marker = MeshInstance3D.new()
+	_marker.mesh = ring
+	_marker.scale = Vector3(1, 0.05, 1)
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color = VISUAL.YELLOW
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_marker.material_override = glow
+	add_child(_marker)
+
+func _side(team: int) -> float:
+	return 1.0 if team == 0 else -1.0
+
+func _formation_spot(a: Athlete) -> Vector3:
+	var base := RULES.formation_spot(team_size, a.slot)
+	return Vector3(base.x * _side(a.team), 0, base.z * _side(a.team))
+
+func _reset_kickoff(team: int) -> void:
+	kickoff_team = team
+	state = "kickoff"
+	state_time = 0.0
+	owner_index = -1
+	_in_net = 0.0
+	_dead_ball = 0.0
+	ball_velocity = Vector3.ZERO
+	ball.position = Vector3(0, BALL_R, 0)
+	charges.clear()
+	# Everyone starts the play on their own seat.
+	for seat in controllers.keys():
+		controllers[seat] = seat
+	_refresh_humans()
+	for a in athletes:
+		a.home = _formation_spot(a)
+		a.node.position = a.home
+		a.velocity = Vector3.ZERO
+		a.stun = 0.0
+		a.tackle_t = 0.0
+		a.celebration_left = 0.0
+		a.anim_t = 0.0
+		a.pending = {}
+		a.facing = Vector3(_side(a.team), 0, 0)
+	# The kicking team's first forward takes the ball at the spot.
+	var taker := athletes[team * team_size + RULES.own_slot(team_size)]
+	taker.node.position = Vector3(-0.55 * _side(team), 0, 0)
+	owner_index = taker.index
+	_hand_over(taker)
+	_show_message("PREPARAR...", 1.0, VISUAL.CREAM)
+
+
+# -------------------------------------------------------------------- loop ---
+func _physics_process(dt: float) -> void:
+	if lan != null and not lan.is_host():
+		_guest_frame(dt)
+		return
+	_animate_stadium(dt)
+	if presenting or (lan == null and pause_menu != null and pause_menu.is_open()):
+		_animate_all(0.0)
+		return
+	state_time += dt
+	_message_left -= dt
+	_message.visible = _message_left > 0.0
+	for a in athletes:
+		a.attr.tick(dt)
+		a.attr.set_stamina(a.stamina)
+		a.attr.set_decisive(golden_goal or (match_seconds <= 60.0 and state == "play"))
+		a.tag.modulate = VISUAL.YELLOW if a.attr.on_fire() else (VISUAL.MINT if a.attr.comeback() else (TEAM_COLORS[a.team] as Color).lightened(0.35))
+	match state:
+		"kickoff":
+			if state_time >= 1.0:
+				state = "play"
+				_sound(SOUND_WHISTLE, -6.0, 1.3)
+				_show_message("VALENDO!", 0.8, VISUAL.YELLOW)
+		"goal":
+			for a in athletes:
+				a.celebration_left = maxf(0.0, a.celebration_left - dt)
+				a.intent = Vector3.ZERO
+			_step_athletes(dt, false)
+			_step_ball(dt)
+			if state_time >= restart_time:
+				if RULES.verdict(settings, score, match_seconds, golden_goal) == "finish":
+					_finish()
+				else:
+					_reset_kickoff(kickoff_team)
+		"play":
+			if not golden_goal:
+				match_seconds = maxf(0.0, match_seconds - dt)
+				match RULES.verdict(settings, score, match_seconds, golden_goal):
+					"golden":
+						golden_goal = true
+						_sound(SOUND_WHISTLE, -6.0, 1.1)
+						_show_message("GOL DE OURO!", 2.0, VISUAL.YELLOW)
+					"finish":
+						_finish()
+			if not autoplay:
+				_control_people(dt)
+			for a in athletes:
+				if not a.human or autoplay:
+					_think(a, dt)
+			_step_athletes(dt, true)
+			_step_ball(dt)
+			_check_goal()
+	_animate_all(dt)
+	_update_camera(dt)
+	_update_hud()
+
+## This machine's buttons and move (keyboard or the first gamepad).
+func capture_input() -> Dictionary:
+	# Keyboard, mouse and gamepad (teclas_esportes.gd); A also passes.
+	var move := KEYS.move("futebol").limit_length(1.0)
+	return {
+		"x": move.x, "z": move.y,
+		"sprint": KEYS.held("futebol", "correr"),
+		"pass": KEYS.held("futebol", "passar") or KEYS.pad_held({"t": "joyb", "c": JOY_BUTTON_A}),
+		"shoot": KEYS.held("futebol", "chutar"),
+		"tackle": KEYS.held("futebol", "carrinho"),
+		"switch": KEYS.held("futebol", "trocar"),
+	}
+
+
+# ------------------------------------------------------------------ people ---
+## Marks who is played by a person and which athlete this machine follows.
+func _refresh_humans() -> void:
+	for a in athletes:
+		a.human = false
+	for seat in controllers:
+		athletes[int(controllers[seat])].human = true
+	human_index = int(controllers.get(local_seat, local_seat))
+
+func _give_control(seat: int, index: int) -> void:
+	controllers[seat] = index
+	_refresh_humans()
+
+## Seat of the person playing [param a], -1 for a bot.
+func _seat_of(a: Athlete) -> int:
+	for seat in controllers:
+		if int(controllers[seat]) == a.index:
+			return int(seat)
+	return -1
+
+## [param a] got the ball: a person of its team takes it over (the one who
+## passed, else the closest), unless someone already plays it.
+func _hand_over(a: Athlete, from_seat := -1) -> void:
+	if autoplay or a.keeper or a.human:
+		return
+	var seat := from_seat
+	if seat < 0:
+		var best_d := INF
+		for candidate in controllers:
+			var now: Athlete = athletes[int(controllers[candidate])]
+			if now.team != a.team:
+				continue
+			var d := _flat(now.node.position).distance_to(_flat(a.node.position))
+			if d < best_d:
+				best_d = d
+				seat = int(candidate)
+	if seat >= 0:
+		_give_control(seat, a.index)
+
+## Moves every person's athlete: this machine's from its keys, guests' from
+## what the LAN session received.
+func _control_people(dt: float) -> void:
+	for seat in controllers.keys():
+		var input: Dictionary
+		if int(seat) == local_seat:
+			input = {} if pause_menu != null and pause_menu.is_open() else capture_input()
+		elif lan != null:
+			input = lan.input_for(int(seat))
+		else:
+			continue
+		_control(int(seat), input, dt)
+
+func _control(seat: int, input: Dictionary, dt: float) -> void:
+	var me := athletes[int(controllers[seat])]
+	var before: Dictionary = _held_before.get(seat, {})
+	_held_before[seat] = input
+	var pressed := func(button: String) -> bool:
+		return bool(input.get(button, false)) and not bool(before.get(button, false))
+	me.intent = Vector3(float(input.get("x", 0.0)), 0, float(input.get("z", 0.0))).limit_length(1.0)
+	me.sprinting = bool(input.get("sprint", false))
+	var charge := float(charges.get(seat, -1.0))
+	if pressed.call("switch") and owner_index != me.index:
+		_switch_to_nearest(seat)
+	if owner_index == me.index and me.pending.is_empty():
+		if pressed.call("pass"):
+			_pass(me, me.intent if me.intent.length() > 0.2 else me.facing)
+		if bool(input.get("shoot", false)):
+			charge = minf(1.0, maxf(charge, 0.0) + dt / charge_time)
+		elif charge >= 0.0:
+			_shoot(me, charge, me.intent.z)
+			charge = -1.0
+	else:
+		charge = -1.0
+		if pressed.call("tackle"):
+			_tackle(me)
+	charges[seat] = charge
+
+## Q: [param seat] takes the teammate closest to the ball nobody plays.
+func _switch_to_nearest(seat: int) -> void:
+	var team: int = athletes[int(controllers[seat])].team
+	var best := int(controllers[seat])
+	var best_d := INF
+	for a in athletes:
+		if a.team != team or a.keeper or (a.human and a.index != int(controllers[seat])):
+			continue
+		var d := _flat(a.node.position).distance_to(_flat(ball.position))
+		if d < best_d:
+			best_d = d
+			best = a.index
+	_give_control(seat, best)
+
+## A person left a LAN match: their athlete goes back to the computer.
+func drop_person(seat: int) -> void:
+	controllers.erase(seat)
+	charges.erase(seat)
+	_held_before.erase(seat)
+	_refresh_humans()
+
+
+# ---------------------------------------------------------------------- AI ---
+func _think(a: Athlete, dt: float) -> void:
+	a.sprinting = false
+	if a.keeper:
+		_keeper(a, dt)
+		return
+	if not a.pending.is_empty():
+		a.intent = Vector3.ZERO
+		return
+	var ball_flat := _flat(ball.position)
+	var pos := a.node.position
+	var goal := Vector3(HALF_LENGTH * _side(a.team), 0, 0)
+	var own_goal := -goal
+	a.think -= dt
+	if owner_index == a.index:
+		var to_goal := goal - pos
+		var nearest := _nearest_opponent(a)
+		var pressure: float = _flat(nearest.node.position).distance_to(_flat(pos)) if nearest != null else INF
+		if a.think <= 0.0:
+			a.think = 0.3
+			if to_goal.length() < 12.5 and _rng.randf() < 0.45:
+				_shoot(a, _rng.randf_range(0.45, 1.0), _rng.randf_range(-1.0, 1.0))
+				return
+			if pressure < 2.0 and _rng.randf() < 0.55:
+				var mate := _open_mate(a)
+				if mate != null:
+					_pass(a, mate.node.position - pos)
+					return
+		var dodge := Vector3.ZERO
+		if nearest != null and pressure < 3.0:
+			var away := _flat(pos) - _flat(nearest.node.position)
+			dodge = Vector3(0, 0, signf(away.z) if absf(away.z) > 0.1 else 1.0)
+		a.intent = (to_goal.normalized() + dodge * 0.7).normalized()
+		a.sprinting = a.stamina > 0.4
+		return
+	var mine := owner_index >= 0 and athletes[owner_index].team == a.team
+	# The other keeper has the ball in his hands: nobody presses him, the
+	# team drops back to its spots and waits for the throw.
+	if _rival_keeper_holds(a.team):
+		a.intent = _toward(pos, a.home)
+		return
+	if owner_index < 0 or not mine:
+		# The closest of the team goes to the ball; the rest hold a zone.
+		if _closest_to_ball(a.team) == a:
+			var target := ball_flat + Vector3(ball_velocity.x, 0, ball_velocity.z) * 0.25
+			a.intent = (target - pos).limit_length(1.0)
+			a.sprinting = a.stamina > 0.3
+			if owner_index >= 0 and _flat(pos).distance_to(ball_flat) < 2.0 and a.tackle_cool <= 0.0 and _rng.randf() < dt * 1.6:
+				_tackle(a)
+			return
+		var zone := own_goal.lerp(ball_flat, 0.55) + Vector3(0, 0, a.home.z * 0.6)
+		a.intent = _toward(pos, zone)
+		return
+	# Teammate has the ball: run into space ahead of it.
+	var support := Vector3(clampf(ball_flat.x + 5.0 * _side(a.team), -HALF_LENGTH + 2, HALF_LENGTH - 2), 0, a.home.z * 1.1)
+	a.intent = _toward(pos, support)
+
+func _toward(from: Vector3, to: Vector3) -> Vector3:
+	var gap := _flat(to) - _flat(from)
+	return gap.limit_length(1.0) if gap.length() > 0.4 else Vector3.ZERO
+
+func _keeper(a: Athlete, dt: float) -> void:
+	var goal_side := -_side(a.team)
+	var line_x := (HALF_LENGTH - 0.8) * goal_side
+	var pos := a.node.position
+	var target := Vector3(line_x, 0, clampf(ball.position.z * 0.6, -GOAL_HALF + 0.4, GOAL_HALF - 0.4))
+	var incoming: bool = signf(ball_velocity.x) == goal_side and absf(ball_velocity.x) > 4.0 and owner_index < 0
+	if incoming:
+		var t := (line_x - ball.position.x) / ball_velocity.x
+		if t > 0.0 and t < 1.6:
+			target.z = clampf(ball.position.z + ball_velocity.z * t, -GOAL_HALF, GOAL_HALF)
+	# A slow loose ball in the own area is the keeper's: go and pick it up.
+	var in_area := _in_area(ball.position, a.team)
+	var loose_mine: bool = owner_index < 0 and in_area and _flat(ball_velocity).length() < 6.0 and _closest_any(ball.position) == a
+	if loose_mine:
+		target = _flat(ball.position)
+	if a.anim_t <= 0.0 or not a.anim.begins_with("fut_defesa"):
+		a.intent = _toward(pos, target)
+	a.sprinting = incoming or loose_mine
+	if owner_index == a.index:
+		a.hold += dt
+		a.intent = Vector3.ZERO
+		if a.hold > 1.0 and a.pending.is_empty():
+			var mate := _open_mate(a)
+			if mate != null:
+				_pass(a, mate.node.position - pos)
+		return
+	a.hold = 0.0
+	if loose_mine and _flat(pos).distance_to(_flat(ball.position)) < 0.9 * a.attr.mult("alcance", "bloqueio"):
+		_grab(a)
+		return
+	# Save: the ball reaches the keeper's body (reach and Muralha widen it),
+	# with the hands only inside the area.
+	var chest := pos + Vector3.UP * 0.9
+	var reach: float = 1.15 * a.attr.mult("alcance", "bloqueio")
+	# A teammate's ball (a back pass) reaching him: he always holds it, at
+	# any pace, so a pass back is never an own goal.
+	if owner_index < 0 and in_area and last_touch_team == a.team and last_kicker != a.index and a.stun <= 0.0 \
+			and a.kick_cool <= 0.0 and ball.position.distance_to(chest) < reach and ball.position.y < GOAL_HEIGHT + 0.2:
+		_grab(a)
+		_play(a, "fut_encaixe", 0.5)
+		return
+	if owner_index < 0 and in_area and ball.position.distance_to(chest) < reach and ball.position.y < GOAL_HEIGHT + 0.2 and a.stun <= 0.0 and last_touch_team != a.team:
+		var speed := ball_velocity.length()
+		if speed < 13.0 or _rng.randf() < 0.45 * a.attr.mult("tecnica", "recepcao"):
+			_grab(a)
+			_play(a, "fut_encaixe", 0.5)
+			stats.defesas += 1
+			_show_message("DEFESA!", 0.8, VISUAL.MINT)
+		else:
+			ball_velocity = Vector3(-ball_velocity.x * 0.4, 2.5, ball_velocity.z * 0.6 + _rng.randf_range(-3, 3))
+			last_touch_team = a.team
+			a.kick_cool = 0.4
+			var right := a.facing.cross(Vector3.UP)
+			var dive_side := signf((ball.position - pos).dot(right))
+			a.velocity = right * dive_side * 5.5
+			_play(a, "fut_defesa_r" if dive_side > 0.0 else "fut_defesa_l", 0.82)
+			stats.defesas += 1
+			_sound(SOUND_BOUNCE, -4.0, 0.8)
+			_show_message("ESPALMOU!", 0.8, VISUAL.MINT)
+
+## [param p] moved back inside the penalty area of [param team] (keepers
+## never leave it).
+func _keep_in_area(p: Vector3, team: int) -> Vector3:
+	var goal_x := -HALF_LENGTH * _side(team)
+	p.x = clampf(p.x, goal_x - AREA_DEPTH, goal_x + AREA_DEPTH)
+	p.z = clampf(p.z, -AREA_HALF, AREA_HALF)
+	return p
+
+## [param velocity] of a ball leaving an athlete of [param team] at
+## [param from], turned wide of the post when it would go into the own goal
+## (a pass, a clearance or a slide toward it): no own goal from a kick. A
+## ball the own keeper is in the way of is left alone (he holds it).
+func _away_from_own_goal(team: int, from: Vector3, velocity: Vector3) -> Vector3:
+	var goal_x := -HALF_LENGTH * _side(team)
+	var flat := Vector3(velocity.x, 0, velocity.z)
+	if flat.length() < 0.1 or flat.x * signf(goal_x - from.x) <= 0.01:
+		return velocity
+	var cross_z := from.z + flat.z * (goal_x - from.x) / flat.x
+	var wide := GOAL_HALF + OWN_GOAL_MARGIN
+	if absf(cross_z) >= wide:
+		return velocity
+	var keeper := athletes[team * team_size]
+	if keeper.stun <= 0.0 and _in_area(keeper.node.position, team):
+		var start := _flat(from)
+		var end := Vector3(goal_x, 0, cross_z)
+		var closest := Geometry3D.get_closest_point_to_segment(_flat(keeper.node.position), start, end)
+		if closest.distance_to(_flat(keeper.node.position)) < 0.8:
+			return velocity
+	var side := signf(cross_z) if absf(cross_z) > 0.05 else (signf(from.z) if absf(from.z) > 0.05 else 1.0)
+	var aim := Vector3(goal_x, 0, side * (wide + 0.6))
+	var turned := (aim - _flat(from)).normalized() * flat.length()
+	return Vector3(turned.x, velocity.y, turned.z)
+
+## Whether [param p] is inside the penalty area [param team] defends.
+func _in_area(p: Vector3, team: int) -> bool:
+	var goal_x := -HALF_LENGTH * _side(team)
+	return absf(p.x - goal_x) <= AREA_DEPTH and absf(p.z) <= AREA_HALF
+
+## Whether the ball is in the hands of the keeper of the other team than
+## [param team] (nobody may take it from him).
+func _rival_keeper_holds(team: int) -> bool:
+	return owner_index >= 0 and athletes[owner_index].keeper and athletes[owner_index].team != team
+
+func _grab(a: Athlete) -> void:
+	owner_index = a.index
+	last_touch_team = a.team
+	ball_velocity = Vector3.ZERO
+	_in_net = 0.0
+
+func _nearest_opponent(a: Athlete) -> Athlete:
+	var best: Athlete = null
+	var best_d := INF
+	for o in athletes:
+		if o.team == a.team:
+			continue
+		var d := _flat(o.node.position).distance_to(_flat(a.node.position))
+		if d < best_d:
+			best_d = d
+			best = o
+	return best
+
+func _closest_to_ball(team: int) -> Athlete:
+	var best: Athlete = null
+	var best_d := INF
+	for o in athletes:
+		if o.team != team or o.keeper or o.stun > 0.0:
+			continue
+		var d := _flat(o.node.position).distance_to(_flat(ball.position))
+		if d < best_d:
+			best_d = d
+			best = o
+	return best
+
+func _closest_any(point: Vector3) -> Athlete:
+	var best: Athlete = null
+	var best_d := INF
+	for o in athletes:
+		var d := _flat(o.node.position).distance_to(_flat(point))
+		if d < best_d:
+			best_d = d
+			best = o
+	return best
+
+## The teammate ahead with the most room around them.
+func _open_mate(a: Athlete) -> Athlete:
+	var best: Athlete = null
+	var best_score := -INF
+	for m in athletes:
+		if m.team != a.team or m == a or m.keeper:
+			continue
+		var room := INF
+		for o in athletes:
+			if o.team != a.team:
+				room = minf(room, _flat(o.node.position).distance_to(_flat(m.node.position)))
+		var ahead := (m.node.position.x - a.node.position.x) * _side(a.team)
+		var value := room * 0.6 + ahead * 0.25
+		if value > best_score:
+			best_score = value
+			best = m
+	return best
+
+
+# ----------------------------------------------------------------- actions ---
+func _flat(v: Vector3) -> Vector3:
+	return Vector3(v.x, 0, v.z)
+
+## Starts a kick (a throw for a keeper holding the ball): the clip plays and
+## the ball leaves at the foot contact (or the release).
+func _kick(a: Athlete, velocity: Vector3, shot: bool) -> void:
+	var kind := "shot" if shot else ("throw" if a.keeper else "pass")
+	var clip: String = KICK_CLIPS[kind][0]
+	var seconds: float = KICK_CLIPS[kind][1]
+	var contact: float = float(MOVES.CONTACT.get(clip, 0.4)) * seconds
+	a.pending = {"velocity": velocity, "left": contact if owner_index == a.index else 0.0, "shot": shot}
+	_play(a, clip, seconds)
+	a.facing = _flat(velocity).normalized() if _flat(velocity).length() > 0.1 else a.facing
+
+func _release(a: Athlete) -> void:
+	var velocity: Vector3 = a.pending.velocity
+	var shot: bool = a.pending.shot
+	a.pending = {}
+	if owner_index != a.index:
+		return
+	owner_index = -1
+	last_touch_team = a.team
+	last_kicker = a.index
+	ball_velocity = _away_from_own_goal(a.team, ball.position, velocity)
+	a.kick_cool = 0.35
+	_sound(SOUND_KICK, -2.0 if shot else -8.0, 0.75 if shot else 1.05)
+	if shot and velocity.length() > 24.0:
+		_shake = 0.25
+
+## Pass toward [param direction]: the teammate best lined up gets it, led a little.
+func _pass(a: Athlete, direction: Vector3) -> void:
+	stats.passes += 1
+	var dir := _flat(direction).normalized()
+	var best: Athlete = null
+	var best_score := -INF
+	for m in athletes:
+		if m.team != a.team or m == a:
+			continue
+		var gap := _flat(m.node.position) - _flat(a.node.position)
+		var line := gap.normalized().dot(dir)
+		if line < 0.2:
+			continue
+		var value := line * 2.0 - gap.length() / 18.0
+		if value > best_score:
+			best_score = value
+			best = m
+	var velocity: Vector3
+	if best != null:
+		var target := _flat(best.node.position) + best.velocity * 0.35
+		var gap := target - _flat(ball.position)
+		# Technique keeps the pass on line.
+		var miss: float = (2.0 - a.attr.mult("tecnica")) - 1.0
+		gap = gap.rotated(Vector3.UP, _rng.randf_range(-0.12, 0.12) * maxf(0.0, miss + 0.15) * 4.0)
+		var speed := clampf(gap.length() * 1.5 + 5.0, 9.0, 19.0)
+		velocity = gap.normalized() * speed + Vector3.UP * 1.2
+		_hand_over(best, _seat_of(a))
+	else:
+		velocity = dir * 12.0 + Vector3.UP * 1.2
+	_kick(a, velocity, false)
+
+## Shot at the goal: [param power] 0..1 sets the pace and lift, [param aim]
+## -1..1 picks the side of the goal (screen up/down). Força (Canhão from
+## outside the area) adds pace, técnica keeps the aim.
+func _shoot(a: Athlete, power: float, aim: float) -> void:
+	stats.chutes += 1
+	var goal_x := HALF_LENGTH * _side(a.team)
+	var long_shot: bool = absf(goal_x - a.node.position.x) > 10.0
+	var spread: float = (2.0 - a.attr.mult("tecnica")) * 0.45
+	var target := Vector3(goal_x, 0, clampf(aim + _rng.randf_range(-spread, spread), -1.15, 1.15) * GOAL_HALF * 0.8)
+	var gap := _flat(target) - _flat(ball.position)
+	var speed: float = lerpf(14.0, 27.0, power) * a.attr.mult("forca", "saque" if long_shot else "")
+	var lift := lerpf(2.0, 5.2, power) * clampf(gap.length() / 14.0, 0.5, 1.2)
+	_kick(a, gap.normalized() * speed + Vector3.UP * lift, true)
+	if power > 0.9:
+		_show_message("CHUTAÇO!", 0.7, VISUAL.CORAL)
+
+func _tackle(a: Athlete) -> void:
+	if a.tackle_cool > 0.0 or a.stun > 0.0 or a.stamina < 0.12 or not a.pending.is_empty():
+		return
+	var dir := a.intent if a.intent.length() > 0.2 else a.facing
+	a.facing = _flat(dir).normalized()
+	a.velocity = a.facing * 10.0 * a.attr.mult("velocidade")
+	a.tackle_t = tackle_time
+	a.tackle_cool = 1.1
+	a.stamina -= 0.12 * a.attr.stamina_cost()
+	_play(a, "fut_carrinho", tackle_time + 0.26)
+
+
+# ----------------------------------------------------------------- physics ---
+func _step_athletes(dt: float, live: bool) -> void:
+	for a in athletes:
+		a.kick_cool = maxf(0.0, a.kick_cool - dt)
+		a.tackle_cool = maxf(0.0, a.tackle_cool - dt)
+		a.stun = maxf(0.0, a.stun - dt)
+		a.anim_t = maxf(0.0, a.anim_t - dt)
+		if not a.pending.is_empty():
+			a.pending.left = float(a.pending.left) - dt
+			if float(a.pending.left) <= 0.0:
+				_release(a)
+		var pos := a.node.position
+		if a.tackle_t > 0.0:
+			a.tackle_t -= dt
+			a.velocity = a.velocity.move_toward(Vector3.ZERO, dt * 12.0)
+			if live:
+				_tackle_contact(a)
+		elif a.stun > 0.0 or not live or a.celebration_left > 0.0:
+			a.velocity = a.velocity.move_toward(Vector3.ZERO, dt * accel)
+		elif a.keeper and a.anim.begins_with("fut_defesa") and a.anim_t > 0.0:
+			a.velocity = a.velocity.move_toward(Vector3.ZERO, dt * 8.0)
+		else:
+			var can_sprint := a.sprinting and a.stamina > 0.08 and a.intent.length() > 0.3
+			var top := _top_pace(a, can_sprint)
+			if owner_index == a.index:
+				top *= 0.9
+			if not a.pending.is_empty():
+				top *= 0.35
+			if a.keeper:
+				top = (7.5 if a.sprinting else 4.5) * a.attr.mult("velocidade")
+			a.velocity = a.velocity.move_toward(a.intent * top, dt * accel)
+			var drain: float = 0.22 * a.attr.stamina_cost() if can_sprint else -0.14
+			a.stamina = clampf(a.stamina - drain * dt, 0.0, 1.0)
+		pos += a.velocity * dt
+		var limit_x := HALF_LENGTH - 0.4 if not a.keeper else HALF_LENGTH - 0.3
+		pos.x = clampf(pos.x, -limit_x, limit_x)
+		pos.z = clampf(pos.z, -HALF_WIDTH + 0.4, HALF_WIDTH - 0.4)
+		if a.keeper:
+			pos = _keep_in_area(pos, a.team)
+		a.node.position = pos
+		var flat_v := _flat(a.velocity)
+		if a.keeper and owner_index != a.index and not a.anim.begins_with("fut_defesa"):
+			# The keeper keeps facing the play.
+			var look := _flat(ball.position - pos)
+			if look.length() > 0.3:
+				a.facing = a.facing.slerp(look.normalized(), minf(1.0, dt * 8.0)).normalized()
+		elif flat_v.length() > 0.5 and a.tackle_t <= 0.0 and a.pending.is_empty():
+			var turn := lerpf(14.0, 7.0, clampf(flat_v.length() / sprint_pace, 0.0, 1.0))
+			a.facing = a.facing.slerp(flat_v.normalized(), minf(1.0, dt * turn)).normalized()
+		a.node.rotation.y = atan2(a.facing.x, a.facing.z)
+	# Bodies do not overlap.
+	for i in athletes.size():
+		for j in range(i + 1, athletes.size()):
+			var gap := _flat(athletes[j].node.position) - _flat(athletes[i].node.position)
+			var d := gap.length()
+			if d < 0.7 and d > 0.001:
+				var push := gap / d * (0.7 - d) * 0.5
+				athletes[i].node.position -= push
+				athletes[j].node.position += push
+	# A push never moves a keeper out of the area.
+	for a in athletes:
+		if a.keeper:
+			a.node.position = _keep_in_area(a.node.position, a.team)
+
+## Top speed of [param a] now (m/s): running or sprinting, bots a little
+## slower, times the card's speed (body, style, Arranque, fatigue).
+func _top_pace(a: Athlete, sprint: bool) -> float:
+	return (sprint_pace if sprint else run_pace) * (1.0 if a.human else bot_pace) * a.attr.mult("velocidade")
+
+## A slide that reaches a keeper holding the ball says so once (tackle_t
+## drops to this value, below any real tackle's).
+const TACKLE_MESSAGE_AT := 0.001
+
+## A sliding tackle: the tackler's reach (Muralha counts, as a block) and
+## technique against the carrier's technique and strength (shielding the
+## ball) decide if it wins the ball (regras_futebol.gd tackle_odds).
+func _tackle_contact(a: Athlete) -> void:
+	var foot := a.node.position + a.facing * 0.5
+	var reach: float = 0.95 * a.attr.mult("alcance", "bloqueio")
+	# The ball in the keeper's hands is his: a slide tackle never takes it.
+	if _rival_keeper_holds(a.team):
+		if a.human and _flat(athletes[owner_index].node.position).distance_to(_flat(foot)) < reach and a.tackle_t > TACKLE_MESSAGE_AT:
+			_show_message("BOLA DO GOLEIRO", 0.7, VISUAL.CREAM)
+			a.tackle_t = TACKLE_MESSAGE_AT
+		return
+	if owner_index >= 0 and athletes[owner_index].team != a.team:
+		var victim := athletes[owner_index]
+		if _flat(victim.node.position).distance_to(_flat(foot)) < reach:
+			var odds := RULES.tackle_odds(a.attr.mult("tecnica", "recepcao"), victim.attr.mult("tecnica"), victim.attr.mult("forca"), TUNING.all().get("disputa", {}))
+			a.tackle_t = 0.0
+			if _rng.randf() > odds:
+				_show_message("DRIBLOU!", 0.6, VISUAL.LAVENDER)
+				return
+			victim.stun = stun_time
+			victim.velocity = a.facing * 3.0
+			victim.pending = {}
+			_play(victim, "fut_derrubado", stun_time)
+			owner_index = -1
+			last_touch_team = a.team
+			ball_velocity = _away_from_own_goal(a.team, ball.position, a.facing * 7.5 + Vector3.UP * 1.5)
+			a.kick_cool = 0.15
+			stats.carrinhos += 1
+			_sound(SOUND_BOUNCE, -5.0, 0.7)
+			_show_message("CARRINHO!", 0.7, VISUAL.CORAL)
+			return
+	if owner_index < 0 and _flat(ball.position).distance_to(_flat(foot)) < 0.75 * a.attr.mult("alcance", "bloqueio") and ball.position.y < 0.6:
+		ball_velocity = _away_from_own_goal(a.team, ball.position, a.facing * 9.0 + Vector3.UP * 1.0)
+		last_touch_team = a.team
+
+func _step_ball(dt: float) -> void:
+	if owner_index >= 0:
+		var o := athletes[owner_index]
+		var hold: Vector3
+		if o.keeper:
+			hold = o.node.position + o.facing * 0.35 + Vector3.UP * 0.95
+		else:
+			# Dribbling: a touch every ~2.4 m sends the ball ahead, the athlete
+			# runs onto it; standing still it rests at the foot.
+			var speed := _flat(o.velocity).length()
+			o.touch += speed * dt / 2.4
+			var lead := 0.42 + 0.34 * fmod(o.touch, 1.0) * clampf(speed / run_pace, 0.0, 1.0)
+			hold = o.node.position + o.facing * lead + Vector3.UP * (BALL_R + 0.03 * absf(sin(o.touch * PI)))
+			# A dribble never carries the ball behind the goal line or the boards:
+			# a goal needs a kick through the mouth.
+			hold.x = clampf(hold.x, -HALF_LENGTH + BALL_R, HALF_LENGTH - BALL_R)
+			hold.z = clampf(hold.z, -HALF_WIDTH + BALL_R, HALF_WIDTH - BALL_R)
+		ball.position = ball.position.lerp(hold, minf(1.0, dt * 16.0))
+		ball_velocity = o.velocity
+		if o.velocity.length() > 0.2:
+			ball.rotate(o.facing.cross(Vector3.UP).normalized(), -o.velocity.length() * dt / BALL_R)
+	else:
+		_step_free_ball(dt)
+	ball_shadow.position = Vector3(ball.position.x, 0.012, ball.position.z)
+	var height := clampf(ball.position.y / 4.0, 0.0, 1.0)
+	ball_shadow.scale = Vector3.ONE * lerpf(1.0, 0.55, height)
+
+## Loose ball: gravity, bounces, rolling friction, the cage and the nets.
+## The ball only goes into a goal through its mouth; anything else past the
+## goal line bounces back into the pitch (end wall, net fence above).
+func _step_free_ball(dt: float) -> void:
+	var before := ball.position
+	ball_velocity.y -= GRAVITY * dt
+	ball.position += ball_velocity * dt
+	if ball.position.y < BALL_R:
+		ball.position.y = BALL_R
+		if ball_velocity.y < -1.2:
+			if ball_velocity.y < -4.0:
+				_sound(SOUND_BOUNCE, -14.0, 1.2)
+			ball_velocity.y = -ball_velocity.y * 0.5
+		else:
+			ball_velocity.y = 0.0
+		var roll := exp(-dt * 0.9)
+		ball_velocity.x *= roll
+		ball_velocity.z *= roll
+	if absf(ball.position.z) > HALF_WIDTH - BALL_R and _in_net == 0.0:
+		ball.position.z = signf(ball.position.z) * (HALF_WIDTH - BALL_R)
+		ball_velocity.z = -ball_velocity.z * 0.75
+	var past := absf(ball.position.x) > HALF_LENGTH - BALL_R
+	if past:
+		var side := signf(ball.position.x)
+		var mouth: bool = absf(ball.position.z) < GOAL_HALF - BALL_R * 0.5 and ball.position.y < GOAL_HEIGHT - BALL_R * 0.5
+		if _in_net == 0.0 and mouth and absf(before.x) <= HALF_LENGTH - BALL_R + 0.02:
+			_in_net = side
+		if _in_net == side:
+			# Inside the goal: the net (sides, roof, back) holds it.
+			if absf(ball.position.z) > GOAL_HALF - BALL_R:
+				ball.position.z = signf(ball.position.z) * (GOAL_HALF - BALL_R)
+				ball_velocity.z *= -0.2
+			if ball.position.y > GOAL_HEIGHT - BALL_R:
+				ball.position.y = GOAL_HEIGHT - BALL_R
+				ball_velocity.y = minf(ball_velocity.y, 0.0)
+			if absf(ball.position.x) > HALF_LENGTH + GOAL_DEPTH - BALL_R:
+				ball.position.x = side * (HALF_LENGTH + GOAL_DEPTH - BALL_R)
+				ball_velocity.x *= -0.2
+		else:
+			ball.position.x = side * (HALF_LENGTH - BALL_R)
+			ball_velocity.x = -absf(ball_velocity.x) * 0.7 * side
+	elif _in_net != 0.0 and absf(ball.position.x) < HALF_LENGTH - BALL_R:
+		_in_net = 0.0
+	var flat := _flat(ball_velocity)
+	if flat.length() > 0.05:
+		ball.rotate(flat.normalized().cross(Vector3.DOWN).normalized(), flat.length() * dt / BALL_R)
+	if state == "play":
+		_pickups()
+		_unstick(dt)
+
+## A slow loose ball nobody can reach (along the end walls, out of the
+## outfield players' limits) is nudged back toward the middle.
+func _unstick(dt: float) -> void:
+	var slow := _flat(ball_velocity).length() < 1.5
+	var unreachable: bool = absf(ball.position.x) > HALF_LENGTH - 0.45 and _in_net == 0.0
+	if slow and unreachable:
+		_dead_ball += dt
+		if _dead_ball >= dead_ball_time:
+			_dead_ball = 0.0
+			var inward := Vector3(-signf(ball.position.x) * 1.0, 0, -signf(ball.position.z) * 0.35).normalized()
+			ball_velocity = inward * 4.5 + Vector3.UP * 2.0
+			stats.bolas_destravadas += 1
+	else:
+		_dead_ball = 0.0
+
+func _pickups() -> void:
+	var best: Athlete = null
+	var best_d := INF
+	for a in athletes:
+		if a.kick_cool > 0.0 or a.stun > 0.0 or a.tackle_t > 0.0 or a.keeper or a.celebration_left > 0.0:
+			continue
+		var d := _flat(a.node.position + a.facing * 0.3).distance_to(_flat(ball.position))
+		# Cutting the other team's pass or shot is a block (Muralha counts).
+		var reach: float = a.attr.mult("alcance", "bloqueio" if last_touch_team != a.team else "")
+		if d < 0.8 * reach and ball.position.y < 0.9 and d < best_d:
+			best_d = d
+			best = a
+	if best == null:
+		return
+	# Hard shots fly past outfield players (only a trap at low pace); a
+	# defender's reach in the block (Muralha) stops harder ones.
+	var relative := (ball_velocity - best.velocity).length()
+	var stop := RULES.stop_pace(best.attr.mult("alcance", "bloqueio") if last_touch_team != best.team else 1.0, TUNING.all().get("disputa", {}))
+	if relative > stop:
+		return
+	if last_touch_team != best.team:
+		stats.posse_trocas += 1
+	_grab(best)
+	best.touch = 0.0
+	_hand_over(best)
+
+func _check_goal() -> void:
+	if _in_net != 0.0 and absf(ball.position.x) > HALF_LENGTH + BALL_R:
+		var scorer := 0 if _in_net > 0.0 else 1
+		score[scorer] += 1
+		state = "goal"
+		state_time = 0.0
+		kickoff_team = 1 - scorer
+		owner_index = -1
+		last_touch_team = scorer
+		var striker: Athlete = athletes[last_kicker] if last_kicker >= 0 and athletes[last_kicker].team == scorer else null
+		for a in athletes:
+			a.intent = Vector3.ZERO
+			if a.team == scorer:
+				a.celebration_left = celebration_time
+				a.celebrate_clip = CELEBRATIONS[_rng.randi() % CELEBRATIONS.size()] if a == striker else ("nice1" if a.index % 2 == 0 else "fut_comemora_soco")
+				if a == striker:
+					a.attr.scored()
+				else:
+					a.attr.team_won_point()
+			else:
+				a.attr.team_lost_point()
+		_crowd_jump = celebration_time
+		_shake = 0.45
+		_sound(SOUND_CHEER, -2.0)
+		_sound(SOUND_WHISTLE, -8.0, 1.2)
+		_show_message("GOOOL!" if striker == null else "GOOOL DE %s!" % striker.name.to_upper(), celebration_time, TEAM_COLORS[scorer])
+		_goal_burst(scorer)
+
+func _goal_burst(team: int) -> void:
+	_share("goal", [team])
+	var burst := CPUParticles3D.new()
+	burst.position = Vector3(HALF_LENGTH * (1.0 if team == 0 else -1.0), 1.2, 0)
+	burst.amount = 110
+	burst.one_shot = true
+	burst.explosiveness = 0.95
+	burst.lifetime = 1.8
+	burst.direction = Vector3.UP
+	burst.spread = 80.0
+	burst.initial_velocity_min = 4.0
+	burst.initial_velocity_max = 10.0
+	var piece := BoxMesh.new()
+	piece.size = Vector3(0.12, 0.12, 0.02)
+	burst.mesh = piece
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = TEAM_COLORS[team]
+	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	burst.material_override = paint
+	add_child(burst)
+	burst.emitting = true
+	burst.finished.connect(burst.queue_free)
+
+func _on_attribute_trigger(kind: String, a: Athlete) -> void:
+	_share("trigger", [kind, a.index])
+	var words := {"chamas": ["EM CHAMAS!", VISUAL.CORAL], "virada": ["VIRADA!", VISUAL.MINT], "decisivo": ["DECISIVO!", VISUAL.YELLOW]}
+	var entry: Array = words.get(kind, [kind.to_upper(), VISUAL.CREAM])
+	var pop := Label3D.new()
+	pop.text = String(entry[0])
+	pop.font = VISUAL.DISPLAY
+	pop.font_size = 110
+	pop.outline_size = 24
+	pop.modulate = entry[1]
+	pop.outline_modulate = VISUAL.NIGHT
+	pop.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	pop.no_depth_test = true
+	pop.position = Vector3.UP * 2.6
+	a.node.add_child(pop)
+	var rise := pop.create_tween()
+	rise.tween_property(pop, "position:y", 3.4, 1.6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	rise.parallel().tween_property(pop, "modulate:a", 0.0, 0.5).set_delay(1.1)
+	rise.tween_callback(pop.queue_free)
+	if a.own:
+		var specialty: String = {"chamas": "mao_quente", "virada": "resiliente", "decisivo": "decisivo"}.get(kind, kind)
+		_show_message("%s · %s" % [String(entry[0]).trim_suffix("!"), ATTR.specialty_name(specialty).to_upper()], 1.4, entry[1], false)
+
+
+# --------------------------------------------------------------- animation ---
+func _play(a: Athlete, clip: String, seconds: float) -> void:
+	a.anim = clip
+	a.anim_t = seconds
+	a.anim_len = seconds
+
+func _animate_all(dt: float) -> void:
+	for a in athletes:
+		if a.motion == null:
+			continue
+		if a.anim_t > 0.0:
+			a.motion.animate(a.anim, dt, 1.0, false, clampf(1.0 - a.anim_t / maxf(a.anim_len, 0.01), 0.0, 1.0), true)
+		elif a.celebration_left > 0.0:
+			a.motion.animate(a.celebrate_clip, dt, 1.0, true, -1.0, true)
+		else:
+			var speed := _flat(a.velocity).length()
+			if speed > 0.6:
+				var clip := "sprint" if speed > 6.9 else "jog"
+				a.motion.animate(clip, dt, clampf(speed / (7.6 if clip == "sprint" else 5.0), 0.6, 1.5), true, -1.0, true)
+			else:
+				a.motion.animate("idle", dt, 1.0, true, -1.0, true)
+			# Keepers wait crouched and wide; outfield players lower near the ball.
+			if a.keeper and owner_index != a.index:
+				a.motion.apply_basketball_stance(0.9, 0.0, 1.5, 0.05)
+			elif owner_index >= 0 and athletes[owner_index].team != a.team and speed < 3.0 \
+					and _flat(a.node.position).distance_to(_flat(ball.position)) < 3.0:
+				a.motion.apply_basketball_stance(0.6, 0.0, 1.0)
+	var me := athletes[human_index]
+	_marker.position = Vector3(me.node.position.x, 0.03, me.node.position.z)
+	_marker.rotation.y += dt * 2.0
+
+
+# -------------------------------------------------------------- camera/HUD ---
+func _update_camera(dt: float) -> void:
+	# Broadcast camera from the near side, following the ball along and a
+	# little across the pitch, leading where it travels.
+	var lead := Vector3(ball_velocity.x, 0, 0) * 0.12
+	var x := clampf(ball.position.x * 0.85 + lead.x, -10.0, 10.0)
+	var z := clampf(ball.position.z * 0.35, -2.5, 2.5)
+	var target := Vector3(x, 11.0, 13.5 + z)
+	camera.position = camera.position.lerp(target, minf(1.0, dt * 3.0)) if camera.position != Vector3.ZERO else target
+	camera.look_at(Vector3(camera.position.x, 0, z - 0.6))
+	_shake = maxf(0.0, _shake - dt)
+	if _shake > 0.0:
+		camera.position += Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), 0) * _shake * 0.35
+
+func _sound(stream: AudioStream, volume_db := 0.0, pitch := 1.0) -> void:
+	if SOUNDS.values().has(stream):
+		_share("sound", [SOUNDS.find_key(stream), volume_db, pitch])
+	if DisplayServer.get_name() == "headless":
+		return
+	var voice := AudioStreamPlayer.new()
+	voice.stream = stream
+	voice.volume_db = volume_db
+	voice.pitch_scale = pitch * _rng.randf_range(0.96, 1.04)
+	voice.bus = "sfx" if AudioServer.get_bus_index("sfx") >= 0 else "Master"
+	add_child(voice)
+	voice.finished.connect(voice.queue_free)
+	voice.play()
+
+func _build_hud() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var root := Control.new()
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(root)
+	var board := VISUAL.hud_panel(VISUAL.LINE, 12)
+	board.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	board.offset_left = -230
+	board.offset_right = 230
+	board.offset_top = 14
+	root.add_child(board)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 0)
+	board.add_child(column)
+	_score_label = VISUAL.label("", 34, VISUAL.CREAM, VISUAL.DISPLAY)
+	_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(_score_label)
+	_clock_label = VISUAL.label("", 18, VISUAL.MUTED, VISUAL.NUMBERS)
+	_clock_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(_clock_label)
+	_message = VISUAL.label("", 82, VISUAL.YELLOW, VISUAL.DISPLAY)
+	_message.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
+	_message.add_theme_constant_override("outline_size", 18)
+	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_message.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_message.offset_left = -700
+	_message.offset_right = 700
+	_message.offset_top = -170
+	_message.offset_bottom = -60
+	root.add_child(_message)
+	var bottom := VISUAL.hud_panel(VISUAL.LINE, 10)
+	bottom.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	bottom.offset_left = 18
+	bottom.offset_right = 300
+	bottom.offset_top = -92
+	bottom.offset_bottom = -18
+	root.add_child(bottom)
+	var bars := VBoxContainer.new()
+	bottom.add_child(bars)
+	bars.add_child(VISUAL.label("ESTAMINA", 14, VISUAL.MINT, VISUAL.DISPLAY))
+	_stamina_bar = ProgressBar.new()
+	VISUAL.meter(_stamina_bar, VISUAL.MINT, 10)
+	_stamina_bar.max_value = 1.0
+	bars.add_child(_stamina_bar)
+	_charge_bar = ProgressBar.new()
+	VISUAL.meter(_charge_bar, VISUAL.CORAL, 10)
+	_charge_bar.max_value = 1.0
+	bars.add_child(_charge_bar)
+	var hint := VISUAL.label(KEYS.fill("futebol", HUD_HINT), 14, VISUAL.CREAM)
+	_hint = hint
+	hint.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
+	hint.add_theme_constant_override("outline_size", 6)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	hint.offset_top = -30
+	hint.offset_bottom = -8
+	root.add_child(hint)
+	_build_result(root)
+
+func _update_hud() -> void:
+	_score_label.text = "%s  %d  ×  %d  %s" % [TEAM_NAMES[0], score[0], score[1], TEAM_NAMES[1]]
+	var seconds := int(ceil(match_seconds))
+	_clock_label.text = "GOL DE OURO" if golden_goal else "%02d:%02d" % [seconds / 60, seconds % 60]
+	if settings.mode == "gols" and not golden_goal:
+		_clock_label.text = "%s  ·  %s" % [RULES.goal_line(settings).to_upper(), _clock_label.text]
+	_stamina_bar.value = athletes[human_index].stamina
+	var charge := float(charges.get(local_seat, -1.0))
+	_charge_bar.value = maxf(charge, 0.0)
+	_charge_bar.modulate.a = 1.0 if charge >= 0.0 else 0.25
+
+## [param share]: a LAN host shows it on the guests' screens too.
+func _show_message(text: String, seconds: float, tint: Color, share := true) -> void:
+	if share:
+		_share("message", [text, seconds, tint])
+	_message.text = text
+	_message.add_theme_color_override("font_color", tint)
+	_message_left = seconds
+	_message.visible = true
+	_message.pivot_offset = Vector2(700, 55)
+	_message.scale = Vector2.ONE * 1.4
+	_message.create_tween().tween_property(_message, "scale", Vector2.ONE, 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func _build_result(root: Control) -> void:
+	_result = PanelContainer.new()
+	_result.add_theme_stylebox_override("panel", VISUAL.surface(VISUAL.PANEL, 22, 24, VISUAL.YELLOW))
+	_result.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_result.offset_left = -260
+	_result.offset_right = 260
+	_result.offset_top = -150
+	_result.offset_bottom = 150
+	_result.hide()
+	root.add_child(_result)
+
+func _finish() -> void:
+	if _finished:
+		return
+	_finished = true
+	state = "over"
+	_sound(SOUND_WHISTLE, -4.0, 0.9)
+	var mine: int = score[human_team]
+	var theirs: int = score[1 - human_team]
+	var won := mine > theirs
+	if Engine.get_main_loop().root.has_node("GameConfig"):
+		match_reward = PROGRESS.finish_match(won, {"sport": "futebol", "mine": mine, "theirs": theirs, "unit": "gols"})
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	_result.add_child(box)
+	var title := VISUAL.label("VITÓRIA!" if won else "DERROTA", 52, VISUAL.YELLOW if won else VISUAL.CORAL, VISUAL.DISPLAY)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	var line := VISUAL.label("%s  %d × %d  %s" % [TEAM_NAMES[0], score[0], score[1], TEAM_NAMES[1]], 30, VISUAL.CREAM, VISUAL.NUMBERS)
+	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(line)
+	if not match_reward.is_empty():
+		var reward := VISUAL.label(PROGRESS.reward_text(match_reward), 18, VISUAL.MINT, VISUAL.NUMBERS)
+		reward.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(reward)
+	var again := Button.new()
+	again.text = "Jogar de novo"
+	VISUAL.button(again, "primary")
+	if lan == null:
+		again.pressed.connect(func(): get_tree().reload_current_scene())
+	elif lan.is_host():
+		again.pressed.connect(func(): lan.restart_match())
+	else:
+		again.text = "Aguardando o anfitrião"
+		again.disabled = true
+	box.add_child(again)
+	var back := Button.new()
+	back.text = "Voltar ao menu"
+	VISUAL.button(back)
+	back.pressed.connect(_back_to_menu)
+	box.add_child(back)
+	_result.show()
+	again.grab_focus.call_deferred()
+
+
+# ---------------------------------------------------------- pause/presenting ---
+func _build_pause_menu() -> void:
+	var overlay := CanvasLayer.new()
+	overlay.layer = 10
+	add_child(overlay)
+	pause_menu = PAUSE_SCENE.instantiate() as PauseMenu
+	pause_menu.sports_style = true
+	pause_menu.sport_label = "FUTEBOL"
+	pause_menu.sport_color = VISUAL.YELLOW
+	# On LAN the match keeps going for everyone while one person pauses.
+	pause_menu.pauses_tree = lan == null
+	pause_menu.leave_override = _back_to_menu
+	overlay.add_child(pause_menu)
+	pause_menu.set_teams_available(false)
+	pause_menu.set_controls_text(controls_text())
+	pause_menu.set_key_sport("futebol", _keys_changed)
+	# Keyboard ↔ gamepad: the hints follow the device in use.
+	var prompts := get_node_or_null("/root/InputPrompts")
+	if prompts != null:
+		prompts.device_changed.connect(func(_kind: int): _keys_changed())
+
+## Back to the menu: after a local match, on the futebol setup page with
+## the same choices.
+func _back_to_menu() -> void:
+	if lan == null:
+		GameConfig.set_meta("futebol_return", true)
+	GameConfig.goto_scene("res://game/ui/menu.tscn")
+
+## Controls for the pause menu, with the player's keys (menu CONTROLES).
+## With the player's keys filled in (teclas_esportes.gd fill).
+const CONTROLS_TEXT := "{mover} ou analógico: mover  •  {correr} ou RT: correr\n{passar} ou A: passe (para onde você aponta)  •  {chutar} ou X: chute (segure para carregar, aponte para o canto)\n{carrinho} ou B: carrinho  •  {trocar} ou LB: trocar para o jogador mais perto da bola\nA bola rebate nas placas e no alambrado. Empate no fim: gol de ouro."
+const HUD_HINT := "{mover} mover · {correr} correr · {chutar} chutar (segure) · {passar} passar · {carrinho} carrinho · {trocar} trocar · {pausa} pausa"
+
+static func controls_text() -> String:
+	return KEYS.fill("futebol", CONTROLS_TEXT)
+
+## Keys changed in the pause menu: hints show the new ones.
+func _keys_changed() -> void:
+	_hint.text = KEYS.fill("futebol", HUD_HINT)
+	pause_menu.set_controls_text(controls_text())
+
+func _unhandled_input(event: InputEvent) -> void:
+	if KEYS.is_pause(event) and state != "over":
+		pause_menu.set_open(true)
+		get_viewport().set_input_as_handled()
+
+func _present_match() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	presenting = true
+	var teams := [{"label": TEAM_NAMES[0], "color": TEAM_COLORS[0], "athletes": []},
+		{"label": TEAM_NAMES[1], "color": TEAM_COLORS[1], "athletes": []}]
+	for a in athletes:
+		var entry := {"look": a.look, "name": a.name, "tag": "VOCÊ" if a.own else ("LAN" if _seat_of(a) >= 0 or a.index in controllers else "CPU"),
+			"info": "Goleiro" if a.keeper else ("NV %d" % int(PROGRESS.snapshot().level) if a.own else ""),
+			"stats": a.attr.base, "style": ATTR.style_name(String(a.attr.ficha.get("estilo", "")))}
+		teams[a.team].athletes.append(entry)
+	var details := ["%dx%d" % [team_size, team_size], "Arena Recanto", RULES.goal_line(settings)]
+	if lan != null:
+		details[1] = "LAN"
+	var intro := VERSUS.play(self, {"sport": "futebol", "details": details, "teams": teams, "skippable": lan == null})
+	await intro.finished
+	presenting = false
+
+
+# --------------------------------------------------------------- LAN guest ---
+## Sends an event to the guests when this machine hosts a LAN match.
+func _share(kind: String, args: Array) -> void:
+	if lan != null and lan.is_host():
+		lan.broadcast_event(kind, args)
+
+## An event from the host (sounds, messages, goals, card triggers).
+func network_event(kind: String, args: Array) -> void:
+	match kind:
+		"sound":
+			if SOUNDS.has(args[0]):
+				_sound(SOUNDS[args[0]], float(args[1]), float(args[2]))
+		"message":
+			_show_message(String(args[0]), float(args[1]), args[2] as Color, false)
+		"goal":
+			_crowd_jump = celebration_time
+			_shake = 0.45
+			_goal_burst(int(args[0]))
+		"trigger":
+			if int(args[1]) >= 0 and int(args[1]) < athletes.size():
+				_on_attribute_trigger(String(args[0]), athletes[int(args[1])])
+
+## A snapshot from the host: the bodies glide to it instead of jumping.
+func apply_snapshot(data: Dictionary) -> void:
+	var before: Array = athletes.map(func(a): return a.node.position)
+	var ball_before := ball.position
+	if not NET_STATE.apply(self, data):
+		return
+	var first := _net_targets.is_empty()
+	_net_targets = athletes.map(func(a): return a.node.position)
+	_net_ball = ball.position
+	if not first:
+		for i in athletes.size():
+			athletes[i].node.position = before[i]
+		ball.position = ball_before
+	_refresh_humans()
+
+## A LAN guest's frame: no simulation, only the host's state drawn smoothly.
+func _guest_frame(dt: float) -> void:
+	_animate_stadium(dt)
+	_message_left -= dt
+	_message.visible = _message_left > 0.0
+	if presenting:
+		_animate_all(0.0)
+		return
+	var weight := 1.0 - exp(-dt * 20.0)
+	for i in mini(_net_targets.size(), athletes.size()):
+		var a := athletes[i]
+		var target: Vector3 = _net_targets[i]
+		a.node.position = a.node.position.lerp(target, weight) if a.node.position.distance_to(target) < 2.5 else target
+		a.anim_t = maxf(0.0, a.anim_t - dt)
+		a.celebration_left = maxf(0.0, a.celebration_left - dt)
+		a.node.rotation.y = atan2(a.facing.x, a.facing.z)
+		a.tag.modulate = VISUAL.YELLOW if a.mood == 1 else (VISUAL.MINT if a.mood == 2 else (TEAM_COLORS[a.team] as Color).lightened(0.35))
+	if not _net_targets.is_empty():
+		ball.position = ball.position.lerp(_net_ball, weight) if ball.position.distance_to(_net_ball) < 3.0 else _net_ball
+		var flat := Vector3(ball_velocity.x, 0, ball_velocity.z)
+		if flat.length() > 0.1:
+			ball.rotate(flat.normalized().cross(Vector3.DOWN).normalized(), flat.length() * dt / BALL_R)
+		ball_shadow.position = Vector3(ball.position.x, 0.012, ball.position.z)
+		ball_shadow.scale = Vector3.ONE * lerpf(1.0, 0.55, clampf(ball.position.y / 4.0, 0.0, 1.0))
+	_animate_all(dt)
+	_update_camera(dt)
+	_update_hud()
+	if state == "over":
+		_finish()

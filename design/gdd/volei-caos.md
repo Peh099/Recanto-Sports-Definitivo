@@ -29,17 +29,19 @@ Exigem rally em jogo, energia ≥ 1, atleta livre e bola não congelada (exceto 
 - **Voo 1,25 s:** horizontal linear; altura sobe em seno até max(início; rede + 1,75) em t = 0,68 e cai com expoente 1,35; rastro em anel (0,52, #ffaf52, 0,2 s) a cada 0,11 de t. Marcadores no alvo: anéis 1,35 (#ff8c55) e 1,04 (#fff3ad).
 - **Defesa no alvo:** nos últimos 0,22 s, humano a até 0,52 na horizontal e 0,65 na vertical **segurando Shift** recebe: cancela o voo, "DEFESA NO ALVO", anel 1,0 #57e7ff.
 - **Impacto:** a bola some até o próximo saque; trincas 6,2 × 6,2 (seguram 0,48 s, somem em 0,82 s); 24 estilhaços em 4 cores voando 1,25–2,75 por 0,68 s; anéis 3,6 (#ff9b40) e 2,65 (#fff1ca); explosão; tremor 0,95; som forte em tom 0,61. Ponto do lado que atacou.
-- Ao lançar: texto "SUPERATAQUE" #ff8755 e anéis.
+- **Preparação (caos.preparo 0,2 s):** ao apertar, a bola e o atacante ficam suspensos no ar enquanto o braço arma atrás da cabeça e o tronco arqueia; então o golpe e o voo acima (tremor 0,35 e som forte no golpe).
+- Ao lançar: texto "SUPERATAQUE" (CORAL) e anéis.
 
 ### Superdefesa (X)
 - Bloqueada se o avião leva a bola, ou se o próprio time já tocou e (esse atleta tocou por último ou já são 3 toques).
 - Com companheiro disponível (time com < 2 toques, bola do lado, manchete não passaria): levantamento forçado de potência 0,38 para o companheiro mais perto da rede. Senão: manchete de potência 0,22 por cima da rede, a 0,56 · meia_profundidade do outro lado (bola junto da rede e baixa sobe primeiro).
 - Ignora trava de ataque, escorregões, efeito flutuante e o erro do Gilvam; sempre passa a rede.
-- **Contra:** apertar X durante um superataque inimigo descongela a bola, faz uma manchete e cancela o voo.
-- Texto "SUPERDEFESA" #57e7ff, anéis e linhas de velocidade.
+- **Contra:** apertar X durante um superataque inimigo: o atleta arranca até um ponto do voo e, quando a bola chega, a manchete cancela o voo.
+- **Arrancada (superdefesa e contra, caos.arrancada):** o atleta corre a 14 m/s até o ponto mais cedo do caminho da bola que alcança (mãos 0,55 à frente; até 0,6 s na superdefesa, até o fim do voo no contra; bola entre 0,3 e 2,55 de altura; acima de 1,45 o pulo leva até 0,4 s); mergulha se a bola estiver abaixo de 0,8 (o mergulho começa 0,22 s antes), salta se acima de 1,45, e toca quando a bola chega. Até 0,08 s de atraso ainda vale. Sem ponto alcançável o poder não sai, a energia fica e aparece "fora de alcance". Durante a arrancada ninguém mais toca a bola; se ela for tocada ou a jogada acabar, a arrancada cancela. Bola acima de 1,25 do pé: o toque é desenhado com as mãos no alto.
+- Texto "SUPERDEFESA" (LAVENDER), anéis e linhas de velocidade.
 
 ### Bots
-- Z: no ar, bola ≥ 2 m do próprio lado e a até 2,1 do peito. X: adversário tocou por último, bola caindo do próprio lado abaixo de 1,35.
+- Z: no ar, bola ≥ 2 m do próprio lado e a até 2,1 do peito. X: adversário tocou por último, bola caindo do próprio lado abaixo de 1,35, e só se a arrancada alcança a bola.
 
 ## Eventos (anfitrião, rally em jogo)
 - Espera inicial 3 s; só corre quando não há avião/buraco/gelo ativo e ninguém fora ou preso. Depois, 2–4 s aleatórios.
@@ -51,16 +53,16 @@ Exigem rally em jogo, energia ≥ 1, atleta livre e bola não congelada (exceto 
 - **Clima 6 s:** **chuva** (120 gotas a 14 m/s, raio 0,14 s a cada 1,9 s; só visual); **vento** (16 rajadas; bola vx += direção × 5,5/s); **tornado** (27 blocos em espiral girando 8 rad/s, atravessa a quadra em 6 s com ±1,25 em x; atletas a 2,2 derrubados (4; 4; dir × 6) por 0,65 s; bola a 2,6 do centro ganha (5; 10; dir × 7)/s); **espinhos** (32 cones por borda, 0,6 fora da quadra; atleta no chão na faixa de 1,1 fica **preso 3 s**).
 
 ## Animação dos eventos e poderes
-- **Onda:** quem é pego é varrido de costas e voa deitado; levanta já no chão.
-- **Tornado:** joga o atleta girando no ar (16 rad/s) e deitado; levanta no chão.
-- **Buraco:** cai com os braços para cima, acelerando como queda (0,42 s); volta pela linha de fundo caindo de 0,6 m e aterrissando, com anel no chão.
-- **Espinhos:** preso, agachado e se debatendo.
-- **Gelo:** braços abertos para equilibrar e o corpo balançando enquanto está no gelo.
-- **Vento:** os atletas no chão inclinam contra o vento (0,13 rad).
-- **Superataque, superdefesa, contra-ataque e defesa no alvo:** as mãos vão até a bola e a bola desenhada encosta nelas (como os toques normais); a superdefesa usa o levantamento quando há companheiro, senão a manchete.
-- **Replay:** tudo isso entra no replay (ver `volei-mecanicas.md` §9).
+Áreas, tempos e efeitos nos atletas e na bola são os acima; o desenho é de verdade (venues/chaos_hazards.gd, chaos_weather.gd, chaos_fx_kit.gd e os shaders chaos_*.gdshader):
+- **Onda:** parede de água que se quebra (crista com espuma, lábio curvado, face côncava), ondulando, com respingos na crista e espuma deixada no deck atrás.
+- **Chuva:** gotas em riscos caindo, respingos no chão, deck molhado escurecido com anéis onde as gotas caem, céu escurecendo e raios ramificados sobre a cidade com clarão.
+- **Espinhos:** espinhos de aço com ponta coral brotam do deck em sequência ao longo de cada borda (0,16 s cada, com leve passada), soltam poeira, deixam o encaixe escuro no chão e afundam no fim (0,45 s).
+- **Buraco:** o aviso é o chão trincando do centro para fora com brilho nas pontas e borda pulsando (1,1 s); ao abrir, placas do deck caem girando no poço, sobe poeira, a borda fica quebrada e o fundo escuro; fecha nos últimos 0,4 s. O atleta que cai some no poço com os braços para cima e volta pela linha de fundo caindo de 0,6 m.
+- **Gelo:** congela do centro para fora (0,4 s), brilhante com trincas e geada na borda, cristais em volta e névoa baixa; derrete nos últimos 0,8 s. Quem está nele abre os braços e balança.
+- **Vento:** riscos de rajada, folhas rodopiando e poeira leve no sentido do vento; os atletas no chão inclinam contra ele (0,13 rad).
+- **Tornado:** funil de nuvem em duas camadas girando, mais rápido embaixo, com detritos orbitando e poeira na base; joga o atleta girando no ar (16 rad/s) e deitado.
+- **Avião:** jato com fuselagem, bico, janelas, motores e cauda coral, balançando as asas e deixando rastro de condensação.
+- **Superataque:** braço armado atrás da cabeça com o cotovelo alto, tronco arqueado (−0,24 rad); chicotada até a bola no fim da preparação; o braço segue cruzando até o quadril oposto e o tronco fecha para a frente (0,32 rad) em 0,32 s; o outro braço aponta a bola e depois desce à cintura.
+- **Superdefesa, contra-ataque e defesa no alvo:** o atleta chega à bola (arrancada) e as mãos encostam nela; a superdefesa usa o levantamento quando há companheiro, senão a manchete.
 
-## Bola fora por cenário
-- Terraço/Caos: voa até a mureta e despenca 22 m; some até o próximo saque.
-- Praia: rola até a borda da ilha, respingo de 18 gotas e anel, afunda.
-- Demais: quica, derrapa e volta.
+Conferência: tools/captura_volei_eventos.gd (cada evento, câmera da transmissão e de perto) e tools/captura_volei_especiais.gd (especiais quadro a quadro e distância mãos-bola no toque).

@@ -18,6 +18,10 @@ signal seat_requested(side: int)
 @export var pauses_tree: = true
 var sports_style := false
 const SPORTS_VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+## Sport shown on the sports-style pause tag ("RECANTO SPORTS / <sport>") and
+## its color; set before the menu enters the tree.
+var sport_label := "BASQUETE"
+var sport_color := SPORTS_VISUAL.CORAL
 
 
 func set_teams_available(on: bool) -> void :
@@ -99,6 +103,12 @@ var _code_shown: = false
 
 var leave_override: = Callable()
 var _custom_controls := false
+var _controls_label: Label = null
+## Sports: the "Controles" submenu with the keys of the sport being played
+## (game/ui/recanto/teclas_painel.gd); null until set_key_sport.
+var _keys_popup: PanelContainer = null
+var _keys_list: Control = null
+var _keys_changed := Callable()
 
 func set_controls_text(text: String) -> void:
 	_custom_controls = true
@@ -107,7 +117,11 @@ func set_controls_text(text: String) -> void:
 		how.disabled = false
 		how.focus_mode = FOCUS_ALL
 	$HowToPopup/HowToBox/Manual.hide()
+	if _controls_label != null:
+		_controls_label.text = text
+		return
 	var controls := Label.new()
+	_controls_label = controls
 	controls.text = text
 	if sports_style:
 		controls.add_theme_color_override("font_color", SPORTS_VISUAL.CREAM)
@@ -119,6 +133,73 @@ func set_controls_text(text: String) -> void:
 	box.add_child(controls)
 	box.move_child(controls, box.get_child_count() - 2)
 var _tutorial_skip: = Callable()
+
+## Adds "Controles" to the pause menu: the keyboard and mouse keys of
+## [param sport] ("basquete", "volei", "futebol"; teclas_esportes.gd), each
+## one changeable. [param on_change] runs when the submenu closes, so the
+## match can redraw its hints with the new keys.
+func set_key_sport(sport: String, on_change := Callable()) -> void:
+	_keys_changed = on_change
+	var box: VBoxContainer = $PausePanel/PauseBox
+	var button := Button.new()
+	button.name = "KeysBtn"
+	button.text = "Controles"
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	SPORTS_VISUAL.button(button, "secondary")
+	box.add_child(button)
+	box.move_child(button, $PausePanel/PauseBox/SettingsBtn.get_index() + 1)
+	_keys_popup = PanelContainer.new()
+	_keys_popup.name = "KeysPopup"
+	_keys_popup.hide()
+	_keys_popup.add_theme_stylebox_override("panel", SPORTS_VISUAL.surface(SPORTS_VISUAL.PANEL, 24, 20, sport_color))
+	add_child(_keys_popup)
+	_keys_popup.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_keys_popup.offset_left = -470
+	_keys_popup.offset_right = 470
+	_keys_popup.offset_top = -330
+	_keys_popup.offset_bottom = 330
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 10)
+	_keys_popup.add_child(column)
+	column.add_child(SPORTS_VISUAL.label("CONTROLES  ·  " + sport_label, 36, SPORTS_VISUAL.CREAM, SPORTS_VISUAL.DISPLAY))
+	var note := SPORTS_VISUAL.label("Escolha uma tecla ou botão e aperte o novo (teclado, mouse ou controle). Vale para este esporte; os outros ficam no menu CONTROLES.", 14, SPORTS_VISUAL.MUTED)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(note)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(scroll)
+	_keys_list = preload("res://game/ui/recanto/teclas_painel.gd").new(sport, sport_color)
+	_keys_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_keys_list)
+	var back := Button.new()
+	back.text = "Voltar"
+	SPORTS_VISUAL.button(back)
+	back.pressed.connect(_close_keys)
+	column.add_child(back)
+	button.pressed.connect(func():
+		$PausePanel.visible = false
+		_keys_list.call("refresh")
+		_keys_popup.visible = true
+		_focus_first_visible.call_deferred())
+
+func _close_keys() -> void:
+	if _keys_popup == null or not _keys_popup.visible:
+		return
+	_keys_popup.visible = false
+	$PausePanel.visible = _open
+	var keys_button := $PausePanel/PauseBox.get_node_or_null("KeysBtn") as Button
+	if _open and keys_button != null and get_viewport().gui_get_focus_owner() == null:
+		keys_button.grab_focus.call_deferred()
+	if _keys_changed.is_valid():
+		_keys_changed.call()
+
+## The open submenus, the keys one included.
+func _popups() -> Array:
+	var popups: Array = [$SettingsPopup, $HowToPopup, $TeamsPopup]
+	if _keys_popup != null:
+		popups.append(_keys_popup)
+	return popups
 
 
 func set_tutorial_skip(cb: Callable) -> void :
@@ -489,6 +570,7 @@ func set_open(value: bool) -> void :
 		$SettingsPopup.visible = false
 		$HowToPopup.visible = false
 		$TeamsPopup.visible = false
+		_close_keys()
 
 		if is_instance_valid(_teams):
 			_teams.queue_free()
@@ -736,7 +818,7 @@ func _nav_root() -> Node:
 		return _teams
 	if _dropin_up():
 		return _dropin.nav_root()
-	for popup in [$SettingsPopup, $HowToPopup, $TeamsPopup]:
+	for popup in _popups():
 		if (popup as Control).visible:
 			return popup
 	return $PausePanel
@@ -759,6 +841,9 @@ func _nav_back() -> void :
 		$PausePanel.visible = true
 		return
 
+	if _keys_popup != null and _keys_popup.visible:
+		_close_keys()
+		return
 	for popup in [$SettingsPopup, $HowToPopup, $TeamsPopup]:
 		if (popup as Control).visible:
 			(popup as Control).visible = false
@@ -775,7 +860,7 @@ func _focus_first_visible() -> void :
 			first.grab_focus()
 		return
 	var root: Control = null
-	for c in [$PausePanel, $SettingsPopup, $HowToPopup, $TeamsPopup]:
+	for c in [$PausePanel] + _popups():
 		if (c as Control).visible:
 			root = c
 			break
@@ -793,6 +878,12 @@ func _input(event: InputEvent) -> void :
 
 
 	if not _open:
+		return
+	# Start closes the pause as it opened it (B goes back one step).
+	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_START \
+			and Engine.get_process_frames() != _opened_frame:
+		set_open(false)
+		get_viewport().set_input_as_handled()
 		return
 
 
@@ -828,7 +919,7 @@ func _restyle_sports_pause() -> void:
 	_tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	move_child(_tint, 0)
 	var panel: PanelContainer = $PausePanel
-	panel.add_theme_stylebox_override("panel", SPORTS_VISUAL.surface(SPORTS_VISUAL.PANEL, 24, 24, SPORTS_VISUAL.CORAL))
+	panel.add_theme_stylebox_override("panel", SPORTS_VISUAL.surface(SPORTS_VISUAL.PANEL, 24, 24, sport_color))
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
 	panel.offset_left = 40
 	panel.offset_right = 428
@@ -837,7 +928,7 @@ func _restyle_sports_pause() -> void:
 	var box: VBoxContainer = $PausePanel/PauseBox
 	box.add_theme_constant_override("separation", 10)
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	var tag := SPORTS_VISUAL.label("RECANTO SPORTS  /  BASQUETE", 13, SPORTS_VISUAL.CORAL, SPORTS_VISUAL.NUMBERS)
+	var tag := SPORTS_VISUAL.label("RECANTO SPORTS  /  " + sport_label, 13, sport_color, SPORTS_VISUAL.NUMBERS)
 	box.add_child(tag)
 	box.move_child(tag, 0)
 	var title: Label = $PausePanel/PauseBox/PauseTitle

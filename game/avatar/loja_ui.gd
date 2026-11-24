@@ -1,9 +1,12 @@
 extends VBoxContainer
 ## Shop and inventory screen of the athlete wardrobe (game/avatar/wardrobe.gd).
 ##
-## Layout: featured item banner (shop only), category pills, a grid of item
-## cards (icon on a rarity backdrop, name, price or state badge) and a detail
-## panel with the main action. Selecting a card tries the item on the preview.
+## Layout: featured item banner with its weekly countdown (shop only) or the
+## collection panel (inventory only), category pills, a grid of item cards and
+## a detail panel with the main action. Cards read like game loot: a glow and
+## stars in the rarity color, a light sweep on Épico and Lendário items and a
+## hover pop. A purchase opens a full-screen "new item" reveal.
+## Selecting a card tries the item on the preview.
 ## The wardrobe owns the profile data and saving; this screen only emits intents.
 ## Item icons: game/avatar/loja/icones/<id>.png (tools/render_icones_loja.gd).
 
@@ -13,14 +16,24 @@ signal cleared                    ## stop trying on
 signal open_shop                  ## inventory empty state: go to the shop
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+const FX := preload("res://game/ui/recanto/menu_fx.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
 const ICONS := "res://game/avatar/loja/icones/%s.png"
+const SFX_UNLOCK := preload("res://game/sfx/Ui/cozy/Actions/Unlock_04.ogg")
+const SFX_ERROR := preload("res://game/sfx/Ui/cozy/Negative/Error_06.ogg")
 const CARD_SIZE := Vector2(152, 206)
 const ICON_SIZE := 112
 ## Latest additions, flagged "NOVO" in the shop.
 const NEW_ITEMS := ["top_polo", "bottom_baggy", "crown_gold", "cap_black", "beanie_mint", "glasses_aviator",
-	"earrings_hoop", "leg_sleeve", "leg_sleeve_white", "racket_back"]
+	"earrings_hoop", "leg_sleeve", "leg_sleeve_white", "racket_back",
+	"uniform_fut_preto_branco", "uniform_fut_rubro_negro", "uniform_fut_faixa_azul", "uniform_fut_canarinho",
+	"uniform_fut_grena", "uniform_fut_goleiro_neon", "chuteira_neon", "chuteira_classica", "chuteira_fogo",
+	"luvas_goleiro_verde", "luvas_goleiro_laranja", "caneleira_preta", "caneleira_azul", "bracadeira_capitao"]
 const CARD_BG := Color("#1b2038")
+## Rarity tiers (LOOK.RARITIES order) that get the moving light sweep.
+const SHINY_FROM := 2
+## The featured item rotates every week (seconds).
+const WEEK := 604800
 
 var mode := "loja"                 ## "loja" or "inventario"
 var _data: Dictionary = {}
@@ -32,25 +45,46 @@ var _scroll := ScrollContainer.new()
 var _pills := HBoxContainer.new()
 var _pill_scroll := ScrollContainer.new()
 var _banner := PanelContainer.new()
+var _collection := PanelContainer.new()
 var _detail := PanelContainer.new()
 var _cards := {}
 var _grid_key := ""
+var _countdown: Label
+var _countdown_clock := Timer.new()
+var _reveal_layer: CanvasLayer
+## Gamepad: the button of the banner (PROVAR) and the detail's main action,
+## for focus moves; and whether the next detail should take the focus.
+var _banner_button: Button
+var _detail_button: Button
+var _focus_detail := false
 static var _icon_cache := {}
 
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 12)
+	# The reveal lives on its own canvas layer, so it closes with the screen.
+	visibility_changed.connect(func():
+		if not is_visible_in_tree() and _reveal_layer != null and is_instance_valid(_reveal_layer):
+			_reveal_layer.queue_free())
 	size_flags_vertical = SIZE_EXPAND_FILL
 	if mode == "loja":
 		add_child(_banner)
+		_countdown_clock.wait_time = 30.0
+		_countdown_clock.timeout.connect(_tick_countdown)
+		add_child(_countdown_clock)
+		_countdown_clock.start()
+	else:
+		add_child(_collection)
 	# Categories: one row that scrolls sideways, so the grid keeps its height.
 	_pills.add_theme_constant_override("separation", 8)
 	_pill_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_pill_scroll.follow_focus = true
 	_pill_scroll.custom_minimum_size.y = 50
 	_pill_scroll.add_child(_pills)
 	add_child(_pill_scroll)
 	_scroll.size_flags_vertical = SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.follow_focus = true
 	add_child(_scroll)
 	_grid.add_theme_constant_override("h_separation", 12)
 	_grid.add_theme_constant_override("v_separation", 12)
@@ -62,6 +96,16 @@ func _ready() -> void:
 
 ## Redraws the screen for the profile `data` while `preview` is being tried on.
 func refresh(data: Dictionary, preview: String) -> void:
+	# The pills and cards are rebuilt: a gamepad keeps its place.
+	var had := _focus_in(self)
+	var focused_card := ""
+	var focused := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	for id in _cards:
+		if _cards[id] == focused:
+			focused_card = id
+	var on_pill := focused != null and _pills.is_ancestor_of(focused)
+	var on_detail := focused != null and _detail.is_ancestor_of(focused)
+	var to_detail := _focus_detail
 	_data = data
 	_preview = preview
 	if not _selected.is_empty() and not LOOK.CATALOG.has(_selected):
@@ -78,33 +122,42 @@ func refresh(data: Dictionary, preview: String) -> void:
 		_style_card(id)
 	if mode == "loja":
 		_build_banner()
+	else:
+		_build_collection()
 	_build_detail()
+	_wire_focus.call_deferred()
+	if had and not to_detail:
+		if on_detail and _detail_button != null:
+			_focus_later(_detail_button)
+		elif on_pill:
+			_focus_later(_active_pill())
+		elif _cards.has(focused_card):
+			_focus_later(_cards[focused_card])
+		else:
+			focus_default.call_deferred()
 
 
-## Short celebration on the detail panel after a purchase.
+## Full-screen "new item" reveal after a purchase.
 func celebrate(id: String) -> void:
 	_selected = id
 	_build_detail()
-	var flash := VISUAL.label("COMPRADO!", 34, VISUAL.YELLOW, VISUAL.DISPLAY)
-	flash.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	flash.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	flash.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	flash.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
-	flash.add_theme_constant_override("outline_size", 10)
-	_detail.add_child(flash)
-	flash.pivot_offset = _detail.size * 0.5
-	flash.scale = Vector2.ONE * 0.6
-	var tween := create_tween()
-	tween.tween_property(flash, "scale", Vector2.ONE * 1.1, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tween.tween_interval(0.7)
-	tween.tween_property(flash, "modulate:a", 0.0, 0.35)
-	tween.tween_callback(flash.queue_free)
 	if _cards.has(id):
 		var card: Control = _cards[id]
 		card.pivot_offset = card.size * 0.5
 		var pop := create_tween()
-		pop.tween_property(card, "scale", Vector2.ONE * 1.08, 0.12)
-		pop.tween_property(card, "scale", Vector2.ONE, 0.18)
+		pop.tween_property(card, "scale", Vector2.ONE * 1.12, 0.12)
+		pop.tween_property(card, "scale", Vector2.ONE, 0.2)
+	if _reveal_layer != null and is_instance_valid(_reveal_layer):
+		_reveal_layer.queue_free()
+	var layer := CanvasLayer.new()
+	layer.layer = 120
+	add_child(layer)
+	_reveal_layer = layer
+	var reveal := Reveal.new()
+	reveal.setup(id, tier(id))
+	reveal.equip_now.connect(func(): action.emit(id))
+	reveal.closed.connect(layer.queue_free)
+	layer.add_child(reveal)
 
 
 # ------------------------------------------------------------------ data ---
@@ -121,18 +174,27 @@ func _slot_label(slot: String) -> String:
 			return entry[1]
 	return slot
 
-func _all_ids() -> Array:
+## Every item sold in the shop, in shelf order.
+static func catalog_ids() -> Array:
 	var ids := []
 	for entry in LOOK.SHOP_SLOTS:
 		for id in LOOK.CATALOG:
-			if LOOK.CATALOG[id].slot == entry[0] and (mode == "loja" or _owned(id)):
+			if LOOK.CATALOG[id].slot == entry[0]:
 				ids.append(id)
+	return ids
+
+func _all_ids() -> Array:
+	var ids := []
+	for id in catalog_ids():
+		if mode == "loja" or _owned(id):
+			ids.append(id)
 	return ids
 
 func _visible_ids() -> Array:
 	var out := []
 	for id in _all_ids():
-		if _category.is_empty() or (_category == "novo" and id in NEW_ITEMS) or LOOK.CATALOG[id].slot == _category:
+		if _category.is_empty() or (_category == "novo" and id in NEW_ITEMS) \
+				or (_category == "futebol" and LOOK.CATALOG[id].get("sport", "") == "futebol") or LOOK.CATALOG[id].slot == _category:
 			out.append(id)
 	return out
 
@@ -142,6 +204,41 @@ static func icon(id: String) -> Texture2D:
 	var path := ICONS % id
 	_icon_cache[id] = load(path) if ResourceLoader.exists(path) else null
 	return _icon_cache[id]
+
+## Rarity tier of an item: 0 Comum, 1 Raro, 2 Épico, 3 Lendário (LOOK.RARITIES).
+static func tier(id: String) -> int:
+	var price := int(LOOK.CATALOG.get(id, {}).get("price", 0))
+	for i in LOOK.RARITIES.size():
+		if price <= int(LOOK.RARITIES[i][0]):
+			return i
+	return LOOK.RARITIES.size() - 1
+
+static func tier_name(index: int) -> String:
+	return String(LOOK.RARITIES[index][1])
+
+static func tier_color(index: int) -> Color:
+	return LOOK.RARITIES[index][2]
+
+## Style level: the sum of the stars of every equipped item.
+static func style_level(equipped: Dictionary) -> int:
+	var total := 0
+	for slot in equipped:
+		var id := String(equipped[slot])
+		if LOOK.CATALOG.has(id):
+			total += tier(id) + 1
+	return total
+
+## Seconds until the featured item changes.
+static func seconds_to_rotation(now: float) -> int:
+	return WEEK - (int(now) % WEEK)
+
+static func countdown_text(seconds: int) -> String:
+	var days := seconds / 86400
+	var hours := (seconds % 86400) / 3600
+	var minutes := (seconds % 3600) / 60
+	if days > 0:
+		return "%dd %02dh" % [days, hours]
+	return "%02dh %02dm" % [hours, minutes]
 
 
 # ------------------------------------------------------------- building ---
@@ -160,6 +257,8 @@ func _pill(text: String, active: bool, on_press: Callable) -> Button:
 		pill.add_theme_stylebox_override(state, box)
 	pill.add_theme_font_size_override("font_size", 15)
 	pill.pressed.connect(on_press)
+	pill.set_meta("ativa", active)
+	FX.juice(pill, 1.04)
 	return pill
 
 func _build_pills() -> void:
@@ -173,6 +272,10 @@ func _build_pills() -> void:
 	_pills.add_child(_pill("Tudo · %d" % all.size(), _category.is_empty(), _set_category.bind("")))
 	if mode == "loja":
 		_pills.add_child(_pill("★ Novidades", _category == "novo", _set_category.bind("novo")))
+	# Futebol gear across the slots (kits, boots, gloves, shin guards, armband).
+	var soccer := all.filter(func(id): return LOOK.CATALOG[id].get("sport", "") == "futebol").size()
+	if soccer > 0:
+		_pills.add_child(_pill("Futebol · %d" % soccer, _category == "futebol", _set_category.bind("futebol")))
 	for entry in LOOK.SHOP_SLOTS:
 		if counts.has(entry[0]):
 			_pills.add_child(_pill("%s · %d" % [entry[1], counts[entry[0]]], _category == entry[0], _set_category.bind(entry[0])))
@@ -198,6 +301,7 @@ func _build_grid(ids: Array) -> void:
 			go.text = "Ir para a Loja"
 			VISUAL.button(go, "primary")
 			go.pressed.connect(func(): open_shop.emit())
+			FX.juice(go)
 			empty.add_child(go)
 		_grid.add_child(empty)
 		return
@@ -207,14 +311,69 @@ func _build_grid(ids: Array) -> void:
 		_cards[id] = card
 	_fit_columns()
 
-func _icon_box(id: String, size: int) -> PanelContainer:
-	var tier: Array = LOOK.rarity(id)
+## Row of four stars, the first `index + 1` lit in the rarity color.
+static func stars(index: int, pixels: int) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.mouse_filter = MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 0)
+	for i in LOOK.RARITIES.size():
+		var star := VISUAL.label("★", pixels, tier_color(index) if i <= index else Color(VISUAL.CREAM, 0.16), VISUAL.DISPLAY)
+		star.add_theme_color_override("font_outline_color", Color(VISUAL.NIGHT, 0.85))
+		star.add_theme_constant_override("outline_size", 4)
+		star.mouse_filter = MOUSE_FILTER_IGNORE
+		row.add_child(star)
+	return row
+
+## Radial glow in the rarity color, brighter for rarer items.
+static func _glow(color: Color, strength: float) -> TextureRect:
+	var ramp := Gradient.new()
+	ramp.offsets = PackedFloat32Array([0.0, 0.7, 1.0])
+	ramp.colors = PackedColorArray([Color(color, strength), Color(color, strength * 0.25), Color(color, 0.0)])
+	var texture := GradientTexture2D.new()
+	texture.gradient = ramp
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.55)
+	texture.fill_to = Vector2(1.0, 1.0)
+	texture.width = 64
+	texture.height = 64
+	var glow := TextureRect.new()
+	glow.texture = texture
+	glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	glow.stretch_mode = TextureRect.STRETCH_SCALE
+	glow.mouse_filter = MOUSE_FILTER_IGNORE
+	return glow
+
+## A slanted band of light that sweeps across `host` every few seconds.
+static func add_shine(host: Control, tint: Color, every: float, alpha := 0.18) -> void:
+	host.clip_contents = true
+	var shine := Control.new()
+	shine.mouse_filter = MOUSE_FILTER_IGNORE
+	shine.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	shine.set_meta("phase", 0.0)
+	shine.draw.connect(func():
+		var w := shine.size.x
+		var h := shine.size.y
+		var x := lerpf(-h, w + h * 0.6, float(shine.get_meta("phase")))
+		var band := maxf(18.0, w * 0.14)
+		shine.draw_colored_polygon(PackedVector2Array([Vector2(x, 0), Vector2(x + band, 0),
+			Vector2(x + band - h * 0.45, h), Vector2(x - h * 0.45, h)]), Color(tint, alpha)))
+	host.add_child(shine)
+	var sweep := shine.create_tween().set_loops()
+	sweep.tween_interval(randf_range(0.0, every))
+	sweep.tween_method(func(v: float):
+		shine.set_meta("phase", v)
+		shine.queue_redraw(), 0.0, 1.0, 0.85).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	sweep.tween_interval(every)
+
+func _icon_box(id: String, size: int, with_stars := false) -> PanelContainer:
+	var index := tier(id)
+	var color := tier_color(index)
 	var box := PanelContainer.new()
 	box.mouse_filter = MOUSE_FILTER_IGNORE
-	# A backdrop tinted by the rarity color.
-	var style := VISUAL.surface(CARD_BG.lerp(tier[1], 0.22), 12, 4)
+	var style := VISUAL.surface(CARD_BG.lerp(color, 0.16), 12, 4)
 	style.set_border_width_all(0)
 	box.add_theme_stylebox_override("panel", style)
+	box.add_child(_glow(color, 0.35 + 0.15 * index))
 	var picture := TextureRect.new()
 	picture.mouse_filter = MOUSE_FILTER_IGNORE
 	picture.custom_minimum_size = Vector2(size, size)
@@ -227,41 +386,63 @@ func _icon_box(id: String, size: int) -> PanelContainer:
 		initials.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		initials.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		box.add_child(initials)
+	if with_stars:
+		var corner := MarginContainer.new()
+		corner.mouse_filter = MOUSE_FILTER_IGNORE
+		corner.add_theme_constant_override("margin_right", 2)
+		var row := stars(index, 17)
+		row.size_flags_horizontal = SIZE_SHRINK_END
+		row.size_flags_vertical = SIZE_SHRINK_END
+		corner.add_child(row)
+		box.add_child(corner)
 	return box
 
 func _coin(size: int) -> Control:
-	var coin := Control.new()
-	coin.custom_minimum_size = Vector2(size, size)
-	coin.mouse_filter = MOUSE_FILTER_IGNORE
-	coin.draw.connect(func():
+	return coin(size)
+
+## Gold coin drawn in code (no texture needed).
+static func coin(size: int) -> Control:
+	var disc := Control.new()
+	disc.custom_minimum_size = Vector2(size, size)
+	disc.mouse_filter = MOUSE_FILTER_IGNORE
+	disc.draw.connect(func():
 		var r := size * 0.5
-		coin.draw_circle(Vector2(r, r), r, VISUAL.YELLOW.darkened(0.25))
-		coin.draw_circle(Vector2(r, r - 1), r - 1.5, VISUAL.YELLOW)
-		coin.draw_circle(Vector2(r, r - 1), r * 0.55, VISUAL.YELLOW.darkened(0.12)))
-	return coin
+		disc.draw_circle(Vector2(r, r), r, VISUAL.YELLOW.darkened(0.25))
+		disc.draw_circle(Vector2(r, r - 1), r - 1.5, VISUAL.YELLOW)
+		disc.draw_circle(Vector2(r, r - 1), r * 0.55, VISUAL.YELLOW.darkened(0.12))
+		disc.draw_arc(Vector2(r, r - 1), r * 0.78, PI * 1.1, PI * 1.45, 8, Color(Color.WHITE, 0.7), maxf(1.0, r * 0.14)))
+	return disc
 
 func _price(value: int, pixels: int, affordable := true) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.mouse_filter = MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 6)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	var coin := _coin(pixels)
-	coin.size_flags_vertical = SIZE_SHRINK_CENTER
-	row.add_child(coin)
+	var disc := _coin(pixels)
+	disc.size_flags_vertical = SIZE_SHRINK_CENTER
+	row.add_child(disc)
 	row.add_child(VISUAL.label(str(value), pixels, VISUAL.CREAM if affordable else VISUAL.CORAL, VISUAL.NUMBERS))
 	return row
 
-func _badge(text: String, color: Color) -> PanelContainer:
-	var badge := PanelContainer.new()
-	badge.mouse_filter = MOUSE_FILTER_IGNORE
-	badge.add_theme_stylebox_override("panel", VISUAL.surface(color, 8, 3, color))
-	var label := VISUAL.label(text, 12, VISUAL.NIGHT, VISUAL.DISPLAY)
+static func badge(text: String, color: Color, pixels := 12) -> PanelContainer:
+	var tag := PanelContainer.new()
+	tag.mouse_filter = MOUSE_FILTER_IGNORE
+	var style := VISUAL.surface(color, 8, 3, color.darkened(0.3))
+	style.content_margin_left = 8
+	style.content_margin_right = 8
+	style.border_width_bottom = 2
+	tag.add_theme_stylebox_override("panel", style)
+	var label := VISUAL.label(text, pixels, VISUAL.NIGHT, VISUAL.DISPLAY)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	badge.add_child(label)
-	return badge
+	tag.add_child(label)
+	return tag
+
+func _badge(text: String, color: Color) -> PanelContainer:
+	return badge(text, color)
 
 func _card(id: String) -> Button:
 	var item: Dictionary = LOOK.CATALOG[id]
+	var index := tier(id)
 	var card := Button.new()
 	card.custom_minimum_size = CARD_SIZE
 	card.size_flags_horizontal = SIZE_EXPAND_FILL   # cards share the row width
@@ -269,14 +450,14 @@ func _card(id: String) -> Button:
 	card.pressed.connect(_choose.bind(id))
 	var column := VBoxContainer.new()
 	column.mouse_filter = MOUSE_FILTER_IGNORE
-	column.add_theme_constant_override("separation", 6)
+	column.add_theme_constant_override("separation", 5)
 	column.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	column.offset_left = 8
 	column.offset_right = -8
 	column.offset_top = 8
 	column.offset_bottom = -8
 	card.add_child(column)
-	column.add_child(_icon_box(id, ICON_SIZE))
+	column.add_child(_icon_box(id, ICON_SIZE, true))
 	var name := VISUAL.label(item.name, 15, VISUAL.CREAM)
 	name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -288,32 +469,49 @@ func _card(id: String) -> Button:
 	footer.mouse_filter = MOUSE_FILTER_IGNORE
 	footer.alignment = BoxContainer.ALIGNMENT_CENTER
 	column.add_child(footer)
+	if index >= SHINY_FROM:
+		add_shine(card, tier_color(index).lightened(0.5), 2.6 if index == 3 else 4.2, 0.14 if index == 3 else 0.1)
 	if mode == "loja" and id in NEW_ITEMS:
 		var ribbon := _badge("NOVO", VISUAL.CORAL)
 		ribbon.position = Vector2(4, 4)
+		ribbon.rotation = -0.08
 		card.add_child(ribbon)
+	FX.juice(card, 1.04)
 	return card
 
 func _style_card(id: String) -> void:
 	var card: Button = _cards[id]
-	var tier: Array = LOOK.rarity(id)
+	var color := tier_color(tier(id))
 	var chosen := id == _selected
-	var base := VISUAL.surface(CARD_BG, 16, 0, tier[1].darkened(0.35))
+	var have := mode == "loja" and _owned(id)
+	var bg := CARD_BG.lerp(color, 0.07)
+	var base := VISUAL.surface(bg, 16, 0, color.darkened(0.2))
 	base.set_border_width_all(2)
 	base.border_width_top = 5
-	base.border_color = tier[1].darkened(0.2)
+	base.border_width_bottom = 4
+	base.shadow_color = Color(Color.BLACK, 0.3)
+	base.shadow_size = 4
+	base.shadow_offset = Vector2(0, 3)
 	var hover := base.duplicate() as StyleBoxFlat
-	hover.bg_color = CARD_BG.lightened(0.08)
-	hover.border_color = tier[1]
+	hover.bg_color = bg.lightened(0.08)
+	hover.border_color = color.lightened(0.15)
+	hover.shadow_color = Color(color, 0.45)
+	hover.shadow_size = 12
+	hover.shadow_offset = Vector2.ZERO
 	var picked := base.duplicate() as StyleBoxFlat
-	picked.bg_color = CARD_BG.lightened(0.1)
+	picked.bg_color = bg.lightened(0.1)
 	picked.border_color = VISUAL.YELLOW
 	picked.set_border_width_all(3)
 	picked.border_width_top = 5
+	picked.shadow_color = Color(VISUAL.YELLOW, 0.4)
+	picked.shadow_size = 14
+	picked.shadow_offset = Vector2.ZERO
 	card.add_theme_stylebox_override("normal", picked if chosen else base)
 	card.add_theme_stylebox_override("hover", picked if chosen else hover)
 	card.add_theme_stylebox_override("pressed", picked)
 	card.add_theme_stylebox_override("focus", VISUAL.focus())
+	# Items already bought fade back in the shop, so the new ones stand out.
+	card.modulate = Color(0.8, 0.8, 0.85) if have and not chosen else Color.WHITE
 	var footer := card.find_child("Rodape", true, false) as HBoxContainer
 	for child in footer.get_children():
 		child.queue_free()
@@ -334,23 +532,31 @@ func _featured() -> String:
 	if pool.is_empty():
 		return ""
 	pool.sort()
-	var week := int(Time.get_unix_time_from_system() / 604800.0)
+	var week := int(Time.get_unix_time_from_system() / float(WEEK))
 	return pool[week % pool.size()]
 
+func _tick_countdown() -> void:
+	if _countdown != null and is_instance_valid(_countdown):
+		_countdown.text = "RENOVA EM %s" %countdown_text(seconds_to_rotation(Time.get_unix_time_from_system()))
+
 func _build_banner() -> void:
+	_banner_button = null
 	for child in _banner.get_children():
 		child.queue_free()
+	_countdown = null
 	var id := _featured()
 	# The banner gives way to the detail panel once an item is picked.
 	_banner.visible = not id.is_empty() and _category.is_empty() and _selected.is_empty()
 	if not _banner.visible:
 		return
 	var item: Dictionary = LOOK.CATALOG[id]
-	var tier: Array = LOOK.rarity(id)
+	var index := tier(id)
+	var color := tier_color(index)
 	var style := VISUAL.surface(Color("#2c2357"), 16, 10, VISUAL.YELLOW)
 	style.set_border_width_all(2)
-	style.shadow_color = Color(VISUAL.YELLOW, 0.18)
-	style.shadow_size = 10
+	style.border_width_bottom = 5
+	style.shadow_color = Color(VISUAL.YELLOW, 0.22)
+	style.shadow_size = 12
 	_banner.add_theme_stylebox_override("panel", style)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
@@ -360,23 +566,106 @@ func _build_banner() -> void:
 	info.add_theme_constant_override("separation", 0)
 	info.size_flags_horizontal = SIZE_EXPAND_FILL
 	row.add_child(info)
-	info.add_child(VISUAL.label("★ DESTAQUE DA SEMANA", 15, VISUAL.YELLOW, VISUAL.DISPLAY))
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 10)
+	top.add_child(VISUAL.label("★ DESTAQUE DA SEMANA", 15, VISUAL.YELLOW, VISUAL.DISPLAY))
+	var spacer_top := Control.new()
+	spacer_top.size_flags_horizontal = SIZE_EXPAND_FILL
+	top.add_child(spacer_top)
+	_countdown = VISUAL.label("", 14, VISUAL.CREAM, VISUAL.NUMBERS)
+	top.add_child(_countdown)
+	_tick_countdown()
+	info.add_child(top)
 	info.add_child(VISUAL.label(String(item.name).to_upper(), 26, VISUAL.CREAM, VISUAL.DISPLAY))
 	var bottom := HBoxContainer.new()
-	bottom.add_child(VISUAL.label("%s · %s" % [tier[0], _slot_label(item.slot)], 15, tier[1]))
+	bottom.add_theme_constant_override("separation", 10)
+	var rarity := stars(index, 16)
+	rarity.size_flags_vertical = SIZE_SHRINK_CENTER
+	bottom.add_child(rarity)
+	bottom.add_child(VISUAL.label("%s · %s" % [tier_name(index).to_upper(), _slot_label(item.slot)], 15, color))
 	bottom.add_child(_price(int(item.price), 20, int(_data.credits) >= int(item.price)))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
 	bottom.add_child(spacer)
 	var see := Button.new()
-	see.text = "Provar"
-	VISUAL.button(see, "primary")
+	_banner_button = see
+	see.text = "PROVAR"
+	FX.sport_button(see, VISUAL.YELLOW, 20)
 	see.custom_minimum_size = Vector2(120, 40)
 	see.pressed.connect(_choose.bind(id))
+	FX.juice(see)
 	bottom.add_child(see)
 	info.add_child(bottom)
+	add_shine.call_deferred(_banner, VISUAL.YELLOW, 3.0, 0.08)
+
+## Inventory header: collection progress, items per rarity and style level.
+func _build_collection() -> void:
+	for child in _collection.get_children():
+		child.queue_free()
+	var all := catalog_ids()
+	var owned := 0
+	var per_tier := []
+	per_tier.resize(LOOK.RARITIES.size())
+	per_tier.fill(0)
+	for id in all:
+		if _owned(id):
+			owned += 1
+			per_tier[tier(id)] += 1
+	var style := VISUAL.surface(Color("#1e2440"), 16, 12, VISUAL.MINT.darkened(0.35))
+	style.set_border_width_all(2)
+	style.border_width_bottom = 5
+	_collection.add_theme_stylebox_override("panel", style)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	_collection.add_child(row)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 4)
+	left.size_flags_horizontal = SIZE_EXPAND_FILL
+	row.add_child(left)
+	var head := HBoxContainer.new()
+	head.add_child(VISUAL.label("COLEÇÃO", 20, VISUAL.MINT, VISUAL.DISPLAY))
+	var gap := Control.new()
+	gap.size_flags_horizontal = SIZE_EXPAND_FILL
+	head.add_child(gap)
+	var percent := roundi(100.0 * owned / maxf(1.0, all.size()))
+	head.add_child(VISUAL.label("%d / %d  ·  %d%%" % [owned, all.size(), percent], 16, VISUAL.CREAM, VISUAL.NUMBERS))
+	left.add_child(head)
+	var bar := ProgressBar.new()
+	VISUAL.meter(bar, VISUAL.MINT, 14)
+	bar.max_value = maxf(1.0, all.size())
+	bar.value = 0
+	left.add_child(bar)
+	bar.create_tween().tween_property(bar, "value", float(owned), 0.6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	var tiers := HBoxContainer.new()
+	tiers.add_theme_constant_override("separation", 14)
+	for i in LOOK.RARITIES.size():
+		var chip := HBoxContainer.new()
+		chip.add_theme_constant_override("separation", 4)
+		chip.add_child(VISUAL.label("★", 15, tier_color(i), VISUAL.DISPLAY))
+		chip.add_child(VISUAL.label("%s %d" % [tier_name(i), per_tier[i]], 14, tier_color(i).lightened(0.2)))
+		tiers.add_child(chip)
+	left.add_child(tiers)
+	# Style level: a medal with the sum of the equipped items' stars.
+	var medal := PanelContainer.new()
+	var medal_style := VISUAL.surface(VISUAL.NIGHT, 14, 10, VISUAL.YELLOW)
+	medal_style.set_border_width_all(2)
+	medal_style.border_width_bottom = 4
+	medal.add_theme_stylebox_override("panel", medal_style)
+	medal.custom_minimum_size.x = 112
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", -4)
+	medal.add_child(stack)
+	var title := VISUAL.label("ESTILO", 14, VISUAL.MUTED, VISUAL.DISPLAY)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	stack.add_child(title)
+	var level := style_level(_data.look.equipped)
+	var value := VISUAL.label("★ %d" % level, 30, VISUAL.YELLOW, VISUAL.DISPLAY)
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	stack.add_child(value)
+	row.add_child(medal)
 
 func _build_detail() -> void:
+	_detail_button = null
 	for child in _detail.get_children():
 		child.queue_free()
 	var style := VISUAL.surface(Color("#1e2440"), 16, 10)
@@ -389,9 +678,13 @@ func _build_detail() -> void:
 		return
 	var id := _selected
 	var item: Dictionary = LOOK.CATALOG[id]
-	var tier: Array = LOOK.rarity(id)
-	style.border_color = tier[1]
+	var index := tier(id)
+	var color := tier_color(index)
+	style.border_color = color
 	style.set_border_width_all(2)
+	style.border_width_bottom = 5
+	style.shadow_color = Color(color, 0.22)
+	style.shadow_size = 10
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	_detail.add_child(row)
@@ -401,35 +694,64 @@ func _build_detail() -> void:
 	info.size_flags_horizontal = SIZE_EXPAND_FILL
 	row.add_child(info)
 	var title := HBoxContainer.new()
+	title.add_theme_constant_override("separation", 10)
 	title.add_child(VISUAL.label(String(item.name).to_upper(), 24, VISUAL.CREAM, VISUAL.DISPLAY))
-	var rarity := VISUAL.label("%s · %s" % [tier[0], _slot_label(item.slot)], 14, tier[1])
-	rarity.size_flags_vertical = SIZE_SHRINK_CENTER
-	title.add_child(rarity)
+	var tag := badge(tier_name(index).to_upper(), color, 13)
+	tag.size_flags_vertical = SIZE_SHRINK_CENTER
+	title.add_child(tag)
+	var rating := stars(index, 16)
+	rating.size_flags_vertical = SIZE_SHRINK_CENTER
+	title.add_child(rating)
+	var slot := VISUAL.label(_slot_label(item.slot), 14, VISUAL.MUTED)
+	slot.size_flags_vertical = SIZE_SHRINK_CENTER
+	slot.size_flags_horizontal = SIZE_EXPAND_FILL
+	slot.clip_text = true
+	slot.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title.add_child(slot)
 	info.add_child(title)
 	var desc := VISUAL.label(item.get("desc", ""), 15, VISUAL.MUTED)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info.add_child(desc)
+	var price := int(item.price)
+	var credits := int(_data.credits)
+	var short := not _owned(id) and credits < price
+	if short:
+		# How close the player is: a bar of credits toward the price.
+		var goal := HBoxContainer.new()
+		goal.add_theme_constant_override("separation", 8)
+		var bar := ProgressBar.new()
+		VISUAL.meter(bar, VISUAL.CORAL, 10)
+		bar.max_value = price
+		bar.value = credits
+		bar.size_flags_horizontal = SIZE_EXPAND_FILL
+		bar.size_flags_vertical = SIZE_SHRINK_CENTER
+		goal.add_child(bar)
+		goal.add_child(VISUAL.label("%d / %d" % [credits, price], 14, VISUAL.CORAL, VISUAL.NUMBERS))
+		info.add_child(goal)
 	var actions := HBoxContainer.new()
 	info.add_child(actions)
 	var main := Button.new()
 	main.size_flags_horizontal = SIZE_EXPAND_FILL
-	var price := int(item.price)
-	var credits := int(_data.credits)
 	if _equipped(id):
-		main.text = "Remover"
-		VISUAL.button(main, "secondary")
+		main.text = "REMOVER"
+		FX.sport_button(main, VISUAL.LAVENDER, 20, false)
 	elif _owned(id):
-		main.text = "Equipar"
-		VISUAL.button(main, "primary", VISUAL.MINT)
-	elif credits >= price:
-		main.text = "Comprar · %d créditos" % price
-		VISUAL.button(main, "primary")
+		main.text = "EQUIPAR"
+		FX.sport_button(main, VISUAL.MINT, 22)
+	elif not short:
+		main.text = "COMPRAR  ·  %d" % price
+		FX.sport_button(main, VISUAL.YELLOW, 22)
 	else:
-		main.text = "Faltam %d créditos" % (price - credits)
-		VISUAL.button(main, "primary")
-		main.disabled = true
-	main.pressed.connect(func(): action.emit(id))
+		main.text = "FALTAM %d CRÉDITOS" % (price - credits)
+		FX.sport_button(main, VISUAL.CORAL, 20, false)
+	main.custom_minimum_size.y = 46
+	main.pressed.connect(_main_action.bind(id, main, short))
+	FX.juice(main, 1.03)
 	actions.add_child(main)
+	_detail_button = main
+	if _focus_detail:
+		_focus_detail = false
+		_focus_later(main)
 	if id == _preview:
 		var off := Button.new()
 		off.text = "Tirar"
@@ -438,8 +760,267 @@ func _build_detail() -> void:
 		off.pressed.connect(func():
 			_selected = ""
 			cleared.emit())
+		FX.juice(off)
 		actions.add_child(off)
+
+func _main_action(id: String, button: Button, short: bool) -> void:
+	if short:
+		# Not enough credits: the button shakes and says so, nothing is bought.
+		FX.play(self, SFX_ERROR, -6.0)
+		var origin := button.position
+		var shake := button.create_tween()
+		for offset in [10.0, -8.0, 6.0, -4.0, 0.0]:
+			shake.tween_property(button, "position:x", origin.x + offset, 0.04)
+		return
+	if _owned(id):
+		if _equipped(id):
+			FX.play(self, FX.SFX_BACK, -8.0)
+		else:
+			FX.play(self, FX.SFX_SUCCESS, -6.0)
+			var at := button.global_position + Vector2(button.size.x * 0.5 - 60.0, -10.0)
+			FX.float_text(self, "EQUIPADO!", at, at + Vector2(0, -70), VISUAL.MINT)
+	action.emit(id)
 
 func _choose(id: String) -> void:
 	_selected = id
+	# With the gamepad the focus goes to COMPRAR / EQUIPAR (B comes back).
+	_focus_detail = _using_pad() and _focus_in(self)
 	selected.emit(id)
+
+
+# ------------------------------------------------------------- gamepad ---
+## Focus for a gamepad arriving on this screen: the chosen item's card, else
+## the first card, else the active category.
+func focus_default() -> void:
+	if not is_visible_in_tree():
+		return
+	var target: Control = _cards.get(_selected) if _cards.has(_selected) else null
+	if target == null and not _cards.is_empty():
+		target = _cards.values()[0]
+	if target == null:
+		target = _first_focusable(_grid)
+	if target == null:
+		target = _active_pill()
+	if target != null:
+		target.grab_focus()
+
+func _focus_later(target: Control) -> void:
+	if target != null:
+		(func():
+			if is_instance_valid(target) and target.is_visible_in_tree():
+				target.grab_focus()).call_deferred()
+
+func _using_pad() -> bool:
+	var prompts := get_node_or_null("/root/InputPrompts")
+	return prompts != null and prompts.call("using_gamepad")
+
+func _focus_in(root: Node) -> bool:
+	if not is_inside_tree():
+		return false
+	var focused := get_viewport().gui_get_focus_owner()
+	return focused != null and root.is_ancestor_of(focused)
+
+func _active_pill() -> Button:
+	for pill in _pills.get_children():
+		if pill is Button and not pill.is_queued_for_deletion() and (pill as Button).get_meta("ativa", false):
+			return pill
+	for pill in _pills.get_children():
+		if pill is Button and not pill.is_queued_for_deletion():
+			return pill
+	return null
+
+func _first_focusable(root: Node) -> Control:
+	for node in root.find_children("*", "BaseButton", true, false):
+		if not node.is_queued_for_deletion() and (node as Control).focus_mode == FOCUS_ALL:
+			return node
+	return null
+
+## Explicit focus moves the geometry gets wrong: banner ↔ categories ↔ the
+## first row of cards ↔ the detail's button.
+func _wire_focus() -> void:
+	if not is_inside_tree():
+		return
+	var pills: Array = _pills.get_children().filter(func(p): return p is Button and not p.is_queued_for_deletion())
+	var cards: Array = _grid.get_children().filter(func(c): return c is Button and not c.is_queued_for_deletion())
+	var first_card: Control = cards[0] if not cards.is_empty() else _first_focusable(_grid)
+	var active := _active_pill()
+	var top: Control = _banner_button if _banner_button != null and is_instance_valid(_banner_button) else _first_focusable(_collection)
+	for pill in pills:
+		if first_card != null:
+			pill.focus_neighbor_bottom = pill.get_path_to(first_card)
+		if top != null:
+			pill.focus_neighbor_top = pill.get_path_to(top)
+	if top != null and active != null:
+		top.focus_neighbor_bottom = top.get_path_to(active)
+	for i in mini(_grid.columns, cards.size()):
+		if active != null:
+			cards[i].focus_neighbor_top = cards[i].get_path_to(active)
+	var detail := _detail_button if _detail_button != null and is_instance_valid(_detail_button) else null
+	if detail != null:
+		var back: Control = _cards.get(_selected) if _cards.has(_selected) else first_card
+		if back != null:
+			detail.focus_neighbor_top = detail.get_path_to(back)
+
+func _unhandled_input(event: InputEvent) -> void:
+	# B on the detail's button: back to the item card, not out of the screen.
+	if event.is_action_pressed("ui_cancel") and _detail_button != null and is_instance_valid(_detail_button) \
+			and _focus_in(_detail) and _cards.has(_selected):
+		(_cards[_selected] as Control).grab_focus()
+		get_viewport().set_input_as_handled()
+
+
+## Full-screen reveal of a new item: rotating rays in the rarity color, the
+## item popping in, stars lighting one by one, confetti and two choices.
+class Reveal extends Control:
+	signal equip_now
+	signal closed
+
+	var _id := ""
+	var _tier := 0
+	var _spin := 0.0
+	var _rays := 0.0
+	var _ring := 0.0
+	var _leaving := false
+
+	func setup(id: String, tier_index: int) -> void:
+		_id = id
+		_tier = tier_index
+
+	func _ready() -> void:
+		var loja: GDScript = load("res://game/avatar/loja_ui.gd")
+		set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+		mouse_filter = MOUSE_FILTER_STOP
+		modulate.a = 0.0
+		var color: Color = loja.tier_color(_tier)
+		var center := CenterContainer.new()
+		center.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+		add_child(center)
+		var stack := VBoxContainer.new()
+		stack.alignment = BoxContainer.ALIGNMENT_CENTER
+		stack.add_theme_constant_override("separation", 10)
+		center.add_child(stack)
+		var headline := VISUAL.label("NOVO ITEM!", 64, VISUAL.YELLOW, VISUAL.DISPLAY)
+		headline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		headline.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
+		headline.add_theme_constant_override("outline_size", 14)
+		stack.add_child(headline)
+		var picture := TextureRect.new()
+		picture.texture = loja.icon(_id)
+		picture.custom_minimum_size = Vector2(230, 230)
+		picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		picture.size_flags_horizontal = SIZE_SHRINK_CENTER
+		stack.add_child(picture)
+		var name := VISUAL.label(String(LOOK.CATALOG[_id].name).to_upper(), 40, VISUAL.CREAM, VISUAL.DISPLAY)
+		name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
+		name.add_theme_constant_override("outline_size", 10)
+		stack.add_child(name)
+		var rarity := HBoxContainer.new()
+		rarity.alignment = BoxContainer.ALIGNMENT_CENTER
+		rarity.add_theme_constant_override("separation", 12)
+		rarity.add_child(loja.badge(String(loja.tier_name(_tier)).to_upper(), color, 18))
+		var lights: HBoxContainer = loja.stars(_tier, 30)
+		rarity.add_child(lights)
+		stack.add_child(rarity)
+		var buttons := HBoxContainer.new()
+		buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+		buttons.add_theme_constant_override("separation", 16)
+		var wear := Button.new()
+		wear.text = "EQUIPAR AGORA"
+		FX.sport_button(wear, VISUAL.MINT, 24)
+		wear.custom_minimum_size = Vector2(230, 54)
+		wear.pressed.connect(func():
+			equip_now.emit()
+			FX.play(self, FX.SFX_SUCCESS, -6.0)
+			_close())
+		buttons.add_child(wear)
+		var later := Button.new()
+		later.text = "CONTINUAR"
+		FX.sport_button(later, VISUAL.CREAM, 22, false)
+		later.custom_minimum_size = Vector2(180, 54)
+		later.pressed.connect(_close)
+		buttons.add_child(later)
+		stack.add_child(buttons)
+		for button in [wear, later]:
+			FX.juice(button)
+		# Entrance: backdrop, then the item pops, the stars light up, the buttons rise.
+		var tween := create_tween()
+		tween.tween_property(self, "modulate:a", 1.0, 0.18)
+		headline.pivot_offset = Vector2(160, 40)
+		headline.scale = Vector2.ONE * 2.2
+		headline.modulate.a = 0.0
+		picture.pivot_offset = picture.custom_minimum_size * 0.5
+		picture.scale = Vector2.ZERO
+		picture.rotation = -0.5
+		name.modulate.a = 0.0
+		buttons.modulate.a = 0.0
+		for star in lights.get_children():
+			star.modulate.a = 0.0
+		tween.tween_property(headline, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tween.parallel().tween_property(headline, "modulate:a", 1.0, 0.12)
+		tween.tween_property(picture, "scale", Vector2.ONE * 1.12, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tween.parallel().tween_property(picture, "rotation", 0.0, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tween.parallel().tween_property(self, "_ring", 1.0, 0.6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tween.tween_callback(func():
+			FX.confetti(self, size * 0.5, 120 if _tier >= 2 else 80, 760.0)
+			if _tier == 3:
+				FX.confetti(self, Vector2(size.x * 0.2, size.y * 0.8), 70, 820.0)
+				FX.confetti(self, Vector2(size.x * 0.8, size.y * 0.8), 70, 820.0))
+		tween.tween_property(picture, "scale", Vector2.ONE, 0.18)
+		tween.parallel().tween_property(name, "modulate:a", 1.0, 0.2)
+		for star in lights.get_children():
+			if star.get_theme_color("font_color") == color:
+				star.pivot_offset = Vector2(10, 18)
+				star.scale = Vector2.ONE * 1.8
+				tween.tween_property(star, "modulate:a", 1.0, 0.06)
+				tween.parallel().tween_property(star, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+				tween.tween_callback(func(): FX.play(self, FX.SFX_HOVER, -8.0, 1.0 + 0.12 * star.get_index()))
+			else:
+				tween.tween_property(star, "modulate:a", 1.0, 0.04)
+		tween.tween_property(buttons, "modulate:a", 1.0, 0.2)
+		tween.tween_callback(func(): wear.grab_focus())
+		var rays := create_tween()
+		rays.tween_property(self, "_rays", 1.0, 0.5)
+		FX.play(self, SFX_UNLOCK, -4.0)
+		FX.play(self, FX.SFX_LEVEL if _tier >= 2 else FX.SFX_REWARD, -5.0)
+
+	func _process(delta: float) -> void:
+		_spin += delta * (0.35 + 0.12 * _tier)
+		queue_redraw()
+
+	func _draw() -> void:
+		var loja: GDScript = load("res://game/avatar/loja_ui.gd")
+		var color: Color = loja.tier_color(_tier)
+		draw_rect(Rect2(Vector2.ZERO, size), Color(VISUAL.NIGHT, 0.9))
+		var c := size * 0.5 + Vector2(0, -20)
+		var reach := size.length()
+		var count := 14
+		for i in count:
+			var a := _spin + TAU * i / count
+			var half := PI / count * 0.45
+			draw_colored_polygon(PackedVector2Array([c, c + Vector2.from_angle(a - half) * reach,
+				c + Vector2.from_angle(a + half) * reach]), Color(color, 0.14 * _rays))
+		# Soft halo behind the item and a shockwave ring on its entrance.
+		for i in 6:
+			draw_circle(c, 210.0 - i * 28.0, Color(color, 0.05 * _rays))
+		if _ring > 0.0 and _ring < 1.0:
+			draw_arc(c, 60.0 + 380.0 * _ring, 0.0, TAU, 72, Color(VISUAL.CREAM, 0.6 * (1.0 - _ring)), 10.0 * (1.0 - _ring) + 1.0, true)
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed and modulate.a >= 1.0:
+			accept_event()
+
+	func _unhandled_input(event: InputEvent) -> void:
+		if event.is_action_pressed("ui_cancel"):
+			get_viewport().set_input_as_handled()
+			_close()
+
+	func _close() -> void:
+		if _leaving:
+			return
+		_leaving = true
+		mouse_filter = MOUSE_FILTER_IGNORE
+		var out := create_tween()
+		out.tween_property(self, "modulate:a", 0.0, 0.2)
+		out.tween_callback(func(): closed.emit())

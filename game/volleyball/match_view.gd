@@ -42,7 +42,6 @@ var _event: Label
 var _combo: Label
 var _stamina: ProgressBar
 var _hints: Label
-var _pause: PanelContainer
 var _end: PanelContainer
 var _end_title: Label
 var _marker: MeshInstance3D
@@ -50,6 +49,7 @@ var _reticle: MeshInstance3D
 var _audio: Array[AudioStreamPlayer] = []
 var _event_left := 0.0
 var _plates: Dictionary = {}
+var _name_root: Control
 var _camera_focus := Vector3.ZERO
 var _aim_marker: Node3D
 var _charge: ProgressBar
@@ -63,7 +63,6 @@ var _chaos_venue := false
 var _special: ProgressBar
 var _special_fill: StyleBoxFlat
 var _special_label: Label
-var _ready_tags: Dictionary = {}
 var _camera_look := Vector3.ZERO
 var _animator := ANIMATOR.new()
 ## Drawn ball = physics ball + this offset: on a touch the ball is drawn on
@@ -86,29 +85,28 @@ func setup(owner_match: Node3D) -> void:
 	_reticle = _ring(VISUAL.YELLOW)
 	_aim_marker = AIM.new()
 	match_node.add_child(_aim_marker)
+	var name_canvas := CanvasLayer.new()
+	name_canvas.layer = 1
+	add_child(name_canvas)
+	_name_root = Control.new()
+	_name_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_canvas.add_child(_name_root)
+	_name_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for s in match_node.seats:
-		var plate := Label3D.new()
-		plate.text = s.name
-		plate.font_size = 34
-		plate.outline_size = 8
-		plate.pixel_size = 0.006
-		plate.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		VISUAL.world_label(plate, match_node.COLORS[s.team].lightened(0.3))
-		plate.position.y = 2.25
-		s.node.add_child(plate)
+		# A gentle camera fill only illuminates athletes, preserving venue lighting.
+		for mesh in s.node.find_children("*", "GeometryInstance3D", true, false):
+			(mesh as GeometryInstance3D).layers |= 2
+		var plate := VISUAL.label(s.name, 16, VISUAL.CREAM, VISUAL.DISPLAY)
+		plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		plate.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var style := VISUAL.surface(Color(VISUAL.NIGHT, 0.94), 7, 4, match_node.COLORS[s.team])
+		style.border_width_left = 3
+		style.shadow_color = Color(0, 0, 0, 0.35)
+		style.shadow_size = 3
+		style.shadow_offset = Vector2(0, 2)
+		plate.add_theme_stylebox_override("normal", style)
+		_name_root.add_child(plate)
 		_plates[s.id] = plate
-		if _chaos_venue and s.id != match_node.local_id:
-			var tag := Label3D.new()
-			tag.text = "PRONTO"
-			tag.font_size = 30
-			tag.outline_size = 8
-			tag.pixel_size = 0.006
-			tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			VISUAL.world_label(tag, SPECIAL_READY)
-			tag.position.y = 2.5
-			tag.visible = false
-			s.node.add_child(tag)
-			_ready_tags[s.id] = tag
 	_camera_focus = Vector3.ZERO
 
 func _ring(tint: Color) -> MeshInstance3D:
@@ -123,6 +121,48 @@ func _ring(tint: Color) -> MeshInstance3D:
 	item.material_override = mat
 	match_node.add_child(item)
 	return item
+
+## HUD labels track the rendered head, retaining a readable pixel size at
+## either end of the court. Keep cards apart and outside the scoreboard.
+func _update_nameplates() -> void:
+	var m := match_node
+	var viewport_size := get_viewport().get_visible_rect().size
+	var occupied: Array[Rect2] = []
+	for s in m.seats:
+		var plate: Label = _plates[s.id]
+		var anchor: Vector3 = s.node.global_position + Vector3.UP * 1.8
+		if s.motion != null and s.motion.experimental_skeleton != null:
+			anchor = ANIMATOR.TOUCH.head_center(s.motion) + Vector3.UP * (ANIMATOR.TOUCH.head_radius() + 0.14)
+		plate.visible = s.node.visible and not m.camera.is_position_behind(anchor)
+		if not plate.visible:
+			continue
+		var point: Vector2 = m.camera.unproject_position(anchor)
+		plate.visible = Rect2(Vector2.ZERO, viewport_size).has_point(point)
+		if not plate.visible:
+			continue
+		var ready: bool = _chaos_venue and not m.replay.playing and m.phase in [m.Phase.LIVE, m.Phase.TOSSED] and s.energy >= 1.0
+		plate.text = ("VOCÊ" if s.id == m.local_id else s.name) + (" · PRONTO" if ready else "")
+		plate.size = plate.get_combined_minimum_size()
+		var pos := card_position(point, plate.size, occupied, viewport_size)
+		plate.position = pos
+		occupied.append(Rect2(pos, plate.size))
+
+static func card_position(point: Vector2, size: Vector2, occupied: Array[Rect2], viewport_size: Vector2) -> Vector2:
+	var origin := point - Vector2(size.x * 0.5, size.y + 5)
+	var pos := origin
+	for row in 8:
+		var vertical := 0.0 if row == 0 else ceilf(row * 0.5) * (1.0 if row % 2 == 0 else -1.0)
+		for col in [0, 1, -1, 2, -2]:
+			pos = origin + Vector2(float(col) * (size.x + 8), vertical * (size.y + 8))
+			pos.x = clampf(pos.x, 8, maxf(8, viewport_size.x - size.x - 8))
+			pos.y = clampf(pos.y, 142, maxf(142, viewport_size.y - size.y - 64))
+			var blocked := false
+			for rect in occupied:
+				if Rect2(pos, size).grow(3).intersects(rect):
+					blocked = true
+			if not blocked:
+				return pos
+	return pos
 
 func _build_hud() -> void:
 	var canvas := CanvasLayer.new()
@@ -140,10 +180,16 @@ func _build_hud() -> void:
 	top.offset_right = 260
 	top.offset_top = 14
 	_score = _label(top, "", 40, VISUAL.CREAM)
+	_score.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_score.add_theme_stylebox_override("normal", VISUAL.surface(Color(VISUAL.NIGHT, 0.92), 10, 6, VISUAL.LINE))
+	_score.add_theme_constant_override("outline_size", 0)
 	_sets = _label(top, "", 18, VISUAL.MUTED)
 	_status = _label(top, "", 20, VISUAL.YELLOW)
 	_event = _label(top, "", 24, VISUAL.MINT)
 	_combo = _label(ui, "", 30, VISUAL.YELLOW)
+	_combo.hide()
+	_combo.add_theme_stylebox_override("normal", VISUAL.surface(Color(VISUAL.NIGHT, 0.90), 9, 8, VISUAL.LINE))
+	_combo.add_theme_constant_override("outline_size", 0)
 	_combo.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
 	_combo.offset_left = 30
 	_stamina = ProgressBar.new()
@@ -218,11 +264,9 @@ func _build_hud() -> void:
 	_replay_tag.offset_right = 300
 	_replay_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_replay_tag.hide()
-	_hints = _label(ui, "WASD mover · mouse mirar · Espaço pular · botão esq. tocar (segure) · E levantar · botão dir. mergulho/bloqueio · R saque · Shift lado · Ctrl correr · C câmera · V/roda zoom" + ("  ·  Z superataque · X superdefesa" if match_node.TABLE.venue(match_node.map_index).get("chaos", false) else ""), 14, VISUAL.CREAM)
+	_hints = _label(ui, match_node.hud_hint(), 14, VISUAL.CREAM)
 	_hints.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_hints.offset_top = -26
-	_pause = _panel(ui, "VÔLEI", [["Continuar", func(): match_node._request_command("pause") if match_node.lan != null else _resume_local()],
-		["Voltar ao menu", func(): GameConfig.goto_scene("res://game/ui/menu.tscn")]])
 	_end = _panel(ui, "", [["Voltar ao menu", func(): GameConfig.goto_scene("res://game/ui/menu.tscn")]])
 	_end_title = _end.get_child(0).get_child(0) as Label
 	if match_node.lan != null and match_node.lan.is_host():
@@ -261,18 +305,16 @@ func _panel(ui: Control, title: String, buttons: Array) -> PanelContainer:
 	panel.hide()
 	return panel
 
-func _resume_local() -> void:
-	match_node.paused = false
-	set_paused(false)
-
 func _network_event(kind: String, args: Array) -> void:
 	if match_node.lan != null:
 		match_node.lan.broadcast_event(kind, args)
 
+## Shows the match's pause menu (match.gd pause_menu) while paused, also when
+## another LAN player paused.
 func set_paused(on: bool) -> void:
-	_pause.visible = on
-	if on:
-		(_pause.find_children("*", "Button", true, false)[0] as Button).grab_focus()
+	var menu = match_node.get("pause_menu")
+	if menu != null and menu.is_open() != on:
+		menu.set_open(on)
 
 ## Called every frame by the match.
 func refresh() -> void:
@@ -295,7 +337,9 @@ func refresh() -> void:
 	if not m.ball.frozen:
 		m.ball_node.rotate_x(dt * 9.0)
 	_update_camera(dt)
+	_update_nameplates()
 	var ref = m.referee
+	_combo.visible = ref.touches > 0 and m.phase in [m.Phase.LIVE, m.Phase.TOSSED]
 	_score.text = "%d  ×  %d" % [ref.score[0], ref.score[1]]
 	_sets.text = "Sets %d × %d · %s" % [ref.sets[0], ref.sets[1], m.TABLE.venue(m.map_index).title]
 	var serving: bool = m.phase == m.Phase.SERVE_PREP
@@ -332,10 +376,6 @@ func _show_special(live: bool) -> void:
 		_special_fill.bg_color = SPECIAL_READY if ready else SPECIAL_TINT
 		_special_label.text = "ESPECIAL · PRONTO  Z / X" if ready else "ESPECIAL  %d%%" % roundi(energy * 100.0)
 		_special_label.add_theme_color_override("font_color", SPECIAL_READY if ready else VISUAL.CREAM)
-	var in_play: bool = live and (m.phase == m.Phase.TOSSED or m.phase == m.Phase.LIVE)
-	for id in _ready_tags:
-		var s = m.seat_by_id(id)
-		(_ready_tags[id] as Label3D).visible = in_play and s.energy >= 1.0 and s.body.chaos_out <= 0.0
 
 func _place_athletes(dt: float) -> void:
 	var m := match_node
@@ -424,6 +464,8 @@ func _update_camera(dt: float) -> void:
 	var home_side: float = m.side(me.team) if me != null else 1.0
 	var bp: Vector3 = m.ball.position
 	var player: Vector3 = me.body.position if me != null else Vector3.ZERO
+	# Include the server beyond the baseline rather than cropping their feet.
+	var broadcast_zoom := camera_zoom * (1.10 if m.phase in [m.Phase.SERVE_PREP, m.Phase.TOSSED] else 1.0)
 	var focus: Vector3
 	var eye: Vector3
 	match camera_mode:
@@ -439,10 +481,10 @@ func _update_camera(dt: float) -> void:
 			eye = Vector3(0.0, 15.0 * camera_zoom, home_side * 17.0 * camera_zoom)
 		_:  # Broadcast behind the own court (the original volleyball camera).
 			focus = Vector3(bp.x * 0.35, 0.8, bp.z * 0.25)
-			eye = focus + Vector3(0, 9.5, home_side * 15.5) * camera_zoom
+			eye = focus + Vector3(0, 8.3, home_side * 13.6) * broadcast_zoom
 	_camera_focus = _camera_focus.lerp(focus, 1.0 - exp(-3.0 * dt))
 	if camera_mode == 0:
-		eye = _camera_focus + Vector3(0, 9.5, home_side * 15.5) * camera_zoom
+		eye = _camera_focus + Vector3(0, 8.3, home_side * 13.6) * broadcast_zoom
 	m.camera.position = m.camera.position.lerp(eye, 1.0 - exp(-4.0 * dt)) if m.camera.position != Vector3.ZERO else eye
 	m.camera.look_at(_camera_focus, Vector3.UP)
 
@@ -539,6 +581,7 @@ func _show_replay(dt: float) -> void:
 	m.camera.position = m.camera.position.lerp(eye, 1.0 - exp(-5.0 * dt))
 	m.camera.look_at(_camera_look.lerp(center, 0.35), Vector3.UP)
 	_replay_tag.show()
+	_update_nameplates()
 
 # --- Events from the match ------------------------------------------------------
 
@@ -651,3 +694,9 @@ func _update_aim(me) -> void:
 	if holding:
 		var hold: float = me.hold if me.holding_hit else me.hold_set
 		_charge.value = clampf(hold / float(TUNING.get_section("toque").carga_max), 0.0, 1.0)
+
+
+## Keys changed in the pause menu: the hint line shows the new ones.
+func refresh_hints() -> void:
+	if _hints != null:
+		_hints.text = match_node.hud_hint()
