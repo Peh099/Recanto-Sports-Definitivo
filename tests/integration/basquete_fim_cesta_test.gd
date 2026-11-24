@@ -8,6 +8,9 @@ func before() -> void:
 	court.set_physics_process(false)
 
 func _arrange() -> void:
+	# These tests advance physics manually, outside the pre-match UI timeline.
+	# A rendered runner starts that deferred intro between test cases.
+	court.presenting = false
 	court.owner_index = -1
 	court.opening_tip = false
 	court.shooting_practice = false

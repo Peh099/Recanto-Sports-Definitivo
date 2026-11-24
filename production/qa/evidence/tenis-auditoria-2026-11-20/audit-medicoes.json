@@ -1,0 +1,876 @@
+{
+  "date": "2026-11-20",
+  "branch": "feat/tenis-personagens-animacoes",
+  "state": "local uncommitted animation implementation; audit only",
+  "poses": [
+    {
+      "pose": "pronto 1.0",
+      "metrics": {
+        "elbow_max": 71.2108556072576,
+        "elbow_min": 51.8533242729707,
+        "grip": 0.0,
+        "knee_max": 44.992365100747,
+        "knee_min": 43.6977983662195,
+        "length_error": 8.93205425178678e-08,
+        "slip": 5.72483926930545e-06,
+        "sole": 0.00100000202655792,
+        "support": 0.00029924267437309,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "pronto-lado 1.0",
+      "metrics": {
+        "elbow_max": 71.2108556072576,
+        "elbow_min": 51.8533242729707,
+        "grip": 0.0,
+        "knee_max": 44.992365100747,
+        "knee_min": 43.6977983662195,
+        "length_error": 8.93205425178678e-08,
+        "slip": 5.72483926930545e-06,
+        "sole": 0.00100000202655792,
+        "support": 0.00029924267437309,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "caminhada 0.75",
+      "metrics": {
+        "elbow_max": 80.1323872294257,
+        "elbow_min": 23.0775033657279,
+        "grip": 0.0,
+        "knee_max": 59.9928231408344,
+        "knee_min": 56.1003154083171,
+        "length_error": 6.30497947184949e-08,
+        "slip": 0.0,
+        "sole": 0.0127717256546021,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 31.9999792615488
+      }
+    },
+    {
+      "pose": "caminhada 0.85",
+      "metrics": {
+        "elbow_max": 76.7432268726979,
+        "elbow_min": 22.5169770613016,
+        "grip": 0.0,
+        "knee_max": 87.2675716666362,
+        "knee_min": 68.9691533707136,
+        "length_error": 8.40663929579932e-08,
+        "slip": 2.88328806163918e-05,
+        "sole": 0.00100000947713852,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 31.9999792615488
+      }
+    },
+    {
+      "pose": "caminhada 0.95",
+      "metrics": {
+        "elbow_max": 86.6962126821863,
+        "elbow_min": 22.6550988542449,
+        "grip": 0.0,
+        "knee_max": 92.8487241431287,
+        "knee_min": 58.3854269121311,
+        "length_error": 8.40663929579932e-08,
+        "slip": 1.47453744148152e-05,
+        "sole": 0.00100001692771912,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 31.9999792615488
+      }
+    },
+    {
+      "pose": "caminhada 1.05",
+      "metrics": {
+        "elbow_max": 98.091754934949,
+        "elbow_min": 22.2669289584293,
+        "grip": 0.0,
+        "knee_max": 64.9439111569608,
+        "knee_min": 60.3651367524918,
+        "length_error": 1.47116187676488e-07,
+        "slip": 0.0,
+        "sole": 0.00482620298862457,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 31.9999792615488
+      }
+    },
+    {
+      "pose": "caminhada 1.15",
+      "metrics": {
+        "elbow_max": 102.707808511908,
+        "elbow_min": 22.4053051759192,
+        "grip": 0.0,
+        "knee_max": 68.8994786109903,
+        "knee_min": 66.4948763627414,
+        "length_error": 8.93205425178678e-08,
+        "slip": 8.94069671630859e-07,
+        "sole": 0.00100000202655792,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "corrida 0.75",
+      "metrics": {
+        "elbow_max": 77.1145774276823,
+        "elbow_min": 22.4870659553788,
+        "grip": 0.0,
+        "knee_max": 85.7612212565141,
+        "knee_min": 73.3550022518863,
+        "length_error": 4.20331964789966e-08,
+        "slip": 0.701783671975136,
+        "sole": 0.000999994575977325,
+        "support": 0.0,
+        "warning": "Revisar: pé deslizando durante o apoio.",
+        "wrist": 31.9999792615488
+      }
+    },
+    {
+      "pose": "corrida 0.83",
+      "metrics": {
+        "elbow_max": 76.9763548894488,
+        "elbow_min": 20.9208216164249,
+        "grip": 0.0,
+        "knee_max": 72.1649100909033,
+        "knee_min": 29.8979236576802,
+        "length_error": 2.62707477993729e-08,
+        "slip": 0.0,
+        "sole": 0.0601190030574799,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "corrida 0.91",
+      "metrics": {
+        "elbow_max": 99.3858708769913,
+        "elbow_min": 21.0533716825527,
+        "grip": 0.0,
+        "knee_max": 78.0462971927421,
+        "knee_min": 71.7217742477421,
+        "length_error": 8.40663929579932e-08,
+        "slip": 0.0,
+        "sole": 0.00319390743970871,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "corrida 0.99",
+      "metrics": {
+        "elbow_max": 102.969138379742,
+        "elbow_min": 22.2156478981409,
+        "grip": 0.0,
+        "knee_max": 77.6315612761498,
+        "knee_min": 35.2062203221145,
+        "length_error": 3.6779046919122e-08,
+        "slip": 0.0,
+        "sole": 0.0488551110029221,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 32.0000270728729
+      }
+    },
+    {
+      "pose": "corrida 1.07",
+      "metrics": {
+        "elbow_max": 81.4094550192997,
+        "elbow_min": 22.7488756440019,
+        "grip": 0.0,
+        "knee_max": 75.2976036744864,
+        "knee_min": 67.4841063206127,
+        "length_error": 1.47116187676488e-07,
+        "slip": 0.0,
+        "sole": 0.00571298599243164,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 31.9999792615488
+      }
+    },
+    {
+      "pose": "lateral-direita 0.8",
+      "metrics": {
+        "elbow_max": 73.7115039756152,
+        "elbow_min": 58.1335431959194,
+        "grip": 0.0,
+        "knee_max": 92.0458080854371,
+        "knee_min": 74.2596881282112,
+        "length_error": 6.30497947184949e-08,
+        "slip": 0.0,
+        "sole": 0.00288516283035278,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "lateral-direita 1.0",
+      "metrics": {
+        "elbow_max": 73.7115859378852,
+        "elbow_min": 58.1335431959194,
+        "grip": 0.0,
+        "knee_max": 8.00001189086011,
+        "knee_min": 8.00000079180271,
+        "length_error": 1.05082991197492e-07,
+        "slip": 0.0,
+        "sole": 0.0861198604106903,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "lateral-direita 1.2",
+      "metrics": {
+        "elbow_max": 73.7115722775069,
+        "elbow_min": 58.1335295355411,
+        "grip": 0.0,
+        "knee_max": 79.1243810815261,
+        "knee_min": 76.7885998193543,
+        "length_error": 1.47116187676488e-07,
+        "slip": 0.0,
+        "sole": 0.0261693596839905,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "lateral-esquerda 1.0",
+      "metrics": {
+        "elbow_max": 73.7115108058043,
+        "elbow_min": 58.1335431959194,
+        "grip": 0.0,
+        "knee_max": 86.4255596061354,
+        "knee_min": 78.054971532988,
+        "length_error": 4.72873460388712e-08,
+        "slip": 0.0,
+        "sole": 0.0180380344390869,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 31.9999792615488
+      }
+    },
+    {
+      "pose": "recuo 0.8",
+      "metrics": {
+        "elbow_max": 73.7115244661827,
+        "elbow_min": 58.1334339128927,
+        "grip": 0.0,
+        "knee_max": 47.1124045927002,
+        "knee_min": 9.45312951413845,
+        "length_error": 6.30497947184949e-08,
+        "slip": 0.0,
+        "sole": 0.0316852778196335,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "recuo 1.0",
+      "metrics": {
+        "elbow_max": 73.7115654473177,
+        "elbow_min": 58.1334407430819,
+        "grip": 0.0,
+        "knee_max": 79.8333410569951,
+        "knee_min": 71.2536467424077,
+        "length_error": 4.20331964789966e-08,
+        "slip": 0.407218784093857,
+        "sole": 0.00495713949203491,
+        "support": 0.0,
+        "warning": "Revisar: pé deslizando durante o apoio.",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "recuo 1.2",
+      "metrics": {
+        "elbow_max": 73.7115039756152,
+        "elbow_min": 58.1333792713793,
+        "grip": 0.0,
+        "knee_max": 110.009219262949,
+        "knee_min": 52.9819242408561,
+        "length_error": 8.40663929579932e-08,
+        "slip": 0.815038774162531,
+        "sole": 0.000999987125396729,
+        "support": 0.0,
+        "warning": "Revisar: pé deslizando durante o apoio.",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "forehand 0.8",
+      "metrics": {
+        "elbow_max": 85.7766165029033,
+        "elbow_min": 81.1455365097704,
+        "grip": 0.0,
+        "knee_max": 65.5364710485944,
+        "knee_min": 60.5620511062633,
+        "length_error": 4.20331964789966e-08,
+        "slip": 5.99760156205775e-06,
+        "sole": 0.00100000202655792,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 32.0000270728729
+      }
+    },
+    {
+      "pose": "forehand 1.0",
+      "metrics": {
+        "elbow_max": 85.7666785776609,
+        "elbow_min": 81.147367000468,
+        "grip": 0.0,
+        "knee_max": 65.7081478533827,
+        "knee_min": 60.7607959507323,
+        "length_error": 6.30497947184949e-08,
+        "slip": 7.20822015409794e-06,
+        "sole": 0.000999994575977325,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "forehand 1.076",
+      "metrics": {
+        "elbow_max": 110.851490870638,
+        "elbow_min": 76.3151174457107,
+        "grip": 0.0,
+        "knee_max": 54.1986541396021,
+        "knee_min": 48.7379896151632,
+        "length_error": 4.20331964789966e-08,
+        "slip": 8.05903482614667e-06,
+        "sole": 0.00100001692771912,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 25.4731785567315
+      }
+    },
+    {
+      "pose": "forehand 1.17",
+      "metrics": {
+        "elbow_max": 114.999990678153,
+        "elbow_min": 50.7882109134205,
+        "grip": 0.0,
+        "knee_max": 48.6481828728613,
+        "knee_min": 44.692984249047,
+        "length_error": 5.77956451586203e-08,
+        "slip": 3.99840118348038e-06,
+        "sole": 0.00100000202655792,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "forehand 1.35",
+      "metrics": {
+        "elbow_max": 115.000004338531,
+        "elbow_min": 40.1640497349516,
+        "grip": 0.0,
+        "knee_max": 46.3444522733698,
+        "knee_min": 44.0671715814392,
+        "length_error": 1.05082991197492e-07,
+        "slip": 3.2236140157238e-06,
+        "sole": 0.00100000947713852,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 31.9999792615488
+      }
+    },
+    {
+      "pose": "backhand 0.8",
+      "metrics": {
+        "elbow_max": 53.9512237067293,
+        "elbow_min": 23.2562203880031,
+        "grip": 0.0,
+        "knee_max": 64.5770616966394,
+        "knee_min": 61.7379228133943,
+        "length_error": 3.6779046919122e-08,
+        "slip": 7.15255737304688e-06,
+        "sole": 0.00100000202655792,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "backhand 1.0",
+      "metrics": {
+        "elbow_max": 53.9522994615235,
+        "elbow_min": 23.2562238030977,
+        "grip": 0.0,
+        "knee_max": 64.7671868423759,
+        "knee_min": 61.9136909014955,
+        "length_error": 1.47116187676488e-07,
+        "slip": 6.44722803144759e-06,
+        "sole": 0.000999979674816132,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "backhand 1.113",
+      "metrics": {
+        "elbow_max": 96.5729325994024,
+        "elbow_min": 23.4760449037981,
+        "grip": 0.0,
+        "knee_max": 49.983252629167,
+        "knee_min": 47.1686716910828,
+        "length_error": 1.05082991197492e-07,
+        "slip": 6.40056498468766e-06,
+        "sole": 0.000999987125396729,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "backhand 1.22",
+      "metrics": {
+        "elbow_max": 98.257919777077,
+        "elbow_min": 23.3110702221329,
+        "grip": 0.0,
+        "knee_max": 46.0014435883464,
+        "knee_min": 45.8848488441197,
+        "length_error": 4.72873460388712e-08,
+        "slip": 8.85083835555633e-06,
+        "sole": 0.000999987125396729,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 31.9999792615488
+      }
+    },
+    {
+      "pose": "backhand 1.35",
+      "metrics": {
+        "elbow_max": 98.2579334374554,
+        "elbow_min": 23.0256929657787,
+        "grip": 0.0,
+        "knee_max": 47.1418427080229,
+        "knee_min": 43.1271838723891,
+        "length_error": 6.30497947184949e-08,
+        "slip": 5.43841366607012e-06,
+        "sole": 0.000999994575977325,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 31.3913513498927
+      }
+    },
+    {
+      "pose": "saque 0.2",
+      "metrics": {
+        "elbow_max": 89.0146384336771,
+        "elbow_min": 23.2562238030977,
+        "grip": 0.0,
+        "knee_max": 40.5124269486627,
+        "knee_min": 38.8331463940396,
+        "length_error": 1.47116187676488e-07,
+        "slip": 9.99600274553814e-06,
+        "sole": 0.00100000947713852,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "saque 0.6",
+      "metrics": {
+        "elbow_max": 63.7518519014968,
+        "elbow_min": 47.0972449878374,
+        "grip": 0.0,
+        "knee_max": 60.4438000411629,
+        "knee_min": 58.6282469673143,
+        "length_error": 6.30497947184949e-08,
+        "slip": 8.94069671630859e-06,
+        "sole": 0.000999987125396729,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "saque 0.78",
+      "metrics": {
+        "elbow_max": 37.3184973040759,
+        "elbow_min": 23.2562323408342,
+        "grip": 0.0,
+        "knee_max": 49.5704530712044,
+        "knee_min": 47.3488862323335,
+        "length_error": 1.68132785915986e-07,
+        "slip": 7.99680236696076e-06,
+        "sole": 0.000999987125396729,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "saque 0.88",
+      "metrics": {
+        "elbow_max": 43.0279241482759,
+        "elbow_min": 23.3344380068308,
+        "grip": 0.0,
+        "knee_max": 45.3590096553933,
+        "knee_min": 44.662593322335,
+        "length_error": 1.47116187676488e-07,
+        "slip": 1.01152434694995e-05,
+        "sole": 0.00100000202655792,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 31.9999792615488
+      }
+    },
+    {
+      "pose": "saque 1.1",
+      "metrics": {
+        "elbow_max": 104.107765065329,
+        "elbow_min": 24.512143619754,
+        "grip": 0.0,
+        "knee_max": 44.7282451006372,
+        "knee_min": 44.452360099682,
+        "length_error": 8.40663929579932e-08,
+        "slip": 5.36441802978516e-06,
+        "sole": 0.00100000947713852,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "golpe-corrida 1.08",
+      "metrics": {
+        "elbow_max": 71.4161984144649,
+        "elbow_min": 53.7906186385856,
+        "grip": 0.0,
+        "knee_max": 79.9722807650915,
+        "knee_min": 72.9088747858686,
+        "length_error": 6.83039442783695e-08,
+        "slip": 0.401392858475447,
+        "sole": 0.00100000947713852,
+        "support": 0.0,
+        "warning": "Revisar: pé deslizando durante o apoio.",
+        "wrist": 30.6121667844722
+      }
+    },
+    {
+      "pose": "golpe-corrida 1.2",
+      "metrics": {
+        "elbow_max": 100.850946453959,
+        "elbow_min": 42.51672888513,
+        "grip": 0.0,
+        "knee_max": 51.0634982728233,
+        "knee_min": 50.4409060394091,
+        "length_error": 1.05082991197492e-07,
+        "slip": 0.0,
+        "sole": 0.0570368468761444,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 31.9999792615488
+      }
+    },
+    {
+      "pose": "acelerar-frear 0.2",
+      "metrics": {
+        "elbow_max": 70.202849459358,
+        "elbow_min": 62.2583627375818,
+        "grip": 0.0,
+        "knee_max": 49.6617863607858,
+        "knee_min": 49.0398190896807,
+        "length_error": 1.2609958943699e-07,
+        "slip": 0.81504687666893,
+        "sole": 0.00100001692771912,
+        "support": 0.0,
+        "warning": "Revisar: pé deslizando durante o apoio.",
+        "wrist": 31.898971009008
+      }
+    },
+    {
+      "pose": "acelerar-frear 0.6",
+      "metrics": {
+        "elbow_max": 104.874856780824,
+        "elbow_min": 23.2561981898883,
+        "grip": 0.0,
+        "knee_max": 108.980340056946,
+        "knee_min": 71.7277028519416,
+        "length_error": 4.20331964789966e-08,
+        "slip": 0.33050537109375,
+        "sole": 0.00100000202655792,
+        "support": 0.0,
+        "warning": "Revisar: pé deslizando durante o apoio.",
+        "wrist": 32.0000270728729
+      }
+    },
+    {
+      "pose": "acelerar-frear 1.9",
+      "metrics": {
+        "elbow_max": 104.357169422872,
+        "elbow_min": 21.8445722582705,
+        "grip": 0.0,
+        "knee_max": 113.956330942786,
+        "knee_min": 68.5097411867602,
+        "length_error": 6.83039442783695e-08,
+        "slip": 0.160961151123047,
+        "sole": 0.00100001692771912,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 31.9999792615488
+      }
+    },
+    {
+      "pose": "acelerar-frear 2.4",
+      "metrics": {
+        "elbow_max": 88.4173042398136,
+        "elbow_min": 33.3698863977161,
+        "grip": 0.0,
+        "knee_max": 66.34560940862,
+        "knee_min": 58.5628683965789,
+        "length_error": 1.47116187676488e-07,
+        "slip": 0.0576210021972656,
+        "sole": 0.000999987125396729,
+        "support": 0.39753133058548,
+        "warning": " Mão de apoio fora do contato.",
+        "wrist": 29.3030005205938
+      }
+    },
+    {
+      "pose": "reversao 1.55",
+      "metrics": {
+        "elbow_max": 73.711415183156,
+        "elbow_min": 58.1335773468653,
+        "grip": 0.0,
+        "knee_max": 43.98890444374,
+        "knee_min": 16.997487532636,
+        "length_error": 5.77956451586203e-08,
+        "slip": 4.14750069379807,
+        "sole": 0.000999994575977325,
+        "support": 0.0,
+        "warning": "Revisar: pé deslizando durante o apoio.",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "reversao 1.6",
+      "metrics": {
+        "elbow_max": 73.7115244661827,
+        "elbow_min": 58.1336046676219,
+        "grip": 0.0,
+        "knee_max": 82.1870788864948,
+        "knee_min": 64.1314806457553,
+        "length_error": 4.72873460388712e-08,
+        "slip": 0.253656534478068,
+        "sole": 0.000999987125396729,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "reversao 1.68",
+      "metrics": {
+        "elbow_max": 73.7115244661827,
+        "elbow_min": 58.1335295355411,
+        "grip": 0.0,
+        "knee_max": 37.9710330868115,
+        "knee_min": 7.99992651349549,
+        "length_error": 4.20331964789966e-08,
+        "slip": 0.0,
+        "sole": 0.0480147898197174,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "reversao 1.8",
+      "metrics": {
+        "elbow_max": 73.7115244661827,
+        "elbow_min": 58.1333929317577,
+        "grip": 0.0,
+        "knee_max": 61.9817469063855,
+        "knee_min": 34.9919982689862,
+        "length_error": 1.05082991197492e-07,
+        "slip": 1.34043574333191,
+        "sole": 0.00100002437829971,
+        "support": 0.0,
+        "warning": "Revisar: pé deslizando durante o apoio.",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "diagonal 1.0",
+      "metrics": {
+        "elbow_max": 90.0961305868569,
+        "elbow_min": 21.8397433145273,
+        "grip": 0.0,
+        "knee_max": 73.9068200651208,
+        "knee_min": 48.2245950311046,
+        "length_error": 2.10165982394983e-08,
+        "slip": 0.0,
+        "sole": 0.0371309518814087,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 31.9999792615488
+      }
+    },
+    {
+      "pose": "saque-salto 0.65",
+      "metrics": {
+        "elbow_max": 57.6466258401784,
+        "elbow_min": 33.9392919480634,
+        "grip": 0.0,
+        "knee_max": 47.5735106635678,
+        "knee_min": 45.3651739011192,
+        "length_error": 1.2609958943699e-07,
+        "slip": 0.0,
+        "sole": 0.000999979674816132,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "saque-salto 0.8",
+      "metrics": {
+        "elbow_max": 32.2777015833906,
+        "elbow_min": 23.2561998974356,
+        "grip": 0.0,
+        "knee_max": 17.7746588997986,
+        "knee_min": 11.0813646499994,
+        "length_error": 6.30497947184949e-08,
+        "slip": 0.0,
+        "sole": 0.000999927520751953,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "saque-salto 0.95",
+      "metrics": {
+        "elbow_max": 66.3387518986933,
+        "elbow_min": 23.536382794926,
+        "grip": 0.0,
+        "knee_max": 8.00000249935001,
+        "knee_min": 7.99999993802907,
+        "length_error": 1.05082991197492e-07,
+        "slip": 0.0,
+        "sole": 0.00170832872390747,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 31.9999792615488
+      }
+    },
+    {
+      "pose": "saque-salto 1.2",
+      "metrics": {
+        "elbow_max": 95.2550749198051,
+        "elbow_min": 62.4568821858082,
+        "grip": 0.0,
+        "knee_max": 8.00000676821824,
+        "knee_min": 8.00000164557636,
+        "length_error": 1.47116187676488e-07,
+        "slip": 0.0,
+        "sole": 0.00137276202440262,
+        "support": 0.416114628314972,
+        "warning": " Mão de apoio fora do contato.",
+        "wrist": 31.0917826679905
+      }
+    },
+    {
+      "pose": "defesa-lateral 0.59",
+      "metrics": {
+        "elbow_max": 71.2105209279883,
+        "elbow_min": 51.8532628012681,
+        "grip": 0.0,
+        "knee_max": 44.7126756844242,
+        "knee_min": 43.5452699967693,
+        "length_error": 6.30497947184949e-08,
+        "slip": 3.79321619448092e-06,
+        "sole": 0.000999987125396729,
+        "support": 0.000299362844089046,
+        "warning": "",
+        "wrist": 32.0000031672108
+      }
+    },
+    {
+      "pose": "defesa-lateral 0.7",
+      "metrics": {
+        "elbow_max": 85.66958060842,
+        "elbow_min": 84.0286139999461,
+        "grip": 0.0,
+        "knee_max": 61.1494815258302,
+        "knee_min": 41.3990333142546,
+        "length_error": 1.05082991197492e-07,
+        "slip": 2.67369009554386,
+        "sole": 0.000999994575977325,
+        "support": 0.0,
+        "warning": "Revisar: pé deslizando durante o apoio.",
+        "wrist": 30.5294156275829
+      }
+    },
+    {
+      "pose": "defesa-lateral 0.85",
+      "metrics": {
+        "elbow_max": 92.1476188852053,
+        "elbow_min": 77.1754753943221,
+        "grip": 0.0,
+        "knee_max": 80.160759835238,
+        "knee_min": 77.3287380091081,
+        "length_error": 8.40663929579932e-08,
+        "slip": 0.0,
+        "sole": 0.023256927728653,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 26.0832766666064
+      }
+    },
+    {
+      "pose": "defesa-lateral 1.0",
+      "metrics": {
+        "elbow_max": 91.8808248660354,
+        "elbow_min": 76.5224205172097,
+        "grip": 0.0,
+        "knee_max": 15.3337900546043,
+        "knee_min": 7.99999908425542,
+        "length_error": 4.20331964789966e-08,
+        "slip": 0.0,
+        "sole": 0.0593909397721291,
+        "support": 0.0,
+        "warning": "",
+        "wrist": 31.9999792615488
+      }
+    }
+  ],
+  "rig_measurements": [
+    "RIG_REST UpperArm.R [X: (1.0, 0.0, 0.0), Y: (0.0, 1.0, 0.0), Z: (0.0, 0.0, 1.0), O: (0.115, 0.047701, -0.012807)]",
+    "RIG_REST Forearm.R [X: (1.0, 0.0, 0.0), Y: (0.0, 1.0, 0.0), Z: (0.0, 0.0, 1.0), O: (0.106888, -0.066015, 0.001756)]",
+    "RIG_REST Hand.R [X: (1.0, 0.0, 0.0), Y: (0.0, 1.0, 0.0), Z: (0.0, 0.0, 1.0), O: (0.062914, -0.059332, 0.028927)]",
+    "RIG_REST Fingers1.R [X: (1.0, 0.0, 0.0), Y: (0.0, 1.0, 0.0), Z: (0.0, 0.0, 1.0), O: (0.043658, -0.006762, -0.032083)]",
+    "RIG_REST Fingers2.R [X: (1.0, 0.0, 0.0), Y: (0.0, 1.0, 0.0), Z: (0.0, 0.0, 1.0), O: (0.016982, -0.010557, 0.000398)]",
+    "RIG_REST Thumb.R [X: (1.0, 0.0, 0.0), Y: (0.0, 1.0, 0.0), Z: (0.0, 0.0, 1.0), O: (0.005709, 0.000176, 0.012344)]",
+    "WRIST_NEUTRAL .R 20.675148249716",
+    "RIG_REST UpperArm.L [X: (1.0, 0.0, 0.0), Y: (0.0, 1.0, 0.0), Z: (0.0, 0.0, 1.0), O: (-0.115, 0.047701, -0.012807)]",
+    "RIG_REST Forearm.L [X: (1.0, 0.0, 0.0), Y: (0.0, 1.0, 0.0), Z: (0.0, 0.0, 1.0), O: (-0.106888, -0.066015, 0.001756)]",
+    "RIG_REST Hand.L [X: (1.0, 0.0, 0.0), Y: (0.0, 1.0, 0.0), Z: (0.0, 0.0, 1.0), O: (-0.062914, -0.059332, 0.028927)]",
+    "RIG_REST Fingers1.L [X: (1.0, 0.0, 0.0), Y: (0.0, 1.0, 0.0), Z: (0.0, 0.0, 1.0), O: (-0.043658, -0.006762, -0.032083)]",
+    "RIG_REST Fingers2.L [X: (1.0, 0.0, 0.0), Y: (0.0, 1.0, 0.0), Z: (0.0, 0.0, 1.0), O: (-0.016982, -0.010557, 0.000398)]",
+    "RIG_REST Thumb.L [X: (1.0, 0.0, 0.0), Y: (0.0, 1.0, 0.0), Z: (0.0, 0.0, 1.0), O: (-0.005709, 0.000176, 0.012344)]",
+    "WRIST_NEUTRAL .L 20.675148249716"
+  ],
+  "walk_steady_1_5_m_s": {
+    "cycle_hz": 1.4164563403215957,
+    "stance_share_per_leg": 0.3777216907524255,
+    "logical_both_feet_air_share": 0.24455661849514898
+  }
+}

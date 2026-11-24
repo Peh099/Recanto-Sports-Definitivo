@@ -161,10 +161,9 @@ func _run() -> void:
 	court.ball.position = court.athletes[0].position + Vector3(0, 1.1, -3.0)
 	court.service_flight = true
 	court._press(0, 6)
-	check(court.zone_owner == -1, "a served ball must bounce before the special can receive it")
-	court.bounces = 1
-	court._physics_process(1.0 / 120.0)
-	check(court.zone_owner == -1, "the special requires a new press on a valid return")
+	check(court.zone_owner == 0 and court.zone_phase == "intro", "full special can intercept an incoming serve on its own half")
+	court._tick_special_intro(court.SPECIAL_INTRO)
+	check(court.zone_phase == "aim", "serve interception reaches full-special aiming normally")
 	fresh()
 	court.state = "rally"
 	court.last_hit = 1

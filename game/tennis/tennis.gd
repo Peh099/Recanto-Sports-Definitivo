@@ -13,6 +13,7 @@ const ART := preload("res://game/ui/recanto/court_art.gd")
 const MOTION := preload("res://game/avatar/athlete_motion.gd")
 const ATHLETE_ARM := preload("res://game/avatar/athlete_arm.gd")
 const AVATAR_LOOK := preload("res://game/avatar/avatar_look.gd")
+const TENNIS_VISUAL := preload("res://game/tennis/athlete_visual.gd")
 
 const W := 4.115
 const L := 11.885
@@ -30,10 +31,11 @@ const SPECIAL_AIM_TIME := 2.6
 const SPECIAL_AIM_DRAIN := 28.0
 const SPECIAL_BLOCK_WINDOW := 0.045
 const SPECIAL_CONTACT_LEAD := 0.62
-const SPECIAL_ASSIST_REACH := 8.0
 const ZONE_SPEED_SCALE := 0.28
 const ZONE_COST := 33.0
-const ZONE_AREA_RADIUS := 1.5
+const ZONE_AREA_RADIUS := 0.8
+const ZONE_BLOCK_WINDOW := 0.16
+const ZONE_BLOCK_REACH := 2.2
 const TOSS_HEIGHT := 1.55
 ## Toss slightly to the right of the server (right-handed racket), the same
 ## for both teams: positive world X is the right hand for team 0 (facing -Z).
@@ -107,6 +109,8 @@ var resume_state := "serve"
 var pause := false
 var time := 0.0
 var toss := 0.0
+var serve_toss_origin := Vector3.ZERO
+var serve_toss_valid := false
 var serve_pending := false
 var serve_hit_at := 0.0
 var serve_input_at := -1.0
@@ -129,6 +133,7 @@ var palms: Array[Array] = []
 var court_arms: Array[Array] = []
 var arm_looks: Array[Dictionary] = []
 var gait_phase: Array[float] = []
+var tennis_visuals: Array[TENNIS_VISUAL] = []
 const PAD_CONTROLS = preload("res://game/tennis/pad_controls.gd")
 var pads_config = PAD_CONTROLS.new()
 var controller_panel: PanelContainer
@@ -384,7 +389,7 @@ func _build_court() -> void:
 	for axis in range(2):
 		var cross := _box(Vector3(0, 0.02, 0), Vector3(1.25, 0.025, 0.035) if axis == 0 else Vector3(0.035, 0.025, 1.25), Color("#ffb96c"))
 		cross.reparent(landing, false)
-	chance = _ring(Vector3.ZERO, 0.8, VISUAL.YELLOW)
+	chance = _ring(Vector3.ZERO, ZONE_AREA_RADIUS, VISUAL.YELLOW)
 	chance.hide()
 	special_aura = _ring(Vector3.ZERO, 0.92, VISUAL.LAVENDER)
 	special_aura.material_override = _material(VISUAL.LAVENDER, 2.0)
@@ -501,7 +506,8 @@ func _build_players() -> void:
 		palms.append(hands)
 		court_arms.append(arms)
 		gait_phase.append(0.0)
-		var racket := preload("res://game/ui/recanto/sports_props.gd").tennis_racket()
+		tennis_visuals.append(TENNIS_VISUAL.new())
+		var racket := preload("res://game/tennis/racket.gd").build()
 		athlete.add_child(racket)
 		racket.position = Vector3(0.55, 0.9, 0)
 		rackets.append(racket)
@@ -892,6 +898,7 @@ func _reset_point() -> void:
 	chance_owner = -1
 	chance.hide()
 	toss = 0
+	serve_toss_valid = false
 	serve_pending = false
 	serve_input_at = -1.0
 	serve_grade = ""
@@ -934,7 +941,25 @@ func _reset_point() -> void:
 	_update_hud()
 
 func _ball_to_server() -> void:
-	ball.position = _serve_hold_position(server)
+	var animator := MOTION.from_rig(rigs[server]) as MOTION
+	if animator != null and animator.experimental_skeleton != null:
+		var palm := animator.palm_surface(-1.0)
+		ball.position = (palm[0] as Vector3) + (palm[1] as Vector3) * R
+	else:
+		ball.position = palms[server][1].global_position + Vector3.UP * R
+
+func _toss_position(at: float) -> Vector3:
+	var side := _side(server)
+	var canonical := athletes[server].position + Vector3(TOSS_LATERAL * side, TOSS_HEIGHT + TOSS_SPEED * at - 0.5 * TOSS_GRAVITY * at * at, -side * 0.3)
+	if serve_toss_valid and at < TOSS_PEAK:
+		# Release from the actual hand, preserving the established apex/time
+		# and the descending trajectory instead of teleporting at toss start.
+		var t := clampf(at / TOSS_PEAK, 0.0, 1.0)
+		var peak := athletes[server].position.y + TOSS_HEIGHT + 0.5 * TOSS_SPEED * TOSS_PEAK
+		canonical.x = lerpf(serve_toss_origin.x, canonical.x, smoothstep(0.0, 1.0, t))
+		canonical.z = lerpf(serve_toss_origin.z, canonical.z, smoothstep(0.0, 1.0, t))
+		canonical.y = peak - (peak - serve_toss_origin.y) * (1.0 - t) * (1.0 - t)
+	return canonical
 
 func _serve_hold_position(actor: int) -> Vector3:
 	var look := arm_looks[actor]
@@ -945,9 +970,6 @@ func _serve_hold_position(actor: int) -> Vector3:
 		shoulder = athletes[actor].to_local(animator.experimental_shoulder(side))
 	return athletes[actor].to_global(shoulder + Vector3(0.06, -0.08, 0.22))
 
-func _toss_position() -> Vector3:
-	var airborne := athletes[server].position + Vector3(TOSS_LATERAL * _side(server), TOSS_HEIGHT + TOSS_SPEED*toss - 0.5*TOSS_GRAVITY*toss*toss, -_side(server)*0.3)
-	return _serve_hold_position(server).lerp(airborne, smoothstep(0.0, 0.16, toss))
 
 func _message(text: String) -> void:
 	if is_instance_valid(notice):
@@ -1106,7 +1128,7 @@ func _lan_selector_input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func _press(who: int, kind: int, force_power: bool = false) -> void:
-	if zone_owner >= 0 and zone_owner != who and zone_base == 6 and zone_phase in ["intro", "aim"]:
+	if _special_aim_locked() and zone_owner != who:
 		return
 	if kind < 5:
 		pressed_at[who] = time
@@ -1145,9 +1167,13 @@ func _press(who: int, kind: int, force_power: bool = false) -> void:
 		if _can_zone_shot(who):
 			_begin_zone(who, 5)
 		elif kind == 5 and state == "rally" and zone_owner < 0:
-			_message("ZONE • ENTRE NO CÍRCULO DOURADO")
+			var passed := (ball.position.z - athletes[who].position.z) * _side(who) > R
+			_message("ZONE • A BOLA JÁ PASSOU" if passed else "ZONE • ENTRE NO CÍRCULO DOURADO")
 		return
 	if state == "serve" and who == server:
+		_ball_to_server()
+		serve_toss_origin = ball.position
+		serve_toss_valid = true
 		state = "toss"
 		toss = 0
 		serve_pending = false
@@ -1225,12 +1251,11 @@ func _serve(kind: int) -> void:
 	if contact_input < 0.19 or contact_input > 1.16:
 		_fault("SAQUE FORA DO TEMPO")
 		return
-	var side := _side(server)
 	var target := _service_target(_move(server))
 	var quality := clampf(1.0 - timing / 0.53, 0.12, 1.0)
 	serve_grade = "NICE!" if timing <= 0.065 else "GOOD!" if timing <= 0.17 else "SAQUE"
 	serve_pose[server] = 0.38
-	ball.position = _toss_position()
+	ball.position = _toss_position(toss)
 	_launch(server, mini(kind, 2), target, quality, true)
 	serve_speed = roundi(Vector2(velocity.x, velocity.z).length() * 3.6)
 	_message(serve_grade)
@@ -1244,15 +1269,11 @@ func _special_contact_position(who: int) -> Vector3:
 	return _bounded_position(who, Vector3(ball.position.x, 0.0, ball.position.z + _side(who) * 0.7))
 
 func _can_special_return(who: int) -> bool:
-	if state != "rally" or _team(who) == last_hit or not crossed:
+	if state != "rally" or _team(who) == last_hit:
 		return false
-	if service_flight and (bounces == 0 or (player_count == 4 and who != _serve_receiver())):
-		return false
-	if ball.position.z * _side(who) < 0.15 or ball.position.y > 6.0:
-		return false
-	if absf(ball.position.x) > _court_width() + 2.0 or absf(ball.position.z) > L + 2.0:
-		return false
-	return athletes[who].position.distance_to(_special_contact_position(who)) <= SPECIAL_ASSIST_REACH
+	# The full special retrieves any live incoming ball on the team's side;
+	# distance, height and the player's location do not restrict activation.
+	return ball.position.z * _side(who) > 0.0
 
 func _change_energy(actor: int, amount: float) -> void:
 	energy[actor] = clampf(energy[actor] + amount, 0.0, 100.0)
@@ -1266,6 +1287,9 @@ func _begin_zone(who: int, kind: int) -> void:
 	slow_active[who] = false
 	zone_owner = who
 	zone_base = kind
+	for actor in range(player_count):
+		motion[actor] = Vector2.ZERO
+		recoil[actor] = Vector2.ZERO
 	chance_owner = -1
 	chance.hide()
 	zone_time = 0.0
@@ -1289,6 +1313,9 @@ func _open_zone_aim() -> void:
 	power_target_visible = true
 	target_label.text = "MIRA • ESPECIAL" if zone_base == 6 else "MIRA • ZONE"
 	_message("MIRE E TOQUE NO GOLPE • " + SHOTS[zone_base])
+
+func _special_aim_locked() -> bool:
+	return zone_owner >= 0 and zone_phase in ["intro", "aim"]
 
 func _tick_special_intro(delta: float) -> void:
 	zone_time += delta
@@ -1339,7 +1366,7 @@ func _target(i: int, kind: int, direction: Vector2) -> Vector3:
 	var x := clampf(athletes[i].position.x * 0.15 + direction.x * (_court_width() - margin), -_court_width() + 0.2, _court_width() - 0.2)
 	return Vector3(x, R, -_side(i) * depth)
 
-func _launch(i: int, kind: int, target: Vector3, charge: float, serving: bool = false, restore_energy: bool = true) -> void:
+func _launch(i: int, kind: int, target: Vector3, charge: float, serving: bool = false, restore_energy: bool = true, floor_contact: bool = false) -> void:
 	_end_slow(i)
 	stroke_side[i] = 1.0 if (ball.position.x - athletes[i].position.x) * cos(athletes[i].rotation.y) >= 0 else -1.0
 	last_hit = _team(i)
@@ -1355,7 +1382,7 @@ func _launch(i: int, kind: int, target: Vector3, charge: float, serving: bool = 
 		power_target_visible = false
 		landing.hide()
 	var start := ball.position
-	start.y = maxf(start.y, 0.5)
+	start.y = maxf(start.y, R if floor_contact else 0.5)
 	ball.position = start
 	var speed: float = [19.0, 16.5, 22.5, 11.0, 12.0, 34.0, 42.0][kind]
 	if serving:
@@ -1421,11 +1448,18 @@ func _physics_process(delta: float) -> void:
 		return
 	_update_camera(delta)
 	for i in range(player_count): charge_display[i] = maxf(0, charge_display[i] - delta)
-	if pause or presenting or state in ["setup", "finished"]:
+	if pause or presenting:
+		return
+	if state in ["setup", "finished"]:
+		for i in range(player_count): _update_racket(i, delta)
 		return
 	_tick_attributes(delta)
 	time += delta
 	if state == "point":
+		for i in range(player_count):
+			swing_time[i] = maxf(0.0, swing_time[i] - delta)
+			serve_pose[i] = maxf(0.0, serve_pose[i] - delta)
+			_update_racket(i, delta)
 		wait -= delta
 		if wait <= 0:
 			_reset_point()
@@ -1433,7 +1467,7 @@ func _physics_process(delta: float) -> void:
 	if power_target_visible:
 		landing.scale = Vector3.ONE * (1.0 + 0.08 * sin(time * 10))
 	if zone_owner >= 0:
-		if zone_base != 6 or zone_phase == "windup": _move_zone_receiver(delta)
+		if zone_phase == "windup": _move_zone_receiver(delta)
 		if zone_phase == "intro":
 			_tick_special_intro(delta)
 		elif zone_phase == "windup":
@@ -1518,7 +1552,7 @@ func _physics_process(delta: float) -> void:
 		_ball_to_server()
 	elif state == "toss":
 		toss += dt
-		ball.position = _toss_position()
+		ball.position = _toss_position(toss)
 		if serve_pending and toss >= serve_hit_at:
 			_serve(serve_kind)
 		elif toss > 1.35:
@@ -1575,6 +1609,21 @@ func _step_ball(dt: float) -> void:
 				else:
 					_award_point(1 - last_hit, "REDE")
 				return
+	if incoming_kind == 5 and not simple:
+		# Give an intentional block priority over the one-bar safety return.
+		var attacking_team := last_hit
+		for receiver in _receiving_players():
+			_try_hit(receiver)
+			if state != "rally" or last_hit != attacking_team:
+				return
+		var receivers := _receiving_players()
+		var side := _side(receivers[0])
+		var deepest := -INF
+		for receiver in receivers:
+			deepest = maxf(deepest, athletes[receiver].position.z * side)
+		if old.z * side <= deepest + R and ball.position.z * side > deepest + R:
+			_return_missed_zone()
+			return
 	if ball.position.y <= R and velocity.y < 0:
 		ball.position.y = R
 		if bounces == 0:
@@ -1597,6 +1646,9 @@ func _step_ball(dt: float) -> void:
 			power_target_visible = false
 			landing.hide()
 		if bounces >= 2:
+			if incoming_kind == 5 and not simple:
+				_return_missed_zone()
+				return
 			_award_point(last_hit, "DOIS QUIQUES")
 			return
 		velocity.y = absf(velocity.y) * (0.60 if incoming_kind == 0 else 0.44 if incoming_kind in [1, 4] else 0.53)
@@ -1617,6 +1669,9 @@ func _try_hit(i: int) -> void:
 	# Alcance widens the racket's reach and how high a ball can be played.
 	var long_arm := _attr(i, "alcance")
 	var reach := (2.3 if trick_pending[i] else 1.65) * long_arm
+	var zone_flight := incoming_kind == 5 and not simple
+	if zone_flight:
+		reach = maxf(reach, ZONE_BLOCK_REACH * long_arm)
 	var flat := Vector2(ball.position.x - athletes[i].position.x, ball.position.z - athletes[i].position.z)
 	if flat.length() > reach or ball.position.y > 2.75 * long_arm or ball.position.y < 0.23:
 		return
@@ -1666,26 +1721,14 @@ func _try_hit(i: int) -> void:
 		if special_flight and travel.length_squared() > 1.0:
 			contact_time -= (along + SPECIAL_CONTACT_LEAD) / (travel.length() * special_slow_scale)
 		# Técnica (Defensor nato) widens the perfect block window.
-		var perfect := absf(contact_time - pressed_at[i]) <= (SPECIAL_BLOCK_WINDOW if special_flight else 0.085) * _attr(i, "tecnica", "recepcao")
+		var perfect := absf(contact_time - pressed_at[i]) <= (SPECIAL_BLOCK_WINDOW if special_flight else ZONE_BLOCK_WINDOW) * _attr(i, "tecnica", "recepcao")
 		if not perfect:
-			durability[i] -= 3 if incoming_kind == 6 else 1
-			_message("RAQUETE DANIFICADA")
-			if durability[i] <= 0:
-				spare[i] -= 1
-				durability[i] = 3
-				break_slot = i
-				break_serial += 1
-				_show_racket_break(i)
-				if spare[i] <= 0:
-					sets[1 - _team(i)] = sets_to_win
-					_finish(1 - _team(i), "KO • SEM RAQUETES")
-					return
-				_award_point(1 - _team(i), "RAQUETE QUEBROU")
+			if not _damage_racket(i, 3 if incoming_kind == 6 else 1):
 				return
 		else:
 			perfect_block = true
 			_message("BLOQUEIO PERFEITO!")
-	if incoming_power > 0.8 and not perfect_block and not returned_trick:
+	if incoming_power > 0.8 and not perfect_block and not returned_trick and not zone_flight:
 		var counter := (incoming_kind in [0, 3] and kind == 1) or (incoming_kind == 1 and kind == 0) or (incoming_kind == 2 and kind == 2)
 		if not counter:
 			recoil[i] = Vector2(0, _side(i) * 7.5)
@@ -1697,6 +1740,45 @@ func _try_hit(i: int) -> void:
 	_launch(i, kind, target, charge, false, not returned_trick)
 	if notice.text not in ["BLOQUEIO PERFEITO!", "RAQUETE DANIFICADA", "TRICK NO TEMPO!", "TRICK • ENERGIA CONSUMIDA"]:
 		_message("SMASH!" if smashing else SHOTS[kind] + (" • CARGA MÁXIMA" if charge > 0.95 else " • FORTE" if powered[i] else ""))
+
+func _damage_racket(i: int, amount: int) -> bool:
+	durability[i] -= amount
+	_message("RAQUETE DANIFICADA")
+	if durability[i] > 0:
+		return true
+	spare[i] -= 1
+	durability[i] = 3
+	break_slot = i
+	break_serial += 1
+	_show_racket_break(i)
+	if spare[i] <= 0:
+		sets[1 - _team(i)] = sets_to_win
+		_finish(1 - _team(i), "KO • SEM RAQUETES")
+	else:
+		_award_point(1 - _team(i), "RAQUETE QUEBROU")
+	return false
+
+func _return_missed_zone() -> void:
+	var receiver := -1
+	var nearest := INF
+	for candidate in _receiving_players():
+		var offset := athletes[candidate].position - ball.position
+		var distance := Vector2(offset.x, offset.z).length_squared()
+		if distance < nearest:
+			nearest = distance
+			receiver = candidate
+	if receiver < 0 or not _damage_racket(receiver, 1):
+		return
+	trick_pending[receiver] = false
+	trick_left[receiver] = 0.0
+	trick_grace[receiver] = 0.0
+	recoil[receiver] = Vector2.ZERO
+	stun[receiver] = 0.0
+	powered[receiver] = false
+	# This safety return costs durability instead of awarding hit energy.
+	# Keep the actual ball position, even when rescuing a second bounce.
+	_launch(receiver, 0, _target(receiver, 0, Vector2.ZERO), 0.0, false, false, true)
+	_message("DEFESA ASSISTIDA • RAQUETE -1")
 
 func _show_racket_break(actor: int) -> void:
 	rackets[actor].hide()
@@ -1760,7 +1842,7 @@ func _cpu(i: int, delta: float) -> Vector2:
 	if incoming_kind >= 5 and distance < 1.8 and ball.position.y < 2.75:
 		if difficulty == 2 or (difficulty == 1 and rng.randf() < 0.7):
 			pressed_at[i] = time
-	if not simple and energy[i] >= 100 and distance < 2.6 and _can_special_return(i):
+	if not simple and energy[i] >= 100 and _can_special_return(i):
 		_begin_zone(i, 6)
 	elif difficulty > 0 and _can_zone_shot(i) and rng.randf() < delta * 0.3:
 		_begin_zone(i, 5)
@@ -1877,14 +1959,14 @@ func _update_hud() -> void:
 	var special_hint := _action_label(6, KEYS.key("tenis", "especial")) if show_game and not simple and energy[own] >= 100 and zone_owner < 0 and not pause and not menu.visible else ""
 	match_hud.update_values([energy[own], energy[other]], [spare[own], spare[other]], [durability[own], durability[other]], other_name, simple, _team(own), special_hint, _action_label(5, KEYS.key("tenis", "zone")) if show_game and not menu.visible and _can_zone_shot(own) else "")
 	_update_charge_bars()
-	hint.text = KEYS.fill("tenis", "{mover} mover / mirar • {topspin} topspin • {slice} slice • {flat} flat • {lob} lob • {curta} curta • segure: carga • toque duplo: forte\n{especial} especial (100) • {zone} Zone (33) • {lento} Zone Speed • {rolada} trick • Esc pausa / controles" if not simple else "{mover} mover / mirar • {topspin} topspin • {slice} slice • {flat} flat • {lob} lob • {curta} curta • segure: carga • Esc pausa")
+	hint.text = KEYS.fill("tenis", "{mover} mover / mirar • {topspin} topspin • {slice} slice • {flat} flat • {lob} lob • {curta} curta • segure: carga • toque duplo: forte\n{especial} especial (100) • {zone} Zone (33) • {lento} Zone Speed • {rolada} rolamento • Esc pausa / controles" if not simple else "{mover} mover / mirar • {topspin} topspin • {slice} slice • {flat} flat • {lob} lob • {curta} curta • segure: carga • Esc pausa")
 	if state in ["serve", "toss"]:
 		hint.text = KEYS.fill("tenis", "SAQUE: toque {topspin}, {slice} ou {flat} para lançar a bola; toque novamente próximo do ponto mais alto.\n{mover}: posicionar / direcionar • dois saques por ponto • Esc: opções")
 	if use_gamepad and active_pad in Input.get_connected_joypads():
 		var top: String = pads_config.label(active_pad, pads_config.binding(active_pad, 0))
 		var slice: String = pads_config.label(active_pad, pads_config.binding(active_pad, 1))
 		var flat: String = pads_config.label(active_pad, pads_config.binding(active_pad, 2))
-		hint.text = "Analógico esquerdo: mover / mirar • %s: topspin • %s: slice • %s: flat\nSegure: carga • analógico direito: trick • Start / Options / +: pausa • botões podem ser remapeados nas opções" % [top, slice, flat]
+		hint.text = "Analógico esquerdo: mover / mirar • %s: topspin • %s: slice • %s: flat\nSegure: carga • analógico direito: rolamento • Start / Options / +: pausa • botões podem ser remapeados nas opções" % [top, slice, flat]
 		if state in ["serve", "toss"]:
 			hint.text = "SAQUE: toque %s / %s / %s para lançar; toque de novo no ponto mais alto.\nAnalógico: posicionar / direcionar • Start / Options / +: pausa" % [top, slice, flat]
 
@@ -2043,6 +2125,27 @@ func _update_camera(delta: float) -> void:
 		special_overlay.update_view(overlay_phase, target_pixel, confirm, target_valid, time_left)
 
 func _update_racket(i: int, delta := 0.0) -> void:
+	var visual_state := {
+		"active": state not in ["setup", "finished"],
+		"serving": state == "toss" and server == i,
+		"holding_ball": state == "serve" and server == i,
+		"toss": toss, "serve_pending": serve_pending, "hit_at": serve_hit_at,
+		"overhead": serve_pose[i], "swing": swing_time[i], "side": stroke_side[i],
+		"charging": charging[i] and held[i], "trick": trick_left[i] > 0.0,
+		"trick_phase": 1.0 - trick_left[i] / maxf(trick_duration[i], 0.001), "trick_side": trick_dir[i].x,
+		"trick_direction": Vector3(trick_dir[i].x, 0, trick_dir[i].y), "trick_duration": trick_duration[i],
+		"special": zone_owner == i and zone_phase in ["intro", "aim", "windup"],
+	}
+	if tennis_visuals[i].update(athletes[i], rigs[i], rackets[i], ball.position, visual_state, delta):
+		if state == "serve" and server == i:
+			_ball_to_server()
+		# These are legacy pose anchors; the imported body supplies its real
+		# arms, fingers and palms. Do not draw a second set over the model.
+		for j in range(2):
+			var arm: ATHLETE_ARM = court_arms[i][j]
+			for part in [palms[i][j], arm.upper, arm.forearm, arm.sleeve, arm.elbow_joint, arm.wrist_joint, arm.shoulder_cover]:
+				if part != null: part.hide()
+		return
 	var racket: Node3D = rackets[i]
 	var racket_pose := Vector3(0.12, 0.0, -0.23)
 	var right := Vector3(0.36, 0.82, -0.31)
@@ -2156,7 +2259,7 @@ func _update_racket(i: int, delta := 0.0) -> void:
 			continue
 		var holding_serve := server == i and not racket_arm and (state == "serve" or (state == "toss" and toss < 0.10))
 		if holding_serve:
-			goal = athletes[i].to_local(_toss_position() if state == "toss" else _serve_hold_position(i)) - Vector3.UP * (R + 0.005)
+			goal = athletes[i].to_local(_toss_position(toss) if state == "toss" else _serve_hold_position(i)) - Vector3.UP * (R + 0.005)
 			bend = Vector3(side * 0.35, -0.8, -0.12)
 		var target := arm.track(goal, delta, 30.0)
 		arm.pose(hand, shoulder, target, bend, 1.14 + float(look.height) * 0.13, delta, wrist, Vector3.BACK,
@@ -2269,7 +2372,13 @@ func _can_zone_shot(i: int) -> bool:
 	if chance_owner != _team(i) or last_hit == _team(i):
 		return false
 	var offset := athletes[i].position - chance_position
-	return Vector2(offset.x, offset.z).length_squared() <= ZONE_AREA_RADIUS * ZONE_AREA_RADIUS
+	var radius_squared := ZONE_AREA_RADIUS * ZONE_AREA_RADIUS + 0.000001
+	if Vector2(offset.x, offset.z).length_squared() > radius_squared:
+		return false
+	# The opportunity cannot retrieve a ball that has already passed behind
+	# the player, even if the gold marker from that flight is still visible.
+	var ahead := (athletes[i].position.z - ball.position.z) * _side(i)
+	return ahead >= -R
 
 func _tick_slow(i: int, active: bool, delta: float) -> void:
 	if active:
@@ -2527,6 +2636,8 @@ func _advance_trick(i: int, delta: float) -> bool:
 	return true
 
 func _move_zone_receiver(delta: float) -> void:
+	if zone_owner < 0 or zone_phase != "windup":
+		return
 	for receiver in range(player_count):
 		if _team(receiver) == _team(zone_owner): continue
 		var direction := _move(receiver)
@@ -2686,6 +2797,7 @@ func _prepare_players(count: int) -> void:
 		palms.pop_back()
 		court_arms.pop_back()
 		gait_phase.pop_back()
+		tennis_visuals.pop_back()
 		arm_looks.pop_back()
 		actor_tags.pop_back()
 	_ensure_player_arrays()
@@ -2705,11 +2817,13 @@ func _prepare_players(count: int) -> void:
 			piece.position.x = float(piece.get_meta("net_original_x"))*width_factor
 			if piece.mesh.size.x > 5: piece.scale.x = float(piece.get_meta("net_original_scale"))*width_factor
 
-const LAN_VISUAL_FIELDS := ["state","winner_team","finish_reason","time","pause","server","first_server","points","games","sets","tiebreak","faults","velocity","last_hit","incoming_kind","incoming_power","bounces","crossed","service_flight","energy","durability","spare","charging","held","charge_value","shot_kind","shown_charge","shown_shot","charge_display","motion","stroke_side","swing_time","serve_pose","trick_left","trick_dir","trick_duration","trick_origin","trick_target","trick_recovery","recoil","stun","special_slow_scale","zone_owner","zone_phase","zone_base","zone_time","break_slot","break_serial","aim","zone_target","power_target_visible","serve_speed","toss","serve_pending","chance_owner","chance_position"]
+const LAN_VISUAL_FIELDS := ["state","winner_team","finish_reason","time","pause","server","first_server","points","games","sets","tiebreak","faults","velocity","last_hit","incoming_kind","incoming_power","bounces","crossed","service_flight","energy","durability","spare","charging","held","charge_value","shot_kind","shown_charge","shown_shot","charge_display","motion","stroke_side","swing_time","serve_pose","trick_left","trick_dir","trick_duration","trick_origin","trick_target","trick_recovery","recoil","stun","special_slow_scale","zone_owner","zone_phase","zone_base","zone_time","break_slot","break_serial","aim","zone_target","power_target_visible","serve_speed","toss","serve_pending","serve_hit_at","chance_owner","chance_position"]
 
 func _lan_snapshot() -> Dictionary:
 	var data := {}
 	for key in LAN_VISUAL_FIELDS: data[key] = get(key)
+	data["serve_toss_origin"] = serve_toss_origin
+	data["serve_toss_valid"] = serve_toss_valid
 	data["positions"] = athletes.map(func(actor): return actor.position)
 	data["ball"] = ball.position
 	data["landing_position"] = landing.position
@@ -2726,6 +2840,8 @@ func _apply_lan_snapshot(data: Dictionary) -> void:
 	var previous_break := break_serial
 	for key in LAN_VISUAL_FIELDS:
 		if data.has(key): set(key,data[key])
+	serve_toss_origin = data.get("serve_toss_origin", Vector3.ZERO)
+	serve_toss_valid = bool(data.get("serve_toss_valid", false))
 	landing.position = data.landing_position
 	landing.visible = data.landing_visible
 	target_label.text = data.target_label

@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tools/verificar_estudio_tenis.gd" id="1"]
+
+[node name="VerifyTennisStudio" type="Node"]
+script = ExtResource("1")
