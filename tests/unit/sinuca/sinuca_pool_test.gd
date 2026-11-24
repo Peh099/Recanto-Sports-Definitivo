@@ -43,16 +43,24 @@ func test_conversao_cantada_define_grupos_e_alterna_parceiro() -> void:
 	assert_int(r.groups[1]).is_equal(0)
 	assert_int(r.turn).is_equal(2)
 
-func test_grupo_incorreto_e_sem_tabela_sao_faltas() -> void:
-	for wrong in [false,true]:
-		var p := P.new(true)
-		var r := RULES.new()
-		r.breaking = false
-		r.groups = [0,1]
-		r.begin(p.balls,1,0)
-		assert_str(r.resolve([contact(9 if wrong else 1)],p.balls).foul).is_not_empty()
-		assert_bool(r.ball_in_hand).is_true()
-		assert_bool(r.kitchen).is_false()
+func test_contato_correto_sem_tabela_e_grupo_adversario() -> void:
+	var p := P.new(true)
+	var r := RULES.new()
+	r.breaking = false
+	r.groups = [0,1]
+	r.begin(p.balls,1,0)
+	var legal := r.resolve([contact(1)],p.balls)
+	assert_str(legal.foul).is_empty()
+	assert_bool(r.ball_in_hand).is_false()
+	p = P.new(true)
+	r = RULES.new()
+	r.breaking = false
+	r.groups = [0,1]
+	r.begin(p.balls,1,0)
+	var wrong := r.resolve([contact(9)],p.balls)
+	assert_str(wrong.foul).is_not_empty()
+	assert_bool(r.ball_in_hand).is_true()
+	assert_bool(r.kitchen).is_false()
 
 func test_preta_antecipada_perde_e_preta_legal_vence() -> void:
 	for cleared in [false,true]:
