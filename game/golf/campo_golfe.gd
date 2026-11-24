@@ -23,8 +23,10 @@ extends RefCounted
 ## mud [[Vector2, radius]].
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
-const TERRAIN_SHADER := preload("res://game/golf/terreno_golfe.gdshader")
-const WATER_SHADER := preload("res://game/golf/agua_golfe.gdshader")
+const TERRAIN_SHADER := preload("res://game/golf/spatial_env_golf_terrain.gdshader")
+const WATER_SHADER := preload("res://game/golf/spatial_env_golf_water.gdshader")
+const GRASS_SHADER := preload("res://game/golf/spatial_env_golf_grass.gdshader")
+const TEX := "res://game/golf/texturas/"
 ## Mesh cell (m) and how far the ground is drawn past the rough.
 const CELL := 2.0
 const MARGIN := 40.0
@@ -462,8 +464,13 @@ const COLORS := {
 	"rough": Color("#3f7a34"), "fora": Color("#2e5f2c"), "bunker": Color("#dcc690"),
 	"green": Color("#78bf58"), "franja": Color("#66ac4a"), "lama": Color("#6b5236"), "agua": Color("#3d6f5c"),
 }
-## The kind's code for the terrain shader (how its grain looks).
-const KIND_CODES := {"tee": 0, "fairway": 1, "fairway_b": 1, "rough": 2, "fora": 3, "bunker": 4, "green": 5, "franja": 6, "lama": 7, "agua": 8}
+## What the terrain shader blends per kind: [fine cut, sand, mud, wild]
+## (spatial_env_golf_terrain.gdshader).
+const SURFACES := {
+	"tee": [0.55, 0.0, 0.0, 0.0], "fairway": [0.45, 0.0, 0.0, 0.0], "fairway_b": [0.45, 0.0, 0.0, 0.0],
+	"rough": [0.0, 0.0, 0.0, 0.0], "fora": [0.0, 0.0, 0.0, 1.0], "bunker": [0.0, 1.0, 0.0, 0.0],
+	"green": [1.0, 0.0, 0.0, 0.0], "franja": [0.7, 0.0, 0.0, 0.0], "lama": [0.0, 0.0, 1.0, 0.0], "agua": [0.0, 0.0, 0.7, 0.0],
+}
 const ORLA_COLORS := {"fora": Color("#8f9a5a"), "rough": Color("#4d8238")}
 
 static func _color(kind: String) -> Color:
@@ -520,6 +527,7 @@ static func _ground(h: Dictionary) -> MeshInstance3D:
 	var points := PackedVector3Array()
 	var colors := PackedColorArray()
 	var codes := PackedVector2Array()
+	var codes2 := PackedVector2Array()
 	var total := length(h)
 	for j in nz + 1:
 		for i in nx + 1:
@@ -527,8 +535,12 @@ static func _ground(h: Dictionary) -> MeshInstance3D:
 			var z := rect.position.y + j * CELL
 			points.append(Vector3(x, height(h, x, z), z))
 			var kind := _look_kind(h, x, z, total)
-			colors.append(_color(kind))
-			codes.append(Vector2(float(KIND_CODES.get(kind, 2)), 0.0))
+			var surface: Array = SURFACES.get(kind, SURFACES.rough)
+			var tint := _color(kind)
+			tint.a = float(surface[3])
+			colors.append(tint)
+			codes.append(Vector2(float(surface[0]), float(surface[1])))
+			codes2.append(Vector2(float(surface[2]), 0.0))
 	var indices := PackedInt32Array()
 	for j in nz:
 		for i in nx:
@@ -550,6 +562,7 @@ static func _ground(h: Dictionary) -> MeshInstance3D:
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_TEX_UV] = codes
+	arrays[Mesh.ARRAY_TEX_UV2] = codes2
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -559,8 +572,32 @@ static func _ground(h: Dictionary) -> MeshInstance3D:
 	var material := ShaderMaterial.new()
 	material.shader = TERRAIN_SHADER
 	material.set_shader_parameter("detail", _noise_texture())
+	for pair in [["grass", "grama"], ["ground", "terra"], ["sand", "areia"], ["mud", "lama"]]:
+		material.set_shader_parameter(pair[0] + "_color", load(TEX + pair[1] + "_cor.jpg"))
+		material.set_shader_parameter(pair[0] + "_normal", load(TEX + pair[1] + "_normal.jpg"))
 	node.material_override = material
 	return node
+
+static var _photos := {}
+
+## A material from a CC0 photo set (game/golf/texturas/: albedo, normal,
+## roughness), mapped from the world so any shape takes it without seams.
+static func _textured(name: String, scale: float, tint := Color.WHITE) -> StandardMaterial3D:
+	var key := "%s/%.2f/%s" % [name, scale, tint.to_html()]
+	if _photos.has(key):
+		return _photos[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load(TEX + name + "_cor.jpg")
+	m.albedo_color = tint
+	m.normal_enabled = true
+	m.normal_texture = load(TEX + name + "_normal.jpg")
+	m.roughness_texture = load(TEX + name + "_aspereza.jpg")
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3.ONE * scale
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_photos[key] = m
+	return m
 
 static var _noise: NoiseTexture2D
 
@@ -610,11 +647,12 @@ static func _flat(tone: String, rough := 0.9) -> StandardMaterial3D:
 
 ## Trees: round ones, pines and (by the sea) palms; solid for the ball.
 static func _trees(root: Node3D, h: Dictionary) -> void:
-	var trunk := _flat("#6b4a2f")
-	var leaves := [_flat("#2f6e3b"), _flat("#3b7f38"), _flat("#28603a")]
-	var pine := _flat("#24553a")
-	var palm := _flat("#4f8f3a")
-	var palm_trunk := _flat("#9a7a52")
+	var trunk := _textured("casca", 0.9)
+	# Leafy crowns: the leaf photo, tinted per tree.
+	var leaves := [_textured("grama", 0.35, Color("#7fae6a")), _textured("grama", 0.35, Color("#8fbf6f")), _textured("grama", 0.35, Color("#6a9a5c"))]
+	var pine := _textured("grama", 0.5, Color("#557a5c"))
+	var palm := _textured("grama", 0.6, Color("#a3c77a"))
+	var palm_trunk := _textured("casca", 1.2, Color("#d6c2a0"))
 	var orla := theme() == "orla"
 	for tree in all_trees(h):
 		var p: Vector2 = tree.p
@@ -644,8 +682,8 @@ static func _trees(root: Node3D, h: Dictionary) -> void:
 				var sphere := SphereMesh.new()
 				sphere.radius = 1.6 - k * 0.3
 				sphere.height = sphere.radius * 1.7
-				sphere.radial_segments = 12
-				sphere.rings = 6
+				sphere.radial_segments = 16
+				sphere.rings = 8
 				crown.mesh = sphere
 				crown.position = Vector3(0.5 * cos(k * 2.1), 3.0 + k * 1.1, 0.5 * sin(k * 2.1))
 				crown.material_override = leaves[(k + int(p.x)) % leaves.size()]
@@ -685,8 +723,8 @@ static func _palm(node: Node3D, trunk: Material, leaf: Material) -> void:
 		node.add_child(blade)
 
 static func _rocks(root: Node3D, h: Dictionary) -> void:
-	var stone := _flat("#8b8a86", 1.0)
-	var dark := _flat("#6f6d69", 1.0)
+	var stone := _textured("pedra", 0.35)
+	var dark := _textured("pedra", 0.5, Color("#cfcac2"))
 	for rock in h.get("rocks", []):
 		var c: Vector2 = rock[0]
 		var r := float(rock[1])
@@ -698,8 +736,8 @@ static func _rocks(root: Node3D, h: Dictionary) -> void:
 			var sphere := SphereMesh.new()
 			sphere.radius = r * (1.0 - k * 0.22)
 			sphere.height = tall * (1.5 - k * 0.3)
-			sphere.radial_segments = 7
-			sphere.rings = 4
+			sphere.radial_segments = 10
+			sphere.rings = 6
 			piece.mesh = sphere
 			piece.position = Vector3(0.35 * r * cos(k * 2.3), sphere.height * 0.4, 0.35 * r * sin(k * 2.3))
 			piece.rotation.y = k * 1.1
@@ -712,15 +750,14 @@ static func _tufts(root: Node3D, h: Dictionary) -> void:
 	var rect := _bounds(h)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(String(h.name) + "tufos")
-	var blade := PrismMesh.new()
-	blade.size = Vector3(0.14, 0.24, 0.14)
+	var blade := _clump_mesh()
 	var grass := MultiMesh.new()
 	grass.transform_format = MultiMesh.TRANSFORM_3D
-	grass.use_colors = true
+	grass.use_custom_data = true
 	grass.mesh = blade
 	var spots: Array = []
 	var flowers: Array = []
-	var wanted := int(rect.get_area() / 14.0)
+	var wanted := int(rect.get_area() / 7.0)
 	for k in wanted:
 		var x := rng.randf_range(rect.position.x, rect.end.x)
 		var z := rng.randf_range(rect.position.y, rect.end.y)
@@ -729,22 +766,19 @@ static func _tufts(root: Node3D, h: Dictionary) -> void:
 		if kind != "rough" and not (kind == "fora" and rng.randf() < 0.25):
 			continue
 		var size := rng.randf_range(0.7, 1.4)
-		var t := Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3(size, size * rng.randf_range(0.8, 1.5), size)), Vector3(x, height(h, x, z) + 0.12, z))
-		spots.append([t, _color(kind).darkened(rng.randf_range(0.04, 0.18))])
+		var t := Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3(size, size * rng.randf_range(0.8, 1.5), size)), Vector3(x, height(h, x, z) - 0.02, z))
+		spots.append([t, _color(kind).lightened(rng.randf_range(0.0, 0.15))])
 		if kind == "fora" and rng.randf() < 0.12:
 			flowers.append(Vector3(x, height(h, x, z) + 0.3, z))
 	grass.instance_count = spots.size()
 	for k in spots.size():
 		grass.set_instance_transform(k, spots[k][0])
-		grass.set_instance_color(k, spots[k][1])
+		grass.set_instance_custom_data(k, spots[k][1])
 	var node := MultiMeshInstance3D.new()
 	node.name = "Tufos"
 	node.multimesh = grass
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.vertex_color_is_srgb = true
-	material.roughness = 1.0
-	material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	var material := ShaderMaterial.new()
+	material.shader = GRASS_SHADER
 	node.material_override = material
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(node)
@@ -764,8 +798,40 @@ static func _tufts(root: Node3D, h: Dictionary) -> void:
 		bloom.set_instance_color(k, tones[k % tones.size()])
 	var flower_node := MultiMeshInstance3D.new()
 	flower_node.multimesh = bloom
-	flower_node.material_override = material
+	var petals := StandardMaterial3D.new()
+	petals.vertex_color_use_as_albedo = true
+	petals.vertex_color_is_srgb = true
+	flower_node.material_override = petals
 	root.add_child(flower_node)
+
+static var _clump: ArrayMesh
+
+## A clump of grass: a few thin, slightly bent blades around a centre (UV.y
+## runs 0 at the root to 1 at the tip, for the wind shader).
+static func _clump_mesh() -> ArrayMesh:
+	if _clump != null:
+		return _clump
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 17
+	for k in 9:
+		var angle := k * TAU / 9.0 + rng.randf_range(-0.3, 0.3)
+		var out := Vector3(cos(angle), 0, sin(angle))
+		var across := Vector3(-out.z, 0, out.x)
+		var root := out * rng.randf_range(0.0, 0.08)
+		var tall := rng.randf_range(0.22, 0.42)
+		var lean := out * rng.randf_range(0.04, 0.12)
+		var wide := 0.025
+		var a := root - across * wide
+		var b := root + across * wide
+		var c := root + lean + Vector3.UP * tall
+		for v in [[a, 0.0], [c, 1.0], [b, 0.0]]:
+			st.set_uv(Vector2(0.5, v[1]))
+			st.set_normal((across.cross(Vector3.UP) * -1.0 + Vector3.UP).normalized())
+			st.add_vertex(v[0])
+	_clump = st.commit()
+	return _clump
 
 ## The edge of play: white stakes every few meters along the rough's edge
 ## and a low hedge just past them.
@@ -965,15 +1031,15 @@ static func _flag(root: Node3D, h: Dictionary) -> void:
 	sign.name = "Placa"
 	sign.text = "▼ BURACO"
 	sign.font = VISUAL.DISPLAY
-	sign.font_size = 40
-	sign.outline_size = 10
+	sign.font_size = 22
+	sign.outline_size = 6
 	sign.modulate = Color("#ffe08a")
 	sign.outline_modulate = Color("#14172b")
 	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	sign.no_depth_test = true
 	sign.fixed_size = true
-	sign.pixel_size = 0.0011
-	sign.position.y = 5.2
+	sign.pixel_size = 0.0008
+	sign.position.y = 4.6
 	flag.add_child(sign)
 
 ## The city below the hill: houses with roofs and windows far around.

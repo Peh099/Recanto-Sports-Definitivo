@@ -209,36 +209,22 @@ func _build_world() -> void:
 	var env := WorldEnvironment.new()
 	var environment := Environment.new()
 	var sky := Sky.new()
-	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color("#3f78c4") if not orla else Color("#3a86c8")
-	sky_material.sky_horizon_color = Color("#c9dbe6") if not orla else Color("#e9d9bd")
-	sky_material.sky_curve = 0.12
-	sky_material.ground_horizon_color = Color("#9fb8a0")
-	sky_material.ground_bottom_color = Color("#3e5f43")
-	sky_material.sun_angle_max = 20.0
-	# Clouds drifting over the sky (a soft noise as the cover).
-	var clouds := FastNoiseLite.new()
-	clouds.noise_type = FastNoiseLite.TYPE_CELLULAR
-	clouds.frequency = 0.012
-	clouds.fractal_octaves = 3
-	var cover := NoiseTexture2D.new()
-	cover.width = 512
-	cover.height = 256
-	cover.seamless = true
-	cover.noise = clouds
-	sky_material.sky_cover = cover
-	sky_material.sky_cover_modulate = Color(1, 1, 1, 0.35)
+	# A real sky (CC0 HDRI, game/golf/texturas/LICENCAS.md): its light and its
+	# reflections on the water.
+	var sky_material := PanoramaSkyMaterial.new()
+	sky_material.panorama = load("res://game/golf/texturas/ceu.hdr")
+	sky_material.energy_multiplier = 1.0 if not orla else 1.1
 	sky.sky_material = sky_material
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	environment.ambient_light_energy = 0.55
+	environment.ambient_light_energy = 0.7
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	# A tone mapper that keeps the bright greens and the sky from blowing out.
 	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
 	environment.tonemap_exposure = 1.0
 	environment.adjustment_enabled = true
-	environment.adjustment_saturation = 1.08
+	environment.adjustment_saturation = 0.95
 	environment.adjustment_contrast = 1.04
 	# Haze only far away: the surroundings fade into the horizon, the course
 	# stays clear.
@@ -251,6 +237,11 @@ func _build_world() -> void:
 	environment.fog_sky_affect = 0.0
 	environment.ssao_enabled = true
 	environment.ssao_intensity = 1.2
+	environment.ssr_enabled = true
+	environment.ssr_max_steps = 48
+	environment.glow_enabled = true
+	environment.glow_intensity = 0.35
+	environment.glow_bloom = 0.04
 	env.environment = environment
 	add_child(env)
 	var sun := DirectionalLight3D.new()
@@ -258,7 +249,13 @@ func _build_world() -> void:
 	sun.light_energy = 1.05
 	sun.light_color = Color("#fff3df") if not orla else Color("#ffe6c4")
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 140.0
+	sun.directional_shadow_max_distance = 160.0
+	sun.shadow_blur = 1.5
+	# Smoother edges than the default for this scene (put back on leaving).
+	var viewport := Engine.get_main_loop().root as Viewport
+	if viewport != null and viewport.msaa_3d == Viewport.MSAA_DISABLED:
+		viewport.msaa_3d = Viewport.MSAA_2X
+		tree_exiting.connect(func(): viewport.msaa_3d = Viewport.MSAA_DISABLED)
 	add_child(sun)
 	_landing_marker = MeshInstance3D.new()
 	var glow := StandardMaterial3D.new()
