@@ -5,7 +5,8 @@ extends Node3D
 ## Original to Recanto Sports: our athletes, our course, the arcade golf
 ## mechanics of the genre.
 ##
-## A turn: aim (left/right), pick the club (the best one is chosen for the
+## A turn: aim (left/right; it starts along the fairway, not at the cup,
+## and turns slowly at first for precision), pick the club (the best one is chosen for the
 ## distance), then the three-press swing (game/golf/regras_golfe.gd): start,
 ## power, accuracy; spin held during the swing (forward topspin, back
 ## backspin, left/right curve). The ball (game/golf/bola_golfe.gd) flies,
@@ -54,7 +55,13 @@ const GOLF_GREEN := Color("#8fdc6a")
 ## Visible ball radius (m): bigger than a real one, to be seen from afar.
 const BALL_SHOWN := 0.09
 ## Aim turn speed (rad/s) and the club's length (m, from the hands).
-const AIM_SPEED := 0.9
+## Aim turn (rad/s): slow and precise while the key is tapped or just
+## pressed (AIM_FINE), speeding up toward AIM_FAST when held for long
+## (AIM_RAMP s); on the green a share of it (AIM_GREEN), for fine putts.
+const AIM_FINE := 0.1
+const AIM_FAST := 0.55
+const AIM_RAMP := Vector2(0.35, 1.8)
+const AIM_GREEN := 0.4
 const CLUB_LENGTH := 0.95
 ## Seconds a result stays on screen, and between holes.
 const RESULT_TIME := 1.7
@@ -115,6 +122,8 @@ var state := "inicio"
 var state_time := 0.0
 var aim := Vector3.FORWARD
 var mark := 0.0
+## How long the aim key has been held (s), for its speed.
+var _aim_held := 0.0
 var power_mark := 0.0
 var accuracy_mark: Variant = null
 var spin := Vector2.ZERO
@@ -470,15 +479,11 @@ func _next_turn() -> void:
 		_end_hole()
 		return
 	var g := golfers[current]
-	var pin := COURSE.pin(hole_data)
-	aim = Vector3(pin.x - g.ball.pos.x, 0, pin.z - g.ball.pos.z).normalized()
 	g.club = RULES.best_club(_distance(g), g.ball.lie)
-	# Out of reach of the pin (a long or bending hole), aim along the fairway
-	# as far as the club goes, not over the trees.
-	var reach := float(RULES.club(g.club).distancia) * float(RULES.lie_info(g.ball.lie).get("forca", 1.0))
-	if g.ball.lie != "green" and _distance(g) > reach:
-		var ahead := _layup(g.ball.pos, reach * 0.9)
-		aim = Vector3(ahead.x - g.ball.pos.x, 0, ahead.z - g.ball.pos.z).normalized()
+	# The aim starts along the hole where the ball is (the way the fairway
+	# runs there), never straight at the cup: the player lines it up.
+	aim = start_aim(hole_data, g.ball.pos)
+	_aim_held = 0.0
 	spin = Vector2.ZERO
 	mark = 0.0
 	power_mark = 0.0
@@ -779,12 +784,30 @@ func _held() -> Vector2:
 
 func _aim_input(dt: float) -> void:
 	var turn := _held().x
-	if absf(turn) > 0.1:
-		# Slower on the green: putts need fine aim.
-		var rate := AIM_SPEED * (0.35 if golfers[current].ball.lie == "green" else 1.0)
-		aim = aim.rotated(Vector3.UP, -turn * rate * dt).normalized()
-		_place_golfers()
-		_update_landing_marker()
+	if absf(turn) <= 0.1:
+		_aim_held = 0.0
+		return
+	_aim_held += dt
+	var rate := aim_rate(_aim_held, String(golfers[current].ball.lie) == "green")
+	aim = aim.rotated(Vector3.UP, -turn * rate * dt).normalized()
+	_place_golfers()
+	_update_landing_marker()
+
+## Aim turn speed (rad/s) after holding the key [param held] s: slow at
+## first (taps move it a hair), faster when held; slower on the green.
+static func aim_rate(held: float, on_green: bool) -> float:
+	var rate := lerpf(AIM_FINE, AIM_FAST, smoothstep(AIM_RAMP.x, AIM_RAMP.y, held))
+	return rate * (AIM_GREEN if on_green else 1.0)
+
+## Where the aim points when a turn starts at [param from]: along the hole's
+## path where the ball is (toward the cup's end of it), not at the cup.
+static func start_aim(h: Dictionary, from: Vector3) -> Vector3:
+	var way := COURSE.direction(h, from.x, from.z)
+	var pin := COURSE.pin(h)
+	# Past the end of its leg (beyond the cup), the hole runs back.
+	if way.dot(Vector2(pin.x - from.x, pin.z - from.z)) < 0.0:
+		way = -way
+	return Vector3(way.x, 0, way.y).normalized()
 
 func _read_spin() -> void:
 	var held := _held()
@@ -1200,6 +1223,11 @@ func _move_camera(at: Vector3, target: Vector3, dt: float, rate: float) -> void:
 
 
 # ------------------------------------------------------------- previews ---
+## Half width of the aim line's dashes by the ball (m), and how much it
+## grows per meter away from it (so it still reads far off, but thin).
+const DASH_WIDTH := 0.035
+const DASH_GROWTH := 0.0036
+
 ## The yellow line: the path of a full, perfect swing of the club (no wind,
 ## no spin), from the ball to where it first lands; on the green, the putt's
 ## line along the ground.
@@ -1270,8 +1298,8 @@ func _ribbon(points: PackedVector3Array) -> ArrayMesh:
 			continue
 		var t := walked / total
 		var tint := Color("#ffc928", lerpf(1.0, 0.7, t))
-		var wa := side * (0.06 + a.distance_to(dense[0]) * 0.006)
-		var wb := side * (0.06 + b.distance_to(dense[0]) * 0.006)
+		var wa := side * (DASH_WIDTH + a.distance_to(dense[0]) * DASH_GROWTH)
+		var wb := side * (DASH_WIDTH + b.distance_to(dense[0]) * DASH_GROWTH)
 		for v in [a - wa, a + wa, b + wb, a - wa, b + wb, b - wb]:
 			vertices.append(v)
 			colors.append(tint)

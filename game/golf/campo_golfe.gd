@@ -327,6 +327,24 @@ static func along(h: Dictionary, x: float, z: float) -> Dictionary:
 		walked += seg.length()
 	return {"d": best, "t": best_t}
 
+## The way the hole runs at (x, z): the direction (tee to cup) of the path
+## segment nearest to it (the later one at a corner).
+static func direction(h: Dictionary, x: float, z: float) -> Vector2:
+	var p := Vector2(x, z)
+	var best := INF
+	var way := Vector2(0, -1)
+	for i in range(1, h.path.size()):
+		var a: Vector2 = h.path[i - 1]
+		var b: Vector2 = h.path[i]
+		var seg := b - a
+		var u := clampf((p - a).dot(seg) / maxf(seg.length_squared(), 0.001), 0.0, 1.0)
+		var d := p.distance_to(a + seg * u)
+		# At a corner (as near one leg as the next) the next leg wins.
+		if d <= best + 0.01:
+			best = minf(best, d)
+			way = seg.normalized()
+	return way
+
 ## Height of the path at [param t] (smooth between the data's heights).
 static func _path_height(h: Dictionary, t: float) -> float:
 	var hs: Array = h.heights
