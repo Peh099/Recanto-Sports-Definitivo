@@ -2,8 +2,9 @@ extends RefCounted
 ## The golf round on LAN as data (game/golf/lan_golfe.gd): what the host
 ## sends ~20 times a second (pack) and how a guest shows it (apply), and the
 ## guest's held stick, made safe (clean_input). Golf is turn based, so the
-## state is small: whose turn, the aim, the club, the meter, the wind and
-## each golfer's ball, score and pose.
+## state is small: whose turn, the aim, the club, the meter, the wind, the
+## course clock (where the things passing are) and each golfer's ball, score
+## and pose.
 
 ## Presses a guest may send (teclas_esportes.gd "golfe"; ver_campo stays on
 ## the guest's own screen).
@@ -20,6 +21,7 @@ static func pack(court: Node) -> Dictionary:
 	return {
 		"state": court.state, "current": court.current, "hole": court.hole_index, "aim": court.aim,
 		"mark": court.mark, "power": court.power_mark, "wind": court.wind, "golfers": golfers,
+		"clock": court.COURSE.clock,
 	}
 
 ## Shows the host's [param data] on a guest's [param court]; anything not
@@ -45,6 +47,11 @@ static func apply(court: Node, data: Dictionary) -> void:
 	if not (own_swing and court.state == previous_state and court.current == previous_current):
 		court.mark = clampf(float(data.mark), -1.0, 1.0)
 	court.power_mark = clampf(float(data.power), 0.0, 1.0)
+	# The things passing on the course: where the host has them (the guest's
+	# clock runs between states; only a real drift is corrected).
+	var clock: Variant = data.get("clock")
+	if clock is float and is_finite(clock) and absf(float(clock) - court.COURSE.clock) > 0.2:
+		court.COURSE.clock = float(clock)
 	var rows: Array = data.golfers
 	for i in rows.size():
 		var row: Array = rows[i]

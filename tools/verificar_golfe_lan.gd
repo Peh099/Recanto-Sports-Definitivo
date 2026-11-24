@@ -73,7 +73,11 @@ func _host(session: Node) -> void:
 		_end(false, "o convidado não entrou na sala")
 		return
 	session._host_start()
-	await _wait(1.0)
+	# The guest builds the course too (textures, avatars): wait for its "loaded".
+	waited = 0.0
+	while waited < 20.0 and not session.started:
+		await _wait(0.25)
+		waited += 0.25
 	var course: Node = session.course
 	if course == null or not session.started:
 		_end(false, "a rodada não começou")

@@ -4,7 +4,8 @@ extends SceneTree
 ## rival; --completa: 9 holes against 3 rivals) at high speed and
 ## prints each shot (club, lie, distance left) and the scorecard; fails if
 ## the round does not end, a golfer needs more than par + 4 on a hole, or a
-## ball is lost. Screenshots of the tee, a flight, a green and the end; with
+## ball is lost. Screenshots of the tee, the free camera, a flight, a green
+## and the end; with
 ## --arte also the menu card art game/ui/recanto/golfe.png. The saved
 ## inventory is restored after (tools/save_seguro.gd).
 ##
@@ -39,8 +40,25 @@ func _run() -> void:
 	_shot("golfe_apresentacao")
 	var game := current_scene
 	await _wait(6.0)
-	game.autoplay = true
 	_shot("golfe_buraco1_tee")
+	# The computer plays from here on (before the turn comes to the player).
+	game.autoplay = true
+	# The free camera (Space): over the landing spot, then flown ahead.
+	game.set_free_camera(true)
+	await _wait(1.5)
+	_shot("golfe_camera_livre")
+	game._free_focus += Vector3(0, 0, -60)
+	game._free_yaw += 0.6
+	await _wait(1.5)
+	_shot("golfe_camera_livre_2")
+	# Close to the first thing passing across the hole.
+	game.set_free_camera(true)
+	var near: Dictionary = game.COURSE.mover_at(game.hole_data, 0, game.COURSE.clock + 1.0)
+	game._free_focus = Vector3(near.p.x, 0, near.p.y)
+	game._free_distance = 14.0
+	await _wait(1.0)
+	_shot("golfe_movel")
+	game.set_free_camera(false)
 	if "--arte" in OS.get_cmdline_user_args():
 		await _art(game)
 	Engine.time_scale = 6.0 if full else 4.0

@@ -395,7 +395,7 @@ func _process(delta: float) -> void:
 func _held_now() -> Dictionary:
 	if not test_input.is_empty():
 		return test_input.duplicate()
-	var mine: bool = course.current == local_seat and not course.pause_menu.call("is_open")
+	var mine: bool = course.current == local_seat and not course.pause_menu.call("is_open") and not course.viewing
 	return {"axis": course.KEYS.move("golfe") if mine else Vector2.ZERO}
 
 

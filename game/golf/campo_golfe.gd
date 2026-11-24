@@ -17,10 +17,14 @@ extends RefCounted
 ## is pushed).
 ##
 ## Obstacles of a hole (all optional): rocks [[Vector2, radius, height]],
-## trees [[Vector2, size]] (in the rough; the trees lining the hole are
-## solid too), pads [[Vector2 centre, Vector2 direction, length, width]],
-## rings [[Vector2 centre, height above ground, Vector2 direction, radius]],
-## mud [[Vector2, radius]].
+## trees [[Vector2, size]] (anywhere, the fairway included; the trees lining
+## the hole are solid too), pads [[Vector2 centre, Vector2 direction, length,
+## width]], rings [[Vector2 centre, height above ground, Vector2 direction,
+## radius]], mud [[Vector2, radius]], mounds [[Vector2, radius, height]]
+## (smooth humps of the ground) and movers [[Vector2 a, Vector2 b, kind]]:
+## things that pass across the hole, back and forth from a to b, solid for
+## the ball where they are at the course clock (MOVERS: "carrinho" a golf
+## cart, "capivara", "bicicleta"); the ball they hit takes their speed.
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const TERRAIN_SHADER := preload("res://game/golf/spatial_env_golf_terrain.gdshader")
@@ -40,124 +44,164 @@ const STAKE_STEP := 12.0
 const GRID := 8.0
 const PAD_PUSH_DEFAULT := 7.0
 const RING_PUSH_DEFAULT := 55.0
+## The things that pass: radius and height (m, solid for the ball), speed
+## (m/s) and whether a paved track is drawn under them.
+const MOVERS := {
+	"carrinho": {"r": 1.5, "top": 1.9, "speed": 4.5, "track": true},
+	"capivara": {"r": 0.8, "top": 0.9, "speed": 1.3, "track": false},
+	"bicicleta": {"r": 0.9, "top": 1.7, "speed": 6.0, "track": true},
+}
+## Height (m) of the rolling swells of the ground, everywhere but the tee,
+## the green and around the water.
+const SWELL := 1.0
 
 const MORRO := [
 	{
 		"name": "Mirante", "par": 3,
-		"path": [Vector2(0, 0), Vector2(0, -146)], "heights": [8.0, 0.0],
+		"path": [Vector2(0, 0), Vector2(-10, -70), Vector2(6, -146)], "heights": [8.0, 0.0],
 		"fairway_half": 11.0, "fairway_from": 0.62, "corridor_half": 34.0,
 		"green_radius": 13.0, "green_slope": Vector2(0.035, 0.02),
 		"bunkers": [[Vector2(-14, -138), 5.0], [Vector2(15, -152), 4.5]],
 		"lakes": [[Vector2(2, -80), Vector2(26, 17)]],
 		"rocks": [[Vector2(-27, -110), 1.6, 1.8]],
+		"mounds": [[Vector2(-20, -124), 9.0, 1.6], [Vector2(26, -132), 8.0, 1.2]],
+		"movers": [[Vector2(-40, -106), Vector2(40, -110), "capivara"]],
 	},
 	{
 		"name": "Ladeira", "par": 4,
-		"path": [Vector2(0, 0), Vector2(0, -178), Vector2(-56, -282)], "heights": [4.0, 0.0, 3.5],
+		"path": [Vector2(0, 0), Vector2(14, -90), Vector2(0, -178), Vector2(-56, -282)], "heights": [4.0, 0.0, 3.5],
 		"fairway_half": 14.0, "fairway_from": 0.18, "corridor_half": 40.0,
 		"green_radius": 14.0, "green_slope": Vector2(-0.03, 0.03),
 		"bunkers": [[Vector2(15, -182), 7.0], [Vector2(-64, -266), 5.0], [Vector2(-42, -293), 4.0]],
 		"lakes": [],
-		"trees": [[Vector2(30, -200), 1.2], [Vector2(-22, -150), 1.0]],
-		"pads": [[Vector2(0, -120), Vector2(0, -1), 18.0, 6.0]],
+		"trees": [[Vector2(30, -200), 1.2], [Vector2(-22, -150), 1.0], [Vector2(-18, -214), 1.2]],
+		"pads": [[Vector2(8, -122), Vector2(-0.16, -0.99), 18.0, 6.0]],
+		"mounds": [[Vector2(-4, -58), 12.0, 1.8], [Vector2(22, -150), 10.0, 1.5]],
+		"movers": [[Vector2(-48, -42), Vector2(58, -52), "carrinho"]],
 	},
 	{
 		"name": "Terraços", "par": 5,
-		"path": [Vector2(0, 0), Vector2(24, -192), Vector2(-6, -332), Vector2(10, -442)], "heights": [10.0, 6.0, 2.5, 0.0],
+		"path": [Vector2(0, 0), Vector2(-12, -96), Vector2(22, -192), Vector2(8, -262), Vector2(-8, -338), Vector2(10, -440)], "heights": [10.0, 6.0, 2.5, 0.0],
 		"fairway_half": 14.0, "fairway_from": 0.12, "corridor_half": 42.0,
 		"green_radius": 15.0, "green_slope": Vector2(0.02, -0.04),
 		"bunkers": [[Vector2(-12, -206), 6.0], [Vector2(20, -426), 5.0], [Vector2(-8, -455), 4.0]],
 		"lakes": [[Vector2(36, -296), Vector2(17, 40)]],
-		"rings": [[Vector2(14, -270), 7.0, Vector2(-0.2, -1), 6.0]],
-		"mud": [[Vector2(-28, -110), 5.0]],
+		"rings": [[Vector2(8, -266), 7.0, Vector2(-0.2, -1), 6.0]],
+		"mud": [[Vector2(-30, -120), 5.0]],
+		"trees": [[Vector2(4, -146), 1.2], [Vector2(-10, -390), 1.0]],
+		"mounds": [[Vector2(-20, -60), 11.0, 1.8], [Vector2(26, -222), 10.0, 1.4]],
+		"movers": [[Vector2(-58, -310), Vector2(46, -324), "carrinho"]],
 	},
 	{
 		"name": "Varanda", "par": 4,
-		"path": [Vector2(0, 0), Vector2(10, -150), Vector2(42, -296)], "heights": [6.0, 2.0, 0.0],
+		"path": [Vector2(0, 0), Vector2(-16, -80), Vector2(10, -150), Vector2(16, -228), Vector2(42, -296)], "heights": [6.0, 2.0, 0.0],
 		"fairway_half": 14.0, "fairway_from": 0.2, "corridor_half": 38.0,
 		"green_radius": 13.0, "green_slope": Vector2(-0.025, -0.02),
 		"bunkers": [[Vector2(-6, -160), 6.0], [Vector2(30, -288), 4.5], [Vector2(54, -305), 4.0]],
 		"lakes": [],
-		"rocks": [[Vector2(28, -140), 2.0, 2.2], [Vector2(-18, -232), 1.6, 1.6]],
+		"rocks": [[Vector2(28, -140), 2.0, 2.2], [Vector2(-8, -230), 1.6, 1.6]],
+		"trees": [[Vector2(-4, -116), 1.2]],
+		"mounds": [[Vector2(-30, -60), 10.0, 1.6], [Vector2(34, -200), 11.0, 2.0]],
+		"movers": [[Vector2(-26, -246), Vector2(58, -256), "capivara"], [Vector2(-56, -32), Vector2(40, -44), "carrinho"]],
 	},
 	{
 		"name": "Caixa d'Água", "par": 3,
-		"path": [Vector2(0, 0), Vector2(-8, -172)], "heights": [2.0, 6.0],
+		"path": [Vector2(0, 0), Vector2(14, -86), Vector2(-8, -172)], "heights": [2.0, 6.0],
 		"fairway_half": 12.0, "fairway_from": 0.55, "corridor_half": 32.0,
 		"green_radius": 12.0, "green_slope": Vector2(0.02, 0.03),
 		"bunkers": [[Vector2(-20, -168), 4.5], [Vector2(4, -184), 4.5], [Vector2(-14, -150), 4.0]],
 		"lakes": [],
-		"trees": [[Vector2(18, -120), 1.1]],
+		"trees": [[Vector2(18, -124), 1.1], [Vector2(2, -112), 1.0]],
+		"mounds": [[Vector2(-18, -96), 9.0, 1.4]],
+		"movers": [[Vector2(-42, -46), Vector2(48, -54), "carrinho"]],
 	},
 	{
 		"name": "Beco", "par": 4,
-		"path": [Vector2(0, 0), Vector2(0, -200), Vector2(-70, -320)], "heights": [5.0, 1.0, 2.0],
+		"path": [Vector2(0, 0), Vector2(14, -100), Vector2(0, -196), Vector2(-28, -252), Vector2(-70, -320)], "heights": [5.0, 1.0, 2.0],
 		"fairway_half": 14.0, "fairway_from": 0.16, "corridor_half": 40.0,
 		"green_radius": 13.0, "green_slope": Vector2(0.03, 0.015),
 		"bunkers": [[Vector2(16, -206), 6.0], [Vector2(-80, -308), 4.5]],
 		"lakes": [[Vector2(-42, -214), Vector2(16, 13)]],
-		"mud": [[Vector2(24, -160), 5.0]],
-		"pads": [[Vector2(-30, -256), Vector2(-0.5, -0.87), 16.0, 6.0]],
+		"mud": [[Vector2(26, -160), 5.0]],
+		"pads": [[Vector2(-38, -268), Vector2(-0.52, -0.85), 16.0, 6.0]],
+		"rocks": [[Vector2(8, -128), 1.8, 2.0]],
+		"mounds": [[Vector2(-14, -70), 10.0, 1.6]],
+		"movers": [[Vector2(-44, -140), Vector2(58, -152), "carrinho"]],
 	},
 	{
 		"name": "Laje", "par": 5,
-		"path": [Vector2(0, 0), Vector2(-20, -200), Vector2(20, -360), Vector2(0, -490)], "heights": [12.0, 7.0, 4.0, 1.0],
+		"path": [Vector2(0, 0), Vector2(12, -90), Vector2(-20, -196), Vector2(-4, -278), Vector2(20, -360), Vector2(0, -476)], "heights": [12.0, 7.0, 4.0, 1.0],
 		"fairway_half": 14.0, "fairway_from": 0.1, "corridor_half": 42.0,
 		"green_radius": 15.0, "green_slope": Vector2(-0.02, 0.035),
-		"bunkers": [[Vector2(-36, -212), 6.0], [Vector2(36, -350), 6.0], [Vector2(-14, -478), 4.5], [Vector2(12, -500), 4.0]],
+		"bunkers": [[Vector2(-36, -212), 6.0], [Vector2(36, -350), 6.0], [Vector2(-14, -464), 4.5], [Vector2(12, -486), 4.0]],
 		"lakes": [],
-		"rocks": [[Vector2(0, -290), 2.4, 2.6], [Vector2(-34, -150), 1.8, 1.8]],
-		"pads": [[Vector2(10, -300), Vector2(0.24, -0.97), 20.0, 6.0]],
+		"rocks": [[Vector2(-6, -284), 2.4, 2.6], [Vector2(-34, -150), 1.8, 1.8]],
+		"pads": [[Vector2(10, -316), Vector2(0.28, -0.96), 20.0, 6.0]],
+		"trees": [[Vector2(2, -140), 1.2], [Vector2(12, -410), 1.1]],
+		"mounds": [[Vector2(-30, -232), 11.0, 1.8], [Vector2(30, -70), 10.0, 1.5]],
+		"movers": [[Vector2(-38, -432), Vector2(48, -428), "capivara"], [Vector2(-60, -50), Vector2(50, -60), "carrinho"]],
 	},
 	{
 		"name": "Ribanceira", "par": 3,
-		"path": [Vector2(0, 0), Vector2(6, -118)], "heights": [9.0, 0.0],
+		"path": [Vector2(0, 0), Vector2(-8, -58), Vector2(6, -118)], "heights": [9.0, 0.0],
 		"fairway_half": 10.0, "fairway_from": 0.78, "corridor_half": 30.0,
 		"green_radius": 12.0, "green_slope": Vector2(-0.03, 0.025),
 		"bunkers": [[Vector2(-6, -126), 4.0], [Vector2(18, -112), 4.0]],
 		"lakes": [[Vector2(3, -60), Vector2(18, 22)]],
+		"mounds": [[Vector2(24, -100), 8.0, 1.4]],
+		"movers": [[Vector2(-36, -90), Vector2(36, -93), "capivara"]],
 	},
 	{
 		"name": "Volta pra Casa", "par": 4,
-		"path": [Vector2(0, 0), Vector2(-30, -180), Vector2(-10, -360)], "heights": [4.0, 2.0, 0.0],
+		"path": [Vector2(0, 0), Vector2(8, -80), Vector2(-30, -176), Vector2(-34, -262), Vector2(-10, -350)], "heights": [4.0, 2.0, 0.0],
 		"fairway_half": 14.0, "fairway_from": 0.16, "corridor_half": 40.0,
 		"green_radius": 14.0, "green_slope": Vector2(0.025, -0.03),
-		"bunkers": [[Vector2(-46, -186), 6.0], [Vector2(0, -350), 4.5], [Vector2(-22, -372), 4.5]],
+		"bunkers": [[Vector2(-46, -186), 6.0], [Vector2(0, -340), 4.5], [Vector2(-22, -362), 4.5]],
 		"lakes": [[Vector2(14, -252), Vector2(14, 30)]],
-		"trees": [[Vector2(-4, -110), 1.2]],
-		"rings": [[Vector2(-16, -268), 6.0, Vector2(0.1, -1), 5.5]],
+		"trees": [[Vector2(-6, -112), 1.2], [Vector2(-40, -230), 1.0]],
+		"rings": [[Vector2(-30, -280), 6.0, Vector2(0.25, -1), 5.5]],
+		"mounds": [[Vector2(-26, -60), 10.0, 1.6]],
+		"movers": [[Vector2(-76, -200), Vector2(20, -212), "carrinho"]],
 	},
 ]
 
 const ORLA := [
 	{
 		"name": "Quiosque", "par": 4,
-		"path": [Vector2(0, 0), Vector2(0, -150), Vector2(30, -300)], "heights": [2.0, 1.0, 1.5],
+		"path": [Vector2(0, 0), Vector2(-12, -78), Vector2(0, -150), Vector2(14, -222), Vector2(30, -300)], "heights": [2.0, 1.0, 1.5],
 		"fairway_half": 14.0, "fairway_from": 0.18, "corridor_half": 38.0,
 		"green_radius": 13.0, "green_slope": Vector2(0.025, 0.02),
 		"bunkers": [[Vector2(-14, -160), 6.0], [Vector2(42, -292), 4.5], [Vector2(18, -310), 4.0]],
 		"lakes": [[Vector2(110, -170), Vector2(60, 190)]],
 		"trees": [[Vector2(-24, -90), 1.1], [Vector2(26, -60), 1.0]],
-		"pads": [[Vector2(2, -105), Vector2(0, -1), 18.0, 6.0]],
+		"pads": [[Vector2(-4, -110), Vector2(0.16, -0.99), 18.0, 6.0]],
+		"rocks": [[Vector2(10, -200), 1.8, 1.8]],
+		"mounds": [[Vector2(-28, -150), 10.0, 1.4]],
+		"movers": [[Vector2(-44, -186), Vector2(46, -196), "bicicleta"]],
 	},
 	{
 		"name": "Duna", "par": 3,
-		"path": [Vector2(0, 0), Vector2(10, -160)], "heights": [6.0, 1.0],
+		"path": [Vector2(0, 0), Vector2(-12, -78), Vector2(10, -160)], "heights": [6.0, 1.0],
 		"fairway_half": 11.0, "fairway_from": 0.6, "corridor_half": 32.0,
 		"green_radius": 12.0, "green_slope": Vector2(-0.02, 0.03),
 		"bunkers": [[Vector2(-6, -100), 7.0], [Vector2(16, -92), 6.0], [Vector2(-4, -168), 4.5], [Vector2(24, -158), 4.5]],
 		"lakes": [[Vector2(-90, -80), Vector2(45, 120)]],
 		"rocks": [[Vector2(-20, -130), 1.6, 1.6]],
+		"mounds": [[Vector2(-4, -44), 10.0, 2.0], [Vector2(26, -120), 9.0, 1.6]],
+		"movers": [[Vector2(-40, -60), Vector2(40, -66), "capivara"]],
 	},
 	{
 		"name": "Píer", "par": 4,
-		"path": [Vector2(0, 0), Vector2(0, -90), Vector2(-20, -270)], "heights": [3.0, 1.5, 2.0],
+		"path": [Vector2(0, 0), Vector2(-12, -50), Vector2(0, -96), Vector2(-20, -270)], "heights": [3.0, 1.5, 2.0],
 		"fairway_half": 13.0, "fairway_from": 0.12, "corridor_half": 38.0,
 		"green_radius": 13.0, "green_slope": Vector2(0.03, -0.02),
 		"bunkers": [[Vector2(-34, -262), 4.5], [Vector2(-6, -280), 4.0]],
 		"lakes": [[Vector2(-8, -158), Vector2(34, 24)]],
 		"rings": [[Vector2(-7, -150), 8.0, Vector2(-0.1, -1), 6.5]],
 		"mud": [[Vector2(22, -104), 5.0]],
+		"trees": [[Vector2(-4, -78), 1.1]],
+		"mounds": [[Vector2(14, -40), 9.0, 1.4]],
+		"movers": [[Vector2(-48, -200), Vector2(36, -210), "bicicleta"]],
 	},
 	{
 		# The long L: up the beach, a sharp left at the rocks, then home along
@@ -173,27 +217,34 @@ const ORLA := [
 		"trees": [[Vector2(-28, -250), 1.2], [Vector2(-30, -290), 1.1], [Vector2(-60, -352), 1.2]],
 		"pads": [[Vector2(-120, -380), Vector2(-1, 0), 22.0, 7.0]],
 		"mud": [[Vector2(24, -200), 5.5], [Vector2(-170, -356), 5.0]],
+		"mounds": [[Vector2(-20, -130), 12.0, 1.8], [Vector2(16, -240), 10.0, 1.6], [Vector2(-200, -404), 10.0, 1.4]],
+		"movers": [[Vector2(-46, -150), Vector2(46, -160), "carrinho"], [Vector2(-150, -334), Vector2(-156, -414), "bicicleta"]],
 	},
 	{
 		"name": "Coqueiral", "par": 4,
-		"path": [Vector2(0, 0), Vector2(-20, -170), Vector2(10, -330)], "heights": [2.0, 1.0, 1.5],
+		"path": [Vector2(0, 0), Vector2(10, -78), Vector2(-20, -168), Vector2(-12, -250), Vector2(10, -326)], "heights": [2.0, 1.0, 1.5],
 		"fairway_half": 13.0, "fairway_from": 0.16, "corridor_half": 38.0,
 		"green_radius": 13.0, "green_slope": Vector2(-0.025, -0.02),
 		"bunkers": [[Vector2(-34, -180), 5.5], [Vector2(22, -322), 4.5]],
 		"lakes": [],
-		"trees": [[Vector2(-2, -150), 1.2], [Vector2(-30, -120), 1.0], [Vector2(0, -250), 1.1], [Vector2(22, -270), 1.0]],
+		"trees": [[Vector2(-4, -150), 1.2], [Vector2(-30, -120), 1.0], [Vector2(-8, -236), 1.1], [Vector2(18, -272), 1.0], [Vector2(4, -60), 1.0]],
 		"mud": [[Vector2(-40, -230), 5.0]],
+		"mounds": [[Vector2(-26, -40), 10.0, 1.4]],
+		"movers": [[Vector2(-58, -194), Vector2(30, -206), "bicicleta"]],
 	},
 	{
 		"name": "Pôr do Sol", "par": 5,
-		"path": [Vector2(0, 0), Vector2(30, -200), Vector2(0, -380), Vector2(20, -470)], "heights": [4.0, 2.0, 1.0, 0.5],
+		"path": [Vector2(0, 0), Vector2(-8, -96), Vector2(28, -196), Vector2(24, -288), Vector2(0, -374), Vector2(20, -462)], "heights": [4.0, 2.0, 1.0, 0.5],
 		"fairway_half": 14.0, "fairway_from": 0.1, "corridor_half": 40.0,
 		"green_radius": 14.0, "green_slope": Vector2(0.02, 0.03),
-		"bunkers": [[Vector2(48, -210), 6.0], [Vector2(8, -460), 4.5], [Vector2(34, -478), 4.0]],
+		"bunkers": [[Vector2(48, -210), 6.0], [Vector2(8, -452), 4.5], [Vector2(34, -470), 4.0]],
 		"lakes": [[Vector2(-90, -260), Vector2(50, 230)]],
-		"rocks": [[Vector2(36, -330), 2.0, 2.0]],
-		"pads": [[Vector2(18, -300), Vector2(-0.16, -0.99), 20.0, 6.0]],
-		"rings": [[Vector2(6, -420), 7.0, Vector2(0.2, -1), 6.0]],
+		"rocks": [[Vector2(14, -334), 2.0, 2.0]],
+		"pads": [[Vector2(26, -250), Vector2(-0.04, -1.0), 20.0, 6.0]],
+		"rings": [[Vector2(8, -414), 7.0, Vector2(0.22, -1), 6.0]],
+		"trees": [[Vector2(10, -150), 1.1]],
+		"mounds": [[Vector2(-30, -70), 10.0, 1.4], [Vector2(48, -280), 10.0, 1.6]],
+		"movers": [[Vector2(-40, -128), Vector2(58, -142), "carrinho"]],
 	},
 ]
 
@@ -206,6 +257,9 @@ const COURSES := [
 ## The course being played (use()); the functions below read its holes.
 static var _course := 0
 static var _grids := {}
+## The course clock (s): where the movers are. golfe.gd runs it; a LAN guest
+## takes the host's.
+static var clock := 0.0
 
 
 static func course_count() -> int:
@@ -296,8 +350,14 @@ static func _lake_value(h: Dictionary, x: float, z: float) -> float:
 static func height(h: Dictionary, x: float, z: float) -> float:
 	var where := along(h, x, z)
 	var y := _path_height(h, where.t)
-	# Gentle swells, and the land rising past the rough (the hill, the dunes).
-	y += 0.7 * sin(x * 0.045 + 1.3) * cos(z * 0.037)
+	# Rolling swells (flattened around the water, so lakes stay bowls), the
+	# hole's mounds, and the land rising past the rough (the hill, the dunes).
+	var lake := _lake_value(h, x, z)
+	y += relief(x, z) * smoothstep(1.0, 2.6, lake)
+	for m in h.get("mounds", []):
+		var d := Vector2(x, z).distance_to(m[0])
+		if d < float(m[1]):
+			y += float(m[2]) * (0.5 + 0.5 * cos(PI * d / float(m[1])))
 	y += maxf(0.0, float(where.d) - float(h.corridor_half) * 0.7) * 0.16
 	# The tee box is flat.
 	var tee_p: Vector2 = h.path[0]
@@ -318,10 +378,15 @@ static func height(h: Dictionary, x: float, z: float) -> float:
 		var d := Vector2(x, z).distance_to(m[0])
 		y -= 0.15 * (1.0 - smoothstep(float(m[1]) - 1.0, float(m[1]) + 0.5, d))
 	# Lakes are bowls.
-	var lake := _lake_value(h, x, z)
 	if lake < 1.6:
 		y -= 1.4 * (1.0 - smoothstep(0.6, 1.6, lake))
 	return y
+
+## The rolling swells of every hole (m, about ±SWELL): three waves of
+## different lengths, so the ground never repeats in a line.
+static func relief(x: float, z: float) -> float:
+	return SWELL * (0.55 * sin(x * 0.045 + 1.3) * cos(z * 0.037)
+		+ 0.3 * sin(x * 0.083 - z * 0.061 + 0.7) + 0.18 * cos(x * 0.13 + z * 0.11 + 2.1))
 
 ## Ground normal at (x, z) (from the height's slope).
 static func normal(h: Dictionary, x: float, z: float) -> Vector3:
@@ -361,15 +426,28 @@ static func lie(h: Dictionary, x: float, z: float) -> String:
 	return "fora"
 
 ## The ground as the ball asks for it: {h, n, lie} and, where there is one,
-## the obstacle (solid, push, ring) — see the header.
-static func query(h: Dictionary, x: float, z: float) -> Dictionary:
-	var result := {"h": height(h, x, z), "n": normal(h, x, z), "lie": lie(h, x, z)}
+## the obstacle (solid, push, ring) — see the header. A mover where it is now
+## (clock) is a solid with its speed "v"; [param still] leaves the movers out
+## (the bots' planning and the aim line, which cannot know where they will be).
+static func query(h: Dictionary, x: float, z: float, still := false) -> Dictionary:
+	# The normal from two extra samples beside this one (the ball asks for the
+	# ground thousands of times per planned shot: half the cost of normal()).
+	var y := height(h, x, z)
+	var e := 0.25
+	var n := Vector3(y - height(h, x + e, z), e, y - height(h, x, z + e)).normalized()
+	var result := {"h": y, "n": n, "lie": lie(h, x, z)}
 	var p := Vector2(x, z)
 	var grid := _grid(h)
 	for solid in grid.solids.get(_cell(p), []):
 		if p.distance_to(solid.c) < float(solid.r):
 			result["solid"] = {"c": solid.c, "r": solid.r, "top": float(result.h) + float(solid.top)}
 			break
+	if not still and not result.has("solid"):
+		for k in (h.get("movers", []) as Array).size():
+			var now := mover_at(h, k, clock)
+			if p.distance_to(now.p) < float(now.r):
+				result["solid"] = {"c": now.p, "r": now.r, "top": float(result.h) + float(now.top), "v": now.v}
+				break
 	for pad in grid.pads:
 		var local: Vector2 = p - pad.c
 		if absf(local.dot(pad.dir)) <= float(pad.length) * 0.5 and absf(local.dot(Vector2(-pad.dir.y, pad.dir.x))) <= float(pad.width) * 0.5:
@@ -391,6 +469,21 @@ static func slope(h: Dictionary, x: float, z: float) -> Vector2:
 
 
 # ------------------------------------------------------------- obstacles ---
+## Mover [param k] of [param h] at [param time]: {p: where (x, z), dir: the
+## way it goes, v: its velocity, r, top}. Back and forth on its track, each
+## mover with its own start.
+static func mover_at(h: Dictionary, k: int, time: float) -> Dictionary:
+	var mover: Array = h.movers[k]
+	var a: Vector2 = mover[0]
+	var b: Vector2 = mover[1]
+	var info: Dictionary = MOVERS.get(String(mover[2]), MOVERS.carrinho)
+	var span := maxf(a.distance_to(b), 0.1)
+	var run := time * float(info.speed) + k * 37.0
+	var going := fmod(run, span * 2.0) < span
+	var dir := (b - a) / span * (1.0 if going else -1.0)
+	return {"p": a.lerp(b, pingpong(run, span) / span), "dir": dir, "v": dir * float(info.speed),
+		"r": float(info.r), "top": float(info.top)}
+
 static func _cell(p: Vector2) -> Vector2i:
 	return Vector2i(floori(p.x / GRID), floori(p.y / GRID))
 
@@ -494,6 +587,7 @@ static func build(parent: Node3D, index: int) -> Node3D:
 	_boundary(root, h)
 	_pads(root, h)
 	_rings(root, h)
+	_movers(root, h)
 	_tee_markers(root, h)
 	_flag(root, h)
 	if theme() == "orla":
@@ -502,6 +596,10 @@ static func build(parent: Node3D, index: int) -> Node3D:
 		_city(root, h)
 	_hills(root, h)
 	return root
+
+## The area drawn for a hole (x, z): the path and its rough, plus a margin.
+static func bounds(h: Dictionary) -> Rect2:
+	return _bounds(h)
 
 static func _bounds(h: Dictionary) -> Rect2:
 	var rect := Rect2(h.path[0], Vector2.ZERO)
@@ -1157,3 +1255,159 @@ static func _hills(root: Node3D, h: Dictionary) -> void:
 		hill.material_override = tones[k % tones.size()]
 		hill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(hill)
+
+## The things that pass across the hole: a paved track under the carts and
+## bikes, and a model per mover (moved by place_movers() every frame).
+static func _movers(root: Node3D, h: Dictionary) -> void:
+	var nodes: Array = []
+	var paving := _textured("pedra", 0.6, Color("#d8d2c4"))
+	for k in (h.get("movers", []) as Array).size():
+		var mover: Array = h.movers[k]
+		var kind := String(mover[2])
+		if bool(MOVERS.get(kind, MOVERS.carrinho).track):
+			root.add_child(_track(h, mover[0], mover[1], paving))
+		var node := Node3D.new()
+		node.name = "Movel%d" % k
+		match kind:
+			"capivara":
+				_capybara(node)
+			"bicicleta":
+				_bike(node)
+			_:
+				_cart(node)
+		root.add_child(node)
+		nodes.append(node)
+	root.set_meta("movers", nodes)
+	place_movers(root, h)
+
+## Puts the movers of [param root] (a hole built by build()) where the clock
+## says, facing the way they go, with a little bob.
+static func place_movers(root: Node3D, h: Dictionary) -> void:
+	var nodes: Array = root.get_meta("movers", [])
+	for k in nodes.size():
+		var now := mover_at(h, k, clock)
+		var p: Vector2 = now.p
+		var node: Node3D = nodes[k]
+		node.position = Vector3(p.x, height(h, p.x, p.y), p.y)
+		node.rotation.y = atan2(-now.dir.x, -now.dir.y)
+		var body := node.get_node_or_null("Corpo") as Node3D
+		if body != null:
+			body.position.y = 0.04 * absf(sin(clock * 9.0 + k))
+
+## A flat paved band from [param a] to [param b] that follows the ground.
+static func _track(h: Dictionary, a: Vector2, b: Vector2, material: Material) -> MeshInstance3D:
+	var dir := (b - a).normalized()
+	var side := Vector2(-dir.y, dir.x) * 1.3
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var steps := maxi(1, int(a.distance_to(b) / 1.0))
+	var last: Array = []
+	for s in steps + 1:
+		var p := a.lerp(b, float(s) / steps)
+		var row: Array = []
+		for q in [p - side, p + side]:
+			row.append(Vector3(q.x, height(h, q.x, q.y) + 0.07, q.y))
+		if not last.is_empty():
+			for v in [last[0], row[0], last[1], last[1], row[0], row[1]]:
+				st.set_normal(Vector3.UP)
+				st.add_vertex(v)
+		last = row
+	var mesh := MeshInstance3D.new()
+	mesh.name = "Pista"
+	mesh.mesh = st.commit()
+	mesh.material_override = material
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mesh
+
+static func _box(parent: Node3D, size: Vector3, at: Vector3, material: Material) -> MeshInstance3D:
+	var mesh := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = size
+	mesh.mesh = box
+	mesh.position = at
+	mesh.material_override = material
+	parent.add_child(mesh)
+	return mesh
+
+static func _wheel(parent: Node3D, at: Vector3, radius: float, material: Material) -> void:
+	var wheel := _cylinder(parent, material, radius, radius, 0.14, 0.0)
+	wheel.position = at
+	wheel.rotation.z = PI / 2.0
+
+## A golf cart: white body, green canopy on four posts, black wheels.
+static func _cart(node: Node3D) -> void:
+	var body := Node3D.new()
+	body.name = "Corpo"
+	node.add_child(body)
+	var white := _flat("#f1efe6", 0.5)
+	var canopy := _flat("#2f8f5b", 0.7)
+	var dark := _flat("#22252c", 0.8)
+	_box(body, Vector3(1.3, 0.5, 2.4), Vector3(0, 0.55, 0), white)
+	_box(body, Vector3(1.2, 0.35, 0.7), Vector3(0, 0.95, 0.25), _flat("#3a4660", 0.6))
+	_box(body, Vector3(1.4, 0.08, 2.3), Vector3(0, 1.85, 0.05), canopy)
+	for x in [-0.6, 0.6]:
+		for z in [-0.9, 1.0]:
+			_cylinder(body, white, 0.03, 0.03, 1.1, 1.3).position = Vector3(x, 1.3, z)
+	_box(body, Vector3(1.1, 0.5, 0.06), Vector3(0, 1.3, -0.95), _flat("#bfe3ef", 0.1))
+	for x in [-0.62, 0.62]:
+		for z in [-0.8, 0.8]:
+			_wheel(node, Vector3(x, 0.24, z), 0.24, dark)
+
+## A capybara: a round brown body, a blocky head, small ears and legs.
+static func _capybara(node: Node3D) -> void:
+	var body := Node3D.new()
+	body.name = "Corpo"
+	node.add_child(body)
+	var fur := _flat("#8a5f3c", 1.0)
+	var darker := _flat("#5e3f27", 1.0)
+	var torso := MeshInstance3D.new()
+	var capsule := CapsuleMesh.new()
+	capsule.radius = 0.32
+	capsule.height = 1.15
+	torso.mesh = capsule
+	torso.rotation.x = PI / 2.0
+	torso.position = Vector3(0, 0.5, 0.05)
+	torso.material_override = fur
+	body.add_child(torso)
+	_box(body, Vector3(0.36, 0.34, 0.42), Vector3(0, 0.66, -0.62), fur)
+	_box(body, Vector3(0.3, 0.2, 0.12), Vector3(0, 0.6, -0.86), darker)
+	for x in [-0.13, 0.13]:
+		_box(body, Vector3(0.08, 0.1, 0.06), Vector3(x, 0.88, -0.5), darker)
+		_box(body, Vector3(0.05, 0.05, 0.02), Vector3(x * 1.2, 0.74, -0.84), _flat("#111111"))
+		for z in [-0.3, 0.35]:
+			_box(node, Vector3(0.1, 0.25, 0.1), Vector3(x * 1.6, 0.12, z), darker)
+
+## A bicycle and its rider in a bright shirt.
+static func _bike(node: Node3D) -> void:
+	var body := Node3D.new()
+	body.name = "Corpo"
+	node.add_child(body)
+	var frame := _flat("#e2483d", 0.4)
+	var tyre := _flat("#1d1f24", 0.8)
+	for z in [-0.55, 0.55]:
+		var wheel := MeshInstance3D.new()
+		var torus := TorusMesh.new()
+		torus.inner_radius = 0.28
+		torus.outer_radius = 0.34
+		wheel.mesh = torus
+		wheel.rotation.z = PI / 2.0
+		wheel.position = Vector3(0, 0.34, z)
+		wheel.material_override = tyre
+		node.add_child(wheel)
+	_box(body, Vector3(0.05, 0.05, 1.0), Vector3(0, 0.55, 0), frame)
+	_box(body, Vector3(0.05, 0.4, 0.05), Vector3(0, 0.72, 0.25), frame)
+	_box(body, Vector3(0.5, 0.04, 0.04), Vector3(0, 0.95, -0.45), _flat("#c9ccd3", 0.3))
+	var shirt := _flat("#58b6c9", 0.8)
+	var skin := _flat("#c98d62", 0.8)
+	_box(body, Vector3(0.36, 0.55, 0.26), Vector3(0, 1.2, 0.08), shirt).rotation.x = -0.35
+	var head := MeshInstance3D.new()
+	var ball := SphereMesh.new()
+	ball.radius = 0.14
+	ball.height = 0.28
+	head.mesh = ball
+	head.position = Vector3(0, 1.6, -0.08)
+	head.material_override = skin
+	body.add_child(head)
+	_box(body, Vector3(0.3, 0.1, 0.3), Vector3(0, 1.72, -0.08), _flat("#f4d35e", 0.6))
+	for x in [-0.12, 0.12]:
+		_box(body, Vector3(0.1, 0.5, 0.1), Vector3(x, 0.72, 0.1), _flat("#2a2d36", 0.8))

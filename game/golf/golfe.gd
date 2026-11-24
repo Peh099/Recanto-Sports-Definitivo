@@ -14,6 +14,12 @@ extends Node3D
 ## plays next. Keys of every sport's list (game/core/teclas_esportes.gd
 ## "golfe"), gamepad included; Esc / Start pause.
 ##
+## "ver_campo" (Space) turns the free camera on and off: the stick / WASD
+## fly it over the hole, Q/E (LB/RB, right stick) turn it, the mouse wheel
+## (right stick) brings it closer; dragging the mouse moves (left) or turns
+## (right) it. The mini map (game/golf/mapa_golfe.gd) shows the hole from
+## above with the balls, the aim and the things passing across it.
+##
 ## Settings: GameConfig meta "golfe_settings" {course: index in
 ## campo_golfe.gd COURSES, rivals: 1 to 3 friend bot names or "Aleatório",
 ## holes: 3 or 9 (9: the whole course)} (normalize()).
@@ -34,6 +40,7 @@ const RULES := preload("res://game/golf/regras_golfe.gd")
 const BALL := preload("res://game/golf/bola_golfe.gd")
 const COURSE := preload("res://game/golf/campo_golfe.gd")
 const MOVES := preload("res://game/avatar/movimentos_golfe.gd")
+const MAP := preload("res://game/golf/mapa_golfe.gd")
 const PAUSE_SCENE := preload("res://game/ui/pause_menu.tscn")
 const SOUND_HIT := preload("res://game/basketball/audio/pass.ogg")
 const SOUND_BOUNCE := preload("res://game/basketball/audio/bounce.ogg")
@@ -52,6 +59,15 @@ const CLUB_LENGTH := 0.95
 ## Seconds a result stays on screen, and between holes.
 const RESULT_TIME := 1.7
 const HOLE_END_TIME := 3.2
+## States in which the free camera may stay on (it gives way to the swing
+## and to the ball in flight).
+const FREE_STATES := ["inicio", "mira", "bot", "resultado", "fim_buraco"]
+## The free camera: speed (m/s per m of distance, plus a base), turn (rad/s),
+## and the distance range (m) from the point it looks at.
+const FREE_SPEED := 0.9
+const FREE_TURN := 1.6
+const FREE_NEAR := 14.0
+const FREE_FAR := 170.0
 
 ## One player of the round.
 class Golfer:
@@ -88,7 +104,10 @@ var hole_index := 0
 var round_holes := 3
 var hole_data: Dictionary = {}
 var hole_node: Node3D
+## The ground the ball plays on (with the things passing at this moment),
+## and the same ground without them, for the bots' plans and the aim line.
 var ground: Callable
+var ground_still: Callable
 var wind := Vector3.ZERO
 var current := -1
 ## mira | forca | precisao | tacada | voo | resultado | bot | inicio | fim_buraco | fim
@@ -99,7 +118,11 @@ var mark := 0.0
 var power_mark := 0.0
 var accuracy_mark: Variant = null
 var spin := Vector2.ZERO
+## The free camera is on (Space): where it looks, its heading and distance.
 var viewing := false
+var _free_focus := Vector3.ZERO
+var _free_yaw := 0.0
+var _free_distance := 55.0
 var presenting := false
 ## QA: the computer also plays the player's shots (tools/verificar_golfe.gd).
 var autoplay := false
@@ -115,6 +138,10 @@ var camera: Camera3D
 var pause_menu: Control
 var _rng := RandomNumberGenerator.new()
 var _bot_plan: Dictionary = {}
+## The bot's plan is worked out on a worker thread (it simulates hundreds of
+## shots): its task, and its answer once done.
+var _plan_task := -1
+var _plan_out: Dictionary = {}
 var _pending_launch: Dictionary = {}
 var _contact_left := -1.0
 ## The predicted path of a full swing: a line from the ball to where it lands.
@@ -137,6 +164,7 @@ var _hint: Label
 var _scorecard: PanelContainer
 var _strip: PanelContainer
 var _result: PanelContainer
+var _map: Control
 
 
 func _ready() -> void:
@@ -144,6 +172,7 @@ func _ready() -> void:
 	var settings: Dictionary = GameConfig.get_meta("golfe_settings", {}) if Engine.get_main_loop().root.has_node("GameConfig") else {}
 	var chosen: Dictionary = preset_settings if not preset_settings.is_empty() else normalize(settings)
 	COURSE.use(int(chosen.get("course", 0)))
+	COURSE.clock = 0.0
 	round_holes = mini(int(chosen.get("holes", 3)), COURSE.count())
 	_build_world()
 	if not preset_settings.is_empty():
@@ -395,6 +424,8 @@ func _start_hole(index: int) -> void:
 	hole_node = COURSE.build(self, index)
 	var data := hole_data
 	ground = func(x: float, z: float) -> Dictionary: return COURSE.query(data, x, z)
+	ground_still = func(x: float, z: float) -> Dictionary: return COURSE.query(data, x, z, true)
+	viewing = false
 	wind = RULES.wind(_rng) if not is_guest() else wind
 	var tee := COURSE.tee(hole_data)
 	var pin := COURSE.pin(hole_data)
@@ -418,6 +449,8 @@ func _start_hole(index: int) -> void:
 	state = "inicio"
 	state_time = 0.0
 	current = -1
+	if _map != null:
+		_map.call("set_hole", hole_data)
 	if camera != null:
 		camera.position = Vector3.ZERO
 		_camera_target = Vector3.ZERO
@@ -440,21 +473,22 @@ func _next_turn() -> void:
 	var pin := COURSE.pin(hole_data)
 	aim = Vector3(pin.x - g.ball.pos.x, 0, pin.z - g.ball.pos.z).normalized()
 	g.club = RULES.best_club(_distance(g), g.ball.lie)
-	# Off the tee on a long hole, aim along the fairway, not over the trees.
-	if g.ball.lie == "tee" and hole_data.path.size() > 2:
-		var bend: Vector2 = hole_data.path[1]
-		aim = Vector3(bend.x - g.ball.pos.x, 0, bend.y - g.ball.pos.z).normalized()
+	# Out of reach of the pin (a long or bending hole), aim along the fairway
+	# as far as the club goes, not over the trees.
+	var reach := float(RULES.club(g.club).distancia) * float(RULES.lie_info(g.ball.lie).get("forca", 1.0))
+	if g.ball.lie != "green" and _distance(g) > reach:
+		var ahead := _layup(g.ball.pos, reach * 0.9)
+		aim = Vector3(ahead.x - g.ball.pos.x, 0, ahead.z - g.ball.pos.z).normalized()
 	spin = Vector2.ZERO
 	mark = 0.0
 	power_mark = 0.0
 	accuracy_mark = null
-	viewing = false
+	if g.own:
+		viewing = false
 	_place_golfers()
 	if g.bot or (autoplay and g.own):
 		state = "bot"
-		_bot_plan = _plan_shot(g)
-		aim = _bot_plan.aim
-		g.club = int(_bot_plan.club)
+		_start_plan(g)
 	else:
 		state = "mira"
 	state_time = 0.0
@@ -528,6 +562,9 @@ func _physics_process(dt: float) -> void:
 	_animate(dt)
 	if presenting or (lan == null and pause_menu != null and pause_menu.call("is_open")):
 		return
+	COURSE.clock += dt
+	if viewing and state not in FREE_STATES:
+		viewing = false
 	if is_guest():
 		_guest_frame(dt)
 		return
@@ -542,7 +579,8 @@ func _physics_process(dt: float) -> void:
 			if state_time > 2.8:
 				_next_turn()
 		"mira":
-			_aim_input(dt)
+			if not viewing:
+				_aim_input(dt)
 			_aim_camera(dt)
 		"forca":
 			_read_spin()
@@ -559,7 +597,8 @@ func _physics_process(dt: float) -> void:
 			_aim_camera(dt)
 		"bot":
 			_aim_camera(dt)
-			if state_time > 1.1:
+			_poll_plan()
+			if state_time > 1.1 and not _bot_plan.is_empty():
 				_bot_swing()
 		"tacada":
 			_aim_camera(dt)
@@ -635,9 +674,7 @@ func drop_person(seat: int) -> void:
 	g.person = false
 	g.bot = true
 	if current == seat and state in ["mira", "forca", "precisao"]:
-		_bot_plan = _plan_shot(g)
-		aim = _bot_plan.aim
-		g.club = int(_bot_plan.club)
+		_start_plan(g)
 		state = "bot"
 		state_time = 0.0
 
@@ -659,9 +696,21 @@ func _unhandled_input(event: InputEvent) -> void:
 		pause_menu.call("set_open", true)
 		get_viewport().set_input_as_handled()
 		return
-	if presenting or current < 0 or not golfers[current].own or autoplay:
+	if presenting:
 		return
-	for command in ["tacada", "taco_proximo", "taco_anterior", "ver_campo"]:
+	# The free camera is anyone's, on any turn (this screen only).
+	if KEYS.pressed("golfe", "ver_campo", event):
+		local_press("ver_campo")
+		get_viewport().set_input_as_handled()
+		return
+	if viewing:
+		# While it flies, the keys and the mouse are the camera's.
+		if _free_camera_input(event):
+			get_viewport().set_input_as_handled()
+		return
+	if current < 0 or not golfers[current].own or autoplay:
+		return
+	for command in ["tacada", "taco_proximo", "taco_anterior"]:
 		if KEYS.pressed("golfe", command, event):
 			local_press(command)
 			get_viewport().set_input_as_handled()
@@ -671,8 +720,7 @@ func _unhandled_input(event: InputEvent) -> void:
 ## host (the field view is only this screen's).
 func local_press(command: String) -> void:
 	if command == "ver_campo":
-		if state == "mira":
-			viewing = not viewing
+		set_free_camera(not viewing)
 		return
 	if is_guest():
 		# The mark as this screen shows it: the host takes it if close to its own.
@@ -888,12 +936,40 @@ func _plan_to(g: Golfer, club: int, target: Vector3, felt: Vector3, card: Dictio
 		var got := atan2(end.x - from.x, end.z - from.z)
 		direction = direction.rotated(Vector3.UP, wrapf(want - got, -PI, PI) * 0.9)
 	var ball := _simulate_ball(g, club, direction, power, felt, card)
-	var safe: bool = ball.state not in ["agua", "fora"] and String(ground.call(ball.pos.x, ball.pos.z).lie) not in ["agua", "fora"]
+	var safe: bool = ball.state not in ["agua", "fora"] and String(ground_still.call(ball.pos.x, ball.pos.z).lie) not in ["agua", "fora"]
 	# A shot that comes back off a tree, far short of where it was meant to go,
 	# is not safe either.
 	if ball.hits > 0 and Vector2(ball.pos.x - target.x, ball.pos.z - target.z).length() > 25.0:
 		safe = false
 	return {"aim": direction, "power": power, "safe": safe}
+
+## Starts working out [param g]'s shot off the main thread (the ground and
+## the ball are pure functions; nothing else changes while a bot thinks).
+func _start_plan(g: Golfer) -> void:
+	_finish_plan_task()
+	_bot_plan = {}
+	_plan_out = {}
+	_plan_task = WorkerThreadPool.add_task(func(): _plan_out = _plan_shot(g), true, "plano do bot do golfe")
+
+## Takes the plan when it is ready: the bot turns to it with its club.
+func _poll_plan() -> void:
+	if _plan_task < 0 or not WorkerThreadPool.is_task_completed(_plan_task):
+		return
+	_finish_plan_task()
+	if current < 0 or _plan_out.is_empty():
+		return
+	_bot_plan = _plan_out
+	aim = _bot_plan.aim
+	golfers[current].club = int(_bot_plan.club)
+	_place_golfers()
+
+func _finish_plan_task() -> void:
+	if _plan_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_plan_task)
+		_plan_task = -1
+
+func _exit_tree() -> void:
+	_finish_plan_task()
 
 func _bot_swing() -> void:
 	var g := golfers[current]
@@ -933,7 +1009,7 @@ func _simulate_ball(g: Golfer, club: int, direction: Vector3, power: float, felt
 	var launch := RULES.shot(club, {"power": power, "error": 0.0}, direction, g.ball.lie, Vector2.ZERO, card)
 	var no_cup := Vector3(0, -1000, 0)
 	return BALL.simulate(g.ball.pos + Vector3.UP * 0.02, launch.velocity, launch.back, launch.side, launch.keep,
-		felt, ground, no_cup)
+		felt, ground_still, no_cup)
 
 ## Power that stops the ball at [param target] (a little past the cup on putts).
 func _power_for(g: Golfer, club: int, direction: Vector3, target: Vector3, felt: Vector3, card: Dictionary) -> float:
@@ -943,7 +1019,7 @@ func _power_for(g: Golfer, club: int, direction: Vector3, target: Vector3, felt:
 		want += 0.4
 	var low := 0.03
 	var high := 1.0
-	for i in 12:
+	for i in 10:
 		var mid := (low + high) * 0.5
 		var end := _simulate(g, club, direction, mid, felt, card)
 		var reached := Vector2(end.x - from.x, end.z - from.z).dot(Vector2(direction.x, direction.z))
@@ -956,6 +1032,8 @@ func _power_for(g: Golfer, club: int, direction: Vector3, target: Vector3, felt:
 
 # ------------------------------------------------------------ animation ---
 func _animate(dt: float) -> void:
+	if hole_node != null:
+		COURSE.place_movers(hole_node, hole_data)
 	for g in golfers:
 		if g.motion == null:
 			continue
@@ -991,19 +1069,18 @@ func _pose_club(g: Golfer) -> void:
 
 # ---------------------------------------------------------------- camera ---
 func _aim_camera(dt: float) -> void:
+	if viewing:
+		_free_camera(dt)
+		return
 	if current < 0:
 		return
 	var g := golfers[current]
 	var putting := String(g.ball.lie) == "green"
 	var target: Vector3
 	var at: Vector3
-	if viewing:
-		var landing := _landing_point
-		at = landing + Vector3.UP * 55.0 - aim * 18.0
-		target = landing
 	# A little to the right of the line (the athlete stands on its left),
 	# so the shot's arc is seen from the side and not edge-on.
-	elif putting:
+	if putting:
 		var right := aim.cross(Vector3.UP).normalized()
 		at = g.ball.pos - aim * 3.4 + right * 1.6 + Vector3.UP * 2.3
 		target = g.ball.pos + aim * 4.5 - Vector3.UP * 0.6
@@ -1014,6 +1091,9 @@ func _aim_camera(dt: float) -> void:
 	_move_camera(at, target, dt, 6.0)
 
 func _flight_camera(dt: float) -> void:
+	if viewing:
+		_free_camera(dt)
+		return
 	if current < 0:
 		return
 	var g := golfers[current]
@@ -1024,12 +1104,92 @@ func _flight_camera(dt: float) -> void:
 	_move_camera(at, ball, dt, 3.5)
 
 func _overview_camera(dt: float) -> void:
+	if viewing:
+		_free_camera(dt)
+		return
 	var tee := COURSE.tee(hole_data)
 	var pin := COURSE.pin(hole_data)
 	var mid := (tee + pin) * 0.5
 	var forward := Vector3(pin.x - tee.x, 0, pin.z - tee.z).normalized()
 	var reach := Vector2(tee.x - pin.x, tee.z - pin.z).length()
 	_move_camera(tee - forward * 30.0 + Vector3.UP * (30.0 + reach * 0.18), mid, dt, 2.0)
+
+## Turns the free camera on (starting over where the aimed shot lands, or
+## over the ball at play) or off (back to the turn's camera).
+func set_free_camera(on: bool) -> void:
+	if on == viewing or (on and (state not in FREE_STATES or hole_data.is_empty())):
+		return
+	viewing = on
+	if not on:
+		return
+	var forward := -camera.global_basis.z if camera != null else aim
+	forward.y = 0.0
+	forward = forward.normalized() if forward.length() > 0.01 else Vector3.FORWARD
+	_free_yaw = atan2(-forward.x, -forward.z)
+	var mine := current >= 0 and golfers[current].own and state == "mira"
+	if mine:
+		_free_focus = _landing_point
+	elif current >= 0:
+		_free_focus = golfers[current].ball.pos
+	else:
+		_free_focus = (COURSE.tee(hole_data) + COURSE.pin(hole_data)) * 0.5
+	_free_distance = 60.0
+	_landing_marker.visible = mine and not autoplay
+
+## The free camera's mouse: the wheel brings it closer / farther, a drag
+## with the left button moves it over the ground, with the right turns it;
+## a gamepad press of the shot button closes it (true: used).
+func _free_camera_input(event: InputEvent) -> bool:
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_free_distance = maxf(FREE_NEAR, _free_distance * 0.88)
+			return true
+		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_free_distance = minf(FREE_FAR, _free_distance * 1.14)
+			return true
+		# The left button only drags here (no swing by accident).
+		return event.button_index == MOUSE_BUTTON_LEFT
+	if event is InputEventMouseMotion:
+		if event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+			_free_yaw -= event.relative.x * 0.006
+			return true
+		if event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			var forward := Vector3(-sin(_free_yaw), 0, -cos(_free_yaw))
+			var right := forward.cross(Vector3.UP)
+			var meters := _free_distance * 0.0025
+			_free_focus += (-right * event.relative.x + forward * event.relative.y) * meters
+			_clamp_free_focus()
+			return true
+	if event is InputEventJoypadButton and KEYS.pressed("golfe", "tacada", event):
+		set_free_camera(false)
+		return true
+	return false
+
+## The free camera's frame: the stick / WASD move the point it looks at
+## (as seen from the camera), Q/E and the right stick turn and zoom it.
+func _free_camera(dt: float) -> void:
+	var move := KEYS.move("golfe")
+	var turn := float(KEYS.held("golfe", "taco_proximo")) - float(KEYS.held("golfe", "taco_anterior"))
+	var right_stick := KEYS.stick(JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y)
+	turn += right_stick.x
+	_free_yaw -= turn * FREE_TURN * dt
+	if absf(right_stick.y) > 0.0:
+		_free_distance = clampf(_free_distance * (1.0 + right_stick.y * dt * 1.4), FREE_NEAR, FREE_FAR)
+	var forward := Vector3(-sin(_free_yaw), 0, -cos(_free_yaw))
+	var right := forward.cross(Vector3.UP)
+	_free_focus += (right * move.x - forward * move.y) * (FREE_SPEED * _free_distance + 8.0) * dt
+	_clamp_free_focus()
+	var at := _free_focus - forward * _free_distance * 0.72 + Vector3.UP * _free_distance * 0.78
+	# Never under the ground (a mound, the hill past the rough).
+	at.y = maxf(at.y, COURSE.height(hole_data, at.x, at.z) + 3.0)
+	_move_camera(at, _free_focus, dt, 7.0)
+
+## Keeps the free camera's point over the drawn ground, at its height.
+func _clamp_free_focus() -> void:
+	var area := COURSE.bounds(hole_data).grow(-20.0)
+	_free_focus.x = clampf(_free_focus.x, area.position.x, area.end.x)
+	_free_focus.z = clampf(_free_focus.z, area.position.y, area.end.y)
+	_free_focus.y = COURSE.height(hole_data, _free_focus.x, _free_focus.z)
 
 func _move_camera(at: Vector3, target: Vector3, dt: float, rate: float) -> void:
 	var blend := 1.0 - exp(-dt * rate)
@@ -1054,7 +1214,7 @@ func _update_landing_marker() -> void:
 		var walked := 0.0
 		while walked <= reach:
 			var spot: Vector3 = g.ball.pos + aim * walked
-			spot.y = float(ground.call(spot.x, spot.z).h) + 0.04
+			spot.y = float(ground_still.call(spot.x, spot.z).h) + 0.04
 			points.append(spot)
 			walked += 0.5
 	else:
@@ -1065,7 +1225,7 @@ func _update_landing_marker() -> void:
 		var steps := 0
 		var pin := COURSE.pin(hole_data)
 		while flight.state == "voo" and steps < int(15.0 / BALL.DT):
-			flight.step(BALL.DT, Vector3.ZERO, ground, pin)
+			flight.step(BALL.DT, Vector3.ZERO, ground_still, pin)
 			steps += 1
 			if steps % 6 == 0 or flight.state != "voo":
 				points.append(flight.pos + Vector3.UP * 0.05)
@@ -1189,6 +1349,16 @@ func _build_hud() -> void:
 	wind_row.add_child(_wind_arrow)
 	_wind_label = VISUAL.label("", 22, VISUAL.CREAM, VISUAL.NUMBERS)
 	wind_row.add_child(_wind_label)
+	# The mini map, under the wind.
+	_map = MAP.new()
+	_map.name = "MiniMapa"
+	_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_map.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_map.offset_left = -190
+	_map.offset_right = -18
+	_map.offset_top = 100
+	_map.offset_bottom = 400
+	_hud.add_child(_map)
 	# A slim strip at the bottom: one line of club info over a long meter,
 	# low enough to leave the athlete and the ball in sight.
 	var bottom := PanelContainer.new()
@@ -1277,7 +1447,29 @@ func _update_hud() -> void:
 	_meter.set("active", state in ["forca", "precisao"])
 	_meter.set("zone", float(RULES.tuning().get("medidor", {}).get("zona_perfeita", 0.02)) * (float(_card(golfers[current]).tecnica) if current >= 0 else 1.0))
 	_meter.queue_redraw()
-	_hint.text = KEYS.fill("golfe", "{esquerda}/{direita} mirar · {taco_anterior}/{taco_proximo} taco · {tacada} tacada (3 toques) · segure {frente}/{tras}/{esquerda}/{direita} no swing: efeito · {ver_campo} ver o campo · {pausa} pausa")
+	if viewing:
+		_hint.text = KEYS.fill("golfe", "CÂMERA LIVRE · {frente}/{tras}/{esquerda}/{direita} mover · {taco_anterior}/{taco_proximo} girar · roda do mouse: zoom · arraste: mover / girar · {ver_campo} voltar")
+	else:
+		_hint.text = KEYS.fill("golfe", "{esquerda}/{direita} mirar · {taco_anterior}/{taco_proximo} taco · {tacada} tacada (3 toques) · segure {frente}/{tras}/{esquerda}/{direita} no swing: efeito · {ver_campo} câmera livre · {pausa} pausa")
+	_update_map()
+
+## The mini map's markers now: the balls, the aim line on this screen's
+## turn and the free camera.
+func _update_map() -> void:
+	if _map == null:
+		return
+	var balls: Array = []
+	for i in golfers.size():
+		var g := golfers[i]
+		if g.holed:
+			continue
+		balls.append({"p": g.ball.pos, "color": COLORS[i % COLORS.size()], "own": g.own, "playing": i == current})
+	_map.set("balls", balls)
+	var aiming := current >= 0 and state in ["mira", "forca", "precisao"] and _landing_marker.visible
+	_map.set("aim_from", golfers[current].ball.pos if aiming else Vector3.INF)
+	_map.set("aim_to", _landing_point if aiming else Vector3.INF)
+	_map.set("view", {"focus": _free_focus, "forward": Vector3(-sin(_free_yaw), 0, -cos(_free_yaw))} if viewing else {})
+	_map.queue_redraw()
 
 func _par_so_far(g: Golfer) -> int:
 	var par := 0
@@ -1398,7 +1590,7 @@ func _sound(stream: AudioStream, volume_db := 0.0, pitch := 1.0) -> void:
 
 
 # ----------------------------------------------------------- pause, intro ---
-const CONTROLS_TEXT := "{esquerda}/{direita} ou analógico: mirar  •  {taco_anterior}/{taco_proximo}: trocar de taco  •  {ver_campo}: ver o campo\n{tacada}: tacada em 3 toques — começa, define a força, acerta a precisão perto da marca\nDurante o swing segure {frente} (topspin), {tras} (backspin), {esquerda}/{direita} (curva)\nA linha tracejada amarela mostra o caminho da tacada cheia. No green, as setas mostram a queda."
+const CONTROLS_TEXT := "{esquerda}/{direita} ou analógico: mirar  •  {taco_anterior}/{taco_proximo}: trocar de taco  •  {ver_campo}: câmera livre (mover com {frente}/{tras}/{esquerda}/{direita}, girar com {taco_anterior}/{taco_proximo}, zoom na roda do mouse)\n{tacada}: tacada em 3 toques — começa, define a força, acerta a precisão perto da marca\nDurante o swing segure {frente} (topspin), {tras} (backspin), {esquerda}/{direita} (curva)\nA linha tracejada amarela mostra o caminho da tacada cheia. No green, as setas mostram a queda.\nO minimapa mostra o buraco de cima, as bolas, a mira e o que passa pelo campo (carrinhos, capivaras, bicicletas)."
 
 func controls_text() -> String:
 	return KEYS.fill("golfe", CONTROLS_TEXT)

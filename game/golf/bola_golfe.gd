@@ -6,7 +6,8 @@ extends RefCounted
 ## {h: height, n: normal, lie: "tee"|"fairway"|"rough"|"bunker"|"green"|
 ## "agua"|"fora"|"lama"} (game/golf/campo_golfe.gd), so tests and the bots'
 ## planning run it on any ground. Where an obstacle stands the ground also
-## gives "solid" {c, r, top} (a tree or rock: the ball bounces off it),
+## gives "solid" {c, r, top, v} (a tree or rock: the ball bounces off it;
+## v, the velocity of something passing, is added to the ball),
 ## "push" (a boost strip: the rolling ball speeds up along it) or "ring"
 ## {low, high, push} (a wind arch: pushes the ball flying through it).
 ##
@@ -182,6 +183,10 @@ func _bounce_off(solid: Dictionary, flying: bool) -> void:
 		flat -= out * 2.0 * flat.dot(out)
 	var keep := float(tuning().get("obstaculos", {}).get("solido_quique", 0.35))
 	flat *= keep
+	# Something moving (a cart, a bike) also carries the ball along with it.
+	var carry: Variant = solid.get("v")
+	if carry is Vector2:
+		flat += carry
 	vel = Vector3(flat.x, vel.y * (keep if flying else 1.0), flat.y)
 	var edge := c + out * (float(solid.r) + 0.05)
 	pos.x = edge.x
