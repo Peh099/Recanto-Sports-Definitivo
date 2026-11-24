@@ -95,6 +95,9 @@ func _ready() -> void:
 	elif GameConfig.has_meta("tennis_return"):
 		GameConfig.remove_meta("tennis_return")
 		_show(_tennis_modes)
+	elif GameConfig.has_meta("sinuca_return"):
+		GameConfig.remove_meta("sinuca_return")
+		_show(_sport_choose)
 	_page_blocker = Control.new()
 	add_child(_page_blocker)
 	_page_blocker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -364,9 +367,13 @@ func _build_opening() -> void:
 func _build_sport_cards() -> void:
 	var content := _box(_sport_choose)
 	content.add_child(VISUAL.label("ESCOLHA O ESPORTE", 58, VISUAL.CREAM, VISUAL.DISPLAY))
-	var cards := HBoxContainer.new()
-	cards.add_theme_constant_override("separation", 16)
+	var cards := GridContainer.new()
+	cards.add_theme_constant_override("h_separation", 16)
+	cards.add_theme_constant_override("v_separation", 16)
 	content.add_child(cards)
+	var fit_cards := func(): cards.columns = clampi(floori((get_viewport_rect().size.x-40)/246),1,5)
+	resized.connect(fit_cards)
+	fit_cards.call()
 	var first := _sport_card(cards, "BASQUETE", BASKET_ART,
 		VISUAL.CORAL, func(): _show(_basketball_modes))
 	_sport_card(cards, "TÊNIS", TENNIS_ART,
@@ -375,14 +382,16 @@ func _build_sport_cards() -> void:
 		VISUAL.LAVENDER, func(): _show(_volleyball_modes))
 	_sport_card(cards, "FUTEBOL", SOCCER_ART if SOCCER_ART != null else BASKET_ART,
 		VISUAL.YELLOW, func(): _show(_soccer_modes))
+	_sport_card(cards, "SINUCA", load("res://game/ui/recanto/sinuca.svg"),
+		VISUAL.MINT, func(): _wipe_to("res://game/billiards/menu.tscn"))
 	_sport_choose.set_meta("focus", first)
 
-func _sport_card(row: HBoxContainer, title: String, art: Texture2D, accent: Color,
+func _sport_card(row: Container, title: String, art: Texture2D, accent: Color,
 		callback: Callable) -> Button:
 	var button := Button.new()
 	button.tooltip_text = title
 	VISUAL.button(button, "secondary", accent)
-	button.custom_minimum_size = Vector2(286, 245)
+	button.custom_minimum_size = Vector2(230, 245)
 	button.pressed.connect(callback)
 	row.add_child(button)
 	var image := TextureRect.new()
@@ -615,7 +624,7 @@ func _build_tennis_pages() -> void:
 		_open_tennis_setup.bind("host"), "Abra uma sala privada na rede local ou VPN.")
 	_mode_tile(groups[1], "Entrar na LAN", "right", VISUAL.YELLOW,
 		func(): _show(_tennis_join), "Conecte-se pelo IP do anfitrião.")
-	_mode_tile(groups[0], "Laboratório de movimentos", "settings", VISUAL.LAVENDER,
+	_mode_tile(groups[0], "Laboratório de movimentos", "gamepad", VISUAL.LAVENDER,
 		func(): _wipe_to("res://tools/tennis_animation_viewer.tscn"),
 		"Confira mãos, raquete e articulações, com câmera livre e avanço por quadro.")
 	_tennis_modes.set_meta("focus", local)

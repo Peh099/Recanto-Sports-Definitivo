@@ -1,0 +1,206 @@
+extends RefCounted
+## SI units, equal solid spheres, level cue. No engine-dependent rigid bodies.
+## Cloth transitions analytically from sliding to rolling; contacts use impulses.
+const R := 0.028575
+const MASS := 0.17
+const HALF := Vector2(0.635, 1.27)
+const G := 9.81
+const SLIDE := 0.20
+const ROLL := 0.012
+const BALL_E := 0.94
+const RAIL_E := 0.82
+const BALL_MU := 0.045
+const RAIL_MU := 0.14
+const TICK := 1.0 / 240.0
+const POCKET_R := 0.058
+const D_CENTER := Vector2(0,0.76)
+const D_RADIUS := 0.23
+const SPOTS := [Vector2(0,0.88),Vector2(0.30,-0.635),Vector2(-0.23,0.76),Vector2(0.23,0.76),Vector2(0,0.76),Vector2.ZERO,Vector2(0,-0.635),Vector2(0,-1.02)]
+const POCKETS := [Vector2(-0.635,-1.27), Vector2(0.635,-1.27),
+	Vector2(-0.68,0),Vector2(0.68,0),Vector2(-0.635,1.27),Vector2(0.635,1.27)]
+
+var balls: Array[Dictionary] = []
+var rails: Array[Array] = []
+var events: Array[Dictionary] = []
+var accumulator := 0.0
+var elapsed := 0.0
+
+func _init() -> void:
+	for side in [-1.0, 1.0]:
+		for end in [-1.0, 1.0]:
+			rails.append([Vector2(side*HALF.x,end*0.078),Vector2(side*HALF.x,end*(HALF.y-0.09))])
+			rails.append([Vector2(side*HALF.x,end*0.078),Vector2(side*(HALF.x+0.065),end*0.052)])
+			rails.append([Vector2(side*HALF.x,end*(HALF.y-0.09)),Vector2(side*(HALF.x+0.045),end*(HALF.y-0.045))])
+			rails.append([Vector2(side*(HALF.x-0.09),end*HALF.y),Vector2(side*(HALF.x-0.045),end*(HALF.y+0.045))])
+		rails.append([Vector2(-HALF.x+0.09,side*HALF.y),Vector2(HALF.x-0.09,side*HALF.y)])
+	rack()
+
+func rack() -> void:
+	balls.clear()
+	events.clear()
+	accumulator = 0.0
+	elapsed = 0.0
+	for id in 8:
+		balls.append({"id":id,"p":Vector2.ZERO,"v":Vector2.ZERO,"w":Vector3.ZERO,"live":true,"q":Quaternion.IDENTITY,"pocket":-1})
+	for id in 8: balls[id].p = SPOTS[id]
+
+func can_place(p: Vector2, kitchen := false) -> bool:
+	if not p.is_finite() or absf(p.x) > HALF.x-R or absf(p.y) > HALF.y-R or (kitchen and (p.y < D_CENTER.y or p.distance_to(D_CENTER) > D_RADIUS)):
+		return false
+	for pocket: Vector2 in POCKETS:
+		if p.distance_to(pocket) < POCKET_R+R: return false
+	for ball in balls:
+		if ball.id != 0 and ball.live and p.distance_to(ball.p) < 2.0*R+0.0001: return false
+	return true
+
+func place(p: Vector2, kitchen := false) -> bool:
+	if not can_place(p,kitchen): return false
+	balls[0].merge({"p":p,"v":Vector2.ZERO,"w":Vector3.ZERO,"live":true,"pocket":-1},true)
+	return true
+
+func shoot(direction: Vector2, power: float, offset: Vector2, chalk: float) -> Dictionary:
+	if moving() or not balls[0].live or not direction.is_finite() or direction.length_squared() < 0.5 or not offset.is_finite() or not is_finite(power): return {}
+	direction = direction.normalized()
+	offset = offset.limit_length(0.72)
+	var coverage := clampf(chalk,0.0,1.0)
+	var mu := lerpf(0.32,0.82,coverage)
+	var tangent := offset.length()/sqrt(1.0-offset.length_squared())
+	var miscue := tangent > mu
+	if miscue:
+		# Tip slides: deterministic glancing impulse and reduced transfer.
+		direction = direction.rotated(offset.x*0.16)
+		offset *= mu/maxf(tangent,0.001)
+	else:
+		# Small cue deflection with side english (level-cue approximation).
+		direction = direction.rotated(-offset.x*0.035)
+	var speed := lerpf(0.12,8.5,pow(clampf(power,0,1),1.4))/(1.0+2.5*offset.length_squared())
+	if miscue: speed *= 0.45
+	var forward := Vector3(direction.x,0,direction.y)
+	var right := forward.cross(Vector3.UP)
+	var contact := -forward*R*sqrt(1.0-offset.length_squared())+right*offset.x*R+Vector3.UP*offset.y*R
+	balls[0].v = direction*speed
+	balls[0].w = contact.cross(forward*speed)/(0.4*R*R)
+	events.clear()
+	elapsed = 0.0
+	return {"miscue":miscue,"chalk":maxf(0,coverage-0.16-offset.length()*0.10-power*0.04),"speed":speed}
+
+func moving() -> bool:
+	for b in balls:
+		if b.live and ((b.v as Vector2).length_squared() > 0.000001 or (b.w as Vector3).length_squared() > 0.0001): return true
+	return false
+
+func advance(dt: float) -> void:
+	accumulator += maxf(0,dt)
+	while accumulator >= TICK:
+		accumulator -= TICK
+		var fastest := 0.0
+		for b in balls:
+			if b.live: fastest = maxf(fastest,(b.v as Vector2).length())
+		var subdivisions := maxi(1,ceili(fastest*TICK/(R*0.35)))
+		for step in subdivisions: _step(TICK/subdivisions)
+
+func _cloth(b: Dictionary, dt: float) -> void:
+	var w: Vector3 = b.w
+	var v: Vector2 = b.v
+	var slip := v+Vector2(w.z*R,-w.x*R)
+	var remaining := dt
+	if slip.length() > 0.00001:
+		var sliding := minf(dt,slip.length()/(3.5*SLIDE*G))
+		var acceleration := -slip.normalized()*SLIDE*G
+		b.p += v*sliding+0.5*acceleration*sliding*sliding
+		v += acceleration*sliding
+		w += Vector3.DOWN.cross(Vector3(acceleration.x,0,acceleration.y))*sliding/(0.4*R)
+		remaining -= sliding
+	if remaining > 0:
+		var speed := v.length()
+		var duration := minf(remaining,speed/(ROLL*G))
+		var a := -v.normalized()*ROLL*G
+		b.p += v*duration+0.5*a*duration*duration
+		v = v.move_toward(Vector2.ZERO,ROLL*G*duration)
+		w.x = v.y/R
+		w.z = -v.x/R
+	w.y = move_toward(w.y,0,12.0*dt)
+	if v.length_squared() < 0.000001 and Vector2(w.x,w.z).length_squared() < 0.002:
+		v = Vector2.ZERO
+		w.x = 0
+		w.z = 0
+	if absf(w.y) < 0.001: w.y = 0
+	b.v = v
+	b.w = w
+	if w.length_squared() > 0.000001: b.q = (Quaternion(w.normalized(),w.length()*dt)*(b.q as Quaternion)).normalized()
+
+func _step(dt: float) -> void:
+	elapsed += dt
+	for b in balls:
+		if not b.live: continue
+		_cloth(b,dt)
+		for pocket in POCKETS.size():
+			if (b.p as Vector2).distance_to(POCKETS[pocket]) < POCKET_R:
+				b.live = false
+				b.pocket = pocket
+				b.v = Vector2.ZERO
+				b.w = Vector3.ZERO
+				events.append({"type":"pocket","ball":b.id,"pocket":pocket,"time":elapsed})
+				break
+	for i in balls.size():
+		var a := balls[i]
+		if not a.live: continue
+		for j in range(i+1,balls.size()):
+			var b := balls[j]
+			if not b.live: continue
+			var difference: Vector2 = b.p-a.p
+			var distance := difference.length()
+			if distance >= 2*R: continue
+			var n := difference/maxf(distance,0.0000001) if distance > 0.0000001 else Vector2.RIGHT
+			var overlap := maxf(0,2*R-distance)*0.5+0.00000005
+			a.p -= n*overlap
+			b.p += n*overlap
+			var normal := Vector3(n.x,0,n.y)
+			var av: Vector2 = a.v
+			var bv: Vector2 = b.v
+			var relative := Vector3(bv.x-av.x,0,bv.y-av.y)-(b.w as Vector3).cross(normal*R)-(a.w as Vector3).cross(normal*R)
+			var approach := relative.dot(normal)
+			if approach >= 0: continue
+			var jn := -(1+BALL_E)*approach*0.5
+			var tangent := relative-normal*approach
+			var jt := (-tangent/7.0).limit_length(BALL_MU*jn)
+			var impulse := normal*jn+jt
+			a.v -= Vector2(impulse.x,impulse.z)
+			b.v += Vector2(impulse.x,impulse.z)
+			a.w -= normal.cross(impulse)/(0.4*R)
+			b.w -= normal.cross(impulse)/(0.4*R)
+			events.append({"type":"contact","a":i,"b":j,"time":elapsed,"speed":-approach})
+		for segment in rails: _rail(a,segment)
+		# Safety beyond the physical pocket throats: never silently lose a ball.
+		if absf(a.p.x) > HALF.x+0.18 or absf(a.p.y) > HALF.y+0.18:
+			a.live = false
+			a.v = Vector2.ZERO
+			a.w = Vector3.ZERO
+			events.append({"type":"off","ball":i,"time":elapsed})
+
+func _rail(b: Dictionary, segment: Array) -> void:
+	var closest := Geometry2D.get_closest_point_to_segment(b.p,segment[0],segment[1])
+	var difference: Vector2 = b.p-closest
+	var distance := difference.length()
+	if distance >= R or distance < 0.0000001: return
+	var n := difference/distance
+	b.p += n*(R-distance+0.0000001)
+	var normal := Vector3(n.x,0,n.y)
+	var v: Vector2 = b.v
+	var surface := Vector3(v.x,0,v.y)+(b.w as Vector3).cross(-normal*R)
+	var approach := surface.dot(normal)
+	if approach >= 0: return
+	var jn := -(1+RAIL_E)*approach
+	var tangential := surface-normal*approach
+	# Horizontal cushion friction transfers side spin; cloth handles vertical support.
+	tangential.y = 0
+	var impulse := normal*jn+(-tangential/3.5).limit_length(RAIL_MU*jn)
+	b.v += Vector2(impulse.x,impulse.z)
+	b.w += (-normal).cross(impulse)/(0.4*R)
+	events.append({"type":"rail","ball":b.id,"time":elapsed,"speed":-approach})
+
+func kinetic_energy() -> float:
+	var total := 0.0
+	for b in balls:
+		if b.live: total += 0.5*MASS*(b.v as Vector2).length_squared()+0.2*MASS*R*R*(b.w as Vector3).length_squared()
+	return total

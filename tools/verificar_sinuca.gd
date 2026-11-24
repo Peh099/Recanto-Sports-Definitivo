@@ -1,0 +1,108 @@
+extends SceneTree
+const P := preload("res://game/billiards/physics.gd")
+var checks := 0
+var failures: Array[String] = []
+var game: Node3D
+var capture := false
+var output := "res://production/qa/evidence/sinuca"
+
+func _initialize() -> void:
+	load("res://tools/janela_oculta.gd").hide_window()
+	capture = "--capture" in OS.get_cmdline_user_args()
+	_run.call_deferred()
+
+func check(ok: bool, title: String) -> void:
+	checks += 1
+	if not ok and title not in failures: failures.append(title)
+
+func tick(seconds: float) -> void:
+	for i in ceili(seconds*60):
+		game._physics_process(1.0/60)
+		game._process(1.0/60)
+
+func _image(title: String) -> void:
+	if not capture: return
+	await process_frame
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(output.path_join(title+".png"))
+
+func _run() -> void:
+	if capture: DirAccess.make_dir_recursive_absolute(output)
+	root.content_scale_size = Vector2i(1600,900)
+	root.size = Vector2i(1600,900)
+	var config := root.get_node("GameConfig")
+	var menu: Control = load("res://game/billiards/menu.tscn").instantiate()
+	root.add_child(menu)
+	check(menu.picks.size() == 2,"setup starts in singles")
+	menu.size_picker.select(1)
+	menu._roster()
+	check(menu.picks.size() == 4,"setup offers at most four athletes")
+	await process_frame
+	await _image("00-configuracao")
+	menu.queue_free()
+	await process_frame
+	config.set_meta("sinuca_settings",{"size":2,"hotseat":true})
+	game = load("res://game/billiards/billiards.tscn").instantiate()
+	root.add_child(game)
+	game.set_physics_process(false)
+	game.set_process(false)
+	await process_frame
+	check(game.actors.size() == 4,"four existing modeled athletes")
+	check(game.physics.balls.size() == 8,"white plus seven Brazilian colors")
+	tick(3)
+	await _image("01-mesa")
+	check(not game._accept_command(1,{"action":"chalk"}),"wrong turn rejects chalk")
+	var old: float = game.chalk[0]
+	check(game._accept_command(0,{"action":"chalk"}),"chalk starts intentionally")
+	tick(0.6)
+	check(game.chalk[0] == old,"giz does not refill before animation completes")
+	await _image("02-giz")
+	check(not game._accept_command(0,{"action":"chalk"}),"cannot restart chalk action")
+	tick(0.65)
+	check(game.chalk[0] == 1 and game.state == "aim","chalk finishes and restores coverage")
+	check(not game._accept_command(0,{"action":"place","p":Vector2.ZERO}),"white outside D rejected")
+	check(game._accept_command(0,{"action":"place","p":P.D_CENTER+Vector2(0,0.12)}),"white placed inside D")
+	check(not game._accept_command(1,{"action":"shot","direction":Vector2.UP,"power":1,"spin":Vector2.ZERO,"ball":1,"pocket":0}),"wrong turn cannot shoot")
+	check(not game._accept_command(0,{"action":"shot","direction":Vector2.UP,"power":NAN,"spin":Vector2.ZERO,"ball":1,"pocket":0}),"invalid shot rejected")
+	var d: Vector2 = (game.physics.balls[1].p-game.physics.balls[0].p).normalized()
+	check(game._accept_command(0,{"action":"shot","direction":d,"power":0.32,"spin":Vector2.ZERO,"ball":1,"pocket":0}),"legal opening queued")
+	check(game.state == "positioning","shooter walks into stance before cue strike")
+	check(not game._accept_command(0,{"action":"chalk"}),"cannot chalk during pending strike")
+	var impact := false
+	for i in 900:
+		tick(1.0/60)
+		if game.state == "rolling":
+			impact = true
+			break
+	check(impact,"cue makes contact after positioning")
+	var impact_grip: float = game.actors[0].last_grip_error
+	var impact_metrics: Dictionary = game.actors[0].grip_metrics.duplicate()
+	check(impact_grip < 0.002,"cue grip contacts the real palm at impact")
+	check(game.chalk[0] < 1,"every shot wears chalk")
+	await _image("03-tacada")
+	for i in 2400:
+		tick(1.0/60)
+		if game.state in ["aim","break_choice"]: break
+	check(game.state in ["aim","break_choice"],"opening simulation settles and resumes")
+	check(game.last_shot_events.any(func(e): return e.type == "contact"),"physical opening generated contacts")
+	for ball in game.physics.balls:
+		check(ball.p.is_finite() and ball.v.is_finite() and ball.w.is_finite(),"finite physical state")
+	for actor in game.actors:
+		check(absf(actor.root.position.x) >= 0.949 or absf(actor.root.position.z) >= 1.599,"athletes stay outside table")
+		var sk: Skeleton3D = actor.animator.experimental_skeleton
+		for bone in sk.get_bone_count(): check(sk.get_bone_global_pose(bone).is_finite(),"finite skeleton")
+		for side in [1.0,-1.0]: check(actor.animator.wrist_bend(side) <= 32.01,"wrist stays within anatomical bend limit")
+	var packet: PackedByteArray = game._snapshot()
+	var restored: Dictionary = bytes_to_var(packet.decompress_dynamic(32768,FileAccess.COMPRESSION_DEFLATE))
+	check(packet.size() < 1300 and restored.balls.size() == 8,"LAN snapshot fits one packet and round trips")
+	game.camera_mode = 1
+	tick(2)
+	await _image("04-superior")
+	# Real match reset stays capped at 2v2 and restores all seven marks.
+	game.rules.winner = 0
+	check(game._accept_command(0,{"action":"restart"}),"host may restart completed match")
+	check(game.rules.team_size == 2 and game.physics.balls.all(func(b): return b.live),"restart preserves 2v2 and all eight balls")
+	print("SINUCA_VERIFY ",JSON.stringify({"checks":checks,"failures":failures,"impact_metrics":impact_metrics,"impact_grip_m":impact_grip,"recovery_grip_m":game.actors[0].last_grip_error,"snapshot_bytes":game._snapshot().size()}))
+	game.queue_free()
+	await process_frame
+	quit(0 if failures.is_empty() else 1)

@@ -73,6 +73,18 @@ const COMMANDS := {
 		["rolada", "Rolada (trick)", {"t": "key", "c": KEY_SPACE}, {}],
 		["lento", "Câmera lenta (Zone Speed)", {"t": "key", "c": KEY_SHIFT}, {}],
 	],
+	"sinuca": [
+		["frente", "Aumentar força / mover branca", {"t":"key","c":KEY_W}, {}],
+		["tras", "Reduzir força / mover branca", {"t":"key","c":KEY_S}, {}],
+		["esquerda", "Ajustar mira à esquerda", {"t":"key","c":KEY_A}, {}],
+		["direita", "Ajustar mira à direita", {"t":"key","c":KEY_D}, {}],
+		["tacar", "Carregar e soltar tacada", {"t":"mouse","c":MOUSE_BUTTON_LEFT}, {"t":"joyb","c":JOY_BUTTON_X}],
+		["giz", "Passar giz", {"t":"key","c":KEY_E}, {"t":"joyb","c":JOY_BUTTON_Y}],
+		["confirmar", "Confirmar branca no D", {"t":"key","c":KEY_SPACE}, {"t":"joyb","c":JOY_BUTTON_A}],
+		["precisao", "Mira de precisão", {"t":"key","c":KEY_SHIFT}, {"t":"joya","c":JOY_AXIS_TRIGGER_LEFT}],
+		["recusar", "Recusar a jogada", {"t":"key","c":KEY_Q}, {"t":"joyb","c":JOY_BUTTON_B}],
+		["camera", "Trocar câmera", {"t":"key","c":KEY_C}, {"t":"joyb","c":JOY_BUTTON_BACK}],
+	],
 	"futebol": [
 		["frente", "Mover para frente", {"t": "key", "c": KEY_W}, {}],
 		["tras", "Mover para trás", {"t": "key", "c": KEY_S}, {}],
@@ -88,7 +100,7 @@ const COMMANDS := {
 
 ## Sports whose matches read the gamepad through this list (tennis keeps
 ## its own gamepad setup, game/tennis/pad_controls.gd).
-const PAD_SPORTS := ["basquete", "volei", "futebol"]
+const PAD_SPORTS := ["basquete", "volei", "futebol", "sinuca"]
 ## Stick and trigger thresholds.
 const STICK_DEAD := 0.25
 const TRIGGER_DOWN := 0.4
