@@ -40,6 +40,12 @@ uniform float sock_hidden_below = 0.0;
 uniform float waist_lift : hint_range(0.0, 0.01) = 0.004;
 // Height band (m, rest z, below the hip joint) the lift fades in over.
 uniform float waist_lift_band : hint_range(0.01, 0.12) = 0.06;
+// Shorts under a jacket or sweatshirt: not drawn above this rest height (m),
+// a little over the top's hem, so their waist never pokes through it.
+uniform float hidden_above = 10.0;
+// A jersey under pants or long shorts with their own waistband: not drawn
+// below this rest height (m), so it tucks in instead of fighting the band.
+uniform float hidden_below = -10.0;
 
 group_uniforms number;
 uniform sampler2D number_texture : hint_default_black, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -84,6 +90,9 @@ void fragment() {
 	vec3 col = base_color;
 
 	if (piece == 0) {
+		if (rest.z < hidden_below) {
+			discard;
+		}
 		// Jersey: trim band at every opening, thin dark line on its inner side.
 		float neckline = smoothstep(0.53, 0.59, rest.z)
 			* (1.0 - smoothstep(0.07, 0.105, abs(rest.x)));
@@ -115,6 +124,9 @@ void fragment() {
 		col = col * (1.0 - coverage.r * print_mask)
 			+ (number_outline * (coverage.r - fill) + number_ink * fill) * print_mask;
 	} else if (piece == 1) {
+		if (rest.z > hidden_above) {
+			discard;
+		}
 		// Shorts: hem and waist bands, plus a two-tone stripe down the outer side.
 		float trim = band(to_edge, trim_width * 1.2);
 		float edge = band(abs(to_edge - trim_width * 1.2), edge_width);

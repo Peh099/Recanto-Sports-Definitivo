@@ -34,6 +34,12 @@ uniform float face_min_height = 0.66;
 uniform float chin_height = 0.675;
 uniform float beard_back = 0.0;
 
+group_uniforms shoes;
+// With sneakers built in panels on, the foot's skin up to this height (m)
+// is drawn as the shoe's dark lining: it only shows through the gaps round
+// the shoe's collar, where bare skin read as an orange zigzag. -1 = off.
+uniform float lining_below = -1.0;
+uniform vec3 lining_color : source_color = vec3(0.07, 0.07, 0.08);
 group_uniforms hair_cap;
 // With a hair cut on, the scalp above the hairline takes the hair color, so no
 // bare skin shows between strands. 0 = bald.
@@ -287,6 +293,7 @@ void fragment() {
 	float line = f > 0.0 ? mix(hairline.y, hairline.x, f) : mix(hairline.y, hairline.z, -f);
 	float cap = smoothstep(line - 0.006, line + 0.006, rest.y) * hair_cap;
 	col = mix(col, hair_color * 0.8, cap);
+	col = mix(col, lining_color, step(rest.y, lining_below));
 	ALBEDO = col;
 	ROUGHNESS = 0.6;
 	SPECULAR = 0.35;

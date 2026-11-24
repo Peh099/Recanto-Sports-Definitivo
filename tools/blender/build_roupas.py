@@ -114,6 +114,16 @@ def cut_body(b, name, keep, cuts, faces=GARMENT_FACES):
     bm = bmesh.new()
     bm.from_mesh(mesh)
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if not (keep(f.calc_center_median()) and inside(f.calc_center_median(), -base.CUT_MARGIN))], context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.to_mesh(mesh)
+    bm.free()
+    if mesh.shape_keys:
+        obj.shape_key_clear()
+    # Reduced before the cuts, not after: decimating a cut edge collapses it
+    # into teeth (a jacket's hem, a cuff), and what is under shows between them.
+    base.decimate(obj, faces)
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
     for point, normal, region in cuts:
         touched = [f for f in bm.faces if region is None or any(region(v.co) for v in f.verts)]
         geom = list({e for f in touched for e in f.edges}) + touched + list({v for f in touched for v in f.verts})
@@ -123,9 +133,6 @@ def cut_body(b, name, keep, cuts, faces=GARMENT_FACES):
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
     bm.to_mesh(mesh)
     bm.free()
-    if mesh.shape_keys:
-        obj.shape_key_clear()
-    base.decimate(obj, faces)
 
     def trim(p):
         ds = [(p - pt).dot(n) for pt, n, r in cuts if r is None or r(p)]
@@ -168,11 +175,16 @@ def arm_length(b, side):
     return base.arm_length(b, side)
 
 
+SLEEVE_SHORT_OF_WRIST = 0.018
+
+
 def top(b, name, sleeve_share=1.0, hem_drop=0.005, collar=0.035, neckline=True):
     j = b.j
     not_hands = lambda p: abs(p.x) < 0.2 or any(b.along_arm(p, s) < arm_length(b, s) - 0.005 for s in ("L", "R") if b.near_arm(p, s))
     torso = lambda p: p.z > j["Hips"].z - 0.09 and p.z < j["Head"].z + 0.08
-    sleeve = (arm_length(b, "L") - 0.004) * sleeve_share
+    # Long sleeves end a little before the wrist: reaching it, the cuff runs
+    # over the thumb's root and breaks up around it.
+    sleeve = (arm_length(b, "L") - SLEEVE_SHORT_OF_WRIST) * sleeve_share
     return cut_body(b, name, lambda p: torso(p) and not_hands(p), top_cuts(b, sleeve, hem_drop, collar, neckline))
 
 
@@ -191,9 +203,77 @@ def ramp(d):
     return max(0.0, min(1.0, 0.5 + d / RAMP))
 
 
-def panels(obj, second=None, third=None, shade=None, thickness=0.004):
-    """Thickness, then per-vertex colors: R = second-color weight, G =
-    third-color weight, B = shading (1 plain). One material, Item_P."""
+# Panel edges: how many times the faces an edge crosses are subdivided
+# first (rounder circles, straighter lines), and the bisection steps that
+# find where along a mesh edge the panel changes.
+EDGE_REFINE = 1
+EDGE_STEPS = 10
+
+
+def panel_class(second, third, shade):
+    """The panel a point belongs to: (second, third, seam), the colors read
+    as a step (the game's shader splits the ramps at their middle) and the
+    shading as a stitched line only where it is exactly SEAM (line()):
+    continuous shading (ribs, quilting) is not cut, it stays smooth."""
+    def classify(p):
+        return (bool(second and second(p) > 0.5), bool(third and third(p) > 0.5),
+                bool(shade and abs(shade(p) - SEAM) < 1e-6))
+    return classify
+
+
+def cut_panel_edges(obj, classify, refine=EDGE_REFINE):
+    """Cuts the mesh along every panel edge: each mesh edge whose ends lie in
+    different panels is split where the panel changes (found by bisection),
+    and the split points of a face are joined. Faces the edges cross are
+    subdivided first ([param refine] times), so a stripe is a straight line of edges
+    and a circle a fine polygon instead of a zigzag across big triangles."""
+    mw = obj.matrix_world
+    inv = mw.inverted()
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    for _ in range(refine):
+        crossing = [e for e in bm.edges if classify(mw @ e.verts[0].co) != classify(mw @ e.verts[1].co)]
+        faces = {f for e in crossing for f in e.link_faces}
+        edges = list({e for f in faces for e in f.edges})
+        if edges:
+            bmesh.ops.subdivide_edges(bm, edges=edges, cuts=1, use_grid_fill=True)
+    made = set()
+    for e in [e for e in bm.edges if classify(mw @ e.verts[0].co) != classify(mw @ e.verts[1].co)]:
+        a, b = e.verts
+        pa, pb = mw @ a.co, mw @ b.co
+        ca = classify(pa)
+        lo, hi = 0.0, 1.0
+        for _ in range(EDGE_STEPS):
+            mid = (lo + hi) * 0.5
+            if classify(pa.lerp(pb, mid)) == ca:
+                lo = mid
+            else:
+                hi = mid
+        fac = (lo + hi) * 0.5
+        _edge, vert = bmesh.utils.edge_split(e, a, fac)
+        vert.co = inv @ pa.lerp(pb, fac)
+        made.add(vert)
+    for f in list({f for v in made for f in v.link_faces}):
+        if not f.is_valid:
+            continue
+        ends = [v for v in f.verts if v in made]
+        if len(ends) >= 2:
+            try:
+                bmesh.ops.connect_verts(bm, verts=ends, check_degenerate=True)
+            except Exception:
+                pass
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
+def panels(obj, second=None, third=None, shade=None, thickness=0.004, refine=EDGE_REFINE):
+    """Panel edges cut into the mesh, thickness, then colors per face
+    corner: R = second color, G = third color, B = shading (1 plain), each
+    face whole in its panel, so every edge is a straight line of mesh edges.
+    One material, Item_P."""
+    classify = panel_class(second, third, shade)
+    cut_panel_edges(obj, classify, refine)
     if thickness > 0.0:
         kit.solidify(obj, thickness, offset=-1.0)
     base.materials_for(obj, ["Item_P"])
@@ -201,10 +281,18 @@ def panels(obj, second=None, third=None, shade=None, thickness=0.004):
     mesh = obj.data
     while mesh.color_attributes:
         mesh.color_attributes.remove(mesh.color_attributes[0])
-    layer = mesh.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
-    for v in mesh.vertices:
-        p = obj.matrix_world @ v.co
-        layer.data[v.index].color = (second(p) if second else 0.0, third(p) if third else 0.0, shade(p) if shade else 1.0, 1.0)
+    layer = mesh.color_attributes.new("Col", "FLOAT_COLOR", "CORNER")
+    mw = obj.matrix_world
+    for poly in mesh.polygons:
+        r, g, seam = classify(mw @ poly.center)
+        for loop in poly.loop_indices:
+            # A stitched line is the face's; other shading follows each corner.
+            if seam:
+                b = SEAM
+            else:
+                b = shade(mw @ mesh.vertices[mesh.loops[loop].vertex_index].co) if shade else 1.0
+                b = 1.0 if abs(b - SEAM) < 1e-6 else b
+            layer.data[loop].color = (float(r), float(g), b, 1.0)
     mesh.color_attributes.active_color = layer
     return obj
 
@@ -212,6 +300,18 @@ def panels(obj, second=None, third=None, shade=None, thickness=0.004):
 def line(d, width):
     """Shading of a stitched line at signed distance d (0 on it)."""
     return SEAM if abs(d) < width else 1.0
+
+
+# How far past a ribbed band (m) the garment eases out to its full room.
+RIB_EASE = 0.025
+
+
+def rib_gap(d, width, band_gap, room):
+    """Room over the skin at distance d from the hem or cuff: the ribbed band
+    of the given width hugs (band_gap), then the cloth eases out to its room.
+    A step there followed the mesh's vertices and tore the hem into teeth."""
+    t = max(0.0, min(1.0, (d - width) / RIB_EASE))
+    return band_gap + (room - band_gap) * t * t * (3.0 - 2.0 * t)
 
 
 def rib_shade(p, trim, width):
@@ -232,15 +332,16 @@ def build_tops(b):
 
     # Bomber: boxy, ribbed collar, cuffs and hem (second color), metal zipper.
     obj, trim = top(b, "top_bomber", hem_drop=0.012, collar=0.045, neckline=False)
-    inflate(obj, lambda p: 0.012 if trim(p) < RIB else (0.026 if on_arm(b, p) else 0.03))
+    inflate(obj, lambda p: rib_gap(trim(p), RIB, 0.012, 0.026 if on_arm(b, p) else 0.03))
     out.append(panels(obj, lambda p: ramp(RIB - trim(p)), lambda p: zip_weight(b, p), lambda p: rib_shade(p, trim, RIB)))
 
-    # Varsity: body first color, sleeves and ribbing second, a stripe in the rib.
+    # Varsity: body first color, sleeves and ribbing second.
     obj, trim = top(b, "top_varsity", hem_drop=0.012, collar=0.045, neckline=False)
-    inflate(obj, lambda p: 0.012 if trim(p) < RIB else 0.026)
+    inflate(obj, lambda p: rib_gap(trim(p), RIB, 0.012, 0.026))
     sleeve = lambda p: max(ramp(RIB - trim(p)), ramp(abs(p.x) - SHOULDER_SEAM_X))
-    stripe = lambda p: ramp(0.0025 - abs(trim(p) - 0.011)) if abs(p.x) < SHOULDER_SEAM_X else 0.0
-    out.append(panels(obj, lambda p: sleeve(p) * (1.0 - stripe(p)), lambda p: zip_weight(b, p), lambda p: rib_shade(p, trim, RIB)))
+    # (No stripe in the rib: the gathered hem waves, and a thin stripe on it
+    # read as a broken zigzag.)
+    out.append(panels(obj, sleeve, lambda p: zip_weight(b, p), lambda p: rib_shade(p, trim, RIB)))
 
     # Puffer: thick, quilted in horizontal baffles, high collar, satin shell.
     obj, trim = top(b, "top_puffer", hem_drop=0.015, collar=0.065, neckline=False)
@@ -250,19 +351,19 @@ def build_tops(b):
         if on_arm(b, p):
             return b.along_arm(p, "L" if p.x < 0 else "R") * math.pi / 0.06
         return (p.z - hips) * math.pi / 0.065
-    inflate(obj, lambda p: 0.02 if trim(p) < 0.015 else 0.036 + 0.016 * abs(math.sin(baffle(p))))
+    inflate(obj, lambda p: rib_gap(trim(p), 0.015, 0.02, 0.036 + 0.016 * abs(math.sin(baffle(p)))))
     out.append(panels(obj, None, lambda p: zip_weight(b, p), lambda p: SEAM if abs(math.sin(baffle(p))) < 0.16 else 1.0, thickness=0.005))
 
     # Windbreaker: light, color-blocked chest band all round, zipper.
     obj, trim = top(b, "top_windbreaker", hem_drop=0.01, collar=0.05, neckline=False)
-    inflate(obj, lambda p: 0.014 if trim(p) < 0.015 else 0.022)
+    inflate(obj, lambda p: rib_gap(trim(p), 0.015, 0.014, 0.022))
     low, high = j["Chest"].z - 0.005, j["Chest"].z + 0.05
     band = lambda p: ramp(min(p.z - low, high - p.z, SHOULDER_SEAM_X - abs(p.x)))
     out.append(panels(obj, band, lambda p: zip_weight(b, p), lambda p: min(line(p.z - low, 0.002), line(p.z - high, 0.002))))
 
     # Crewneck sweatshirt: ribbed neck, cuffs and hem in the second color.
     obj, trim = top(b, "top_crewneck", hem_drop=0.01)
-    inflate(obj, lambda p: 0.012 if trim(p) < RIB else 0.022)
+    inflate(obj, lambda p: rib_gap(trim(p), RIB, 0.012, 0.022))
     out.append(panels(obj, lambda p: ramp(RIB - trim(p)), None, lambda p: rib_shade(p, trim, RIB)))
 
     # Oversized tee: wide half sleeves to the elbow, a little longer, ribbed collar.
@@ -320,7 +421,7 @@ def build_bottoms(b):
 
     # Joggers: tapered, ribbed cuffs at the ankles and a ribbed waist.
     obj, trim = bottom(b, "pants_jogger", 0.085)
-    inflate(obj, lambda p: 0.01 if trim(p) < 0.03 else drop(p, 0.022, 0.012))
+    inflate(obj, lambda p: rib_gap(trim(p), 0.03, 0.01, drop(p, 0.022, 0.012)))
     out.append(panels(obj, lambda p: ramp(0.03 - trim(p)), None, lambda p: rib_shade(p, trim, 0.03)))
 
     # Baggy jeans: wide, stitched side seams, a turned-up hem in a lighter wash.
@@ -370,6 +471,34 @@ def sramp(d):
 SOLE = 0.026
 
 
+# The inner upper is kept only where nothing of the shoe lies over it
+# within this distance (m) along its outward normal: under the opening.
+INNER_COVERED = 0.03
+
+
+def keep_under_opening(inner, shoe):
+    """Deletes the inner upper wherever the shoe covers it: there it only
+    poked through the upper (white streaks across the toe and the panels)."""
+    from mathutils.bvhtree import BVHTree
+    bm_shoe = bmesh.new()
+    bm_shoe.from_mesh(shoe.data)
+    tree = BVHTree.FromBMesh(bm_shoe)
+    bm = bmesh.new()
+    bm.from_mesh(inner.data)
+    bm.normal_update()
+    doomed = []
+    for f in bm.faces:
+        centre = f.calc_center_median()
+        hit = tree.ray_cast(centre + f.normal * 0.0005, f.normal, INNER_COVERED)
+        if hit[0] is not None:
+            doomed.append(f)
+    bmesh.ops.delete(bm, geom=doomed, context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.to_mesh(inner.data)
+    bm.free()
+    bm_shoe.free()
+
+
 def shoe_from(source, name):
     obj = source.copy()
     obj.data = source.data.copy()
@@ -377,7 +506,9 @@ def shoe_from(source, name):
     obj.name = "Item__" + name
     bm = bmesh.new()
     bm.from_mesh(obj.data)
-    bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=SHOE_HOLE_SIDES)
+    filled = bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=SHOE_HOLE_SIDES)["faces"]
+    # The patches as even triangles (a fan across a big n-gon shades in shards).
+    bmesh.ops.triangulate(bm, faces=filled, quad_method="BEAUTY", ngon_method="BEAUTY")
     bm.to_mesh(obj.data)
     bm.free()
     insteps = {}
@@ -402,6 +533,7 @@ def shoe_from(source, name):
             (Vector((0.0, 0.0, INNER_UPPER_LOW)), Vector((0.0, 0.0, 1.0)), None)]
     inner, _trim = cut_body(BODY, "ParteInterna", lambda p: p.z < top_z + 0.02 and abs(p.x) < 0.2, cuts, faces=4000)
     inflate(inner, lambda p: INNER_UPPER_GAP)
+    keep_under_opening(inner, obj)
     for group in obj.vertex_groups:
         if group.name not in inner.vertex_groups:
             inner.vertex_groups.new(name=group.name)
@@ -506,7 +638,11 @@ def main():
         if o not in made + shoes and o != arm:
             bpy.data.objects.remove(o)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", export_vertex_color="ACTIVE", export_skins=True)
+    try:
+        bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", export_vertex_color="ACTIVE", export_skins=True)
+    except TypeError:
+        # Blender before 4.2 names the vertex color option export_colors.
+        bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", export_colors=True, export_skins=True)
     print("ROUPAS_EXPORTED", out)
 
 

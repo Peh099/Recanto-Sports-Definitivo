@@ -7,6 +7,9 @@
 // baked by tools/blender/build_cabelos_corpo.py). With headwear on, the hair
 // above the hat's brim line is cut away, so only the hair under the brim shows;
 // a band (headband, visor) opens the hair where it goes round the head.
+// Away from the head (a full afro) the line drops with the distance, as a
+// brim or a cuff slopes down past the skull: hair puffing out sideways
+// below the line would otherwise come through the brim from above.
 // The rest position comes from the UVs (tools/importar_cabelos_corpo.gd):
 // UV = (x, height), UV2.x = forward, Godot avatar space in meters.
 shader_type spatial;
@@ -24,7 +27,15 @@ uniform vec2 clip_heights = vec2(0.975, 0.86);
 // Forward position of the forehead (x) and of the back of the head (y).
 uniform vec2 clip_span = vec2(0.148, -0.241);
 // Hair this far under the line is cut too, so nothing pokes through the hat.
-uniform float clip_margin = 0.012;
+uniform float clip_margin = 0.016;
+// The head seen from above: its axis (x, forward) and half size (m). Past
+// that ellipse the line drops clip_drop meters per meter outward.
+uniform vec2 head_axis = vec2(0.0, -0.047);
+uniform vec2 head_half = vec2(0.165, 0.195);
+uniform float clip_drop : hint_range(0.0, 3.0) = 0.6;
+// At the forehead the line goes this much lower: the fringe's tips under a
+// brim or a cuff would show as loose specks on the forehead.
+uniform float clip_forehead : hint_range(0.0, 0.12) = 0.07;
 // 1 = a band (headband, visor) goes round the head: the hair between its
 // bottom and top lines (forehead x, back y) opens so the band shows, the
 // hair puffing out above and below it.
@@ -37,7 +48,11 @@ group_uniforms;
 
 void fragment() {
 	float t = clamp((UV2.x - clip_span.y) / (clip_span.x - clip_span.y), 0.0, 1.0);
-	float line = mix(clip_heights.y, clip_heights.x, t) - clip_margin;
+	// How far out of the head's outline this hair is (m, along its radius).
+	vec2 spread = (vec2(UV.x, UV2.x) - head_axis) / head_half;
+	float outside = max(length(spread) - 1.0, 0.0) * length(head_half) * 0.7071;
+	float line = mix(clip_heights.y, clip_heights.x, t) - clip_margin - clip_drop * outside
+		- clip_forehead * smoothstep(0.65, 1.0, t);
 	if (clip_on > 0.5 && UV.y > line) {
 		discard;
 	}

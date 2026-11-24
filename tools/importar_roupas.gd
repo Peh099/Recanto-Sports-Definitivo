@@ -75,6 +75,10 @@ func _initialize() -> void:
 				if hand >= 0:
 					hands[side] = {"hand": hand, "forearm": names.find("Forearm" + suffix),
 						"at": (to_root * skeleton.get_bone_global_rest(skeleton.find_bone("Hand" + suffix))).origin}
+			# Only a piece over the fingers follows them (a glove): a sleeve's cuff
+			# near the thumb would be dragged by it into frayed points.
+			if not _covers_fingers(verts, bones, weights, per, rest, hands):
+				hands = {}
 			for i in verts.size():
 				# Rest pose: the bind of the vertex's strongest bone.
 				var strongest := 0
@@ -93,6 +97,11 @@ func _initialize() -> void:
 			clean[Mesh.ARRAY_COLOR] = arrays[Mesh.ARRAY_COLOR]
 			clean[Mesh.ARRAY_BONES] = bones
 			clean[Mesh.ARRAY_WEIGHTS] = weights
+			# The uniform's jerseys carry their rest position in two UV layers
+			# (tools/blender/build_golas.py): kept for its cloth shader.
+			for layer in [Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2]:
+				if arrays[layer] != null and not (arrays[layer] as PackedVector2Array).is_empty():
+					clean[layer] = arrays[layer]
 			var flags := Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0
 			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, clean, [], {}, flags)
 			var source := mi.mesh.surface_get_material(s)
@@ -110,6 +119,28 @@ func _initialize() -> void:
 	root.free()
 	quit(1 if failed > 0 else 0)
 
+
+## How far past the wrist (m, along the fingers) a piece must reach to be
+## over the fingers.
+const FINGERS_REACH := 0.025
+
+## Whether some vertex of the surface lies past the wrist toward the
+## fingertips ([param verts] in the glTF's bind space, as read).
+func _covers_fingers(verts: PackedVector3Array, bones: PackedInt32Array, weights: PackedFloat32Array,
+		per: int, rest: Array[Transform3D], hands: Dictionary) -> bool:
+	for i in verts.size():
+		var strongest := 0
+		for k in per:
+			if weights[i * per + k] > weights[i * per + strongest]:
+				strongest = k
+		var at: Vector3 = rest[bones[i * per + strongest]] * verts[i]
+		for side in hands:
+			var local: Vector3 = at - hands[side].at
+			if side < 0.0:
+				local.x = -local.x
+			if local.dot(MOTION.HAND_FINGERS) > FINGERS_REACH:
+				return true
+	return false
 
 ## Splits the hand weight of vertex [param i] onto the finger bones (and the
 ## thumb, which also takes part of the forearm's), with the rules of

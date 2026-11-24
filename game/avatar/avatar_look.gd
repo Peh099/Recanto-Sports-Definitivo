@@ -630,6 +630,8 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 	var kit: Dictionary = CATALOG.get(look.equipped.get("roupa", ""), {})
 	var trim: Color = kit.get("accent", JERSEY_TRIM)
 	var item_colors := _item_colors(look)
+	var covered := _covered_waist(avatar, shown)
+	var tucked := _waistband_top(avatar, shown)
 	for node in avatar.find_children("*", "MeshInstance3D", true, false):
 		var part := node as MeshInstance3D
 		if gear.is_ancestor_of(part) or part.mesh == null or part.name == "CabeloCorte":
@@ -649,6 +651,10 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 			match kind:
 				"Recanto_Skin":
 					material = _reference_face(look)
+					# Panel sneakers: the foot under them takes the lining's color.
+					for shoe in PANEL_SHOES:
+						if shown.has(shoe):
+							material.set_shader_parameter("lining_below", SHOE_TOPS[shoe] + LINING_ABOVE_COLLAR)
 				"Recanto_Socks":
 					material = _cloth(2, team, trim)
 					material.set_shader_parameter("sock_top", SOCK_TOPS.get(piece, BODY_SOCK_TOP))
@@ -667,6 +673,12 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 						material.set_shader_parameter("pattern_color", kit.get("stripe", trim))
 					material.set_shader_parameter("hip_joint", BODY_HIP)
 					material.set_shader_parameter("knee_joint", BODY_KNEE)
+					# Under a jacket or sweatshirt the shorts stop at its hem.
+					if not top and covered < 10.0:
+						material.set_shader_parameter("hidden_above", covered)
+						material.set_shader_parameter("waist_lift", 0.0)
+					if top and tucked > -10.0:
+						material.set_shader_parameter("hidden_below", tucked)
 					if piece.begins_with("top_"):
 						material.set_shader_parameter("folded_collar", piece == "top_polo")
 						material.set_shader_parameter("number_texture", _jersey_number(JERSEY_NUMBER))
@@ -692,6 +704,52 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 					material = _panel_material(item_colors.get(piece, []), piece)
 			if material != null:
 				part.set_surface_override_material(surface, material)
+
+## Sneakers built in panels (tools/blender/build_roupas.py and the sport
+## sets): open shells round the foot, with gaps at the collar.
+const PANEL_SHOES := ["shoes_court", "shoes_retro", "shoes_runner", "shoes_cleats", "shoes_golf"]
+## How far over the shoe's collar (m) the foot is drawn as its lining (the
+## sock covers it from there up).
+const LINING_ABOVE_COLLAR := 0.02
+
+## How far over its hem (m) a worn top hides the shorts under it: just
+## inside, since its ribbed band hugs the body as close as the shorts do
+## (any overlap fights for the same pixels and shows as teeth).
+const HEM_OVERLAP := 0.002
+
+## The rest height under which a worn top drawn in panels (a jacket, a
+## sweatshirt: tools/blender/build_roupas.py) covers the waist, plus
+## HEM_OVERLAP; 10 (nothing hidden) without one. The jerseys of the uniform
+## are not panels: the shorts' waist lift already sits over their hem.
+static func _covered_waist(avatar: Node3D, shown: Dictionary) -> float:
+	for node in avatar.find_children("Item__top_*", "MeshInstance3D", true, false):
+		var top := node as MeshInstance3D
+		var piece := String(top.name).substr(6)
+		if not shown.has(piece) or top.mesh == null or top.mesh.get_surface_count() == 0:
+			continue
+		var source := top.mesh.surface_get_material(0)
+		if source == null or not source.resource_name.begins_with("Item_P"):
+			continue
+		return top.mesh.get_aabb().position.y + HEM_OVERLAP
+	return 10.0
+
+## The rest height (m) a little under the top of worn pants or long shorts
+## drawn in panels, where a jersey tucks in; -10 (nothing hidden) without them.
+static func _waistband_top(avatar: Node3D, shown: Dictionary) -> float:
+	for pattern in ["Item__pants_*", "Item__shorts_*"]:
+		for node in avatar.find_children(pattern, "MeshInstance3D", true, false):
+			var bottom := node as MeshInstance3D
+			var piece := String(bottom.name).substr(6)
+			if not shown.has(piece) or bottom.mesh == null or bottom.mesh.get_surface_count() == 0:
+				continue
+			var source := bottom.mesh.surface_get_material(0)
+			if source == null or not source.resource_name.begins_with("Item_P"):
+				continue
+			return bottom.mesh.get_aabb().end.y - WAISTBAND_TUCK
+	return -10.0
+
+## How far under the waistband's top (m) a tucked jersey ends.
+const WAISTBAND_TUCK := 0.002
 
 ## Face shape, ear size and nose size sliders (-1..1) drive the base body's
 ## shape keys (tools/blender/rig_atleta_corpo.py, add_face_shapes).
@@ -745,7 +803,9 @@ static func _item_colors(look: Dictionary) -> Dictionary:
 const PIECE_SETS := [["res://game/avatar/itens/itens.json", "res://game/avatar/itens"],
 	["res://game/avatar/roupas/roupas.json", "res://game/avatar/roupas"],
 	["res://game/avatar/futebol/futebol.json", "res://game/avatar/futebol"],
-	["res://game/avatar/golfe/golfe.json", "res://game/avatar/golfe"]]
+	["res://game/avatar/golfe/golfe.json", "res://game/avatar/golfe"],
+	# The uniform's sleeved jerseys with a crew neck, in place of the body's.
+	["res://game/avatar/golas/golas.json", "res://game/avatar/golas"]]
 static var piece_bones: Dictionary = {}
 static var piece_meshes: Dictionary = {}
 
@@ -915,6 +975,11 @@ static func _reference_face(look: Dictionary) -> ShaderMaterial:
 	material.set_shader_parameter("brow_size", 1.0 + float(look.brow_size) * 0.35)
 	material.set_shader_parameter("hair_cap", 1.0)
 	material.set_shader_parameter("hair_color", look.hair)
+	# Under a hat the forehead's hair-colored scalp would be a dark streak
+	# between the (cut) fringe and the brim: the hairline goes up under it.
+	var clip: Array = CATALOG.get(look.get("equipped", {}).get("cabeça", ""), {}).get("hair_clip", [])
+	if not clip.is_empty():
+		material.set_shader_parameter("hairline", Vector3(float(clip[0]) + 0.02, 0.925, 0.76))
 	return material
 
 ## Shows the chosen cut: the sculpted afro, or a fitted cut skinned to the Head bone.
@@ -960,6 +1025,10 @@ static func _reference_hair(avatar: Node3D, look: Dictionary, clip: Array = [], 
 	material.set_shader_parameter("clip_on", 0.0 if clip.is_empty() else 1.0)
 	if not clip.is_empty():
 		material.set_shader_parameter("clip_heights", Vector2(clip[0], clip[1]))
+		# Optional third value: how steeply the line drops away from the head
+		# (a wide drooping brim more than a beanie's cuff).
+		if clip.size() > 2:
+			material.set_shader_parameter("clip_drop", float(clip[2]))
 	material.set_shader_parameter("band_on", 0.0 if band.is_empty() else 1.0)
 	if not band.is_empty():
 		material.set_shader_parameter("band_low", Vector2(band[0], band[1]))
