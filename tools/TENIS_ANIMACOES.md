@@ -171,3 +171,10 @@ altura e proximidade da rede não limitam a ativação, inclusive na recepção 
 saque antes do quique e em duplas. Uma bola sobre a rede, no lado adversário ou
 devolvida pela própria equipe não habilita o especial. O teste de especiais
 passou em 262 checagens após essa alteração.
+
+Validação após integrar a main `45e5c878`: 240 testes unitários, 282 checagens
+da partida (46 devoluções e seis pontos), 262 dos especiais, 2.282 do laboratório
+e 35.586 de personagens passaram sem falhas. As duas falhas de interface citadas
+acima pertencem à execução anterior à integração e não ocorreram nesta rodada.
+Foram preservados os atributos dos atletas, os controles configuráveis, a
+apresentação da partida e os campos de sincronização de rolamento da main.
