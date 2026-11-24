@@ -4,8 +4,11 @@ extends RefCounted
 ## depend on the ground (game/data/golfe.json "terrenos"), the slope of the
 ## ground (greens break), and the cup. The ground is a Callable(x, z) ->
 ## {h: height, n: normal, lie: "tee"|"fairway"|"rough"|"bunker"|"green"|
-## "agua"|"fora"} (game/golf/campo_golfe.gd), so tests and the bots'
-## planning run it on any ground.
+## "agua"|"fora"|"lama"} (game/golf/campo_golfe.gd), so tests and the bots'
+## planning run it on any ground. Where an obstacle stands the ground also
+## gives "solid" {c, r, top} (a tree or rock: the ball bounces off it),
+## "push" (a boost strip: the rolling ball speeds up along it) or "ring"
+## {low, high, push} (a wind arch: pushes the ball flying through it).
 ##
 ## Units: meters, seconds. state: "parada" (at rest), "voo", "rolando",
 ## "buraco" (holed), "agua", "fora" (out of bounds).
@@ -31,6 +34,8 @@ var landing_keep := 0.75
 var state := "parada"
 var lie := "tee"
 var bounces := 0
+## Obstacles the ball hit (trees, rocks), for sounds.
+var hits := 0
 var time := 0.0
 ## Where the ball first touched the ground (carry), and the distance.
 var landed_at := Vector3.INF
@@ -56,6 +61,7 @@ func launch(origin: Vector3, velocity: Vector3, spin_back: float, spin_side: flo
 	side = spin_side
 	landing_keep = keep
 	bounces = 0
+	hits = 0
 	time = 0.0
 	landed_at = Vector3.INF
 	# A putt (no lift) starts rolling.
@@ -91,6 +97,13 @@ func _fly(dt: float, wind: Vector3, ground: Callable, cup: Vector3) -> void:
 	vel += acc * dt
 	pos += vel * dt
 	var below: Dictionary = ground.call(pos.x, pos.z)
+	if below.has("ring"):
+		var ring: Dictionary = below.ring
+		if pos.y > float(ring.low) and pos.y < float(ring.high):
+			vel += (ring.push as Vector3) * dt
+	if below.has("solid") and pos.y < float(below.solid.top):
+		_bounce_off(below.solid, true)
+		below = ground.call(pos.x, pos.z)
 	if pos.y <= float(below.h):
 		pos.y = float(below.h)
 		_touch(below, cup)
@@ -136,6 +149,10 @@ func _roll(dt: float, ground: Callable, cup: Vector3) -> void:
 	var downhill := (gravity - n * gravity.dot(n)) * _phys("inclinacao_green")
 	var friction := float(tuning().get("terrenos", {}).get(lie, {}).get("atrito", 1.0))
 	vel -= n * vel.dot(n)
+	if here.has("solid"):
+		_bounce_off(here.solid, false)
+	if here.has("push"):
+		vel += (here.push as Vector3) * dt
 	var speed := vel.length()
 	if speed > 0.0001:
 		var slowed := maxf(0.0, speed - friction * dt)
@@ -148,9 +165,28 @@ func _roll(dt: float, ground: Callable, cup: Vector3) -> void:
 		_holed(cup)
 		return
 	# At rest when slow and the slope cannot overcome the grass.
-	if vel.length() < _phys("parada") and downhill.length() < friction * 0.9:
+	if vel.length() < _phys("parada") and downhill.length() < friction * 0.9 and not here.has("push"):
 		vel = Vector3.ZERO
 		state = "parada"
+
+## The ball meets a tree or rock (a standing cylinder): it bounces back off
+## its side, slower, and is put just outside it.
+func _bounce_off(solid: Dictionary, flying: bool) -> void:
+	var c: Vector2 = solid.c
+	var out := Vector2(pos.x - c.x, pos.z - c.y)
+	var flat := Vector2(vel.x, vel.z)
+	if out.length() < 0.01:
+		out = -flat if flat.length() > 0.01 else Vector2(1, 0)
+	out = out.normalized()
+	if flat.dot(out) < 0.0:
+		flat -= out * 2.0 * flat.dot(out)
+	var keep := float(tuning().get("obstaculos", {}).get("solido_quique", 0.35))
+	flat *= keep
+	vel = Vector3(flat.x, vel.y * (keep if flying else 1.0), flat.y)
+	var edge := c + out * (float(solid.r) + 0.05)
+	pos.x = edge.x
+	pos.z = edge.y
+	hits += 1
 
 func _holed(cup: Vector3) -> void:
 	pos = cup

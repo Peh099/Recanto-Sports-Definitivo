@@ -146,7 +146,8 @@ func _refresh_lobby() -> void:
 		(func():
 			if keep < roster.get_child_count():
 				(roster.get_child(keep) as Control).grab_focus()).call_deferred()
-	status.text = "%d buracos · Morro do Recanto · %d conectados\n%s" % [int(settings.holes), players.size(),
+	var holes := mini(int(settings.holes), (GOLF.COURSE.COURSES[int(settings.course)].holes as Array).size())
+	status.text = "%s · %d buracos · %d conectados\n%s" % [GOLF.COURSE.course_name(int(settings.course)), holes, players.size(),
 		"Compartilhe seu IP da rede/VPN (porta UDP %d). Vagas livres ficam com amigos bots." % PORT if hosting
 		else "Escolha uma vaga e marque Pronto. Aguardando o anfitrião."]
 	if not connected:
@@ -263,7 +264,7 @@ static func round_config(config: Dictionary, people: Dictionary, rng: RandomNumb
 		if String(lineup[seat]).is_empty():
 			var free: Array = FRIENDS.STYLES.keys().filter(func(n): return n not in lineup)
 			lineup[seat] = String(free[rng.randi() % free.size()]) if not free.is_empty() else "Samuel"
-	return {"holes": int(config.holes), "lineup": lineup, "people": people}
+	return {"holes": int(config.holes), "course": int(config.get("course", 0)), "lineup": lineup, "people": people}
 
 func _host_start() -> void:
 	if not hosting or course != null:

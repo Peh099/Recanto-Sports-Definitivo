@@ -1,6 +1,7 @@
 extends Node3D
-## Golfe arcade, phase 1: a round of 3 holes at the Morro do Recanto
-## (game/golf/campo_golfe.gd), the player against a friend bot, stroke play.
+## Golfe arcade: a round on one of the courses of game/golf/campo_golfe.gd
+## (Morro do Recanto, Orla do Recanto), the player against 1 to 3 friend
+## bots (or people on LAN), stroke play.
 ## Original to Recanto Sports: our athletes, our course, the arcade golf
 ## mechanics of the genre.
 ##
@@ -13,8 +14,9 @@ extends Node3D
 ## plays next. Keys of every sport's list (game/core/teclas_esportes.gd
 ## "golfe"), gamepad included; Esc / Start pause.
 ##
-## Settings: GameConfig meta "golfe_settings" {rivals: 1 to 3 friend bot
-## names or "Aleatório", holes: 3 or 9} (normalize()).
+## Settings: GameConfig meta "golfe_settings" {course: index in
+## campo_golfe.gd COURSES, rivals: 1 to 3 friend bot names or "Aleatório",
+## holes: 3 or 9 (9: the whole course)} (normalize()).
 ##
 ## On LAN (game/golf/lan_golfe.gd, LAN.md) the host runs the round and sends
 ## its state (estado_lan_golfe.gd); a guest only shows it and sends its own
@@ -39,7 +41,7 @@ const SOUND_CHEER := preload("res://game/sfx/Crowd/crowd_cheer.wav")
 
 const COLORS := [VISUAL.CORAL, VISUAL.MINT, VISUAL.LAVENDER, VISUAL.YELLOW]
 const RANDOM := "Aleatório"
-## Round lengths offered by the menu.
+## Round lengths offered by the menu (9: every hole of the course).
 const ROUNDS := [3, 9]
 const GOLF_GREEN := Color("#8fdc6a")
 ## Visible ball radius (m): bigger than a real one, to be seen from afar.
@@ -140,14 +142,14 @@ var _result: PanelContainer
 func _ready() -> void:
 	_rng.randomize()
 	var settings: Dictionary = GameConfig.get_meta("golfe_settings", {}) if Engine.get_main_loop().root.has_node("GameConfig") else {}
+	var chosen: Dictionary = preset_settings if not preset_settings.is_empty() else normalize(settings)
+	COURSE.use(int(chosen.get("course", 0)))
+	round_holes = mini(int(chosen.get("holes", 3)), COURSE.count())
 	_build_world()
 	if not preset_settings.is_empty():
-		round_holes = int(preset_settings.get("holes", 3))
 		_build_golfers_lan(preset_settings)
 	else:
-		settings = normalize(settings)
-		round_holes = int(settings.holes)
-		_build_golfers(settings.rivals)
+		_build_golfers(chosen.rivals)
 	_dress_golfers()
 	camera = Camera3D.new()
 	camera.fov = 52.0
@@ -185,7 +187,8 @@ static func normalize(settings: Dictionary) -> Dictionary:
 	if clean.is_empty():
 		clean.append(RANDOM)
 	var holes := int(settings.get("holes", 3))
-	return {"rivals": clean, "holes": holes if holes in ROUNDS else 3}
+	var course := clampi(int(settings.get("course", 0)), 0, COURSE.course_count() - 1)
+	return {"rivals": clean, "holes": holes if holes in ROUNDS else 3, "course": course}
 
 ## Places of [param totals] (strokes; fewer is better): 1 for the best, ties
 ## share a place.
@@ -202,30 +205,60 @@ static func places(totals: Array) -> Array:
 
 # ------------------------------------------------------------------- world ---
 func _build_world() -> void:
+	var orla := COURSE.theme() == "orla"
 	var env := WorldEnvironment.new()
 	var environment := Environment.new()
 	var sky := Sky.new()
 	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color("#3d6fb8")
-	sky_material.sky_horizon_color = Color("#f6c48a")
-	sky_material.ground_horizon_color = Color("#a8c79a")
-	sky_material.ground_bottom_color = Color("#4d7a4a")
+	sky_material.sky_top_color = Color("#3f78c4") if not orla else Color("#3a86c8")
+	sky_material.sky_horizon_color = Color("#c9dbe6") if not orla else Color("#e9d9bd")
+	sky_material.sky_curve = 0.12
+	sky_material.ground_horizon_color = Color("#9fb8a0")
+	sky_material.ground_bottom_color = Color("#3e5f43")
+	sky_material.sun_angle_max = 20.0
+	# Clouds drifting over the sky (a soft noise as the cover).
+	var clouds := FastNoiseLite.new()
+	clouds.noise_type = FastNoiseLite.TYPE_CELLULAR
+	clouds.frequency = 0.012
+	clouds.fractal_octaves = 3
+	var cover := NoiseTexture2D.new()
+	cover.width = 512
+	cover.height = 256
+	cover.seamless = true
+	cover.noise = clouds
+	sky_material.sky_cover = cover
+	sky_material.sky_cover_modulate = Color(1, 1, 1, 0.35)
 	sky.sky_material = sky_material
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	environment.ambient_light_energy = 0.8
-	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	# No fog: even a light one washes the whole course into the horizon's beige.
-	environment.fog_enabled = false
+	environment.ambient_light_energy = 0.55
+	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	# A tone mapper that keeps the bright greens and the sky from blowing out.
+	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
+	environment.tonemap_exposure = 1.0
+	environment.adjustment_enabled = true
+	environment.adjustment_saturation = 1.08
+	environment.adjustment_contrast = 1.04
+	# Haze only far away: the surroundings fade into the horizon, the course
+	# stays clear.
+	environment.fog_enabled = true
+	environment.fog_mode = Environment.FOG_MODE_DEPTH
+	environment.fog_light_color = Color("#b9cfdc") if not orla else Color("#d8d4c4")
+	environment.fog_density = 0.55
+	environment.fog_depth_begin = 260.0
+	environment.fog_depth_end = 1300.0
+	environment.fog_sky_affect = 0.0
+	environment.ssao_enabled = true
+	environment.ssao_intensity = 1.2
 	env.environment = environment
 	add_child(env)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-42, 35, 0)
-	sun.light_energy = 1.25
-	sun.light_color = Color("#fff1d8")
+	sun.rotation_degrees = Vector3(-48, 35, 0) if not orla else Vector3(-34, 150, 0)
+	sun.light_energy = 1.05
+	sun.light_color = Color("#fff3df") if not orla else Color("#ffe6c4")
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 120.0
+	sun.directional_shadow_max_distance = 140.0
 	add_child(sun)
 	_landing_marker = MeshInstance3D.new()
 	var glow := StandardMaterial3D.new()
@@ -758,10 +791,13 @@ func _fly(dt: float) -> void:
 	var g := golfers[current]
 	var steps := maxi(1, int(ceil(dt / BALL.DT)))
 	var bounces_before: int = g.ball.bounces
+	var hits_before: int = g.ball.hits
 	for i in steps:
 		g.ball.step(dt / steps, g.ball.get_meta("wind", Vector3.ZERO), ground, COURSE.pin(hole_data))
 	if g.ball.bounces > bounces_before and g.ball.bounces <= 2:
 		_sound(SOUND_BOUNCE, -12.0, 1.2)
+	if g.ball.hits > hits_before:
+		_sound(SOUND_BOUNCE, -6.0, 0.8)
 	_flight_camera(dt)
 	if not g.ball.moving():
 		_ball_stopped(g)
@@ -785,7 +821,7 @@ func _ball_stopped(g: Golfer) -> void:
 			g.ball.lie = String(ground.call(g.safe.x, g.safe.z).lie)
 		_:
 			g.ball.state = "parada"
-			var lie_name: String = {"fairway": "FAIRWAY", "rough": "ROUGH", "bunker": "BUNKER", "green": "GREEN", "tee": "TEE"}.get(g.ball.lie, String(g.ball.lie).to_upper())
+			var lie_name: String = {"fairway": "FAIRWAY", "rough": "ROUGH", "bunker": "BUNKER", "green": "GREEN", "tee": "TEE", "lama": "LAMA"}.get(g.ball.lie, String(g.ball.lie).to_upper())
 			_show_message("%s · %d m do buraco" % [lie_name, roundi(_distance(g))], 1.6, VISUAL.CREAM)
 	if not g.holed and g.strokes >= RULES.max_strokes():
 		g.holed = true
@@ -815,27 +851,52 @@ func _plan_shot(g: Golfer) -> Dictionary:
 	var from: Vector3 = g.ball.pos
 	var card := _card(g)
 	var lie: String = g.ball.lie
-	var target := pin
 	var club := RULES.best_club(_distance(g), lie)
 	var reach := float(RULES.club(club).distancia) * float(RULES.lie_info(lie).get("forca", 1.0))
-	if lie != "green" and _distance(g) > reach * 1.02:
-		target = _layup(from, reach * 0.95)
-	var direction := Vector3(target.x - from.x, 0, target.z - from.z).normalized()
 	var felt := RULES.felt_wind(wind, float(card.folego))
-	var power := 1.0
-	for attempt in 3:
-		power = _power_for(g, club, direction, target, felt, card)
-		var end := _simulate(g, club, direction, power, felt, card)
-		# Turn toward the side the ball missed (wind, slope).
-		var want := atan2(target.x - from.x, target.z - from.z)
-		var got := atan2(end.x - from.x, end.z - from.z)
-		direction = direction.rotated(Vector3.UP, wrapf(want - got, -PI, PI) * 0.9)
+	# Targets in order: the pin when in reach, then points along the hole,
+	# each shorter; the first whose simulated ball ends in play (not in the
+	# water, out of bounds or behind a tree) is the one.
+	var targets: Array = []
+	if lie == "green" or _distance(g) <= reach * 1.02:
+		targets.append(pin)
+	for share in [0.95, 0.8, 0.65, 0.5, 0.35]:
+		var spot := _layup(from, reach * share)
+		if targets.is_empty() or spot.distance_to(targets.back()) > 4.0:
+			targets.append(spot)
+	var plan := {}
+	for target in targets:
+		plan = _plan_to(g, club, target, felt, card)
+		if plan.safe:
+			break
 	# Its own mistakes: técnica keeps them small.
 	var sloppiness := 0.035 / float(card.tecnica)
 	var accuracy: float = clampf(_rng.randfn(0.0, sloppiness), -0.12, 0.12)
 	# Power off by a share of the shot (a short putt stays short).
 	var power_error := _rng.randfn(0.0, 0.05 / float(card.tecnica))
-	return {"club": club, "aim": direction, "power": clampf(power * (1.0 + power_error), 0.02, 1.0), "accuracy": accuracy}
+	return {"club": club, "aim": plan.aim, "power": clampf(float(plan.power) * (1.0 + power_error), 0.02, 1.0), "accuracy": accuracy}
+
+## Aim and power that take the ball to [param target] (corrected for wind
+## and slope) and whether that shot ends in play: {aim, power, safe}.
+func _plan_to(g: Golfer, club: int, target: Vector3, felt: Vector3, card: Dictionary) -> Dictionary:
+	var from: Vector3 = g.ball.pos
+	var direction := Vector3(target.x - from.x, 0, target.z - from.z).normalized()
+	var power := 1.0
+	var end := from
+	for attempt in 3:
+		power = _power_for(g, club, direction, target, felt, card)
+		end = _simulate(g, club, direction, power, felt, card)
+		# Turn toward the side the ball missed (wind, slope).
+		var want := atan2(target.x - from.x, target.z - from.z)
+		var got := atan2(end.x - from.x, end.z - from.z)
+		direction = direction.rotated(Vector3.UP, wrapf(want - got, -PI, PI) * 0.9)
+	var ball := _simulate_ball(g, club, direction, power, felt, card)
+	var safe: bool = ball.state not in ["agua", "fora"] and String(ground.call(ball.pos.x, ball.pos.z).lie) not in ["agua", "fora"]
+	# A shot that comes back off a tree, far short of where it was meant to go,
+	# is not safe either.
+	if ball.hits > 0 and Vector2(ball.pos.x - target.x, ball.pos.z - target.z).length() > 25.0:
+		safe = false
+	return {"aim": direction, "power": power, "safe": safe}
 
 func _bot_swing() -> void:
 	var g := golfers[current]
@@ -869,11 +930,13 @@ func _layup(from: Vector3, distance: float) -> Vector3:
 ## ball would roll to (counting a holed ball as "reached" would push its
 ## power to the fastest that still drops, and any slip then runs far past).
 func _simulate(g: Golfer, club: int, direction: Vector3, power: float, felt: Vector3, card: Dictionary) -> Vector3:
+	return _simulate_ball(g, club, direction, power, felt, card).pos
+
+func _simulate_ball(g: Golfer, club: int, direction: Vector3, power: float, felt: Vector3, card: Dictionary) -> BALL:
 	var launch := RULES.shot(club, {"power": power, "error": 0.0}, direction, g.ball.lie, Vector2.ZERO, card)
 	var no_cup := Vector3(0, -1000, 0)
-	var ball := BALL.simulate(g.ball.pos + Vector3.UP * 0.02, launch.velocity, launch.back, launch.side, launch.keep,
+	return BALL.simulate(g.ball.pos + Vector3.UP * 0.02, launch.velocity, launch.back, launch.side, launch.keep,
 		felt, ground, no_cup)
-	return ball.pos
 
 ## Power that stops the ball at [param target] (a little past the cup on putts).
 func _power_for(g: Golfer, club: int, direction: Vector3, target: Vector3, felt: Vector3, card: Dictionary) -> float:
@@ -1210,7 +1273,7 @@ func _update_hud() -> void:
 		var g := golfers[current]
 		var club := RULES.club(g.club)
 		_club_label.text = "%s · %s" % ["VOCÊ" if g.own else g.name.to_upper(), String(club.nome).to_upper()]
-		var lie_name: String = {"fairway": "Fairway", "rough": "Rough", "bunker": "Bunker", "green": "Green", "tee": "Tee"}.get(g.ball.lie, "")
+		var lie_name: String = {"fairway": "Fairway", "rough": "Rough", "bunker": "Bunker", "green": "Green", "tee": "Tee", "lama": "Lama"}.get(g.ball.lie, "")
 		_info_label.text = "%s · até %d m · buraco a %d m · tacada %d" % [lie_name, roundi(float(club.distancia)), roundi(_distance(g)), g.strokes + 1]
 	_meter.set("mark", mark)
 	_meter.set("power", power_mark if state in ["precisao", "tacada"] else -1.0)
@@ -1365,7 +1428,7 @@ func _present_match() -> void:
 		sides[0 if g.own else 1].athletes.append({"look": g.look, "name": g.name,
 			"tag": "VOCÊ" if g.own else ("CPU" if g.bot else "LAN"), "info": "NV %d" % int(PROGRESS.snapshot().level) if g.own else "",
 			"stats": g.attr.base, "style": ATTR.style_name(String(g.attr.ficha.get("estilo", "")))})
-	var intro := VERSUS.play(self, {"sport": "golfe", "details": ["%d buracos" % round_holes, "Morro do Recanto", "Par %d" % _course_par()],
+	var intro := VERSUS.play(self, {"sport": "golfe", "details": ["%d buracos" % round_holes, COURSE.course_name(), "Par %d" % _course_par()],
 		"teams": sides, "skippable": true})
 	await intro.finished
 	presenting = false

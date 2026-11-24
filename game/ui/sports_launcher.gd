@@ -1119,6 +1119,7 @@ var _golf_join: Control
 var _golf_title: Label
 var _golf_play: Button
 var _golf_network := ""
+var _golf_course: CHOICES.Options
 var _golf_holes: CHOICES.Options
 var _golf_count: CHOICES.Options
 var _golf_rivals: VBoxContainer
@@ -1132,7 +1133,7 @@ func _build_golf_pages() -> void:
 	_golf_modes = _page(false, 36)
 	var groups := _mode_groups(_golf_modes, "Golfe")
 	var local := _mode_tile(groups[0], "Partida local", "gamepad", GOLF_GREEN,
-		_open_golf_setup.bind(""), "Morro do Recanto: 3 ou 9 buracos contra até 3 amigos bots.")
+		_open_golf_setup.bind(""), "Morro ou Orla do Recanto, contra até 3 amigos bots.")
 	_mode_tile(groups[1], "Hospedar LAN", "multiplayer", VISUAL.LAVENDER,
 		_open_golf_setup.bind("host"), "Abra uma sala na rede local ou VPN; vagas livres ficam com amigos bots.")
 	_mode_tile(groups[1], "Entrar na LAN", "right", VISUAL.MINT,
@@ -1149,11 +1150,16 @@ func _build_golf_pages() -> void:
 	page.add_theme_constant_override("separation", 10)
 	_golf_title = VISUAL.label("PARTIDA LOCAL  ·  GOLFE", 44, VISUAL.CREAM, VISUAL.DISPLAY)
 	page.add_child(_golf_title)
-	page.add_child(VISUAL.label("Morro do Recanto  ·  jogo por tacadas", 18, VISUAL.MUTED, VISUAL.NUMBERS))
+	page.add_child(VISUAL.label("Jogo por tacadas  ·  obstáculos no caminho", 18, VISUAL.MUTED, VISUAL.NUMBERS))
+	var courses: Array = []
+	for i in GOLF.COURSE.course_count():
+		courses.append(GOLF.COURSE.course_name(i))
+	_golf_course = CHOICES.add_to(page, "Campo", courses, "")
+	_golf_course.item_selected.connect(func(_index: int): _golf_fit_holes())
 	var grid := GridContainer.new()
 	grid.columns = 2
 	page.add_child(grid)
-	_golf_holes = CHOICES.add_to(grid, "Buracos", ["3 buracos", "9 buracos"], "target")
+	_golf_holes = CHOICES.add_to(grid, "Buracos", ["3 buracos", "Campo inteiro"], "target")
 	_golf_count = CHOICES.add_to(grid, "Adversários", ["1", "2", "3"], "multiplayer")
 	_golf_count.item_selected.connect(func(_index: int): _golf_rebuild_rivals())
 	page.add_child(VISUAL.label("RIVAIS", 17, VISUAL.MUTED, VISUAL.NUMBERS))
@@ -1161,6 +1167,7 @@ func _build_golf_pages() -> void:
 	_golf_rivals.add_theme_constant_override("separation", 6)
 	page.add_child(_golf_rivals)
 	_golf_rebuild_rivals()
+	_golf_fit_holes()
 	var play := _menu_btn("Jogar", "primary", _golf_launch)
 	_action_icon(play, "right", true, 22)
 	page.add_child(play)
@@ -1174,6 +1181,11 @@ func _open_golf_setup(network: String) -> void:
 	_golf_title.text = "CRIAR SALA  ·  GOLFE" if host else "PARTIDA LOCAL  ·  GOLFE"
 	_golf_play.text = "Criar sala" if host else "Jogar"
 	_show(_golf_setup)
+
+## "Campo inteiro" names how many holes the chosen course has.
+func _golf_fit_holes() -> void:
+	var course: Array = GOLF.COURSE.COURSES[_golf_course.selected].holes
+	_golf_holes.option(1).text = "Campo inteiro (%d)" % course.size()
 
 ## One friend-bot picker per rival seat, keeping what was chosen.
 func _golf_rebuild_rivals() -> void:
@@ -1202,7 +1214,7 @@ func _golf_settings() -> Dictionary:
 	var rivals: Array = []
 	for picker in _golf_pickers:
 		rivals.append(picker.get_item_text(picker.selected))
-	return GOLF.normalize({"rivals": rivals, "holes": GOLF.ROUNDS[_golf_holes.selected]})
+	return GOLF.normalize({"rivals": rivals, "holes": GOLF.ROUNDS[_golf_holes.selected], "course": _golf_course.selected})
 
 func _golf_launch() -> void:
 	GameConfig.set_meta("golfe_settings", _golf_settings())
@@ -1215,7 +1227,9 @@ func _golf_launch() -> void:
 ## Back from a match: the page shows the choices that were played.
 func _golf_restore(previous: Dictionary) -> void:
 	var settings := GOLF.normalize(previous)
+	_golf_course.select(int(settings.course))
 	_golf_holes.select(maxi(0, GOLF.ROUNDS.find(int(settings.holes))))
+	_golf_fit_holes()
 	for k in settings.rivals.size():
 		_golf_picks[k] = settings.rivals[k]
 	_golf_pickers.clear()

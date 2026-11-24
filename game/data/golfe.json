@@ -1,5 +1,5 @@
 {
-	"_comentario": "Golfe arcade do Recanto (game/golf/). Distâncias em metros, tempos em segundos. tacos: distância de voo+rolagem com força total no fairway sem vento; angulo de saída (graus); giro = backspin base. terrenos: forca (multiplica a distância), erro (multiplica o desvio), quique (restituição), atrito (desaceleração ao rolar, m/s²), retencao (parte do embalo mantida ao cair: a areia segura a bola). medidor: velocidade da marca (barra por segundo), zona_perfeita e erro_max (fração da barra), curva_por_erro (graus de desvio por barra inteira de erro), errou_forca (força de uma tacada errada). fisica: arrasto, sustentacao (backspin), curva (efeito lateral), buraco (raio de captura, m), captura (velocidade máxima que cai, m/s), parada (velocidade em que a bola para), inclinacao_green (peso da inclinação no rolar).",
+	"_comentario": "Golfe arcade do Recanto (game/golf/). Distâncias em metros, tempos em segundos. tacos: distância de voo+rolagem com força total no fairway sem vento; angulo de saída (graus); giro = backspin base. terrenos: forca (multiplica a distância), erro (multiplica o desvio), quique (restituição), atrito (desaceleração ao rolar, m/s²), retencao (parte do embalo mantida ao cair: a areia e a lama seguram a bola). obstaculos: impulso (m/s² das faixas de seta na bola rolando), arco (m/s² dos arcos de vento na bola em voo), solido_quique (velocidade que a bola mantém ao bater numa árvore ou pedra). medidor: velocidade da marca (barra por segundo), zona_perfeita e erro_max (fração da barra), curva_por_erro (graus de desvio por barra inteira de erro), errou_forca (força de uma tacada errada). fisica: arrasto, sustentacao (backspin), curva (efeito lateral), buraco (raio de captura, m), captura (velocidade máxima que cai, m/s), parada (velocidade em que a bola para), inclinacao_green (peso da inclinação no rolar).",
 	"tacos": [
 		{"id": "driver", "nome": "Driver", "distancia": 230.0, "angulo": 12.0, "giro": 0.8},
 		{"id": "madeira3", "nome": "Madeira 3", "distancia": 200.0, "angulo": 15.0, "giro": 1.0},
@@ -13,8 +13,10 @@
 		"fairway": {"forca": 1.0, "erro": 1.0, "quique": 0.28, "atrito": 3.2, "retencao": 1.0},
 		"rough": {"forca": 0.8, "erro": 1.6, "quique": 0.16, "atrito": 6.0, "retencao": 0.55},
 		"bunker": {"forca": 0.55, "erro": 2.0, "quique": 0.03, "atrito": 9.0, "retencao": 0.08},
-		"green": {"forca": 1.0, "erro": 1.0, "quique": 0.2, "atrito": 0.55, "retencao": 1.0}
+		"green": {"forca": 1.0, "erro": 1.0, "quique": 0.2, "atrito": 0.55, "retencao": 1.0},
+		"lama": {"forca": 0.6, "erro": 1.8, "quique": 0.0, "atrito": 16.0, "retencao": 0.0}
 	},
+	"obstaculos": {"impulso": 7.0, "arco": 55.0, "solido_quique": 0.35},
 	"areia_wedge": 0.85,
 	"medidor": {"velocidade": 0.85, "zona_perfeita": 0.02, "erro_max": 0.13, "curva_por_erro": 42.0, "errou_forca": 0.35},
 	"vento": {"max": 6.0, "efeito": 0.11},

@@ -152,3 +152,47 @@ func test_irons_and_wedge_carry_most_of_their_distance_in_the_air() -> void:
 		var carry := Vector2(ball.landed_at.x, ball.landed_at.z).length()
 		var total := Vector2(ball.pos.x, ball.pos.z).length()
 		assert_float(carry / total).override_failure_message("%s: voa %.0f de %.0f m" % [id, carry, total]).is_greater(0.7)
+
+# ------------------------------------------------------------- obstacles ---
+func _with(extra: Dictionary) -> Callable:
+	return func(x: float, z: float) -> Dictionary:
+		var q := {"h": 0.0, "n": Vector3.UP, "lie": "fairway"}
+		var hit: Callable = extra.get("at", func(_x, _z): return true)
+		if hit.call(x, z):
+			for key in extra:
+				if key != "at":
+					q[key] = extra[key]
+		return q
+
+func test_a_tree_in_the_way_stops_a_low_shot() -> void:
+	# A wall of a tree 40 m out: the ball comes back short of it.
+	var tree := {"solid": {"c": Vector2(0, -40), "r": 1.6, "top": 40.0}, "at": func(x, z): return Vector2(x, z).distance_to(Vector2(0, -40)) < 1.6}
+	var open_ground := _play("ferro5", 0.5, _flat_ground())
+	var blocked := _play("ferro5", 0.5, _with(tree))
+	assert_float(open_ground.pos.z).is_less(-40.0)
+	assert_float(blocked.pos.z).is_greater(-40.0)
+	assert_int(blocked.hits).is_greater(0)
+
+func test_a_boost_strip_carries_a_rolling_ball_farther() -> void:
+	var strip := {"push": Vector3(0, 0, -7), "at": func(_x, z): return z < -1.0 and z > -15.0}
+	var plain := BALL.simulate(Vector3.ZERO, Vector3(0, 0, -4), 0.0, 0.0, 1.0, Vector3.ZERO, _flat_ground(), Vector3(0, 0, 999))
+	var boosted := BALL.simulate(Vector3.ZERO, Vector3(0, 0, -4), 0.0, 0.0, 1.0, Vector3.ZERO, _with(strip), Vector3(0, 0, 999))
+	assert_float(boosted.pos.z).is_less(plain.pos.z - 5.0)
+
+func test_against_the_arrows_a_boost_strip_holds_the_ball_back() -> void:
+	var strip := {"push": Vector3(0, 0, 7), "at": func(_x, z): return z < -1.0 and z > -15.0}
+	var plain := BALL.simulate(Vector3.ZERO, Vector3(0, 0, -6), 0.0, 0.0, 1.0, Vector3.ZERO, _flat_ground(), Vector3(0, 0, 999))
+	var held := BALL.simulate(Vector3.ZERO, Vector3(0, 0, -6), 0.0, 0.0, 1.0, Vector3.ZERO, _with(strip), Vector3(0, 0, 999))
+	assert_float(held.pos.z).is_greater(plain.pos.z)
+
+func test_a_wind_arch_pushes_the_ball_flying_through() -> void:
+	var arch := {"ring": {"low": 0.0, "high": 40.0, "push": Vector3(0, 0, -55)}, "at": func(_x, z): return z < -20.0 and z > -23.0}
+	var plain := _play("ferro7", 0.8, _flat_ground())
+	var pushed := _play("ferro7", 0.8, _with(arch))
+	assert_float(pushed.pos.z).is_less(plain.pos.z - 3.0)
+
+func test_mud_stops_the_ball_where_it_lands() -> void:
+	var muddy := func(_x: float, _z: float) -> Dictionary: return {"h": 0.0, "n": Vector3.UP, "lie": "lama"}
+	var ball := _play("ferro7", 0.8, muddy)
+	var carry := Vector2(ball.landed_at.x, ball.landed_at.z)
+	assert_float(Vector2(ball.pos.x, ball.pos.z).distance_to(carry)).is_less(1.0)
