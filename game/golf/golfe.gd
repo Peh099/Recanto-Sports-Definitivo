@@ -247,10 +247,12 @@ func _build_world() -> void:
 	var env := WorldEnvironment.new()
 	var environment := Environment.new()
 	var sky := Sky.new()
-	# A real sky (CC0 HDRI, game/golf/texturas/LICENCAS.md): its light and its
-	# reflections on the water.
-	var sky_material := PanoramaSkyMaterial.new()
-	sky_material.panorama = load("res://game/golf/texturas/ceu.hdr")
+	# A procedural sky: its light and its reflections on the water.
+	var sky_material := ProceduralSkyMaterial.new()
+	sky_material.sky_top_color = Color("#3f7fc4") if not orla else Color("#4a8fd0")
+	sky_material.sky_horizon_color = Color("#bcd6e8") if not orla else Color("#d9e6ea")
+	sky_material.ground_horizon_color = sky_material.sky_horizon_color
+	sky_material.ground_bottom_color = Color("#5d6b5a")
 	sky_material.energy_multiplier = 1.0 if not orla else 1.1
 	sky.sky_material = sky_material
 	environment.background_mode = Environment.BG_SKY

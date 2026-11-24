@@ -30,7 +30,6 @@ const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const TERRAIN_SHADER := preload("res://game/golf/spatial_env_golf_terrain.gdshader")
 const WATER_SHADER := preload("res://game/golf/spatial_env_golf_water.gdshader")
 const GRASS_SHADER := preload("res://game/golf/spatial_env_golf_grass.gdshader")
-const TEX := "res://game/golf/texturas/"
 ## Mesh cell (m) and how far the ground is drawn past the rough.
 const CELL := 2.0
 const MARGIN := 40.0
@@ -688,31 +687,24 @@ static func _ground(h: Dictionary) -> MeshInstance3D:
 	var material := ShaderMaterial.new()
 	material.shader = TERRAIN_SHADER
 	material.set_shader_parameter("detail", _noise_texture())
-	for pair in [["grass", "grama"], ["ground", "terra"], ["sand", "areia"], ["mud", "lama"]]:
-		material.set_shader_parameter(pair[0] + "_color", load(TEX + pair[1] + "_cor.jpg"))
-		material.set_shader_parameter(pair[0] + "_normal", load(TEX + pair[1] + "_normal.jpg"))
 	node.material_override = material
 	return node
 
-static var _photos := {}
+static var _plain := {}
 
-## A material from a CC0 photo set (game/golf/texturas/: albedo, normal,
-## roughness), mapped from the world so any shape takes it without seams.
-static func _textured(name: String, scale: float, tint := Color.WHITE) -> StandardMaterial3D:
-	var key := "%s/%.2f/%s" % [name, scale, tint.to_html()]
-	if _photos.has(key):
-		return _photos[key]
+## Base colour of each kind of solid surface (bark, leaves, stone); the tint
+## multiplies it. Plain colours, no image files.
+const SURFACE_COLORS := {"casca": "#6b5440", "grama": "#ffffff", "pedra": "#9c968c"}
+
+## A plain material for a kind of surface, tinted, shared between callers.
+static func _textured(name: String, _scale: float, tint := Color.WHITE) -> StandardMaterial3D:
+	var key := "%s/%s" % [name, tint.to_html()]
+	if _plain.has(key):
+		return _plain[key]
 	var m := StandardMaterial3D.new()
-	m.albedo_texture = load(TEX + name + "_cor.jpg")
-	m.albedo_color = tint
-	m.normal_enabled = true
-	m.normal_texture = load(TEX + name + "_normal.jpg")
-	m.roughness_texture = load(TEX + name + "_aspereza.jpg")
-	m.uv1_triplanar = true
-	m.uv1_world_triplanar = true
-	m.uv1_scale = Vector3.ONE * scale
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	_photos[key] = m
+	m.albedo_color = Color(SURFACE_COLORS.get(name, "#ffffff")) * tint
+	m.roughness = 0.9
+	_plain[key] = m
 	return m
 
 static var _noise: NoiseTexture2D
@@ -764,7 +756,7 @@ static func _flat(tone: String, rough := 0.9) -> StandardMaterial3D:
 ## Trees: round ones, pines and (by the sea) palms; solid for the ball.
 static func _trees(root: Node3D, h: Dictionary) -> void:
 	var trunk := _textured("casca", 0.9)
-	# Leafy crowns: the leaf photo, tinted per tree.
+	# Leafy crowns, tinted per tree.
 	var leaves := [_textured("grama", 0.35, Color("#7fae6a")), _textured("grama", 0.35, Color("#8fbf6f")), _textured("grama", 0.35, Color("#6a9a5c"))]
 	var pine := _textured("grama", 0.5, Color("#557a5c"))
 	var palm := _textured("grama", 0.6, Color("#a3c77a"))
