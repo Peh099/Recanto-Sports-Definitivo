@@ -219,7 +219,7 @@ func _my_turn() -> bool:
 
 func _request_shot() -> void:
 	if not aim_locked or not _my_turn() or rules.ball_in_hand: return
-	_command({"action":"shot","direction":Vector2.from_angle(angle),"power":power,"spin":spin.limit_length(0.72),"ball":called,"pocket":pocket,"bank":bank})
+	_command({"action":"shot","direction":Vector2.from_angle(angle),"power":power,"spin":spin.limit_length(0.72),"ball":0,"pocket":-1,"bank":bank})
 
 func _command(data: Dictionary) -> void:
 	if not network.is_empty() and not host:
@@ -266,8 +266,7 @@ func _accept_command(actor: int, data: Dictionary) -> bool:
 			if rules.ball_in_hand or not data.get("direction") is Vector2 or not data.get("spin") is Vector2: return false
 			if not data.direction.is_finite() or not data.spin.is_finite() or data.direction.length_squared() < 0.5: return false
 			if not (data.get("power") is float or data.get("power") is int) or not is_finite(data.power): return false
-			if not data.get("ball") is int or not data.get("pocket") is int: return false
-			if not rules.begin(physics.balls,data.ball,data.pocket,bool(data.get("bank",false))): return false
+			if not rules.begin(physics.balls,int(data.get("ball",0)),int(data.get("pocket",-1)),bool(data.get("bank",false))): return false
 			shot_direction = data.direction.normalized()
 			shot_power = clampf(data.power,0.02,1)
 			shot_spin = data.spin.limit_length(0.72)
@@ -346,10 +345,7 @@ func _prepare_turn() -> void:
 	_refresh_targets()
 
 func _refresh_targets() -> void:
-	ball_picker.clear()
-	for id in rules.legal_targets(physics.balls):
-		ball_picker.add_item("%d • %s" % [id,("Preta" if id == 8 else "Lisa" if id < 8 else "Listrada")],id)
-		if id == called: ball_picker.select(ball_picker.item_count-1)
+	return
 
 func _respot(id: int) -> void:
 	var candidates: Array[Vector2] = [PHYSICS.FOOT_SPOT]
@@ -457,17 +453,6 @@ func _unhandled_input(event: InputEvent) -> void:
 				angle += event.relative.x*(0.0004 if KEYS.held("sinuca","precisao") else 0.003)
 				view_pitch = clampf(view_pitch+event.relative.y*0.001,0.16,0.72)
 	if event is InputEventMouseButton and event.pressed:
-		if camera_mode == 1 and event.button_index == MOUSE_BUTTON_RIGHT:
-			var point := _mouse_table(event.position)
-			for i in PHYSICS.POCKETS.size():
-				if point.distance_to(PHYSICS.POCKETS[i]) < 0.13:
-					pocket = i
-					pocket_picker.select(i)
-			for id in rules.legal_targets(physics.balls):
-				if point.distance_to(physics.balls[id].p) < PHYSICS.R*2:
-					called = id
-					for i in ball_picker.item_count:
-						if ball_picker.get_item_id(i) == id: ball_picker.select(i)
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP: power = minf(1,power+0.025)
 		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN: power = maxf(0.02,power-0.025)
 
@@ -625,8 +610,6 @@ func _hud() -> void:
 	var choose_break := state == "break_choice" and (local_slot == rules.turn if not network.is_empty() else _human(rules.turn))
 	accept_break.visible = choose_break
 	repeat_break.visible = choose_break
-	ball_picker.disabled = not _my_turn()
-	pocket_picker.disabled = not _my_turn()
 	view_button.text = "Primeira pessoa [C]" if camera_mode == 1 else "Visão superior [C]"
 	power_panel.visible = not options_panel.visible or charging
 	controls_label.text = KEYS.fill("sinuca","Clique esquerdo: travar/destravar mira • Espaço: segure para força\n{camera}: primeira pessoa / superior • {giz}: giz") if not rules.ball_in_hand else KEYS.fill("sinuca","Posicione a branca • {camera}: ver mesa\n{confirmar}: confirmar • Esc: pausa")

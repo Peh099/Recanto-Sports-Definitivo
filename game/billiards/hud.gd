@@ -48,13 +48,7 @@ static func build(g: Node3D) -> void:
 	g.options_panel.offset_bottom = -170
 	g.options_panel.hide()
 	options.add_child(V.label("CANTADA E EFEITO",23,V.YELLOW,V.DISPLAY))
-	g.ball_picker = OptionButton.new()
-	options.add_child(g.ball_picker)
-	g.ball_picker.item_selected.connect(func(i): g.called = g.ball_picker.get_item_id(i))
-	g.pocket_picker = OptionButton.new()
-	for i in 6: g.pocket_picker.add_item("Caçapa %d" % (i+1))
-	g.pocket_picker.item_selected.connect(func(i): g.pocket = i)
-	options.add_child(g.pocket_picker)
+	options.add_child(V.label("Escolha somente o ponto de contato na branca.",13,V.MUTED))
 	g.bank_toggle = CheckButton.new()
 	g.bank_toggle.text = "Via tabela"
 	g.bank_toggle.toggled.connect(func(on): g.bank = on)

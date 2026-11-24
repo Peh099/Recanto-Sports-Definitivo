@@ -1,5 +1,5 @@
 extends RefCounted
-## Called-shot eight ball, partners alternate strokes in doubles.
+## Bar-style eight ball, partners alternate strokes in doubles.
 var team_size := 1
 var turn := 0
 var next_partner := [0,0]
@@ -36,9 +36,10 @@ func legal_targets(balls: Array[Dictionary]) -> Array[int]:
 
 func begin(balls: Array[Dictionary], ball: int, pocket: int, _bank := false) -> bool:
 	targets = legal_targets(balls)
-	if winner >= 0 or ball not in targets or pocket not in range(6): return false
-	called_ball = ball
-	called_pocket = pocket
+	if winner >= 0: return false
+	# Bar rules use the first real contact; no called ball or pocket.
+	called_ball = 0
+	called_pocket = -1
 	previous_actor = turn
 	ball_in_hand = false
 	can_refuse = false
@@ -53,7 +54,6 @@ func resolve(events: Array[Dictionary], balls: Array[Dictionary]) -> Dictionary:
 	var pocketed: Array[int] = []
 	var rails := {}
 	var after_contact := false
-	var called := false
 	var scratch := false
 	var off := false
 	var eight_off := false
@@ -65,7 +65,6 @@ func resolve(events: Array[Dictionary], balls: Array[Dictionary]) -> Dictionary:
 		if e.type == "pocket":
 			pocketed.append(e.ball)
 			if e.ball == 0: scratch = true
-			if e.ball == called_ball and e.pocket == called_pocket: called = true
 		if e.type == "off":
 			off = true
 			if e.ball == 0: scratch = true
@@ -75,19 +74,25 @@ func resolve(events: Array[Dictionary], balls: Array[Dictionary]) -> Dictionary:
 	elif off: foul = "Bola fora da mesa"
 	elif first < 0: foul = "Não tocou em nenhuma bola"
 	elif not breaking and first not in targets: foul = "Primeiro contato em grupo incorreto"
-	elif not breaking and pocketed.is_empty() and not after_contact: foul = "Sem tabela após contato"
 	var object_potted := pocketed.any(func(id): return id > 0)
 	var illegal_break := breaking and not object_potted and rails.size() < 4
 	var respot: Array[int] = []
 	if breaking and (8 in pocketed or eight_off): respot.append(8)
 	if not breaking and (8 in pocketed or eight_off):
-		winner = team if targets == [8] and called and foul.is_empty() and not eight_off else 1-team
+		winner = team if targets == [8] and foul.is_empty() and not eight_off else 1-team
 		message = "Equipe %d venceu • bola 8" % (winner+1)
 		return {"foul":foul,"respot":respot,"rerack":false,"winner":winner}
-	if not breaking and foul.is_empty() and groups[team] < 0 and called and group(called_ball) >= 0:
-		groups[team] = group(called_ball)
+	var first_group := group(first)
+	if not breaking and foul.is_empty() and groups[team] < 0 and first_group >= 0:
+		groups[team] = first_group
 		groups[1-team] = 1-groups[team]
-	var keep: bool = foul.is_empty() and not illegal_break and ((breaking and object_potted) or (not breaking and called and group(called_ball) == groups[team]))
+	var legal_first: bool = first_group < 0 or groups[team] < 0 or first_group == groups[team]
+	if not breaking and first >= 0 and not legal_first: foul = "Primeiro contato na bola do adversÃ¡rio"
+	if not breaking and (first < 0 or not legal_first):
+		var penalty := _lowest_opponent(balls,team)
+		if penalty > 0 and penalty != 8: balls[penalty].live = false
+	var own_pocket := pocketed.any(func(id): return id > 0 and id != 8 and (groups[team] < 0 or group(id) == groups[team]))
+	var keep: bool = foul.is_empty() and not illegal_break and ((breaking and object_potted) or (not breaking and own_pocket))
 	var was_break := breaking
 	breaking = illegal_break
 	ball_in_hand = not foul.is_empty() or illegal_break
@@ -103,6 +108,14 @@ func resolve(events: Array[Dictionary], balls: Array[Dictionary]) -> Dictionary:
 	phase = "open" if groups[0] < 0 else "groups"
 	message = "Saída insuficiente • novo triângulo para a equipe %d" % (next_team+1) if illegal_break else ("Falta • %s • branca na mão" % foul if not foul.is_empty() else ("Bola convertida • continua a equipe %d" % (team+1) if keep else "Vez da equipe %d" % (next_team+1)))
 	return {"foul":foul,"respot":respot,"rerack":illegal_break,"winner":winner}
+
+func _lowest_opponent(balls: Array[Dictionary], team: int) -> int:
+	var wanted: int = 1-groups[team] if groups[team] >= 0 else -1
+	var best := 99
+	for b in balls:
+		var id := int(b.id)
+		if b.live and id > 0 and id != 8 and (wanted < 0 or group(id) == wanted) and id < best: best = id
+	return -1 if best == 99 else best
 
 func phase_label() -> String:
 	if groups[turn%2] < 0: return "Mesa aberta • lisas ou listradas"
