@@ -10,11 +10,20 @@ extends SceneTree
 ## their material names (Item_A..Item_D, which the game tints) and the vertex
 ## colors (seams, quilting, stitching).
 ##
+## Vertices over a hand also follow the finger bones the game's athlete has
+## (Fingers1, Fingers2, Thumb: tools/adicionar_dedos_atleta.gd), so a glove
+## bends with the fingers.
+##
 ## Usage: godot --headless --path . -s tools/importar_roupas.gd [-- <fonte.glb> <pasta> <lista.json>]
 ## (after `godot --headless --path . --import` has imported the .glb). With
 ## arguments it imports another set built the same way, e.g. the futebol
 ## gear: -- res://game/avatar/futebol/futebol.glb res://game/avatar/futebol res://game/avatar/futebol/futebol.json
 ## Design record: design/atleta-chibi-plano.md.
+
+## The finger bones the game's athlete has (tools/adicionar_dedos_atleta.gd):
+## a piece over the hand (a glove, a cuff) follows them as the body does.
+const FINGERS := preload("res://tools/adicionar_dedos_atleta.gd")
+const MOTION := preload("res://game/avatar/athlete_motion.gd")
 
 var SOURCE := "res://game/avatar/roupas/roupas.glb"
 var TARGET_DIR := "res://game/avatar/roupas"
@@ -59,6 +68,13 @@ func _initialize() -> void:
 			var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
 			var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
 			var per := bones.size() / maxi(verts.size(), 1)
+			var hands := {}
+			for side in [1.0, -1.0]:
+				var suffix := ".R" if side > 0.0 else ".L"
+				var hand := names.find("Hand" + suffix)
+				if hand >= 0:
+					hands[side] = {"hand": hand, "forearm": names.find("Forearm" + suffix),
+						"at": (to_root * skeleton.get_bone_global_rest(skeleton.find_bone("Hand" + suffix))).origin}
 			for i in verts.size():
 				# Rest pose: the bind of the vertex's strongest bone.
 				var strongest := 0
@@ -68,6 +84,7 @@ func _initialize() -> void:
 				var xform: Transform3D = rest[bones[i * per + strongest]]
 				verts[i] = xform * verts[i]
 				normals[i] = (xform.basis * normals[i]).normalized()
+				_finger_weights(i, per, verts[i], bones, weights, names, hands)
 			var clean := []
 			clean.resize(Mesh.ARRAY_MAX)
 			clean[Mesh.ARRAY_VERTEX] = verts
@@ -93,6 +110,66 @@ func _initialize() -> void:
 	root.free()
 	quit(1 if failed > 0 else 0)
 
+
+## Splits the hand weight of vertex [param i] onto the finger bones (and the
+## thumb, which also takes part of the forearm's), with the rules of
+## tools/adicionar_dedos_atleta.gd; new bone names are appended to
+## [param names]. [param at]: the vertex in the skeleton's rest space.
+func _finger_weights(i: int, per: int, at: Vector3, bones: PackedInt32Array, weights: PackedFloat32Array,
+		names: Array[String], hands: Dictionary) -> void:
+	var influences := {}
+	for k in per:
+		if weights[i * per + k] > 0.0:
+			influences[bones[i * per + k]] = float(influences.get(bones[i * per + k], 0.0)) + weights[i * per + k]
+	var modified := false
+	for side in hands:
+		var hand: int = hands[side].hand
+		var forearm: int = hands[side].forearm
+		if not influences.has(hand) and not influences.has(forearm):
+			continue
+		var local: Vector3 = at - hands[side].at
+		if side < 0.0:
+			local.x = -local.x
+		var along := local.dot(MOTION.HAND_FINGERS)
+		var across := local.dot(MOTION.HAND_ACROSS)
+		var hand_weight: float = influences.get(hand, 0.0)
+		var forearm_weight: float = influences.get(forearm, 0.0)
+		var thumb := smoothstep(FINGERS.THUMB_ACROSS - FINGERS.THUMB_BLEND, FINGERS.THUMB_ACROSS + FINGERS.THUMB_BLEND, across) \
+			* (1.0 - smoothstep(FINGERS.THUMB_REACH - FINGERS.BLEND, FINGERS.THUMB_REACH + FINGERS.BLEND, along))
+		var thumb_from_forearm := thumb * smoothstep(FINGERS.THUMB_WRIST - FINGERS.BLEND, FINGERS.THUMB_WRIST + FINGERS.BLEND, along)
+		var thumb_weight := thumb * hand_weight + thumb_from_forearm * forearm_weight
+		var rest := hand_weight * (1.0 - thumb)
+		var second := smoothstep(FINGERS.MIDDLE - FINGERS.BLEND, FINGERS.MIDDLE + FINGERS.BLEND, along)
+		var first := smoothstep(FINGERS.KNUCKLE - FINGERS.BLEND, FINGERS.KNUCKLE + FINGERS.BLEND, along) * (1.0 - second)
+		if is_zero_approx(thumb_weight) and is_zero_approx(rest * (first + second)):
+			continue
+		var suffix := ".R" if side > 0.0 else ".L"
+		var split := {hand: rest * (1.0 - first - second)}
+		for pair in [["Fingers1", rest * first], ["Fingers2", rest * second], ["Thumb", thumb_weight]]:
+			var name: String = pair[0] + suffix
+			if names.find(name) < 0:
+				names.append(name)
+			split[names.find(name)] = pair[1]
+		influences.erase(hand)
+		if forearm_weight > 0.0:
+			influences[forearm] = forearm_weight * (1.0 - thumb_from_forearm)
+		for bone in split:
+			if split[bone] > 0.0001:
+				influences[bone] = float(influences.get(bone, 0.0)) + split[bone]
+		modified = true
+	if not modified:
+		return
+	var pairs := []
+	for bone in influences:
+		pairs.append([bone, influences[bone]])
+	pairs.sort_custom(func(a, b): return a[1] > b[1])
+	pairs = pairs.slice(0, per)
+	var total := 0.0
+	for pair in pairs:
+		total += pair[1]
+	for k in per:
+		bones[i * per + k] = int(pairs[k][0]) if k < pairs.size() else 0
+		weights[i * per + k] = float(pairs[k][1]) / total if k < pairs.size() and total > 0.0 else 0.0
 
 func _to_root(node: Node3D, root: Node) -> Transform3D:
 	var xform := Transform3D.IDENTITY

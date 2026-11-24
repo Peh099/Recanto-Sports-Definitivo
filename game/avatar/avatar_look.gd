@@ -29,6 +29,13 @@ const SPORTS_UNIFORMS := {
 	"uniform_fut_faixa_azul": {"name": "Futebol · Faixas azuis", "slot": "roupa", "price": 120, "base": Color("#f4f4f0"), "accent": Color("#1f4fa0"), "jersey_pattern": 2, "stripe": Color("#1f4fa0"), "shorts": Color("#1f4fa0"), "pattern": 4, "sport": "futebol", "top": "top_tshirt", "desc": "Camisa branca com faixas horizontais azuis, calção azul."},
 	"uniform_fut_canarinho": {"name": "Futebol · Canarinho", "slot": "roupa", "price": 115, "base": Color("#f7d21e"), "accent": Color("#1d8a4a"), "shorts": Color("#1f4fa0"), "pattern": 3, "sport": "futebol", "top": "top_tshirt", "desc": "Amarela com gola e punhos verdes, calção azul."},
 	"uniform_fut_grena": {"name": "Futebol · Tricolor grená", "slot": "roupa", "price": 140, "base": Color("#7a1730"), "accent": Color("#f4f4f0"), "jersey_pattern": 1, "stripe": Color("#2a6d3f"), "shorts": Color("#f4f4f0"), "pattern": 1, "sport": "futebol", "top": "top_tshirt", "desc": "Listras grená e verde com acabamento branco, calção branco."},
+	# Golfe kits: a polo (game/avatar: top_polo) and shorts of their own
+	# color; stripes or hoops as the futebol kits.
+	"uniform_golfe_verde_clube": {"name": "Golfe · Verde do clube", "slot": "roupa", "price": 120, "base": Color("#2f7a4b"), "accent": Color("#f4f1e6"), "shorts": Color("#f4f1e6"), "pattern": 3, "sport": "golfe", "top": "top_polo", "desc": "Polo verde-garrafa com gola e punhos creme, bermuda creme."},
+	"uniform_golfe_ceu_listrado": {"name": "Golfe · Céu listrado", "slot": "roupa", "price": 130, "base": Color("#f4f6f8"), "accent": Color("#7fb6e0"), "jersey_pattern": 2, "stripe": Color("#7fb6e0"), "shorts": Color("#1f2a44"), "pattern": 4, "sport": "golfe", "top": "top_polo", "desc": "Polo branca com faixas azul-céu, bermuda marinho."},
+	"uniform_golfe_rosa_caqui": {"name": "Golfe · Rosa e cáqui", "slot": "roupa", "price": 125, "base": Color("#f2a7b8"), "accent": Color("#f4f1e6"), "shorts": Color("#c9b48a"), "pattern": 2, "sport": "golfe", "top": "top_polo", "desc": "Polo rosa-claro, bermuda cáqui de domingo no campo."},
+	"uniform_golfe_marinho": {"name": "Golfe · Marinho clássico", "slot": "roupa", "price": 135, "base": Color("#1f2a44"), "accent": Color("#f4f1e6"), "jersey_pattern": 1, "stripe": Color("#2c3b5e"), "shorts": Color("#c9b48a"), "pattern": 1, "sport": "golfe", "top": "top_polo", "desc": "Polo marinho de listras finas em tom sobre tom, bermuda cáqui."},
+	"uniform_golfe_por_do_sol": {"name": "Golfe · Pôr do sol", "slot": "roupa", "price": 140, "base": Color("#f08a3c"), "accent": Color("#fff3da"), "jersey_pattern": 2, "stripe": Color("#f6c453"), "shorts": Color("#f4f1e6"), "pattern": 2, "sport": "golfe", "top": "top_polo", "desc": "Faixas laranja e amarelas como o fim de tarde na Orla, bermuda creme."},
 	"uniform_fut_goleiro_neon": {"name": "Futebol · Goleiro neon", "slot": "roupa", "price": 110, "base": Color("#b6f23a"), "accent": Color("#16171b"), "shorts": Color("#16171b"), "pattern": 2, "sport": "futebol", "top": "top_tshirt", "desc": "Verde-limão de goleiro, para ser visto na área. Calção preto."},
 }
 
@@ -140,6 +147,17 @@ const LEGACY_CATALOG := {
 	"caneleira_preta": {"name": "Caneleiras pretas", "slot": "pernas", "price": 70, "part": "shin_guards", "sport": "futebol", "colors": [Color("#1c1d22"), Color("#f4f4f0"), Color("#ff5b2e")], "desc": "Protetor curvo na frente das canelas, borda branca e faixa laranja."},
 	"caneleira_azul": {"name": "Caneleiras azuis", "slot": "pernas", "price": 75, "part": "shin_guards", "sport": "futebol", "colors": [Color("#1f4fa0"), Color("#f4f4f0"), Color("#f7d21e")], "desc": "Azuis com borda branca e faixa amarela."},
 	"bracadeira_capitao": {"name": "Braçadeira de capitão", "slot": "braços", "price": 60, "part": "armband_captain", "sport": "futebol", "colors": [Color("#f7d21e"), Color("#16171b"), Color("#16171b")], "desc": "Faixa amarela no braço esquerdo com o C de capitão."},
+	# Golfe gear (game/avatar/golfe, tools/blender/build_golfe.py): colors =
+	# main, second (saddle, wrist strap, collar and strap), third (sole and
+	# spikes, club heads).
+	"sapato_golfe_classico": {"name": "Sapato de golfe clássico", "slot": "calçados", "price": 150, "part": "shoes_golf", "sport": "golfe", "colors": [Color("#f4f1e6"), Color("#7a4a2c"), Color("#f4f1e6")], "desc": "Branco com sela marrom no peito do pé, sola clara e cravos baixos."},
+	"sapato_golfe_preto": {"name": "Sapato de golfe preto", "slot": "calçados", "price": 140, "part": "shoes_golf", "sport": "golfe", "colors": [Color("#1c1d22"), Color("#f4f1e6"), Color("#f4f1e6")], "desc": "Preto com sela branca, sola branca e cravos."},
+	"luva_golfe_branca": {"name": "Luva de golfe branca", "slot": "pulsos", "price": 70, "part": "glove_golf", "sport": "golfe", "colors": [Color("#f4f4f0"), Color("#2f7a4b"), Color("#f4f4f0")], "desc": "Só na mão esquerda, justa, com tira verde no punho."},
+	"luva_golfe_preta": {"name": "Luva de golfe preta", "slot": "pulsos", "price": 75, "part": "glove_golf", "sport": "golfe", "colors": [Color("#1c1d22"), Color("#ffd45d"), Color("#1c1d22")], "desc": "Couro preto na mão esquerda, tira amarela no punho."},
+	"bolsa_tacos_verde": {"name": "Bolsa de tacos verde", "slot": "costas", "price": 180, "part": "golf_bag", "sport": "golfe", "colors": [Color("#2f7a4b"), Color("#f4f1e6"), Color("#c9ccd3")], "desc": "Bolsa redonda na diagonal das costas, três tacos e capa de tricô creme."},
+	"bolsa_tacos_vermelha": {"name": "Bolsa de tacos vermelha", "slot": "costas", "price": 190, "part": "golf_bag", "sport": "golfe", "colors": [Color("#c8202b"), Color("#1c1d22"), Color("#e6c46a")], "desc": "Vermelha com base e alça pretas, tacos de cabeça dourada."},
+	"viseira_golfe": {"name": "Viseira de golfe", "slot": "cabeça", "price": 70, "part": "visor", "sport": "golfe", "colors": [Color("#f4f1e6"), Color("#2f7a4b")], "hair_band": [0.94, 0.85, 0.978, 0.89], "desc": "Faixa creme e aba verde, para o sol do Morro."},
+	"bone_golfe": {"name": "Boné de golfe", "slot": "cabeça", "price": 80, "part": "cap", "sport": "golfe", "colors": [Color("#f4f4f0"), Color("#f4f4f0"), Color("#2f7a4b")], "hair_clip": [0.975, 0.86], "desc": "Branco, aba curva e costura verde."},
 	"racket_back": {"name": "Raquete nas costas", "slot": "costas", "price": 135, "part": "racket_back", "colors": [Color("#26283a"), Color("#e0453a"), Color("#f2f2e8")], "desc": "Raquete de tênis presa na diagonal."},
 	# Wings.
 	"wings": {"name": "Asas de nuvem", "slot": "asas", "price": 180, "part": "wings_feather", "colors": [Color("#eef2fa"), Color("#cfd8ea")], "desc": "Penas brancas em camadas: primárias, secundárias e coberteiras."},
@@ -156,7 +174,7 @@ const SHOP_SLOTS := [["roupa", "Uniformes"], ["camisa", "Camisas"], ["calça", "
 const DEFAULT_PARTS := {"camisa": "top_tank", "calça": "bottom_shorts", "meias": "socks_high", "calçados": "shoes_high"}
 const SOCK_TOPS := {"socks_low": 0.105, "socks_high": 0.165, "socks_knee": 0.215}
 ## Height of each shoe's collar: socks are not drawn below it (rig_atleta_corpo.py: REF_SHOE_TOP, LOW_SHOE_TOP).
-const SHOE_TOPS := {"shoes_high": 0.118, "shoes_low": 0.062, "shoes_retro": 0.118, "shoes_court": 0.062, "shoes_runner": 0.062, "shoes_cleats": 0.062}
+const SHOE_TOPS := {"shoes_high": 0.118, "shoes_low": 0.062, "shoes_retro": 0.118, "shoes_court": 0.062, "shoes_runner": 0.062, "shoes_cleats": 0.062, "shoes_golf": 0.062}
 const DEFAULT_SHOE := Color("#d82e28")
 ## Rarity tiers by price: name and color.
 const RARITIES := [[80, "Comum", Color("#9aa4c4")], [120, "Raro", Color("#4fa3ff")], [170, "Épico", Color("#b77bff")], [100000, "Lendário", Color("#ffc533")]]
@@ -726,7 +744,8 @@ static func _item_colors(look: Dictionary) -> Dictionary:
 ## follows, in the order of its bone indices).
 const PIECE_SETS := [["res://game/avatar/itens/itens.json", "res://game/avatar/itens"],
 	["res://game/avatar/roupas/roupas.json", "res://game/avatar/roupas"],
-	["res://game/avatar/futebol/futebol.json", "res://game/avatar/futebol"]]
+	["res://game/avatar/futebol/futebol.json", "res://game/avatar/futebol"],
+	["res://game/avatar/golfe/golfe.json", "res://game/avatar/golfe"]]
 static var piece_bones: Dictionary = {}
 static var piece_meshes: Dictionary = {}
 
