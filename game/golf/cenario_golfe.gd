@@ -38,6 +38,11 @@ const FAR := 1750.0
 const NEAR := 70.0
 ## Sea level of the "orla" (m).
 const SEA := -2.2
+## The orla: how far (m) past the hole's ground the beach begins (on average,
+## along the coast it swings 25 m either way), and how deep inland the sandy
+## restinga runs behind it before the grass of the plain.
+const COAST_GAP := 30.0
+const RESTINGA := 150.0
 ## Size of the cells that remember what was built where (m).
 const OCCUPY := 4.0
 ## Morro: town only on the low ground: no street, house or tower higher than this
@@ -264,12 +269,12 @@ static func _coast_u(p: Vector2) -> float:
 	var rel := p - _centre
 	var s := rel.dot(_sea_dir) - _support
 	var l := rel.dot(_side)
-	var coast := 60.0 + 35.0 * _zone.get_noise_1d(l * 0.4) + 0.00008 * l * l
+	var coast := COAST_GAP + 25.0 * _zone.get_noise_1d(l * 0.4) + 0.00008 * l * l
 	return s - coast
 
 ## The point at coast coordinates (l along it, u across).
 static func _coast_point(l: float, u: float) -> Vector2:
-	var coast := 60.0 + 35.0 * _zone.get_noise_1d(l * 0.4) + 0.00008 * l * l
+	var coast := COAST_GAP + 25.0 * _zone.get_noise_1d(l * 0.4) + 0.00008 * l * l
 	return _centre + _sea_dir * (u + coast + _support) + _side * l
 
 static func _slope(p: Vector2) -> float:
@@ -487,9 +492,13 @@ static func _paint(p: Vector2, y: float, off: float) -> Array:
 			return [Color("#e8d6a6") if y > SEA + 0.4 else Color("#cdb98a"), Vector2(0.0, 1.0), 0.0]
 		if built:
 			return [Color("#b7ae9c"), Vector2(0.0, 0.6), 0.0]
+		# Behind the beach: sandy restinga (pale sand with scrub patches)
+		# fading into the plain's grass inland and up the hills.
+		var dune := (1.0 - smoothstep(RESTINGA * 0.5, RESTINGA, -u)) * (1.0 - smoothstep(6.0, 18.0, y))
 		var grass := Color("#86995f").lerp(Color("#5f7f4c"), smoothstep(-0.2, 0.5, zone))
 		grass = grass.lerp(Color("#55704a"), smoothstep(60.0, 200.0, y))
-		return [Color(grass, 1.0), Vector2.ZERO, 0.0]
+		var sand := Color("#dccb9c").lerp(Color("#a9a868"), smoothstep(0.0, 0.45, zone))
+		return [Color(grass.lerp(sand, dune), 1.0), Vector2(0.0, dune * 0.85), 0.0]
 	if built:
 		return [Color("#a49a86") if _theme != "centro" else Color("#aaa69d"), Vector2(0.0, 0.5 if _theme != "centro" else 0.2), 0.0]
 	var green := Color("#5f8a48").lerp(Color("#3f6b38"), smoothstep(-0.25, 0.45, zone))
@@ -941,7 +950,8 @@ static func _settled(p: Vector2, off: float) -> float:
 
 static func _tree_kind(rng: RandomNumberGenerator, orla: bool, y: float) -> String:
 	if orla:
-		return "coqueiro" if rng.randf() < 0.45 and y < 30.0 else "arvore%d" % rng.randi_range(0, 1)
+		# Coconut palms on the low coast, leafy trees up the hills.
+		return "coqueiro" if rng.randf() < (0.85 if y < 20.0 else 0.25) else "arvore%d" % rng.randi_range(0, 1)
 	if y > _valley + 90.0 and rng.randf() < 0.45:
 		return "pinheiro"
 	return "arvore%d" % rng.randi_range(0, 1)

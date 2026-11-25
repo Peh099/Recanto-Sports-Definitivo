@@ -959,12 +959,24 @@ const SURFACES := {
 	"green": [1.0, 0.0, 0.0, 0.0], "franja": [0.7, 0.0, 0.0, 0.0], "lama": [0.0, 0.0, 1.0, 0.0], "agua": [0.0, 0.0, 0.7, 0.0],
 	"asfalto": [0.0, 0.0, 0.0, 0.0], "calcada": [0.0, 0.0, 0.0, 0.0],
 }
-const ORLA_COLORS := {"fora": Color("#8f9a5a"), "rough": Color("#4d8238")}
+## The orla: past the rough the ground is dune sand (out of play, looks
+## only), the rough a paler beach grass.
+const ORLA_COLORS := {"fora": Color("#dccb9c"), "rough": Color("#5f9140")}
+## (wild 0.5: scrub patches of the terrain shader on the sand.)
+const ORLA_SURFACES := {"fora": [0.0, 0.85, 0.0, 0.5]}
+## Grass tufts on the orla's dunes (the sand's own tint would hide them).
+const DUNE_GRASS := Color("#a3a95f")
 
 static func _color(kind: String) -> Color:
 	if theme() == "orla" and ORLA_COLORS.has(kind):
 		return ORLA_COLORS[kind]
 	return COLORS.get(kind, COLORS.rough)
+
+## What the terrain shader blends for [param kind] (SURFACES, per theme).
+static func _surface(kind: String) -> Array:
+	if theme() == "orla" and ORLA_SURFACES.has(kind):
+		return ORLA_SURFACES[kind]
+	return SURFACES.get(kind, SURFACES.rough)
 
 ## Builds hole [param index] under [param parent]: ground, water, trees and
 ## rocks, grass tufts, the out-of-bounds line, obstacles, tee markers, the
@@ -1008,7 +1020,7 @@ static func _scenery_info(h: Dictionary) -> Dictionary:
 		"height": func(x: float, z: float) -> float: return height(h, x, z),
 		"look": func(x: float, z: float) -> Array:
 			var kind := _look_kind(h, x, z, total)
-			var surface: Array = SURFACES.get(kind, SURFACES.rough)
+			var surface: Array = _surface(kind)
 			var tint := _color(kind)
 			tint.a = float(surface[3])
 			return [tint, Vector2(float(surface[0]), float(surface[1])), float(surface[2])],
@@ -1067,7 +1079,7 @@ static func _ground(h: Dictionary) -> MeshInstance3D:
 			points.append(Vector3(x, y, z))
 			ys.append(y)
 			var kind := _look_kind(h, x, z, total, where)
-			var surface: Array = SURFACES.get(kind, SURFACES.rough)
+			var surface: Array = _surface(kind)
 			var tint := _color(kind)
 			tint.a = float(surface[3])
 			colors.append(tint)
@@ -1187,7 +1199,8 @@ static func _trees(root: Node3D, h: Dictionary) -> void:
 		node.scale = Vector3.ONE * float(tree.size)
 		node.rotation.y = fmod(p.x * 1.7 + p.y, TAU)
 		var kind := int(tree.kind)
-		if orla and kind != 1:
+		if orla:
+			# By the sea: coconut palms only (no pines).
 			_palm(node, palm_trunk, palm)
 		elif kind == 1:
 			_cylinder(node, trunk, 0.2, 0.28, 1.6, 0.8)
@@ -1298,7 +1311,8 @@ static func _tufts(root: Node3D, h: Dictionary) -> void:
 			continue
 		var size := rng.randf_range(0.7, 1.4)
 		var t := Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3(size, size * rng.randf_range(0.8, 1.5), size)), Vector3(x, _height(shape, x, z, where) - 0.02, z))
-		spots.append([t, _color(kind).lightened(rng.randf_range(0.0, 0.15))])
+		var blade_tint := DUNE_GRASS if kind == "fora" and theme() == "orla" else _color(kind)
+		spots.append([t, blade_tint.lightened(rng.randf_range(0.0, 0.15))])
 		if kind == "fora" and rng.randf() < 0.12:
 			flowers.append(Vector3(x, height(h, x, z) + 0.3, z))
 	grass.instance_count = spots.size()
