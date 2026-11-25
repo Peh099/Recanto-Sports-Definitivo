@@ -54,6 +54,36 @@ const PAUSE_SCENE := preload("res://game/ui/pause_menu.tscn")
 const SOUND_HIT := preload("res://game/basketball/audio/pass.ogg")
 const SOUND_BOUNCE := preload("res://game/basketball/audio/bounce.ogg")
 const SOUND_CHEER := preload("res://game/sfx/Crowd/crowd_cheer.wav")
+## What the ball meets, by ground (steps on each surface, as impacts).
+const GROUND_SOUNDS := {
+	"grass": preload("res://game/sfx/Footsteps/NA_Character Footsteps (Dirt & Grass) - Pack 1/Run/Grass/GRASS - Run Short 8.wav"),
+	"sand": preload("res://game/sfx/Footsteps/CHP/Steps_snow-003.ogg"),
+	"water": preload("res://game/sfx/Footsteps/CHP/Steps_water-002.ogg"),
+	"floor": preload("res://game/sfx/Footsteps/CHP/Steps_floor-013.ogg"),
+	"dirt": preload("res://game/sfx/Footsteps/CHP/Steps_dirt-002.ogg"),
+}
+## How each ground feels: how deep a ball at rest sits in it (m, of the
+## shown radius BALL_SHOWN), the colour and amount of what a shot or a
+## landing throws up, its sound [GROUND_SOUNDS key, dB, pitch] and the tint
+## of its name on the HUD. Sand swallows the ball and sprays; the rough hides
+## it and throws grass; the water splashes; the sidewalk only knocks.
+const GROUND_FEEL := {
+	"tee": {"sink": 0.0, "spray": Color("#7fbf5a"), "amount": 8, "sound": ["grass", -14.0, 1.2]},
+	"fairway": {"sink": 0.01, "spray": Color("#6ab64a"), "amount": 10, "sound": ["grass", -12.0, 1.15]},
+	"franja": {"sink": 0.01, "spray": Color("#74b850"), "amount": 8, "sound": ["grass", -14.0, 1.2]},
+	"green": {"sink": 0.0, "spray": Color("#8fd468"), "amount": 3, "sound": ["grass", -20.0, 1.35]},
+	"rough": {"sink": 0.04, "spray": Color("#3f7a34"), "amount": 26, "sound": ["grass", -5.0, 0.9]},
+	"mato": {"sink": 0.05, "spray": Color("#5b6b34"), "amount": 30, "sound": ["grass", -4.0, 0.8]},
+	"bunker": {"sink": 0.055, "spray": Color("#ecd9a4"), "amount": 48, "sound": ["sand", -1.0, 0.85]},
+	"duna": {"sink": 0.05, "spray": Color("#e3cf98"), "amount": 40, "sound": ["sand", -2.0, 0.95]},
+	"agua": {"sink": 0.06, "spray": Color("#d8eeff"), "amount": 60, "sound": ["water", 0.0, 1.0]},
+	"lama": {"sink": 0.06, "spray": Color("#6b5236"), "amount": 30, "sound": ["dirt", -2.0, 0.7]},
+	"calcada": {"sink": 0.0, "spray": Color("#b8b2a6"), "amount": 14, "sound": ["floor", -6.0, 1.1]},
+	"telhado": {"sink": 0.0, "spray": Color("#78bf58"), "amount": 10, "sound": ["floor", -8.0, 1.0]},
+}
+## The name of each ground on the HUD and its tint there.
+const GROUND_NAMES := {"tee": "Tee", "fairway": "Fairway", "franja": "Franja", "green": "Green", "rough": "Rough",
+	"mato": "Mato", "bunker": "Areia", "duna": "Duna", "agua": "Água", "lama": "Lama", "calcada": "Calçada", "telhado": "Telhado"}
 
 const COLORS := [VISUAL.CORAL, VISUAL.MINT, VISUAL.LAVENDER, VISUAL.YELLOW]
 const RANDOM := "Aleatório"
@@ -250,6 +280,7 @@ var _club_label: Label
 var _wind_label: Label
 var _wind_arrow: Control
 var _info_label: Label
+var _lie_label: Label
 var _message: Label
 var _message_left := 0.0
 var _meter: Meter
@@ -887,6 +918,9 @@ func network_event(kind: String, args: Array) -> void:
 	match kind:
 		"message":
 			_show_message(String(args[0]), float(args[1]), args[2] if args[2] is Color else VISUAL.CREAM)
+		"terreno":
+			if args.size() == 3 and args[0] is Vector3 and (args[0] as Vector3).is_finite() and GROUND_FEEL.has(String(args[1])):
+				_ground_fx(args[0], String(args[1]), clampf(float(args[2]), 0.0, 1.0))
 		"terremoto":
 			if args.size() == 1 and args[0] is Vector3 and (args[0] as Vector3).is_finite():
 				_quake_fx(args[0])
@@ -1093,6 +1127,7 @@ func _launch() -> void:
 ## [param g]'s ball leaves with [param launch] (RULES.shot() plus the wind
 ## felt): the armed item and Terremoto are spent, one stroke more.
 func _launch_ball(g: Golfer, launch: Dictionary) -> void:
+	_ground_fx(g.ball.pos, String(g.ball.lie), 0.25 if String(RULES.club(g.club).id) == RULES.PUTTER else 1.0)
 	g.safe = g.ball.pos
 	g.shot_item = g.item if g.item_armed else ""
 	if g.item_armed:
@@ -1130,6 +1165,9 @@ func _fly(dt: float) -> void:
 				_quake(g)
 	if g.ball.bounces > bounces_before and g.ball.bounces <= 2:
 		_sound(SOUND_BOUNCE, -12.0, 1.2)
+	if bounces_before == 0 and g.ball.bounces > 0:
+		# The first landing: what the ground throws up.
+		_ground_fx(g.ball.pos, String(g.ball.lie), 0.7)
 	if g.ball.hits > hits_before:
 		_sound(SOUND_BOUNCE, -6.0, 0.8)
 	if chaos:
@@ -1379,7 +1417,9 @@ func _animate(dt: float) -> void:
 		var phase := -1.0 if looping else clampf(g.anim_t / length, 0.0, 1.0)
 		g.motion.animate(g.anim, dt, 1.0, looping, phase, true)
 		_pose_club(g)
-		g.ball_mesh.position = g.ball.pos + Vector3.UP * BALL_SHOWN
+		# At rest the ball sits into its ground (deep in sand, hidden in rough).
+		var sink := 0.0 if g.ball.moving() else float(GROUND_FEEL.get(String(g.ball.lie), {}).get("sink", 0.0))
+		g.ball_mesh.position = g.ball.pos + Vector3.UP * (BALL_SHOWN - sink)
 		g.ball_mesh.visible = not g.holed
 		if chaos:
 			_item_look(g)
@@ -1762,6 +1802,10 @@ func _build_hud() -> void:
 	strip.add_child(line)
 	_club_label = VISUAL.label("", 17, GOLF_GREEN, VISUAL.DISPLAY)
 	line.add_child(_club_label)
+	# The ground the ball lies on, in its own tint, with what it costs.
+	_lie_label = VISUAL.label("", 15, VISUAL.CREAM, VISUAL.DISPLAY)
+	_lie_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(_lie_label)
 	_info_label = VISUAL.label("", 13, VISUAL.CREAM, VISUAL.NUMBERS)
 	_info_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	line.add_child(_info_label)
@@ -1838,8 +1882,12 @@ func _update_hud() -> void:
 		var g := golfers[current]
 		var club := RULES.club(g.club)
 		_club_label.text = "%s · %s" % ["VOCÊ" if g.own else g.name.to_upper(), String(club.nome).to_upper()]
-		var lie_name: String = {"fairway": "Fairway", "rough": "Rough", "bunker": "Bunker", "green": "Green", "tee": "Tee", "lama": "Lama", "mato": "Mato", "duna": "Duna", "calcada": "Calçada", "telhado": "Telhado", "agua": "Água"}.get(g.ball.lie, "")
-		_info_label.text = "%s · até %d m · buraco a %d m · tacada %d" % [lie_name, roundi(float(club.distancia)), roundi(_distance(g)), g.strokes + 1]
+		var lie := String(g.ball.lie)
+		_lie_label.text = ground_text(lie)
+		_lie_label.add_theme_color_override("font_color", ground_tint(lie))
+		# The reach as this ground lets the club go.
+		var reach := float(club.distancia) * float(RULES.lie_info(lie).get("forca", 1.0))
+		_info_label.text = "até %d m · buraco a %d m · tacada %d" % [roundi(reach), roundi(_distance(g)), g.strokes + 1]
 	_meter.set("mark", mark)
 	var phase := _phase()
 	_meter.set("power", power_mark if phase in ["precisao", "tacada"] else -1.0)
@@ -2057,6 +2105,7 @@ func _present_match() -> void:
 ## [param g]'s ball stays where it went in, floating: the next shot is from
 ## there (wild, see _splash()) or back where it was hit with a stroke more.
 func _rest_in_water(g: Golfer) -> void:
+	_ground_fx(g.ball.pos, "agua", 1.0)
 	g.ball.state = "parada"
 	g.ball.lie = "agua"
 	g.ball.vel = Vector3.ZERO
@@ -2204,6 +2253,7 @@ func _race_balls(dt: float) -> void:
 	var steps := maxi(1, int(ceil(dt / BALL.DT)))
 	var pin := COURSE.pin(hole_data)
 	var hits: Array = golfers.map(func(g: Golfer) -> int: return g.ball.run_over)
+	var landed: Array = golfers.map(func(g: Golfer) -> int: return g.ball.bounces)
 	for i in steps:
 		for g in golfers:
 			if g.ball.moving():
@@ -2215,6 +2265,9 @@ func _race_balls(dt: float) -> void:
 				if g.ball.stuck and not g.quaked and g.race_phase == "voo":
 					g.quaked = true
 					_quake(g)
+	for k in golfers.size():
+		if int(landed[k]) == 0 and golfers[k].ball.bounces > 0:
+			_ground_fx(golfers[k].ball.pos, String(golfers[k].ball.lie), 0.7)
 	if chaos:
 		for k in golfers.size():
 			if golfers[k].ball.run_over > int(hits[k]):
@@ -2673,6 +2726,72 @@ func _deal_card() -> void:
 	_card_tween.tween_property(_card_view, "position", tucked, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	_card_tween.parallel().tween_property(_card_view, "scale", Vector2.ONE * CARD_SMALL, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	_sound(SOUND_BOUNCE, -6.0, 1.6)
+
+## The ground's name for the HUD with what it costs: "AREIA · força 55% ·
+## erro ×2".
+static func ground_text(lie: String) -> String:
+	var info := RULES.lie_info(lie)
+	var text := String(GROUND_NAMES.get(lie, lie.capitalize())).to_upper()
+	var force := float(info.get("forca", 1.0))
+	var error := float(info.get("erro", 1.0))
+	if force < 0.999:
+		text += " · força %d%%" % roundi(force * 100.0)
+	if error > 1.001:
+		text += (" · erro ×%.1f" % error).replace(".", ",")
+	return text
+
+## The tint of a ground on the HUD (the Recanto palette): grass green for
+## the cut grass, yellow for sand, mint for water, coral for mud, muted for
+## the paved and the wild.
+static func ground_tint(lie: String) -> Color:
+	match lie:
+		"bunker", "duna":
+			return VISUAL.YELLOW
+		"agua":
+			return VISUAL.MINT
+		"lama":
+			return VISUAL.CORAL
+		"rough", "mato", "calcada", "telhado":
+			return VISUAL.MUTED
+	return GOLF_GREEN
+
+## What a shot or a landing on [param lie] throws up at [param at] and how
+## it sounds ([param power]: 1 a full shot, less a landing or a putt).
+func _ground_fx(at: Vector3, lie: String, power: float) -> void:
+	if is_lan_host():
+		lan.call("broadcast_event", "terreno", [at, lie, power])
+	var feel: Dictionary = GROUND_FEEL.get(lie, GROUND_FEEL.fairway)
+	var sound: Array = feel.sound
+	_sound(GROUND_SOUNDS[sound[0]], float(sound[1]) + linear_to_db(clampf(power, 0.2, 1.0)), float(sound[2]))
+	var amount := roundi(float(feel.amount) * power)
+	if amount < 2 or DisplayServer.get_name() == "headless":
+		return
+	var spray := CPUParticles3D.new()
+	spray.one_shot = true
+	spray.explosiveness = 0.92
+	spray.amount = amount
+	spray.lifetime = 0.9
+	spray.local_coords = false
+	spray.direction = Vector3.UP
+	spray.spread = 55.0
+	var splash := lie == "agua"
+	spray.initial_velocity_min = 1.5 * power + (1.5 if splash else 0.0)
+	spray.initial_velocity_max = 4.5 * power + (3.0 if splash else 0.0)
+	spray.gravity = Vector3(0, -9.8, 0)
+	spray.scale_amount_min = 0.05
+	spray.scale_amount_max = 0.12 if lie in ["bunker", "duna", "agua"] else 0.09
+	spray.color = feel.spray
+	var bit := BoxMesh.new()
+	bit.size = Vector3.ONE * 0.5
+	var paint := StandardMaterial3D.new()
+	paint.vertex_color_use_as_albedo = true
+	paint.roughness = 0.9
+	bit.material = paint
+	spray.mesh = bit
+	spray.position = at + Vector3.UP * 0.05
+	add_child(spray)
+	spray.emitting = true
+	get_tree().create_timer(spray.lifetime + 0.4).timeout.connect(spray.queue_free)
 
 ## High tide: water over every bunker of the hole.
 func _flood_bunkers() -> void:

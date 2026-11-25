@@ -4,7 +4,7 @@ extends SceneTree
 ## of both courses, the view down the hole from high over the tee, the
 ## horizon all around from the tee, a wide view from above the hole and
 ## close-ups of the ball and the club at address (on the tee and on the
-## green). The camera is placed by hand (the game's own camera is paused).
+## green), the ball in a bunker and the sand a shot throws up. The camera is placed by hand (the game's own camera is paused).
 ## The saved inventory is restored after.
 ##
 ##   tools/rodar_oculto.sh tools/captura_golfe_fundo.gd <pasta-de-saida> [buracos, ex. 0,3] [campos, ex. 2]
@@ -105,6 +105,25 @@ func _run() -> void:
 				_look(game, ball - game.aim * 2.6 + game.aim.cross(Vector3.UP) * 1.4 + Vector3.UP * 1.5, ball + game.aim * 1.5)
 				await _wait(0.3)
 				_shot("%s_putt" % tag)
+				# The ball in a bunker (sunk in the sand) and the spray of a shot.
+				var bunkers: Array = game.hole_data.get("bunkers", [])
+				if not bunkers.is_empty():
+					var c: Vector2 = bunkers[0][0]
+					own.ball.pos = Vector3(c.x, float(game.ground.call(c.x, c.y).h), c.y)
+					own.ball.state = "parada"
+					own.ball.lie = "bunker"
+					game._place_golfers()
+					game.set_physics_process(true)
+					await _wait(0.3)
+					game.set_physics_process(false)
+					ball = own.ball.pos
+					_look(game, ball - game.aim * 0.9 + game.aim.cross(Vector3.UP) * 0.9 + Vector3.UP * 0.35, ball + Vector3.UP * 0.05)
+					await _wait(0.3)
+					_shot("%s_bola_areia" % tag)
+					_look(game, ball - game.aim * 3.0 + game.aim.cross(Vector3.UP) * 1.8 + Vector3.UP * 1.2, ball + Vector3.UP * 0.6)
+					game._ground_fx(ball, "bunker", 1.0)
+					await _wait(0.15)
+					_shot("%s_spray_areia" % tag)
 			game.set_physics_process(false)
 			# Down the hole from high over the tee (the overview).
 			_look(game, tee - forward * 30.0 + Vector3.UP * 45.0, (tee + pin) * 0.5)

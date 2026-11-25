@@ -452,7 +452,7 @@ func broadcast_event(kind: String, args: Array) -> void:
 
 @rpc("authority", "call_remote", "reliable", 0)
 func _event(match_id: int, kind: String, args: Array) -> void:
-	if course != null and match_id == generation and ((kind in ["sound", "message"] and args.size() == 3) or (kind == "terremoto" and args.size() == 1)):
+	if course != null and match_id == generation and ((kind in ["sound", "message", "terreno"] and args.size() == 3) or (kind == "terremoto" and args.size() == 1)):
 		course.network_event(kind, args)
 
 

@@ -73,7 +73,18 @@ const MOVERS := {
 }
 ## Height (m) of the rolling swells of the ground, everywhere but the tee,
 ## the green and around the water.
-const SWELL := 1.0
+const SWELL := 2.0
+## The swells grow this much more out in the rough (and past it), and past
+## the rough little hummocks of HUMMOCK m roll the mato: the ground reads
+## as rougher the farther from the fairway.
+const ROUGH_SWELL := 0.6
+const HUMMOCK := 0.9
+## Bunkers: how deep the sand sits and how high its lip.
+const BUNKER_DEPTH := 0.7
+const BUNKER_LIP := 0.25
+## Width (m) of the blend from the swells around into a green or a tee box
+## (narrower and the bigger swells make a step).
+const GREEN_BLEND := 8.0
 
 const MORRO := [
 	{
@@ -650,7 +661,11 @@ static func _height(s: Shape, x: float, z: float, w: Vector2) -> float:
 		lawn = 1.0 - smoothstep(s.corridor, s.corridor + 8.0, w.x)
 		if s.has_road:
 			lawn *= smoothstep(s.road_half + 1.0, s.road_half + 9.0, _road_from(s, p))
-	y += relief(x, z) * smoothstep(1.0, 2.6, lake) * lawn
+	var rough_boost := 1.0 + ROUGH_SWELL * smoothstep(s.fairway, s.corridor + 15.0, w.x)
+	y += relief(x, z) * rough_boost * smoothstep(1.0, 2.6, lake) * lawn
+	# (Only past the rough: _height() is asked for a lot while a hole is built.)
+	if not s.city and w.x > s.corridor:
+		y += hummocks(x, z) * smoothstep(s.corridor, s.corridor + 10.0, w.x) * smoothstep(1.2, 2.6, lake)
 	for k in s.mound_c.size():
 		var d := p.distance_to(s.mound_c[k])
 		if d < s.mound_r[k]:
@@ -658,21 +673,21 @@ static func _height(s: Shape, x: float, z: float, w: Vector2) -> float:
 	if not s.city:
 		y += maxf(0.0, w.x - s.corridor * 0.7) * 0.16
 	# The tee box is flat.
-	var tee_w := 1.0 - smoothstep(TEE_RADIUS, TEE_RADIUS + 4.0, p.distance_to(s.tee))
+	var tee_w := 1.0 - smoothstep(TEE_RADIUS, TEE_RADIUS + GREEN_BLEND, p.distance_to(s.tee))
 	y = lerpf(y, s.heights[0], tee_w)
 	# The green: a tilted plane, blended into the ground around it.
 	var to_pin := p - s.pin
-	var green_w := 1.0 - smoothstep(s.green_radius, s.green_radius + 5.0, to_pin.length())
+	var green_w := 1.0 - smoothstep(s.green_radius, s.green_radius + GREEN_BLEND, to_pin.length())
 	var green_y := s.heights[s.heights.size() - 1] + s.green_slope.dot(to_pin)
 	y = lerpf(y, green_y, green_w)
 	# Bunkers sink, with a little lip; mud sits in a shallow dip.
 	for k in s.bunker_c.size():
 		var d := p.distance_to(s.bunker_c[k])
 		var r := s.bunker_r[k]
-		y -= 0.45 * (1.0 - smoothstep(r - 1.5, r + 0.5, d))
-		var lip := absf(d - r - 0.6)
-		if lip < 0.8:
-			y += 0.12 * (1.0 - lip / 0.8)
+		y -= BUNKER_DEPTH * (1.0 - smoothstep(r - 2.8, r + 0.8, d))
+		var lip := absf(d - r - 1.2)
+		if lip < 1.6:
+			y += BUNKER_LIP * (0.5 + 0.5 * cos(PI * lip / 1.6))
 	for k in s.mud_c.size():
 		var d := p.distance_to(s.mud_c[k])
 		y -= 0.15 * (1.0 - smoothstep(s.mud_r[k] - 1.0, s.mud_r[k] + 0.5, d))
@@ -698,6 +713,11 @@ static func _road_from(s: Shape, p: Vector2) -> float:
 static func relief(x: float, z: float) -> float:
 	return SWELL * (0.55 * sin(x * 0.045 + 1.3) * cos(z * 0.037)
 		+ 0.3 * sin(x * 0.083 - z * 0.061 + 0.7) + 0.18 * cos(x * 0.13 + z * 0.11 + 2.1))
+
+## Little hummocks past the rough (m, about ±HUMMOCK, a few meters
+## across).
+static func hummocks(x: float, z: float) -> float:
+	return HUMMOCK * (0.6 * sin(x * 0.21 + z * 0.07) * cos(z * 0.19 - 0.8) + 0.4 * sin(x * 0.13 - z * 0.23 + 1.9))
 
 ## Ground normal at (x, z) (from the height's slope).
 static func normal(h: Dictionary, x: float, z: float) -> Vector3:
@@ -1129,19 +1149,22 @@ static func _facing(h: Dictionary, c: Vector2) -> Vector2:
 
 # ---------------------------------------------------------------- meshes ---
 ## sRGB tints of each ground kind (the terrain shader adds the grain).
+## Each reads apart at a glance: the bright short fairway (two mowing
+## tones), the darker long rough, the olive mato past it, the pale sand,
+## the bright smooth green.
 const COLORS := {
-	"tee": Color("#6aa84c"), "fairway": Color("#5fa244"), "fairway_b": Color("#54953c"),
-	"rough": Color("#3f7a34"), "fora": Color("#2e5f2c"), "bunker": Color("#dcc690"),
-	"green": Color("#78bf58"), "franja": Color("#66ac4a"), "lama": Color("#6b5236"), "agua": Color("#3d6f5c"),
+	"tee": Color("#6fb24e"), "fairway": Color("#6ab64a"), "fairway_b": Color("#559c3a"),
+	"rough": Color("#36692d"), "fora": Color("#4b5d2f"), "bunker": Color("#ecd9a4"),
+	"green": Color("#8fd468"), "franja": Color("#74b850"), "lama": Color("#6b5236"), "agua": Color("#3d6f5c"),
 	"asfalto": Color("#4b4d53"), "calcada": Color("#b3ada0"),
 }
-## What the terrain shader blends per kind: [fine cut, sand, mud, wild]
-## (spatial_env_golf_terrain.gdshader).
+## What the terrain shader blends per kind: [fine cut, sand, mud, wild,
+## paving] (spatial_env_golf_terrain.gdshader).
 const SURFACES := {
 	"tee": [0.55, 0.0, 0.0, 0.0], "fairway": [0.45, 0.0, 0.0, 0.0], "fairway_b": [0.45, 0.0, 0.0, 0.0],
 	"rough": [0.0, 0.0, 0.0, 0.0], "fora": [0.0, 0.0, 0.0, 1.0], "bunker": [0.0, 1.0, 0.0, 0.0],
 	"green": [1.0, 0.0, 0.0, 0.0], "franja": [0.7, 0.0, 0.0, 0.0], "lama": [0.0, 0.0, 1.0, 0.0], "agua": [0.0, 0.0, 0.7, 0.0],
-	"asfalto": [0.0, 0.0, 0.0, 0.0], "calcada": [0.0, 0.0, 0.0, 0.0],
+	"asfalto": [0.0, 0.0, 0.0, 0.0], "calcada": [0.0, 0.0, 0.0, 0.0, 1.0],
 }
 ## The orla: past the rough the ground is dune sand (out of play, looks
 ## only), the rough a paler beach grass.
@@ -1299,7 +1322,7 @@ static func _ground(h: Dictionary) -> MeshInstance3D:
 			tint.a = float(surface[3])
 			colors.append(tint)
 			codes.append(Vector2(float(surface[0]), float(surface[1])))
-			codes2.append(Vector2(float(surface[2]), 0.0))
+			codes2.append(Vector2(float(surface[2]), float(surface[4]) if surface.size() > 4 else 0.0))
 	var indices := PackedInt32Array()
 	for j in nz:
 		for i in nx:
@@ -1511,6 +1534,7 @@ static func _tufts(root: Node3D, h: Dictionary) -> void:
 	grass.mesh = blade
 	var spots: Array = []
 	var flowers: Array = []
+	# (Dense on the rough: it should look long and tufty next to the fairway.)
 	var wanted := int(rect.get_area() / 7.0)
 	var shape := _shape(h)
 	for k in wanted:

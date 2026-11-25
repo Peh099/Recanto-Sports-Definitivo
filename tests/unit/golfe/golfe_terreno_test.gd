@@ -194,3 +194,53 @@ func test_a_bot_far_from_the_cup_goes_back_and_near_it_chips_out() -> void:
 	var near: Dictionary = game._bot_water(luis)
 	assert_bool(near.is_empty()).is_false()
 	assert_int(luis.strokes).is_equal(3)
+
+# ------------------------------------------------- relief and feel (2026-11-25) ---
+const GAME := preload("res://game/golf/golfe.gd")
+
+func test_the_ground_rolls_several_meters_along_a_hole() -> void:
+	# Arrange: the Morro's long par 5, walked along its rough's edge.
+	COURSE.use(MORRO)
+	var h := COURSE.hole(2)
+	var low := INF
+	var high := -INF
+	# Act
+	for i in range(1, (h.path as Array).size()):
+		var a: Vector2 = h.path[i - 1]
+		var b: Vector2 = h.path[i]
+		var side := (b - a).normalized().orthogonal() * float(h.corridor_half) * 0.8
+		for k in 10:
+			var p: Vector2 = a.lerp(b, k / 10.0) + side
+			var y := COURSE.height(h, p.x, p.y) - COURSE.height(h, a.lerp(b, k / 10.0).x, a.lerp(b, k / 10.0).y)
+			low = minf(low, y)
+			high = maxf(high, y)
+	# Assert: beside the path the ground goes meters up and down.
+	assert_float(high - low).is_greater(2.5)
+
+func test_a_bunker_is_a_real_hollow_with_a_lip() -> void:
+	# Arrange
+	COURSE.use(MORRO)
+	var h := COURSE.hole(0)
+	var bunker: Array = h.bunkers[0]
+	var c: Vector2 = bunker[0]
+	var r := float(bunker[1])
+	var out := Vector2(1, 0)
+	# Act
+	var floor_y := COURSE.height(h, c.x, c.y)
+	var lip_y := COURSE.height(h, (c + out * (r + 1.2)).x, (c + out * (r + 1.2)).y)
+	# Assert
+	assert_float(lip_y - floor_y).is_greater(0.6)
+
+func test_the_hud_names_the_ground_with_what_it_costs() -> void:
+	assert_str(GAME.ground_text("bunker")).is_equal("AREIA · força 55% · erro ×2,0")
+	assert_str(GAME.ground_text("fairway")).is_equal("FAIRWAY")
+	assert_str(GAME.ground_text("agua")).starts_with("ÁGUA · força 45%")
+
+func test_a_ball_sits_deeper_in_sand_than_in_rough_than_on_the_fairway() -> void:
+	var feel: Dictionary = GAME.GROUND_FEEL
+	assert_float(float(feel.bunker.sink)).is_greater(float(feel.rough.sink))
+	assert_float(float(feel.rough.sink)).is_greater(float(feel.fairway.sink))
+	assert_float(float(feel.green.sink)).is_equal(0.0)
+	# Every ground the ball can lie on has its feel and its name.
+	for lie in ["tee", "fairway", "franja", "green", "rough", "mato", "bunker", "duna", "agua", "lama", "calcada", "telhado"]:
+		assert_bool(feel.has(lie) and GAME.GROUND_NAMES.has(lie)).is_true()
