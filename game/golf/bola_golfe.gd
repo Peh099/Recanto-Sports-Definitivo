@@ -40,6 +40,14 @@ var hits := 0
 var time := 0.0
 ## Where the ball first touched the ground (carry), and the distance.
 var landed_at := Vector3.INF
+## Golfe Caos (design/gdd/golfe-caos.md): this ball's physics multipliers
+## for the hole's card {gravidade, atrito: {lie: mult}, inclinacao, quique,
+## quique_max, retencao}; empty: the plain game. [member sticky]: the Terremoto shot,
+## the ball stops dead where it first touches the ground ([member stuck]
+## then says it did).
+var mods: Dictionary = {}
+var sticky := false
+var stuck := false
 ## In flight: the highest anything reaches near where the ground was last
 ## asked ("ceiling" of the answer, if the ground gives one) and where that
 ## was; above it, within SKY_REACH, there is nothing to meet and the ground
@@ -75,6 +83,7 @@ func launch(origin: Vector3, velocity: Vector3, spin_back: float, spin_side: flo
 	hits = 0
 	time = 0.0
 	landed_at = Vector3.INF
+	stuck = false
 	_sky = Vector3(0.0, INF, 0.0)
 	_here = {}
 	_here_at = Vector3.INF
@@ -99,7 +108,7 @@ func step(dt: float, wind: Vector3, ground: Callable, cup: Vector3) -> void:
 
 func _fly(dt: float, wind: Vector3, ground: Callable, cup: Vector3) -> void:
 	var speed := vel.length()
-	var acc := Vector3(0.0, -_phys("gravidade"), 0.0)
+	var acc := Vector3(0.0, -_gravity(), 0.0)
 	acc -= vel * _phys("arrasto") * speed
 	acc += Vector3.UP * _phys("sustentacao") * backspin * speed
 	var flat_vel := Vector3(vel.x, 0.0, vel.z)
@@ -135,18 +144,26 @@ func _touch(below: Dictionary, cup: Vector3) -> void:
 		state = lie
 		vel = Vector3.ZERO
 		return
-	# Straight into the cup (a slam dunk).
-	if Vector2(pos.x - cup.x, pos.z - cup.z).length() < _phys("buraco") and vel.length() < 9.0:
+	# Straight into the cup (a slam dunk; a Terremoto ball drops at any speed).
+	var at_cup := Vector2(pos.x - cup.x, pos.z - cup.z).length() < _phys("buraco")
+	if at_cup and (vel.length() < 9.0 or sticky):
 		_holed(cup)
+		return
+	if sticky:
+		vel = Vector3.ZERO
+		state = "parada"
+		stuck = true
 		return
 	var n: Vector3 = below.n
 	var into := vel.dot(n)
 	var ground_info: Dictionary = tuning().get("terrenos", {}).get(lie, {})
 	var bounce := float(ground_info.get("quique", 0.2))
+	if mods.has("quique"):
+		bounce = minf(bounce * float(mods.quique), float(mods.get("quique_max", 0.8)))
 	var along := vel - n * into
 	if bounces == 0:
 		# Spin decides the run; sand and long grass grab the ball as it lands.
-		along *= landing_keep * float(ground_info.get("retencao", 1.0))
+		along *= landing_keep * float(mods.get("retencao", ground_info.get("retencao", 1.0)))
 	bounces += 1
 	if -into < ROLL_BELOW / maxf(bounce, 0.05) * 0.5 or bounces > 6:
 		vel = along
@@ -163,9 +180,13 @@ func _roll(dt: float, ground: Callable, cup: Vector3) -> void:
 		vel = Vector3.ZERO
 		return
 	var n: Vector3 = here.n
-	var gravity := Vector3(0.0, -_phys("gravidade"), 0.0)
-	var downhill := (gravity - n * gravity.dot(n)) * _phys("inclinacao_green")
+	var gravity := Vector3(0.0, -_gravity(), 0.0)
+	var downhill := (gravity - n * gravity.dot(n)) * _phys("inclinacao_green") * float(mods.get("inclinacao", 1.0))
 	var friction := float(tuning().get("terrenos", {}).get(lie, {}).get("atrito", 1.0))
+	# The ground's own grip still decides whether the ball can rest on a
+	# slope; a card's slicker ground (ice) only makes it run farther.
+	var grip := friction
+	friction *= float(mods.get("atrito", {}).get(lie, 1.0))
 	vel -= n * vel.dot(n)
 	if here.has("solid"):
 		_bounce_off(here.solid, false)
@@ -185,7 +206,7 @@ func _roll(dt: float, ground: Callable, cup: Vector3) -> void:
 		_holed(cup)
 		return
 	# At rest when slow and the slope cannot overcome the grass.
-	if vel.length() < _phys("parada") and downhill.length() < friction * 0.9 and not here.has("push"):
+	if vel.length() < _phys("parada") and downhill.length() < grip * 0.9 and not here.has("push"):
 		vel = Vector3.ZERO
 		state = "parada"
 
@@ -212,6 +233,10 @@ func _bounce_off(solid: Dictionary, flying: bool) -> void:
 	pos.z = edge.y
 	hits += 1
 
+## Gravity on this ball (m/s²): the game's, times the card's.
+func _gravity() -> float:
+	return _phys("gravidade") * float(mods.get("gravidade", 1.0))
+
 func _holed(cup: Vector3) -> void:
 	pos = cup
 	vel = Vector3.ZERO
@@ -220,8 +245,9 @@ func _holed(cup: Vector3) -> void:
 ## Runs the whole shot; returns the ball (state, pos, landed_at). For the
 ## launch calibration and the bots' planning.
 static func simulate(origin: Vector3, velocity: Vector3, spin_back: float, spin_side: float, keep: float,
-		wind: Vector3, ground: Callable, cup: Vector3) -> RefCounted:
+		wind: Vector3, ground: Callable, cup: Vector3, with_mods := {}) -> RefCounted:
 	var ball := new()
+	ball.mods = with_mods
 	ball.launch(origin, velocity, spin_back, spin_side, keep)
 	while ball.moving():
 		ball.step(DT, wind, ground, cup)

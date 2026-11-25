@@ -28,6 +28,8 @@ var aim_from := Vector3.INF
 var aim_to := Vector3.INF
 ## The free camera: {focus: Vector3, forward: Vector3} (empty: off).
 var view: Dictionary = {}
+## High tide (Golfe Caos): the bunkers show as water.
+var tide := false
 var _frame: Dictionary = {}
 var _texture: ImageTexture
 var _dots: Array = []
@@ -68,7 +70,7 @@ static func to_world(f: Dictionary, pixel: Vector2) -> Vector2:
 
 ## The ground picture of [param h] for frame [param f]: one sample every
 ## SAMPLE pixels, coloured by the lie.
-static func render(h: Dictionary, f: Dictionary) -> Image:
+static func render(h: Dictionary, f: Dictionary, flooded := false) -> Image:
 	var pixels: Vector2 = (f.size as Vector2) * float(f.scale)
 	var w := maxi(2, ceili(pixels.x / SAMPLE))
 	var hgt := maxi(2, ceili(pixels.y / SAMPLE))
@@ -77,7 +79,10 @@ static func render(h: Dictionary, f: Dictionary) -> Image:
 		for i in w:
 			var spot := (f.offset as Vector2) + Vector2(i + 0.5, j + 0.5) * pixels / Vector2(w, hgt)
 			var world := to_world(f, spot)
-			image.set_pixel(i, j, TINTS.get(COURSE.lie(h, world.x, world.y), TINTS.rough))
+			var lie := COURSE.lie(h, world.x, world.y)
+			if flooded and lie == "bunker":
+				lie = "agua"
+			image.set_pixel(i, j, TINTS.get(lie, TINTS.rough))
 	return image
 
 ## The part of the segment [param a]-[param b] inside [param rect]
@@ -106,7 +111,7 @@ static func clip_segment(a: Vector2, b: Vector2, rect: Rect2) -> Array:
 func set_hole(h: Dictionary) -> void:
 	hole = h
 	_frame = frame(h, size)
-	_texture = ImageTexture.create_from_image(render(h, _frame))
+	_texture = ImageTexture.create_from_image(render(h, _frame, tide))
 	# Trees and rocks inside the play area, as dots.
 	_dots.clear()
 	for tree in COURSE.all_trees(h):

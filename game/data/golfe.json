@@ -22,5 +22,19 @@
 	"vento": {"max": 6.0, "efeito": 0.11},
 	"efeito": {"topspin_rolagem": 0.5, "backspin_rolagem": 0.6, "curva_graus": 9.0},
 	"fisica": {"gravidade": 9.8, "arrasto": 0.0016, "sustentacao": 0.045, "curva": 0.8, "buraco": 0.13, "captura": 1.9, "parada": 0.07, "inclinacao_green": 0.6},
-	"regras": {"max_tacadas": 8, "penalidade": 1, "sem_putter_do_tee": true}
+	"regras": {"max_tacadas": 8, "penalidade": 1, "sem_putter_do_tee": true},
+	"caos": {
+		"_comentario": "Golfe Caos (design/gdd/golfe-caos.md). cartas: multiplicadores da física da bola em cada buraco (lua.gravidade; furacao.vento multiplica o vento sorteado, sorteado de novo a cada tacada; gelo.atrito por terreno e gelo.inclinacao (o peso da inclinação cai junto, senão a bola acelera morro abaixo e nunca para); pulapula.quique multiplica a restituição até quique_max, retencao no primeiro toque). bomba_pavio_extra: tacadas além do par antes de explodir. colisao: raio (m entre centros), altura (m máx. da bola em movimento sobre a parada), transfere (parte da velocidade passada), cadeia (níveis de bola empurrando bola). energia: ganhos (0 a 1) e bônus de virada por tacada atrás do líder até virada_max. terremoto: raio (m), forca perto/longe (m/s horizontais), altura (m/s para cima).",
+		"cartas": {
+			"lua": {"gravidade": 0.55},
+			"furacao": {"vento": 3.0},
+			"gelo": {"atrito": {"green": 0.35, "fairway": 0.6, "tee": 0.6}, "inclinacao": 0.35},
+			"pulapula": {"quique": 2.5, "quique_max": 0.8, "retencao": 1.0}
+		},
+		"bomba_pavio_extra": 1,
+		"colisao": {"raio": 0.35, "altura": 0.5, "transfere": 0.9, "cadeia": 3},
+		"energia": {"perfeita": 0.2, "bom_lugar": 0.15, "consolo": 0.2, "virada_por_tacada": 0.15, "virada_max": 0.75},
+		"terremoto": {"raio": 14.0, "forca_perto": 20.0, "forca_longe": 7.0, "altura": 7.0},
+		"bot_terremoto": true
+	}
 }

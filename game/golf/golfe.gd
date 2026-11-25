@@ -42,6 +42,7 @@ const BALL := preload("res://game/golf/bola_golfe.gd")
 const COURSE := preload("res://game/golf/campo_golfe.gd")
 const MOVES := preload("res://game/avatar/movimentos_golfe.gd")
 const MAP := preload("res://game/golf/mapa_golfe.gd")
+const CHAOS := preload("res://game/golf/caos_golfe.gd")
 const PAUSE_SCENE := preload("res://game/ui/pause_menu.tscn")
 const SOUND_HIT := preload("res://game/basketball/audio/pass.ogg")
 const SOUND_BOUNCE := preload("res://game/basketball/audio/bounce.ogg")
@@ -100,6 +101,18 @@ class Golfer:
 	var club := 0
 	var anim := "golfe_postura"
 	var anim_t := 0.0
+	## Golfe Caos: Terremoto energy (0..1) and whether it is armed for the
+	## next shot; swings on this hole (the bomb's fuse) and where the tee
+	## was; where the ball was before another knocked it (Vector3.INF: not
+	## knocked) and how far down a chain of knocks it is.
+	var energy := 0.0
+	var armed := false
+	var fuse := 0
+	var tee_spot := Vector3.ZERO
+	var push_from := Vector3.INF
+	var push_depth := 0
+	## The bomb goes off once a hole.
+	var bombed := false
 
 	func total() -> int:
 		var sum := 0
@@ -108,6 +121,15 @@ class Golfer:
 		return sum + (strokes if not holed else 0)
 
 var golfers: Array[Golfer] = []
+## Golfe Caos (design/gdd/golfe-caos.md): on, the hole's card (chaos_card), the golfers
+## whose balls were knocked and still move, whether this shot's Terremoto
+## went off, the last swing's "perfect", the camera's shake left (s).
+var chaos := false
+var chaos_card := ""
+var _knocked: Array[Golfer] = []
+var _quaked := false
+var _last_perfect := false
+var _shake := 0.0
 var hole_index := 0
 ## Holes in this round (the first ones of the course).
 var round_holes := 3
@@ -181,6 +203,8 @@ var _scorecard: PanelContainer
 var _strip: PanelContainer
 var _result: PanelContainer
 var _map: Control
+var _chaos_label: Label
+var _energy_label: Label
 
 
 func _ready() -> void:
@@ -190,6 +214,9 @@ func _ready() -> void:
 	COURSE.use(int(chosen.get("course", 0)))
 	COURSE.clock = 0.0
 	round_holes = mini(int(chosen.get("holes", 3)), COURSE.count())
+	# Chaos is local play only for now (LAN would need the cards, the energy
+	# and several balls moving synced).
+	chaos = bool(chosen.get("chaos", false)) and preset_settings.is_empty()
 	_build_world()
 	if not preset_settings.is_empty():
 		_build_golfers_lan(preset_settings)
@@ -233,7 +260,7 @@ static func normalize(settings: Dictionary) -> Dictionary:
 		clean.append(RANDOM)
 	var holes := int(settings.get("holes", 3))
 	var course := clampi(int(settings.get("course", 0)), 0, COURSE.course_count() - 1)
-	return {"rivals": clean, "holes": holes if holes in ROUNDS else 3, "course": course}
+	return {"rivals": clean, "holes": holes if holes in ROUNDS else 3, "course": course, "chaos": bool(settings.get("chaos", false))}
 
 ## Places of [param totals] (strokes; fewer is better): 1 for the best, ties
 ## share a place.
@@ -445,10 +472,15 @@ func _start_hole(index: int) -> void:
 		hole_node.queue_free()
 	hole_node = COURSE.build(self, index)
 	var data := hole_data
-	ground = func(x: float, z: float) -> Dictionary: return COURSE.query(data, x, z)
-	ground_still = func(x: float, z: float) -> Dictionary: return COURSE.query(data, x, z, true)
+	if chaos:
+		chaos_card = CHAOS.draw(_rng, chaos_card, hole_data)
+	var tide := chaos and chaos_card == "mare"
+	ground = func(x: float, z: float) -> Dictionary: return _tide(COURSE.query(data, x, z), tide)
+	ground_still = func(x: float, z: float) -> Dictionary: return _tide(COURSE.query(data, x, z, true), tide)
 	viewing = false
-	wind = RULES.wind(_rng) if not is_guest() else wind
+	wind = RULES.wind(_rng) * (CHAOS.wind_scale(chaos_card) if chaos else 1.0) if not is_guest() else wind
+	if tide:
+		_flood_bunkers()
 	var tee := COURSE.tee(hole_data)
 	var pin := COURSE.pin(hole_data)
 	for i in golfers.size():
@@ -462,16 +494,27 @@ func _start_hole(index: int) -> void:
 		g.ball.vel = Vector3.ZERO
 		g.ball.state = "parada"
 		g.ball.lie = "tee"
+		g.ball.mods = CHAOS.ball_mods(chaos_card) if chaos else {}
+		g.ball.sticky = false
 		g.safe = spot
+		g.tee_spot = spot
+		g.fuse = 0
+		g.bombed = false
+		g.armed = false
+		g.push_from = Vector3.INF
 		g.club = RULES.best_club(_distance(g), "tee")
 	for g in golfers:
 		g.attr.set_decisive(index == round_holes - 1)
-	_show_message("BURACO %d · %s · PAR %d · %d m" % [index + 1, hole_data.name, int(hole_data.par),
-		roundi(Vector2(tee.x - pin.x, tee.z - pin.z).length())], 2.6, VISUAL.CREAM)
+	var title := "BURACO %d · %s · PAR %d · %d m" % [index + 1, hole_data.name, int(hole_data.par),
+		roundi(Vector2(tee.x - pin.x, tee.z - pin.z).length())]
+	if chaos:
+		title += "\nCARTA: %s · %s" % CHAOS.LABELS[chaos_card]
+	_show_message(title, 2.6 if not chaos else 3.4, VISUAL.CREAM)
 	state = "inicio"
 	state_time = 0.0
 	current = -1
 	if _map != null:
+		_map.set("tide", tide)
 		_map.call("set_hole", hole_data)
 	if camera != null:
 		camera.position = Vector3.ZERO
@@ -492,6 +535,8 @@ func _next_turn() -> void:
 		_end_hole()
 		return
 	var g := golfers[current]
+	if chaos and chaos_card == "furacao":
+		wind = RULES.wind(_rng) * CHAOS.wind_scale(chaos_card)
 	g.club = RULES.best_club(_distance(g), g.ball.lie)
 	# The aim starts along the hole where the ball is (the way the fairway
 	# runs there), never straight at the cup: the player lines it up.
@@ -643,6 +688,10 @@ func _physics_process(dt: float) -> void:
 					_start_hole(hole_index + 1)
 				else:
 					_finish()
+	if _shake > 0.0:
+		_shake = maxf(0.0, _shake - dt)
+		camera.h_offset = _rng.randf_range(-1.0, 1.0) * _shake * 0.9
+		camera.v_offset = _rng.randf_range(-1.0, 1.0) * _shake * 0.9
 	_update_hud()
 
 ## A LAN guest's frame: the state comes from the host (apply_snapshot());
@@ -734,7 +783,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if current < 0 or not golfers[current].own or autoplay:
 		return
-	for command in ["tacada", "taco_proximo", "taco_anterior"]:
+	for command in ["tacada", "taco_proximo", "taco_anterior", "especial"]:
 		if KEYS.pressed("golfe", command, event):
 			local_press(command)
 			get_viewport().set_input_as_handled()
@@ -787,6 +836,13 @@ func _press(command: String, seen_mark := NAN) -> void:
 			if state == "mira":
 				g.club = RULES.cycle(g.club, 1 if command == "taco_proximo" else -1, g.ball.lie)
 				_update_landing_marker()
+		"especial":
+			if chaos and state == "mira":
+				if g.energy >= 1.0:
+					g.armed = not g.armed
+					_show_message("TERREMOTO ARMADO" if g.armed else "TERREMOTO GUARDADO", 1.0, VISUAL.CORAL if g.armed else VISUAL.MUTED)
+				else:
+					_show_message("ESPECIAL %d%%" % roundi(g.energy * 100.0), 0.8, VISUAL.LAVENDER)
 
 ## The stick / keys of the golfer at the ball: this computer's, a LAN
 ## guest's (sent to the host) or nothing (bots).
@@ -859,6 +915,7 @@ func _swing_now(accuracy: Variant) -> void:
 		_show_message("ERROU A BATIDA", 0.9, VISUAL.CORAL)
 
 func _start_swing(g: Golfer, result: Dictionary, chosen_spin: Vector2) -> void:
+	_last_perfect = bool(result.get("perfect", false))
 	var launch := RULES.shot(g.club, result, aim, g.ball.lie, chosen_spin, _card(g))
 	launch.wind = RULES.felt_wind(wind, float(_card(g).folego))
 	_pending_launch = launch
@@ -876,9 +933,16 @@ func _launch() -> void:
 	var launch := _pending_launch
 	_pending_launch = {}
 	g.safe = g.ball.pos
+	g.ball.sticky = chaos and g.armed
+	if g.ball.sticky:
+		g.energy = 0.0
+		g.armed = false
+	_quaked = false
+	_knocked.clear()
 	g.ball.launch(g.ball.pos + Vector3.UP * 0.02, launch.velocity, launch.back, launch.side, launch.keep)
 	g.ball.set_meta("wind", launch.wind)
 	g.strokes += 1
+	g.fuse += 1
 	_sound(SOUND_HIT, -2.0, 0.9 if String(RULES.club(g.club).id) == RULES.PUTTER else 0.7)
 	_slope_grid.visible = false
 	state = "voo"
@@ -889,15 +953,29 @@ func _fly(dt: float) -> void:
 	var steps := maxi(1, int(ceil(dt / BALL.DT)))
 	var bounces_before: int = g.ball.bounces
 	var hits_before: int = g.ball.hits
+	var pin := COURSE.pin(hole_data)
 	for i in steps:
-		g.ball.step(dt / steps, g.ball.get_meta("wind", Vector3.ZERO), ground, COURSE.pin(hole_data))
+		g.ball.step(dt / steps, g.ball.get_meta("wind", Vector3.ZERO), ground, pin)
+		for other in _knocked:
+			other.ball.step(dt / steps, Vector3.ZERO, ground, pin)
+		if chaos:
+			_knock_balls()
+			if g.ball.stuck and not _quaked:
+				_quake(g)
 	if g.ball.bounces > bounces_before and g.ball.bounces <= 2:
 		_sound(SOUND_BOUNCE, -12.0, 1.2)
 	if g.ball.hits > hits_before:
 		_sound(SOUND_BOUNCE, -6.0, 0.8)
 	_flight_camera(dt)
-	if not g.ball.moving():
-		_ball_stopped(g)
+	if g.ball.moving():
+		return
+	for other in _knocked:
+		if other.ball.moving():
+			return
+	_ball_stopped(g)
+	for other in _knocked:
+		_knocked_stopped(other)
+	_knocked.clear()
 
 func _ball_stopped(g: Golfer) -> void:
 	var pin := COURSE.pin(hole_data)
@@ -919,7 +997,10 @@ func _ball_stopped(g: Golfer) -> void:
 		_:
 			g.ball.state = "parada"
 			var lie_name: String = {"fairway": "FAIRWAY", "rough": "ROUGH", "bunker": "BUNKER", "green": "GREEN", "tee": "TEE", "lama": "LAMA"}.get(g.ball.lie, String(g.ball.lie).to_upper())
-			_show_message("%s · %d m do buraco" % [lie_name, roundi(_distance(g))], 1.6, VISUAL.CREAM)
+			if not _quaked:
+				_show_message("%s · %d m do buraco" % [lie_name, roundi(_distance(g))], 1.6, VISUAL.CREAM)
+	if chaos:
+		_chaos_after_shot(g)
 	if not g.holed and g.strokes >= RULES.max_strokes():
 		g.holed = true
 		_show_message("%s recolhe a bola" % g.name, 1.6, VISUAL.MUTED)
@@ -1025,6 +1106,10 @@ func _exit_tree() -> void:
 
 func _bot_swing() -> void:
 	var g := golfers[current]
+	if chaos and g.energy >= 1.0 and bool(CHAOS.tuning().get("bot_terremoto", true)):
+		g.armed = _quake_would_hit(g, float(_bot_plan.power))
+		if g.armed:
+			_show_message("%s ARMOU O TERREMOTO" % g.name.to_upper(), 1.2, VISUAL.CORAL)
 	power_mark = float(_bot_plan.power)
 	var result := RULES.swing(power_mark, float(_bot_plan.accuracy), _card(g).tecnica)
 	_start_swing(g, result, Vector2.ZERO)
@@ -1061,7 +1146,7 @@ func _simulate_ball(g: Golfer, club: int, direction: Vector3, power: float, felt
 	var launch := RULES.shot(club, {"power": power, "error": 0.0}, direction, g.ball.lie, Vector2.ZERO, card)
 	var no_cup := Vector3(0, -1000, 0)
 	return BALL.simulate(g.ball.pos + Vector3.UP * 0.02, launch.velocity, launch.back, launch.side, launch.keep,
-		felt, ground_still, no_cup)
+		felt, ground_still, no_cup, g.ball.mods)
 
 ## Power that stops the ball at [param target] (a little past the cup on putts).
 func _power_for(g: Golfer, club: int, direction: Vector3, target: Vector3, felt: Vector3, card: Dictionary) -> float:
@@ -1299,6 +1384,7 @@ func _update_landing_marker() -> void:
 	else:
 		var launch := RULES.shot(g.club, {"power": 1.0, "error": 0.0}, aim, g.ball.lie, Vector2.ZERO, _card(g))
 		var flight := BALL.new()
+		flight.mods = g.ball.mods
 		flight.launch(g.ball.pos + Vector3.UP * 0.02, launch.velocity, launch.back, launch.side, 0.0)
 		points.append(flight.pos)
 		var steps := 0
@@ -1419,6 +1505,9 @@ func _build_hud() -> void:
 	column.add_child(_hole_label)
 	_score_label = VISUAL.label("", 16, VISUAL.MUTED, VISUAL.NUMBERS)
 	column.add_child(_score_label)
+	_chaos_label = VISUAL.label("", 16, VISUAL.YELLOW, VISUAL.NUMBERS)
+	_chaos_label.visible = chaos
+	column.add_child(_chaos_label)
 	var wind_box := VISUAL.hud_panel(VISUAL.LINE, 12)
 	wind_box.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	wind_box.offset_left = -190
@@ -1466,6 +1555,12 @@ func _build_hud() -> void:
 	_info_label = VISUAL.label("", 13, VISUAL.CREAM, VISUAL.NUMBERS)
 	_info_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	line.add_child(_info_label)
+	_energy_label = VISUAL.label("", 15, VISUAL.LAVENDER, VISUAL.DISPLAY)
+	_energy_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_energy_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_energy_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_energy_label.visible = chaos
+	line.add_child(_energy_label)
 	_meter = Meter.new()
 	_meter.custom_minimum_size = Vector2(640, 22)
 	strip.add_child(_meter)
@@ -1534,6 +1629,10 @@ func _update_hud() -> void:
 		_hint.text = KEYS.fill("golfe", "CÂMERA LIVRE · {frente}/{tras}/{esquerda}/{direita} mover · {taco_anterior}/{taco_proximo} girar · roda do mouse: zoom · arraste: mover / girar · {ver_campo} voltar")
 	else:
 		_hint.text = KEYS.fill("golfe", "{esquerda}/{direita} mirar · {taco_anterior}/{taco_proximo} taco · {tacada} tacada (3 toques) · segure {frente}/{tras}/{esquerda}/{direita} no swing: efeito · {ver_campo} câmera livre · {pausa} pausa")
+		if chaos:
+			_hint.text += KEYS.fill("golfe", " · {especial} terremoto")
+	if chaos:
+		_update_chaos_hud()
 	_update_map()
 
 ## The mini map's markers now: the balls, the aim line on this screen's
@@ -1700,10 +1799,203 @@ func _present_match() -> void:
 		sides[0 if g.own else 1].athletes.append({"look": g.look, "name": g.name,
 			"tag": "VOCÊ" if g.own else ("CPU" if g.bot else "LAN"), "info": "NV %d" % int(PROGRESS.snapshot().level) if g.own else "",
 			"stats": g.attr.base, "style": ATTR.style_name(String(g.attr.ficha.get("estilo", "")))})
-	var intro := VERSUS.play(self, {"sport": "golfe", "details": [("%d buracos" % round_holes) if round_holes != 1 else "1 buraco", COURSE.course_name(), "Par %d" % _course_par()],
+	var details: Array = [("%d buracos" % round_holes) if round_holes != 1 else "1 buraco", COURSE.course_name(), "Par %d" % _course_par()]
+	if chaos:
+		details.push_front("MODO CAOS")
+	var intro := VERSUS.play(self, {"sport": "golfe", "details": details,
 		"teams": sides, "skippable": true})
 	await intro.finished
 	presenting = false
+
+# ------------------------------------------------------------------- caos ---
+## The ground's answer at high tide: a bunker is water.
+static func _tide(answer: Dictionary, tide: bool) -> Dictionary:
+	if not tide or String(answer.get("lie", "")) != "bunker":
+		return answer
+	var wet := answer.duplicate()
+	wet.lie = "agua"
+	return wet
+
+## High tide: water over every bunker of the hole.
+func _flood_bunkers() -> void:
+	var water := StandardMaterial3D.new()
+	water.albedo_color = Color("#3f8fc0", 0.86)
+	water.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	water.roughness = 0.08
+	water.metallic_specular = 0.8
+	for bunker in hole_data.get("bunkers", []):
+		var c: Vector2 = bunker[0]
+		var disc := MeshInstance3D.new()
+		disc.name = "Mare"
+		var shape := CylinderMesh.new()
+		shape.top_radius = float(bunker[1]) * 1.08
+		shape.bottom_radius = shape.top_radius
+		shape.height = 0.06
+		shape.radial_segments = 32
+		disc.mesh = shape
+		disc.material_override = water
+		disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		disc.position = Vector3(c.x, float(COURSE.query(hole_data, c.x, c.y).h) + 0.18, c.y)
+		hole_node.add_child(disc)
+
+## Strokes [param g] is behind the leader (0 when leading).
+func _behind(g: Golfer) -> int:
+	var best := 999999
+	for other in golfers:
+		best = mini(best, other.total())
+	return maxi(0, g.total() - best)
+
+func _gain(g: Golfer, kind: String) -> void:
+	g.energy = minf(1.0, g.energy + CHAOS.energy_gain(CHAOS.energy_base(kind), _behind(g)))
+
+## Every moving ball against every ball at rest of someone else still on
+## the hole (not the one who swung): a touch knocks it away.
+func _knock_balls() -> void:
+	var shooter := golfers[current]
+	var movers: Array[Golfer] = [shooter]
+	movers.append_array(_knocked)
+	for mover in movers:
+		if not mover.ball.moving():
+			continue
+		var depth := 0 if mover == shooter else mover.push_depth
+		if depth >= CHAOS.chain():
+			continue
+		for rest in golfers:
+			if rest == mover or rest == shooter or rest.holed or rest.ball.moving():
+				continue
+			var hit := CHAOS.collide(mover.ball.pos, mover.ball.vel, rest.ball.pos)
+			if hit.is_empty():
+				continue
+			var kept: Vector3 = hit.moving
+			mover.ball.vel = Vector3(kept.x, mover.ball.vel.y, kept.z)
+			_knock(rest, hit.rest, depth + 1)
+			_show_message("BATEU NA BOLA DE %s!" % rest.name.to_upper(), 1.2, VISUAL.YELLOW)
+			_sound(SOUND_BOUNCE, -2.0, 1.5)
+
+## Sends [param g]'s resting ball off at [param velocity] (knocked or
+## thrown by the wave); it then plays out with the shot.
+func _knock(g: Golfer, velocity: Vector3, depth: int) -> void:
+	if g.push_from == Vector3.INF:
+		g.push_from = g.ball.pos
+	g.push_depth = depth
+	g.ball.sticky = false
+	g.ball.launch(g.ball.pos + Vector3.UP * 0.02, velocity, 0.0, 0.0, 1.0)
+	if not _knocked.has(g):
+		_knocked.append(g)
+	_gain(g, "consolo")
+
+## The Terremoto: [param g]'s ball stuck where it landed; every ball at
+## rest of the others within reach is thrown away from it.
+func _quake(g: Golfer) -> void:
+	_quaked = true
+	var centre: Vector3 = g.ball.pos
+	for other in golfers:
+		if other == g or other.holed or other.ball.moving():
+			continue
+		var push := CHAOS.quake_velocity(centre, other.ball.pos)
+		if push.is_finite():
+			_knock(other, push, 1)
+	_show_message("TERREMOTO!", 1.6, VISUAL.CORAL)
+	_sound(SOUND_BOUNCE, 2.0, 0.45)
+	_sound(SOUND_HIT, 0.0, 0.4)
+	_shake = 0.7
+	_quake_fx(centre)
+
+## The wave on the ground: a ring growing to the Terremoto's reach, fading.
+func _quake_fx(centre: Vector3) -> void:
+	var ring := MeshInstance3D.new()
+	var shape := TorusMesh.new()
+	shape.inner_radius = 0.86
+	shape.outer_radius = 1.0
+	shape.rings = 48
+	ring.mesh = shape
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glow.albedo_color = Color("#ff8c55", 0.9)
+	ring.material_override = glow
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring.position = centre + Vector3.UP * 0.25
+	ring.scale = Vector3(0.5, 0.6, 0.5)
+	add_child(ring)
+	var reach := CHAOS.quake_radius()
+	var tween := create_tween().set_parallel()
+	tween.tween_property(ring, "scale", Vector3(reach, 1.2, reach), 0.55).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tween.tween_property(glow, "albedo_color:a", 0.0, 0.75)
+	tween.chain().tween_callback(ring.queue_free)
+
+## A knocked ball comes to rest: the plain rules, for its owner (water or
+## out: +1 and back where it was; in the cup: holed).
+func _knocked_stopped(g: Golfer) -> void:
+	match String(g.ball.state):
+		"buraco":
+			g.holed = true
+			g.ball.pos = COURSE.pin(hole_data)
+			_show_message("A BOLA DE %s CAIU NO BURACO!" % g.name.to_upper(), 1.8, VISUAL.YELLOW)
+		"agua", "fora":
+			g.strokes += RULES.penalty()
+			_show_message("BOLA DE %s · %s · +%d" % [g.name.to_upper(), "ÁGUA" if g.ball.state == "agua" else "FORA", RULES.penalty()], 1.8, VISUAL.CORAL)
+			g.ball.pos = g.push_from
+			g.ball.state = "parada"
+			g.ball.lie = String(ground.call(g.ball.pos.x, g.ball.pos.z).lie)
+		_:
+			g.ball.state = "parada"
+	g.ball.vel = Vector3.ZERO
+	g.push_from = Vector3.INF
+	g.push_depth = 0
+	if not g.holed and g.strokes >= RULES.max_strokes():
+		g.holed = true
+
+## After [param g]'s shot is played out: energy for a good shot, and the
+## bomb going off when its fuse is spent.
+func _chaos_after_shot(g: Golfer) -> void:
+	if _last_perfect:
+		_gain(g, "perfeita")
+	if String(g.ball.state) == "parada" and String(g.ball.lie) in ["fairway", "green"]:
+		_gain(g, "bom_lugar")
+	# The bomb, once a hole (never past the stroke limit: then the ball is
+	# picked up).
+	if chaos_card == "bomba" and not g.holed and not g.bombed and g.fuse >= CHAOS.fuse(int(hole_data.par)) and g.strokes < RULES.max_strokes():
+		g.bombed = true
+		_quake_fx(g.ball.pos)
+		_shake = 0.5
+		_sound(SOUND_BOUNCE, 2.0, 0.35)
+		g.strokes += RULES.penalty()
+		g.ball.pos = g.tee_spot
+		g.ball.state = "parada"
+		g.ball.lie = "tee"
+		g.safe = g.tee_spot
+		g.fuse = 0
+		_show_message("BUM! · %s VOLTA AO TEE · +%d" % ["VOCÊ" if g.own else g.name.to_upper(), RULES.penalty()], 2.0, VISUAL.CORAL)
+
+## Whether [param g]'s planned shot (aim and club now, [param power]) would
+## land within the Terremoto's reach of someone else's ball at rest.
+func _quake_would_hit(g: Golfer, power: float) -> bool:
+	var felt := RULES.felt_wind(wind, float(_card(g).folego))
+	var ball := _simulate_ball(g, g.club, aim, power, felt, _card(g))
+	var landed: Vector3 = ball.landed_at if ball.landed_at != Vector3.INF else ball.pos
+	for other in golfers:
+		if other != g and not other.holed and Vector2(other.ball.pos.x - landed.x, other.ball.pos.z - landed.z).length() < CHAOS.quake_radius() * 0.9:
+			return true
+	return false
+
+## The card, the fuse and this screen's Terremoto energy.
+func _update_chaos_hud() -> void:
+	var you := own_golfer()
+	var labels: Array = CHAOS.LABELS.get(chaos_card, ["", ""])
+	var text := "CARTA: %s · %s" % labels
+	if chaos_card == "bomba":
+		text += " · já explodiu" if you.bombed else " · pavio %d/%d" % [you.fuse, CHAOS.fuse(int(hole_data.par))]
+	_chaos_label.text = text
+	if you.armed:
+		_energy_label.text = "TERREMOTO ARMADO"
+		_energy_label.add_theme_color_override("font_color", VISUAL.CORAL)
+	elif you.energy >= 1.0:
+		_energy_label.text = KEYS.fill("golfe", "TERREMOTO · PRONTO ({especial})")
+		_energy_label.add_theme_color_override("font_color", VISUAL.YELLOW)
+	else:
+		_energy_label.text = "ESPECIAL %d%%" % roundi(you.energy * 100.0)
+		_energy_label.add_theme_color_override("font_color", VISUAL.LAVENDER)
 
 func _course_par() -> int:
 	var par := 0

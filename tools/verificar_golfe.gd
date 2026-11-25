@@ -9,7 +9,8 @@ extends SceneTree
 ## --arte also the menu card art game/ui/recanto/golfe.png. The saved
 ## inventory is restored after (tools/save_seguro.gd).
 ##
-##   tools/rodar_oculto.sh tools/verificar_golfe.gd <pasta-de-saida> [--arte] [--completa] [--orla | --centro]
+##   tools/rodar_oculto.sh tools/verificar_golfe.gd <pasta-de-saida> [--arte] [--completa] [--orla | --centro] [--caos]
+## (--caos: the Golfe Caos, design/gdd/golfe-caos.md).
 
 const BACKUP := "user://atleta_inventario.verificar_golfe.cfg"
 var _out := ""
@@ -33,8 +34,9 @@ func _shot(name: String) -> void:
 func _run() -> void:
 	var full := "--completa" in OS.get_cmdline_user_args()
 	var course := 2 if "--centro" in OS.get_cmdline_user_args() else (1 if "--orla" in OS.get_cmdline_user_args() else 0)
+	var chaos := "--caos" in OS.get_cmdline_user_args()
 	root.get_node("GameConfig").set_meta("golfe_settings",
-		{"rivals": ["Luis", "Hian", "Aleatório"], "holes": 9, "course": course} if full else {"rivals": ["Luis"], "holes": 3, "course": course})
+		{"rivals": ["Luis", "Hian", "Aleatório"], "holes": 9, "course": course, "chaos": chaos} if full else {"rivals": ["Luis"], "holes": 3, "course": course, "chaos": chaos})
 	change_scene_to_file("res://game/golf/golfe.tscn")
 	await _wait(1.5)
 	_shot("golfe_apresentacao")
@@ -66,8 +68,25 @@ func _run() -> void:
 	var last_state := ""
 	var shots := {"voo": 0, "green": 0}
 	var failed := []
+	var last_hole := -1
 	while game.state != "fim" and Time.get_ticks_msec() - start < (900000 if full else 240000):
 		await _wait(0.25)
+		# Golfe Caos: the card of each hole, and the Terremoto and a knock
+		# caught on camera once each.
+		if game.chaos and game.hole_index != last_hole:
+			last_hole = game.hole_index
+			print("CARTA buraco %d: %s" % [game.hole_index + 1, game.chaos_card])
+			if not shots.has("carta"):
+				shots.carta = true
+				_shot("golfe_caos_carta")
+		if game.chaos and game._quaked and not shots.has("terremoto"):
+			shots.terremoto = true
+			print("TERREMOTO buraco %d" % [game.hole_index + 1])
+			_shot("golfe_caos_terremoto")
+		if game.chaos and not game._knocked.is_empty() and not shots.has("choque"):
+			shots.choque = true
+			print("CHOQUE buraco %d" % [game.hole_index + 1])
+			_shot("golfe_caos_choque")
 		if game.state != last_state:
 			if game.state == "resultado" and game.current >= 0:
 				var g = game.golfers[game.current]
@@ -94,7 +113,10 @@ func _run() -> void:
 		for i in g.scores.size():
 			if int(g.scores[i]) > int(game.COURSE.hole(i).par) + 4:
 				print("AVISO %s fez %d no buraco %d" % [g.name, g.scores[i], i + 1])
-			if int(g.scores[i]) >= game.RULES.max_strokes() and int(game.COURSE.hole(i).par) < 5:
+			# Chaos may cost anyone a hole (knocked into the lake); a hole
+			# everyone runs out of strokes on is a broken card.
+			var everyone: bool = game.golfers.all(func(o) -> bool: return int(o.scores[i]) >= game.RULES.max_strokes())
+			if int(g.scores[i]) >= game.RULES.max_strokes() and int(game.COURSE.hole(i).par) < 5 and (not game.chaos or everyone):
 				failed.append("%s fez %d no buraco %d" % [g.name, g.scores[i], i + 1])
 	if game.state != "fim":
 		failed.append("a rodada não terminou (estado %s, buraco %d)" % [game.state, game.hole_index + 1])

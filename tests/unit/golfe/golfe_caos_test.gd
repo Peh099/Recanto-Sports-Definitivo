@@ -1,0 +1,253 @@
+extends GdUnitTestSuite
+## Golfe Caos (design/gdd/golfe-caos.md, game/golf/caos_golfe.gd and its
+## use in golfe.gd / bola_golfe.gd): the cards, what they do to the ball,
+## balls knocking balls, the Terremoto, its energy and the bomb.
+
+const CHAOS := preload("res://game/golf/caos_golfe.gd")
+const BALL := preload("res://game/golf/bola_golfe.gd")
+const RULES := preload("res://game/golf/regras_golfe.gd")
+const COURSE := preload("res://game/golf/campo_golfe.gd")
+const GAME_SCENE := "res://game/golf/golfe.tscn"
+## A hole with and without bunkers (only "bunkers" matters to the draw).
+const WITH_BUNKER := {"bunkers": [[Vector2(0, -100), 5.0]]}
+const NO_BUNKER := {"bunkers": []}
+const DRIVER := 0
+const PUTTER_SPEED := 4.0
+## A gentle putt on ice (m/s).
+const ICE_PUTT := 2.0
+
+func after_test() -> void:
+	COURSE.use(0)
+	if Engine.get_main_loop().root.has_node("GameConfig"):
+		GameConfig.set_meta("golfe_settings", {})
+
+## The flat-ground shot of [param club] at full power with [param mods].
+func _drive(club: int, mods: Dictionary) -> RefCounted:
+	var launch := RULES.shot(club, {"power": 1.0, "error": 0.0}, Vector3.FORWARD, "fairway", Vector2.ZERO,
+		{"forca": 1.0, "tecnica": 1.0, "alcance": 1.0, "velocidade": 1.0, "folego": 1.0})
+	return BALL.simulate(Vector3.ZERO, launch.velocity, launch.back, launch.side, launch.keep,
+		Vector3.ZERO, BALL.flat, Vector3(0, -1000, 0), mods)
+
+## A putt on flat green: how far it rolls under [param mods].
+func _putt(mods: Dictionary) -> float:
+	var green := func(_x: float, _z: float) -> Dictionary: return {"h": 0.0, "n": Vector3.UP, "lie": "green"}
+	var ball := BALL.simulate(Vector3.ZERO, Vector3.FORWARD * PUTTER_SPEED, 0.0, 0.0, 1.0,
+		Vector3.ZERO, green, Vector3(0, -1000, 0), mods)
+	return Vector2(ball.pos.x, ball.pos.z).length()
+
+# ------------------------------------------------------------------ cards ---
+func test_the_card_never_repeats_the_previous_one() -> void:
+	# Arrange
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var previous := "lua"
+	# Act / Assert
+	for i in 200:
+		var card := CHAOS.draw(rng, previous, WITH_BUNKER)
+		assert_str(card).is_not_equal(previous)
+		previous = card
+
+func test_high_tide_is_only_drawn_on_a_hole_with_bunkers() -> void:
+	# Arrange
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var seen_on_bunker := false
+	# Act
+	for i in 300:
+		assert_str(CHAOS.draw(rng, "", NO_BUNKER)).is_not_equal("mare")
+		seen_on_bunker = seen_on_bunker or CHAOS.draw(rng, "", WITH_BUNKER) == "mare"
+	# Assert
+	assert_bool(seen_on_bunker).is_true()
+
+func test_high_tide_turns_a_bunker_into_water_only() -> void:
+	assert_str(CHAOS.lie_for("mare", "bunker")).is_equal("agua")
+	assert_str(CHAOS.lie_for("mare", "lama")).is_equal("lama")
+	assert_str(CHAOS.lie_for("lua", "bunker")).is_equal("bunker")
+
+func test_the_moon_card_makes_the_driver_fly_farther() -> void:
+	# Act
+	var plain := _drive(DRIVER, {})
+	var moon := _drive(DRIVER, CHAOS.ball_mods("lua"))
+	# Assert
+	assert_float(Vector2(moon.landed_at.x, moon.landed_at.z).length()).is_greater(Vector2(plain.landed_at.x, plain.landed_at.z).length() * 1.2)
+
+func test_the_ice_card_makes_the_same_putt_roll_farther() -> void:
+	assert_float(_putt(CHAOS.ball_mods("gelo"))).is_greater(_putt({}) * 2.0)
+
+func test_on_ice_a_putt_on_a_sloped_green_still_comes_to_rest() -> void:
+	# Arrange: a green tilted 3 % down along +x (a typical break).
+	var tilt := Vector3(-0.03, 1.0, 0.0).normalized()
+	var slope := func(x: float, _z: float) -> Dictionary: return {"h": -0.03 * x, "n": tilt, "lie": "green"}
+	# Act
+	var ball := BALL.simulate(Vector3.ZERO, Vector3.FORWARD * ICE_PUTT, 0.0, 0.0, 1.0,
+		Vector3.ZERO, slope, Vector3(0, -1000, 0), CHAOS.ball_mods("gelo"))
+	# Assert: it stopped by itself, before the time limit (that would stop
+	# a ball still running).
+	assert_float(ball.time).is_less(BALL.MAX_TIME * 0.9)
+
+func test_the_bouncy_card_bounces_more() -> void:
+	assert_int(_drive(4, CHAOS.ball_mods("pulapula")).bounces).is_greater(_drive(4, {}).bounces)
+
+func test_the_hurricane_triples_the_wind_and_others_leave_it() -> void:
+	assert_float(CHAOS.wind_scale("furacao")).is_equal(3.0)
+	assert_float(CHAOS.wind_scale("gelo")).is_equal(1.0)
+
+# ------------------------------------------------------------- collisions ---
+func test_a_ball_rolling_into_a_resting_one_passes_its_speed_on() -> void:
+	# Act: rolling at 5 m/s straight at a ball 0.3 m ahead.
+	var hit := CHAOS.collide(Vector3.ZERO, Vector3(0, 0, -5), Vector3(0, 0, -0.3))
+	# Assert
+	assert_bool(hit.is_empty()).is_false()
+	assert_float((hit.rest as Vector3).z).is_equal_approx(-4.5, 0.001)
+	assert_float((hit.moving as Vector3).length()).is_less(0.01)
+
+func test_a_ball_flying_over_or_passing_wide_does_not_touch() -> void:
+	assert_bool(CHAOS.collide(Vector3(0, 2.0, 0), Vector3(0, 0, -5), Vector3(0, 0, -0.2)).is_empty()).is_true()
+	assert_bool(CHAOS.collide(Vector3.ZERO, Vector3(0, 0, -5), Vector3(1.0, 0, 0)).is_empty()).is_true()
+	assert_bool(CHAOS.collide(Vector3.ZERO, Vector3(0, 0, 5), Vector3(0, 0, -0.2)).is_empty()).is_true()
+
+# ------------------------------------------------------------------ quake ---
+func test_the_quake_throws_near_balls_harder_and_misses_far_ones() -> void:
+	# Act
+	var near := CHAOS.quake_velocity(Vector3.ZERO, Vector3(2, 0, 0))
+	var edge := CHAOS.quake_velocity(Vector3.ZERO, Vector3(12, 0, 0))
+	var far := CHAOS.quake_velocity(Vector3.ZERO, Vector3(CHAOS.quake_radius() + 1.0, 0, 0))
+	# Assert
+	assert_float(near.x).is_greater(edge.x)
+	assert_float(edge.x).is_greater(0.0)
+	assert_float(near.y).is_greater(0.0)
+	assert_bool(far.is_finite()).is_false()
+
+func test_a_sticky_ball_stops_dead_where_it_lands() -> void:
+	# Arrange
+	var launch := RULES.shot(4, {"power": 1.0, "error": 0.0}, Vector3.FORWARD, "fairway", Vector2.ZERO,
+		{"forca": 1.0, "tecnica": 1.0, "alcance": 1.0, "velocidade": 1.0, "folego": 1.0})
+	var ball := BALL.new()
+	ball.sticky = true
+	ball.launch(Vector3.ZERO, launch.velocity, launch.back, launch.side, launch.keep)
+	# Act
+	while ball.moving():
+		ball.step(BALL.DT, Vector3.ZERO, BALL.flat, Vector3(0, -1000, 0))
+	# Assert
+	assert_bool(ball.stuck).is_true()
+	assert_float(ball.pos.distance_to(ball.landed_at)).is_less(0.01)
+
+# ----------------------------------------------------------------- energy ---
+func test_energy_comes_faster_from_behind_up_to_the_cap() -> void:
+	var base := CHAOS.energy_base("bom_lugar")
+	assert_float(CHAOS.energy_gain(base, 0)).is_equal_approx(base, 0.0001)
+	assert_float(CHAOS.energy_gain(base, 2)).is_equal_approx(base * 1.3, 0.0001)
+	assert_float(CHAOS.energy_gain(base, 20)).is_equal_approx(base * 1.75, 0.0001)
+
+# ---------------------------------------------------- the game, with balls ---
+## A chaos round on the Morro, built in the tree (no presentation headless).
+func _game() -> Node:
+	GameConfig.set_meta("golfe_settings", {"rivals": ["Luis"], "holes": 3, "course": 0, "chaos": true})
+	var game: Node = auto_free(load(GAME_SCENE).instantiate())
+	add_child(game)
+	return game
+
+## A dry, flat-ish fairway spot of the first hole, [param ahead] m on.
+func _spot(game: Node, ahead: float) -> Vector3:
+	var tee := COURSE.tee(game.hole_data)
+	var p := Vector3(tee.x, 0, tee.z - ahead)
+	p.y = float(game.ground.call(p.x, p.z).h)
+	return p
+
+func test_a_rival_ball_knocked_into_water_costs_its_owner_a_stroke_and_goes_back() -> void:
+	# Arrange: Luis's ball at rest; the shooter's ball rolls into it.
+	var game := _game()
+	var you = game.golfers[0]
+	var luis = game.golfers[1]
+	game.current = 0
+	var rest := _spot(game, 60.0)
+	luis.ball.pos = rest
+	luis.ball.state = "parada"
+	luis.strokes = 1
+	you.ball.launch(rest + Vector3(0, 0.02, 0.25), Vector3(0, 0, -6), 0.0, 0.0, 1.0)
+	# Act: the knock, then the knocked ball ends in the water.
+	game._knock_balls()
+	luis.ball.state = "agua"
+	game._knocked_stopped(luis)
+	# Assert
+	assert_int(luis.strokes).is_equal(2)
+	assert_vector(luis.ball.pos).is_equal_approx(rest, Vector3.ONE * 0.05)
+	assert_str(String(luis.ball.state)).is_equal("parada")
+
+func test_the_quake_moves_balls_in_reach_and_leaves_far_ones() -> void:
+	# Arrange: the shooter's ball stuck at 60 m; Luis 5 m away. A third
+	# golfer is not in this round, so a far ball is Luis again later.
+	var game := _game()
+	var you = game.golfers[0]
+	var luis = game.golfers[1]
+	game.current = 0
+	you.ball.pos = _spot(game, 60.0)
+	luis.ball.pos = you.ball.pos + Vector3(5, 0, 0)
+	luis.ball.state = "parada"
+	# Act
+	game._quake(you)
+	# Assert
+	assert_bool(luis.ball.moving()).is_true()
+	assert_float(luis.ball.vel.x).is_greater(0.0)
+	# Far away: untouched.
+	var far = game.golfers[1]
+	far.ball.state = "parada"
+	far.ball.vel = Vector3.ZERO
+	far.ball.pos = you.ball.pos + Vector3(CHAOS.quake_radius() + 3.0, 0, 0)
+	game._knocked.clear()
+	game._quake(you)
+	assert_bool(far.ball.moving()).is_false()
+
+func test_the_bomb_sends_the_ball_back_to_the_tee_with_a_stroke() -> void:
+	# Arrange: the bomb card, the fuse spent, the ball short of the cup.
+	var game := _game()
+	var you = game.golfers[0]
+	game.chaos_card = "bomba"
+	game.current = 0
+	you.fuse = CHAOS.fuse(int(game.hole_data.par))
+	you.strokes = you.fuse
+	you.ball.pos = _spot(game, 80.0)
+	you.ball.state = "parada"
+	you.ball.lie = "rough"
+	game._last_perfect = false
+	# Act
+	game._chaos_after_shot(you)
+	# Assert
+	assert_vector(you.ball.pos).is_equal_approx(you.tee_spot, Vector3.ONE * 0.01)
+	assert_int(you.strokes).is_equal(CHAOS.fuse(int(game.hole_data.par)) + 1)
+	assert_int(you.fuse).is_equal(0)
+
+func test_the_bomb_goes_off_only_once_a_hole() -> void:
+	# Arrange: already blown up once on this hole, fuse spent again.
+	var game := _game()
+	var you = game.golfers[0]
+	game.chaos_card = "bomba"
+	game.current = 0
+	you.bombed = true
+	you.fuse = CHAOS.fuse(int(game.hole_data.par))
+	you.strokes = 6
+	var spot := _spot(game, 80.0)
+	you.ball.pos = spot
+	you.ball.state = "parada"
+	you.ball.lie = "rough"
+	game._last_perfect = false
+	# Act
+	game._chaos_after_shot(you)
+	# Assert: nothing happens the second time.
+	assert_vector(you.ball.pos).is_equal_approx(spot, Vector3.ONE * 0.01)
+	assert_int(you.strokes).is_equal(6)
+
+func test_using_the_quake_spends_all_the_energy() -> void:
+	# Arrange: full energy, armed.
+	var game := _game()
+	var you = game.golfers[0]
+	game.current = 0
+	you.energy = 1.0
+	you.armed = true
+	game._pending_launch = {"velocity": Vector3(0, 8, -20), "back": 0.0, "side": 0.0, "keep": 0.75, "wind": Vector3.ZERO}
+	# Act
+	game._launch()
+	# Assert
+	assert_float(you.energy).is_equal(0.0)
+	assert_bool(you.ball.sticky).is_true()
+	assert_bool(you.armed).is_false()

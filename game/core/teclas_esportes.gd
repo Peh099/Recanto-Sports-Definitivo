@@ -106,6 +106,7 @@ const COMMANDS := {
 		["taco_anterior", "Taco anterior", {"t": "key", "c": KEY_Q}, {"t": "joyb", "c": JOY_BUTTON_LEFT_SHOULDER}],
 		["taco_proximo", "Próximo taco", {"t": "key", "c": KEY_E}, {"t": "joyb", "c": JOY_BUTTON_RIGHT_SHOULDER}],
 		["ver_campo", "Ver o campo", {"t": "key", "c": KEY_SPACE}, {"t": "joyb", "c": JOY_BUTTON_Y}],
+		["especial", "Especial (Golfe Caos: Terremoto)", {"t": "key", "c": KEY_R}, {"t": "joyb", "c": JOY_BUTTON_B}],
 	],
 }
 
