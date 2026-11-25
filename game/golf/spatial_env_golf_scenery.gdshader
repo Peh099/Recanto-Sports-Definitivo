@@ -34,7 +34,13 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 base = pow(clamp(COLOR.rgb * tint, 0.0, 1.0), vec3(GAMMA));
+	// The instance tint is sRGB everywhere; the vertex colour is too, except
+	// on Compatibility (OpenGL), which hands it over already in linear.
+	vec3 own = clamp(COLOR.rgb, 0.0, 1.0);
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
+	own = pow(own, vec3(GAMMA));
+#endif
+	vec3 base = own * pow(clamp(tint, 0.0, 1.0), vec3(GAMMA));
 	ALBEDO = base;
 	ROUGHNESS = mix(PLAIN_ROUGHNESS, GLASS_ROUGHNESS, glass);
 	SPECULAR = mix(PLAIN_SPECULAR, GLASS_SPECULAR, glass);

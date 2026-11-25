@@ -62,8 +62,15 @@ void vertex() {
 	wild = COLOR.a;
 }
 
+// The vertex colour is sRGB. Compatibility (OpenGL) already hands it to the
+// shader in linear: converting again there made the ground dark and
+// oversaturated.
 vec3 to_linear(vec3 c) {
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	return c;
+#else
 	return pow(c, vec3(2.2));
+#endif
 }
 
 void fragment() {

@@ -999,11 +999,15 @@ static func _instances(kind: String, list: Array) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
+	# White instance colours: on Compatibility (OpenGL) a MultiMesh without
+	# them multiplies the vertex colour by zero (black walls and trees).
+	mm.use_colors = true
 	mm.mesh = _proto(kind)
 	mm.instance_count = list.size()
 	for k in list.size():
 		mm.set_instance_transform(k, list[k][0])
 		mm.set_instance_custom_data(k, list[k][1])
+		mm.set_instance_color(k, Color.WHITE)
 	var node := MultiMeshInstance3D.new()
 	node.name = kind
 	node.multimesh = mm
