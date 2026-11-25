@@ -11,17 +11,25 @@ extends SceneTree
 ##   godot --headless --path . -s res://tools/verificar_golfe_lan.gd -- --papel=anfitriao
 ##   godot --path . --resolution 1280x720 -s res://tools/verificar_golfe_lan.gd -- --papel=convidado [pasta-de-capturas]
 ##
+## With --caos (both processes) the round is a Golfe Caos one
+## (design/gdd/golfe-caos.md): each side prints the card of every hole (they
+## must match), the guest checks it got a card on every hole and, holding an
+## item on its turn, that arming it reaches the host and comes back.
+##
 ## Prints VERIFICAR_GOLFE_LAN_OK or _FALHOU (exit code 0 / 1).
 
 const BACKUP := "user://atleta_inventario.verificar_golfe_lan_%s.cfg"
 const LIMIT := 420.0
 var _role := ""
 var _out := ""
+var _chaos := false
 
 func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--papel="):
 			_role = arg.trim_prefix("--papel=")
+		elif arg == "--caos":
+			_chaos = true
 		elif not arg.begins_with("--"):
 			_out = arg
 	if DisplayServer.get_name() != "headless":
@@ -47,7 +55,7 @@ func _end(ok: bool, why: String) -> void:
 func _run() -> void:
 	var config := root.get_node("GameConfig")
 	if _role == "anfitriao":
-		config.set_meta("golfe_settings", {"rivals": ["Luis"], "holes": 3})
+		config.set_meta("golfe_settings", {"rivals": ["Luis"], "holes": 3, "chaos": _chaos})
 		config.set_meta("golfe_lan", {"network": "host"})
 	elif _role == "convidado":
 		config.set_meta("golfe_lan", {"network": "join", "address": "127.0.0.1"})
@@ -91,8 +99,12 @@ func _host(session: Node) -> void:
 	var aim_before := Vector3.ZERO
 	var turned := false
 	var last_state := ""
+	var card_hole := -1
 	waited = 0.0
 	while waited < LIMIT and course.state != "fim":
+		if _chaos and course.hole_index != card_hole:
+			card_hole = course.hole_index
+			print("CARTA_ANFITRIAO buraco %d: %s" % [card_hole + 1, course.chaos_card])
 		if course.current == 1 and course.state == "mira":
 			if aim_before == Vector3.ZERO:
 				aim_before = course.aim
@@ -147,10 +159,18 @@ func _guest(session: Node) -> void:
 	var turn_left := 0.0
 	var shots := 0
 	var seen := ""
+	var cards := {}
+	var item_armed_seen := false
+	var item_pressed := false
 	waited = 0.0
 	while waited < LIMIT and course.state != "fim":
 		await _wait(0.05)
 		waited += 0.05
+		if _chaos and course.chaos_card != "" and not cards.has(course.hole_index):
+			cards[course.hole_index] = course.chaos_card
+			print("CARTA_CONVIDADO buraco %d: %s" % [course.hole_index + 1, course.chaos_card])
+		if item_pressed and course.own_golfer().item_armed:
+			item_armed_seen = true
 		if not is_instance_valid(session.course):
 			_end(false, "a sala caiu: %s" % session.status.text)
 			return
@@ -167,6 +187,12 @@ func _guest(session: Node) -> void:
 			"mira":
 				if entered and step not in ["", "virar"]:
 					step = ""   # its turn again (still the farthest from the cup)
+				# Golfe Caos: holding an item, arm it once (the host must take
+				# the press and send it back armed).
+				if _chaos and step == "" and not item_pressed and course.own_golfer().item != "":
+					course.local_press("item")
+					item_pressed = true
+					print("CONVIDADO armou o item %s" % course.own_golfer().item)
 				if step == "":
 					# A small turn (the host checks it moved the aim) each way, so
 					# the shot stays on line.
@@ -212,6 +238,14 @@ func _guest(session: Node) -> void:
 	if not course._result.visible:
 		_end(false, "o resultado não apareceu")
 		return
+	if _chaos:
+		if not course.chaos or cards.size() != 3:
+			_end(false, "Caos: modo %s, cartas vistas %s" % [course.chaos, cards])
+			return
+		if item_pressed and not item_armed_seen:
+			_end(false, "Caos: o item armado pelo convidado não voltou do anfitrião")
+			return
+		print("CONVIDADO Caos: cartas %s · item %s" % [cards.values(), "armado pela rede" if item_armed_seen else "nenhum pego"])
 	print("CONVIDADO %d tacadas pela rede · %d estados recebidos · placar %s" % [shots, session.snapshots_received, course.own_golfer().scores])
 	_end(true, "jogou os 3 buracos pela rede")
 

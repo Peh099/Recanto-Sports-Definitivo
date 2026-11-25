@@ -4,11 +4,13 @@ extends RefCounted
 ## guest's held stick, made safe (clean_input). Golf is turn based, so the
 ## state is small: whose turn, the aim, the club, the meter, the wind, the
 ## course clock (where the things passing are) and each golfer's ball, score
-## and pose.
+## and pose; in the Golfe Caos also the card, the boxes taken and each
+## golfer's energy, item and fuse (design/gdd/golfe-caos.md).
 
 ## Presses a guest may send (teclas_esportes.gd "golfe"; ver_campo stays on
 ## the guest's own screen).
-const PRESSES := ["tacada", "taco_proximo", "taco_anterior"]
+const PRESSES := ["tacada", "taco_proximo", "taco_anterior", "especial", "item"]
+const CHAOS := preload("res://game/golf/caos_golfe.gd")
 const STATES := ["inicio", "mira", "forca", "precisao", "bot", "tacada", "voo", "resultado", "fim_buraco", "fim"]
 const BALL_STATES := ["parada", "voo", "rolando", "buraco", "agua", "fora"]
 
@@ -18,11 +20,17 @@ static func pack(court: Node) -> Dictionary:
 	for g in court.golfers:
 		golfers.append([g.ball.pos, g.ball.vel, String(g.ball.state), String(g.ball.lie), g.strokes, g.scores.duplicate(),
 			g.holed, g.club, g.anim, g.anim_t, g.node.position, g.node.rotation.y, g.node.visible, g.bot])
-	return {
+	var data := {
 		"state": court.state, "current": court.current, "hole": court.hole_index, "aim": court.aim,
 		"mark": court.mark, "power": court.power_mark, "wind": court.wind, "golfers": golfers,
 		"clock": court.COURSE.clock,
 	}
+	if court.chaos:
+		var rows: Array = []
+		for g in court.golfers:
+			rows.append([g.energy, g.armed, g.item, g.item_armed, g.fuse, g.bombed, g.shot_item])
+		data["chaos"] = {"card": court.chaos_card, "boxes": court.boxes_taken(), "golfers": rows}
+	return data
 
 ## Shows the host's [param data] on a guest's [param court]; anything not
 ## well formed is ignored.
@@ -36,8 +44,17 @@ static func apply(court: Node, data: Dictionary) -> void:
 	var previous_club: int = court.golfers[court.current].club if court.current >= 0 else -1
 	var hole := clampi(int(data.hole), 0, court.round_holes - 1)
 	court.wind = data.wind
+	# The host's card before the hole is built (the guest draws none); a new
+	# card on the same hole only changes its look.
+	var chaos: Dictionary = _chaos(data, court)
+	var card_changed := false
+	if not chaos.is_empty() and String(chaos.card) != court.chaos_card:
+		court.chaos_card = String(chaos.card)
+		card_changed = true
 	if hole != court.hole_index:
 		court._start_hole(hole)
+	elif card_changed:
+		court._apply_card_look()
 	court.state = String(data.state)
 	court.current = clampi(int(data.current), -1, court.golfers.size() - 1)
 	court.aim = (data.aim as Vector3).normalized() if (data.aim as Vector3).length() > 0.01 else court.aim
@@ -76,7 +93,34 @@ static func apply(court: Node, data: Dictionary) -> void:
 			# A person who left: the host's bot plays that ball now.
 			g.person = false
 			g.bot = true
+	if not chaos.is_empty():
+		var extra: Array = chaos.golfers
+		for i in extra.size():
+			var row: Array = extra[i]
+			var g = court.golfers[i]
+			g.energy = clampf(float(row[0]), 0.0, 1.0)
+			g.armed = bool(row[1])
+			g.item = String(row[2]) if String(row[2]) in CHAOS.ITEMS else ""
+			g.item_armed = bool(row[3])
+			g.fuse = int(row[4])
+			g.bombed = bool(row[5])
+			g.shot_item = String(row[6]) if String(row[6]) in CHAOS.ITEMS else ""
+		court.show_boxes_taken(chaos.boxes)
 	court.guest_changed(previous_state, previous_current, previous_hole, previous_aim, previous_club)
+
+## The Golfe Caos part of [param data], when well formed (else {}).
+static func _chaos(data: Dictionary, court: Node) -> Dictionary:
+	if not court.chaos or not (data.get("chaos") is Dictionary):
+		return {}
+	var chaos: Dictionary = data.chaos
+	if not (chaos.get("card") is String and (String(chaos.card) in CHAOS.CARDS or String(chaos.card) == "")):
+		return {}
+	if not (chaos.get("boxes") is Array and chaos.get("golfers") is Array and (chaos.golfers as Array).size() == court.golfers.size()):
+		return {}
+	for row in chaos.golfers:
+		if not (row is Array and (row as Array).size() == 7 and row[2] is String and row[6] is String):
+			return {}
+	return chaos
 
 static func _valid(data: Dictionary, count: int) -> bool:
 	if not (data.get("state") is String and String(data.state) in STATES):

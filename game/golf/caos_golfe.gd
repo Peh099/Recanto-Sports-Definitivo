@@ -15,7 +15,7 @@ const LABELS := {
 	"gelo": ["GREEN DE GELO", "a bola corre muito mais"],
 	"pulapula": ["PULA-PULA", "a bola quica alto"],
 	"mare": ["MARÉ ALTA", "bunker virou água"],
-	"bomba": ["BOLA-BOMBA", "acerte até o par + 1 ou volta ao tee"],
+	"bomba": ["BOLA-BOMBA", "acerte até o par + 1 ou a bola explode"],
 }
 
 static func tuning() -> Dictionary:
@@ -119,3 +119,102 @@ static func quake_velocity(centre: Vector3, at: Vector3) -> Vector3:
 	var dir := away / d if d > 0.01 else Vector2(1, 0)
 	var speed := lerpf(_num("terremoto", "forca_perto", 20.0), _num("terremoto", "forca_longe", 7.0), d / reach)
 	return Vector3(dir.x * speed, _num("terremoto", "altura", 7.0), dir.y * speed)
+
+# ------------------------------------------------------- phase 2: boxes ---
+const COURSE := preload("res://game/golf/campo_golfe.gd")
+## The items a box gives, and their names.
+const ITEMS := ["foguete", "ima", "fantasma"]
+const ITEM_NAMES := {"foguete": "FOGUETE", "ima": "ÍMÃ", "fantasma": "FANTASMA"}
+## Tries per box to find a dry spot of fairway (or rough) beside the path.
+const BOX_TRIES := 12
+
+## Where the item boxes of hole [param h] stand (x, z): along its path at
+## the tuned fractions, pushed to a side of the fairway, never on water,
+## sand or the green nor near the tee or the cup. The same every time (and
+## on every LAN screen): drawn from the hole's name.
+static func boxes(h: Dictionary) -> Array:
+	var box: Dictionary = tuning().get("caixas", {})
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(String(h.get("name", "")) + "caixas")
+	var path: Array = h.path
+	var tee: Vector2 = path[0]
+	var pin: Vector2 = path[path.size() - 1]
+	var margin := float(box.get("margem", 30.0))
+	var side := float(box.get("lado", 0.6)) * float(h.get("fairway_half", 12.0))
+	var spots: Array = []
+	for fraction in (box.get("fracoes", [0.3, 0.5, 0.7]) as Array).slice(0, int(box.get("por_buraco", 3))):
+		var at := _along_path(path, float(fraction))
+		var ahead := _path_dir(path, float(fraction))
+		var across := Vector2(-ahead.y, ahead.x)
+		for attempt in BOX_TRIES:
+			var p := at + across * rng.randf_range(-side, side) * (1.0 if attempt < BOX_TRIES / 2 else 0.4)
+			var lie := COURSE.lie(h, p.x, p.y)
+			if lie in ["fairway", "rough"] and p.distance_to(tee) > margin and p.distance_to(pin) > margin:
+				spots.append(p)
+				break
+	return spots
+
+## The point [param t] (0..1) of the way along [param path].
+static func _along_path(path: Array, t: float) -> Vector2:
+	var total := 0.0
+	for i in range(1, path.size()):
+		total += (path[i - 1] as Vector2).distance_to(path[i])
+	var left := total * clampf(t, 0.0, 1.0)
+	for i in range(1, path.size()):
+		var a: Vector2 = path[i - 1]
+		var b: Vector2 = path[i]
+		var seg := a.distance_to(b)
+		if left <= seg:
+			return a.lerp(b, left / maxf(seg, 0.001))
+		left -= seg
+	return path[path.size() - 1]
+
+static func _path_dir(path: Array, t: float) -> Vector2:
+	var a := _along_path(path, maxf(0.0, t - 0.02))
+	var b := _along_path(path, minf(1.0, t + 0.02))
+	return (b - a).normalized() if a.distance_to(b) > 0.001 else Vector2(0, -1)
+
+## Whether a ball at [param ball] takes the box at [param box] (x, z) on
+## ground at height [param ground_y]: near it and low (rolling, at rest or
+## flying just over it).
+static func takes_box(ball: Vector3, box: Vector2, ground_y: float) -> bool:
+	var info: Dictionary = tuning().get("caixas", {})
+	return Vector2(ball.x, ball.z).distance_to(box) < float(info.get("raio", 6.0)) and ball.y < ground_y + float(info.get("altura", 2.5))
+
+## An item from a box.
+static func draw_item(rng: RandomNumberGenerator) -> String:
+	return String(ITEMS[rng.randi_range(0, ITEMS.size() - 1)])
+
+## What an armed [param item] does to the ball (bola_golfe.gd mods).
+static func item_mods(item: String) -> Dictionary:
+	var items: Dictionary = tuning().get("itens", {})
+	match item:
+		"foguete":
+			return {"foguete": float(items.get("foguete", 1.35))}
+		"ima":
+			return {"ima": (items.get("ima", {"raio": 12.0, "puxao": 0.8, "guia": 3.0, "captura": 1.6}) as Dictionary).duplicate()}
+		"fantasma":
+			return {"fantasma": true}
+	return {}
+
+## The traffic of the Caos (vehicles throw the ball): its ball mods.
+static func traffic_mods() -> Dictionary:
+	return {"transito": (tuning().get("transito", {"multiplica": 2.2, "sobe": 6.0}) as Dictionary).duplicate()}
+
+# ---------------------------------------------------- phase 2: capybara ---
+## The capybara of [param h] within reach of a ball at [param at] at
+## [param time] (its mover index), or -1.
+static func capybara_near(h: Dictionary, at: Vector3, time: float) -> int:
+	var reach := float(tuning().get("capivara", {}).get("raio", 4.0))
+	var movers: Array = h.get("movers", [])
+	for k in movers.size():
+		if String(movers[k][2]) != "capivara":
+			continue
+		var now := COURSE.mover_at(h, k, time)
+		if (now.p as Vector2).distance_to(Vector2(at.x, at.z)) < reach:
+			return k
+	return -1
+
+## How long (s) a capybara carries a ball.
+static func ride_time() -> float:
+	return float(tuning().get("capivara", {}).get("tempo", 5.0))

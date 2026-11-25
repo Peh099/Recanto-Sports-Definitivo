@@ -264,7 +264,8 @@ static func round_config(config: Dictionary, people: Dictionary, rng: RandomNumb
 		if String(lineup[seat]).is_empty():
 			var free: Array = FRIENDS.STYLES.keys().filter(func(n): return n not in lineup)
 			lineup[seat] = String(free[rng.randi() % free.size()]) if not free.is_empty() else "Samuel"
-	return {"holes": int(config.holes), "course": int(config.get("course", 0)), "lineup": lineup, "people": people}
+	return {"holes": int(config.holes), "course": int(config.get("course", 0)), "chaos": bool(config.get("chaos", false)),
+		"lineup": lineup, "people": people}
 
 func _host_start() -> void:
 	if not hosting or course != null:
@@ -451,7 +452,7 @@ func broadcast_event(kind: String, args: Array) -> void:
 
 @rpc("authority", "call_remote", "reliable", 0)
 func _event(match_id: int, kind: String, args: Array) -> void:
-	if course != null and match_id == generation and kind in ["sound", "message"] and args.size() == 3:
+	if course != null and match_id == generation and ((kind in ["sound", "message"] and args.size() == 3) or (kind == "terremoto" and args.size() == 1)):
 		course.network_event(kind, args)
 
 

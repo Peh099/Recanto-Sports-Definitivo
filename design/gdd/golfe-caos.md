@@ -2,8 +2,8 @@
 
 Complementa o golfe normal (`game/golf/`, regras em `game/data/golfe.json`).
 Escolhido no menu do golfe ("Modo: Normal | Caos"); o golfe normal não muda.
-Ideias do autor do Recanto (2026-11-25), em três fases. **Este documento detalha a
-fase 1**; as fases 2 e 3 estão listadas no fim, para serem especificadas depois.
+Ideias do autor do Recanto (2026-11-25), em três fases. Fase 1 feita (commit
+8797d5b); a fase 2 está especificada no fim; a fase 3, só listada.
 
 ## Visão geral
 
@@ -42,7 +42,7 @@ incluídos (eles planejam com ela).
 | **Green de gelo** | a bola corre muito mais no green e mais no fairway | atrito ao rolar: green × 0,35; fairway e tee × 0,6; o peso da inclinação também × 0,35 (só com o atrito menor, a bola acelerava em qualquer descida, saía do green e todos recolhiam a bola) |
 | **Pula-pula** | a bola quica alto e não perde embalo ao cair | quique × 2,5 (no máx. 0,8); retenção = 1 em todo terreno |
 | **Maré alta** | os bunkers ficam alagados: cair neles é água | lie `bunker` vira `agua` (+1, volta para onde bateu); os bunkers aparecem com água por cima |
-| **Bola-bomba** | a bola tem pavio: quem não acertar o buraco até a tacada do pavio explode e volta para o tee | pavio = par + 1 (`bomba_pavio_extra` = 1; com 0 nem os bots acertavam a tempo); ao parar fora do buraco na tacada do pavio: explosão, +1, bola no tee; explode **uma vez por buraco** (com o pavio reiniciando, quem explodia chegava às 8 tacadas antes de terminar); nunca passa do limite de tacadas |
+| **Bola-bomba** | a bola tem pavio: quem não acertar o buraco até a tacada do pavio explode e volta para onde bateu | pavio = par + 1 (`bomba_pavio_extra` = 1; com 0 nem os bots acertavam a tempo); ao parar fora do buraco na tacada do pavio: explosão, +1, a bola volta para onde foi a última tacada (no tee, num par 5 ninguém terminava o buraco); explode **uma vez por buraco** (com o pavio reiniciando, quem explodia chegava às 8 tacadas antes de terminar); nunca passa do limite de tacadas |
 
 - "Recolhe a bola" (máx. 8 tacadas, `regras.max_tacadas`) continua valendo em todas
   as cartas, e por isso a bomba nunca prende ninguém no buraco.
@@ -148,14 +148,78 @@ altura}`, `bot_terremoto` (liga ou desliga o uso pelos bots).
 5. O Terremoto gruda a bola no primeiro toque (sem rolagem) e arremessa as bolas a
    menos de R; as bolas a mais de R não se mexem. *(teste)*
 6. A energia sobe com os ganhos acima, com bônus de virada, e zera ao usar. *(teste)*
-7. Bola-bomba: na tacada do pavio fora do buraco, +1 e a bola vai para o tee. *(teste)*
+7. Bola-bomba: na tacada do pavio fora do buraco, +1 e a bola volta para onde foi a última tacada. *(teste)*
 8. Uma partida inteira de Caos com bots termina sem travar (`tools/verificar_golfe.gd
    --caos`), com capturas da carta, do Terremoto e do choque entre bolas em
    `production/qa/evidence/`.
 
-## Fases seguintes (a especificar)
+## Fase 2 (especificação)
 
-- **Fase 2:** power-ups em caixas no fairway (foguete, ímã, fantasma), capivara
-  ladra, trânsito do Centro rebatendo a bola, e o Caos na LAN.
-- **Fase 3:** buraco no telhado (Centro) e o formato Corrida (todos jogam ao mesmo
-  tempo).
+### Power-ups (caixas no fairway)
+- **Caixas:** até 3 por buraco (`caos.caixas.por_buraco`), no fairway, a 30 %, 50 % e
+  70 % do caminho do buraco, deslocadas para o lado até 60 % da meia-largura do fairway.
+  Não ficam a menos de 30 m do tee ou do green nem na água. As posições são sorteadas
+  a partir do nome do buraco, e por isso são as mesmas em todas as telas da LAN.
+  Visual: um cubo colorido com "?" que gira e flutua a 0,8 m do chão.
+- **Pegar:** uma bola (de tacada ou empurrada) que passa (rolando, ou voando a até
+  2,5 m acima da caixa) ou para a menos de **6 m** de uma caixa (`caos.caixas.raio`,
+  `caos.caixas.altura`; com 3 m e só rolando, quase ninguém pegava) pega a caixa para o **dono** da bola, que
+  recebe um item sorteado com peso igual entre os três. Cada jogador guarda **um**
+  item: com a vaga ocupada, a bola passa e a caixa fica. Cada caixa sai uma vez por buraco.
+- **Usar:** na mira, a tecla **Item** (F / botão A, nova ação `item`) arma e desarma o
+  item ("FOGUETE PRONTO"). Ele é gasto quando a bola sai e pode ser usado junto com o Terremoto.
+  O item não usado continua para o buraco seguinte.
+
+| Item | Efeito na próxima tacada | Números (`caos.itens`) |
+|---|---|---|
+| **Foguete** | a bola sai muito mais rápida, com rastro de fogo | velocidade de saída × 1,35 (cerca de +60 % de distância) |
+| **Ímã** | rolando a menos de 12 m do buraco, a bola vira para ele e ganha um empurrão leve | direção vira 3/s para o buraco; empurrão 0,8 m/s² (pouco acima do atrito do green; um puxão de 3 m/s² fazia a bola passar rápido demais para cair); velocidade de captura × 1,6 |
+| **Fantasma** | a bola atravessa árvores, pedras, prédios, veículos e bichos, e não empurra outras bolas | — |
+
+- Bots: o **ímã** quando estão no green a mais de 3 m; o **foguete** quando o buraco
+  está além do alcance do taco × 1,1 (fora do green); o **fantasma** quando o plano
+  sem ele bate num obstáculo. Planejam com o item armado.
+
+### Capivara ladra
+- Nos buracos com capivara (`movers` do tipo `capivara`): uma bola que para a menos
+  de **4 m** de uma capivara (`caos.capivara.raio`) é levada por ela: anda nas costas da
+  capivara por **5 s** (`caos.capivara.tempo`) e é largada onde ela estiver. Mensagem
+  "A CAPIVARA LEVOU A BOLA DE <nome>!".
+- Sem penalidade. Se o ponto de largar for água ou fora, a bola volta para onde foi pega
+  ("a capivara desistiu"). Uma bola no buraco não é levada. O próximo turno espera a capivara largar a bola.
+
+### Trânsito turbinado
+- No Caos, a bola atingida por um **veículo** (carro, carrinho ou bicicleta; não a
+  capivara) é arremessada: soma à bola a velocidade do veículo × **2,2**
+  (`caos.transito.multiplica`) e, para cima, pelo menos **6 m/s** (`caos.transito.sobe`).
+  Mensagem "ATROPELOU A BOLA!". No golfe normal, o veículo continua só passando a
+  própria velocidade para a bola, como hoje.
+
+### Caos na LAN
+- "Criar sala" mostra o Modo, e a escolha vai na configuração da rodada para todos.
+- O anfitrião sorteia a carta. O snapshot leva a carta e, por jogador, energia, Terremoto
+  armado, item, item armado, pavio e se a bomba já explodiu, além das caixas já pegas.
+  O convidado não sorteia nada: monta o buraco com a carta do anfitrião (a maré
+  inclusive) e esconde as caixas pegas.
+- As teclas Especial e Item do convidado vão para o anfitrião, como a tacada.
+- Eventos: "terremoto" (anel e tremor na posição); mensagens e sons já vão.
+
+### Critérios de aceite (fase 2)
+1. As caixas do mesmo buraco caem no mesmo lugar sempre, e nunca na água nem perto do tee ou do green. *(teste)*
+2. A bola que para a menos de 6 m de uma caixa dá um item ao dono; com a vaga
+   cheia, a caixa fica. *(teste)*
+3. Foguete: o mesmo driver vai mais longe. Ímã: um putt que pararia a 1,5 m do buraco
+   entra. Fantasma: a bola atravessa uma árvore que a faria voltar. *(testes da física)*
+4. A bola parada a menos de 4 m de uma capivara é levada e largada em outro ponto
+   sem penalidade; se cairia na água, volta para onde foi pega. *(teste)*
+5. No Caos, a bola atingida por um carro sai mais rápida e mais alta do que no golfe
+   normal. *(teste)*
+6. Na LAN, o convidado vê a mesma carta, as mesmas caixas e os itens do anfitrião
+   (teste do pacote: o que o anfitrião empacota volta igual depois de aplicado).
+7. Partidas inteiras de Caos com bots no Centro, no Morro e na Orla terminam sem
+   travar; capturas da caixa, do item em uso, da capivara e do atropelamento em
+   `production/qa/evidence/`.
+
+## Fase 3 (a especificar)
+
+- Buraco no telhado (Centro) e o formato Corrida (todos jogam ao mesmo tempo).

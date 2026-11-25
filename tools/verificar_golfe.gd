@@ -87,6 +87,26 @@ func _run() -> void:
 			shots.choque = true
 			print("CHOQUE buraco %d" % [game.hole_index + 1])
 			_shot("golfe_caos_choque")
+		# Phase 2: a box taken, an item in use, a capybara ride, a ball run
+		# over (each printed and caught once).
+		if game.chaos:
+			for g in game.golfers:
+				if g.item != "" and not shots.has("caixa"):
+					shots.caixa = true
+					print("CAIXA %s pegou %s" % [g.name, g.item])
+					_shot("golfe_caos_caixa")
+				if g.shot_item != "" and game.state == "voo" and not shots.has("item_" + g.shot_item):
+					shots["item_" + g.shot_item] = true
+					print("ITEM %s usou %s" % [g.name, g.shot_item])
+					_shot("golfe_caos_item_" + g.shot_item)
+				if g.ball.run_over > 0 and not shots.has("atropelou"):
+					shots.atropelou = true
+					print("ATROPELOU buraco %d" % [game.hole_index + 1])
+					_shot("golfe_caos_atropelou")
+			if not game._rides.is_empty() and not shots.has("capivara"):
+				shots.capivara = true
+				print("CAPIVARA buraco %d" % [game.hole_index + 1])
+				_shot("golfe_caos_capivara")
 		if game.state != last_state:
 			if game.state == "resultado" and game.current >= 0:
 				var g = game.golfers[game.current]

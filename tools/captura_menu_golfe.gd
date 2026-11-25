@@ -1,9 +1,9 @@
 extends SceneTree
 ## Opens the golf setup page of the main menu (game/ui/sports_launcher.gd)
-## with the Caos mode picked, and saves a picture of it. Does not play a
-## match or touch the saved profile.
+## with the Caos mode picked, and saves a picture of it (--sala: the LAN
+## "Criar sala" page). Does not play a match or touch the saved profile.
 ##
-##   tools/rodar_oculto.sh tools/captura_menu_golfe.gd <pasta-de-saida>
+##   tools/rodar_oculto.sh tools/captura_menu_golfe.gd <pasta-de-saida> [--sala]
 
 const MENU := "res://game/ui/menu.tscn"
 ## Frames to wait for the menu to settle, then for the page to show.
@@ -24,10 +24,11 @@ func _process(_delta: float) -> bool:
 	_frames += 1
 	if _frames == OPEN_AT:
 		var menu := current_scene
-		menu.call("_open_golf_setup", "")
+		menu.call("_open_golf_setup", "host" if "--sala" in OS.get_cmdline_user_args() else "")
 		menu.get("_golf_mode").call("select", 1)
 	if _frames == SHOT_AT:
-		root.get_texture().get_image().save_png(_out.path_join("menu_golfe_caos.png"))
+		var name := "menu_golfe_caos_sala" if "--sala" in OS.get_cmdline_user_args() else "menu_golfe_caos"
+		root.get_texture().get_image().save_png(_out.path_join(name + ".png"))
 		print("captura_menu_golfe: pronto em %s" % _out)
 		return true
 	return false

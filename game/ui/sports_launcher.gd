@@ -1173,7 +1173,7 @@ func _build_golf_pages() -> void:
 		courses.append(GOLF.COURSE.course_name(i))
 	_golf_course = CHOICES.add_to(page, "Campo", courses, "")
 	_golf_course.item_selected.connect(func(_index: int): _golf_fit_holes())
-	# Golfe Caos (design/gdd/golfe-caos.md): local play only for now.
+	# Golfe Caos (design/gdd/golfe-caos.md), local or LAN.
 	_golf_mode = CHOICES.add_to(page, "Modo", ["Normal", "Caos"], "", [GOLF_GREEN, VISUAL.CORAL])
 	_golf_mode.tooltip_text = "Caos: uma carta maluca por buraco, bolas que se empurram e o Terremoto."
 	var grid := GridContainer.new()
@@ -1200,7 +1200,6 @@ func _open_golf_setup(network: String) -> void:
 	var host := network == "host"
 	_golf_title.text = "CRIAR SALA  ·  GOLFE" if host else "PARTIDA LOCAL  ·  GOLFE"
 	_golf_play.text = "Criar sala" if host else "Jogar"
-	_golf_mode.get_parent().get_parent().visible = not host
 	_show(_golf_setup)
 
 ## "Campo inteiro" names how many holes the chosen course has.
@@ -1236,7 +1235,7 @@ func _golf_settings() -> Dictionary:
 	for picker in _golf_pickers:
 		rivals.append(picker.get_item_text(picker.selected))
 	return GOLF.normalize({"rivals": rivals, "holes": GOLF.ROUNDS[_golf_holes.selected], "course": _golf_course.selected,
-		"chaos": _golf_mode.selected == 1 and _golf_network != "host"})
+		"chaos": _golf_mode.selected == 1})
 
 func _golf_launch() -> void:
 	GameConfig.set_meta("golfe_settings", _golf_settings())

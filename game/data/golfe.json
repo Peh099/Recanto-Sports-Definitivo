@@ -24,7 +24,7 @@
 	"fisica": {"gravidade": 9.8, "arrasto": 0.0016, "sustentacao": 0.045, "curva": 0.8, "buraco": 0.13, "captura": 1.9, "parada": 0.07, "inclinacao_green": 0.6},
 	"regras": {"max_tacadas": 8, "penalidade": 1, "sem_putter_do_tee": true},
 	"caos": {
-		"_comentario": "Golfe Caos (design/gdd/golfe-caos.md). cartas: multiplicadores da física da bola em cada buraco (lua.gravidade; furacao.vento multiplica o vento sorteado, sorteado de novo a cada tacada; gelo.atrito por terreno e gelo.inclinacao (o peso da inclinação cai junto, senão a bola acelera morro abaixo e nunca para); pulapula.quique multiplica a restituição até quique_max, retencao no primeiro toque). bomba_pavio_extra: tacadas além do par antes de explodir. colisao: raio (m entre centros), altura (m máx. da bola em movimento sobre a parada), transfere (parte da velocidade passada), cadeia (níveis de bola empurrando bola). energia: ganhos (0 a 1) e bônus de virada por tacada atrás do líder até virada_max. terremoto: raio (m), forca perto/longe (m/s horizontais), altura (m/s para cima).",
+		"_comentario": "Golfe Caos (design/gdd/golfe-caos.md). cartas: multiplicadores da física da bola em cada buraco (lua.gravidade; furacao.vento multiplica o vento sorteado, sorteado de novo a cada tacada; gelo.atrito por terreno e gelo.inclinacao (o peso da inclinação cai junto, senão a bola acelera morro abaixo e nunca para); pulapula.quique multiplica a restituição até quique_max, retencao no primeiro toque). bomba_pavio_extra: tacadas além do par antes de explodir. colisao: raio (m entre centros), altura (m máx. da bola em movimento sobre a parada), transfere (parte da velocidade passada), cadeia (níveis de bola empurrando bola). energia: ganhos (0 a 1) e bônus de virada por tacada atrás do líder até virada_max. terremoto: raio (m), forca perto/longe (m/s horizontais), altura (m/s para cima). Fase 2: caixas (por buraco, nas fracoes do caminho, raio de pegar em m, altura: m acima da caixa em que uma bola voando ainda a pega, margem do tee e do green em m, lado = parte da meia-largura do fairway), itens (foguete multiplica a velocidade de saída; ima: raio do buraco em m, puxao m/s² (pouco acima do atrito do green: empurra sem acelerar demais), guia (quanto por segundo a direção vira para o buraco), captura multiplica a velocidade que ainda cai), capivara (raio em m, tempo em s levando a bola), transito (veículo: multiplica a velocidade passada à bola; sobe: m/s mínimos para cima).",
 		"cartas": {
 			"lua": {"gravidade": 0.55},
 			"furacao": {"vento": 3.0},
@@ -35,6 +35,10 @@
 		"colisao": {"raio": 0.35, "altura": 0.5, "transfere": 0.9, "cadeia": 3},
 		"energia": {"perfeita": 0.2, "bom_lugar": 0.15, "consolo": 0.2, "virada_por_tacada": 0.15, "virada_max": 0.75},
 		"terremoto": {"raio": 14.0, "forca_perto": 20.0, "forca_longe": 7.0, "altura": 7.0},
-		"bot_terremoto": true
+		"bot_terremoto": true,
+		"caixas": {"por_buraco": 3, "fracoes": [0.3, 0.5, 0.7], "raio": 6.0, "altura": 2.5, "margem": 30.0, "lado": 0.6},
+		"itens": {"foguete": 1.35, "ima": {"raio": 12.0, "puxao": 0.8, "guia": 3.0, "captura": 1.6}},
+		"capivara": {"raio": 4.0, "tempo": 5.0},
+		"transito": {"multiplica": 2.2, "sobe": 6.0}
 	}
 }

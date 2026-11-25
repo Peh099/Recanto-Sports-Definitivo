@@ -13,6 +13,8 @@ const COURSE := preload("res://game/golf/campo_golfe.gd")
 ## Screen pixels per sample of the ground picture (bigger: faster, blurrier).
 const SAMPLE := 2.0
 const PADDING := 8.0
+## Colour of an item box on the map (the HUD's yellow).
+const VISUAL_BOX := Color("#ffd23f")
 ## Map colours of each lie ("fora" is see-through: the hole's shape shows).
 const TINTS := {
 	"tee": Color("#9fd77a"), "fairway": Color("#79c25a"), "rough": Color("#3f7f39"),
@@ -30,6 +32,8 @@ var aim_to := Vector3.INF
 var view: Dictionary = {}
 ## High tide (Golfe Caos): the bunkers show as water.
 var tide := false
+## Golfe Caos item boxes still standing (world points).
+var boxes: Array = []
 var _frame: Dictionary = {}
 var _texture: ImageTexture
 var _dots: Array = []
@@ -152,6 +156,12 @@ func _draw() -> void:
 		var spot := to_map(f, Vector3(p.x, 0, p.y))
 		if inner.grow(-radius).has_point(spot):
 			draw_circle(spot, radius, Color("#ff9d3c"))
+	# Item boxes (Golfe Caos): small yellow squares.
+	for box in boxes:
+		var spot := to_map(f, box)
+		if inner.grow(-4.0).has_point(spot):
+			draw_rect(Rect2(spot - Vector2(3.5, 3.5), Vector2(7, 7)), VISUAL_BOX)
+			draw_rect(Rect2(spot - Vector2(3.5, 3.5), Vector2(7, 7)), Color("#14172b"), false, 1.0)
 	# The cup.
 	var pin := to_map(f, COURSE.pin(hole))
 	draw_line(pin, pin + Vector2(0, -13), Color("#f4f4f0"), 1.5)

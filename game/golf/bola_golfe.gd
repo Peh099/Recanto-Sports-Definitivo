@@ -42,12 +42,17 @@ var time := 0.0
 var landed_at := Vector3.INF
 ## Golfe Caos (design/gdd/golfe-caos.md): this ball's physics multipliers
 ## for the hole's card {gravidade, atrito: {lie: mult}, inclinacao, quique,
-## quique_max, retencao}; empty: the plain game. [member sticky]: the Terremoto shot,
+## quique_max, retencao}, the items {foguete: launch speed mult, ima: {raio,
+## puxao, captura} (pulled to the cup), fantasma: true (through every
+## obstacle)} and the traffic {transito: {multiplica, sobe}}; empty: the
+## plain game. [member sticky]: the Terremoto shot,
 ## the ball stops dead where it first touches the ground ([member stuck]
 ## then says it did).
 var mods: Dictionary = {}
 var sticky := false
 var stuck := false
+## Times a vehicle threw the ball (Golfe Caos traffic), for the message.
+var run_over := 0
 ## In flight: the highest anything reaches near where the ground was last
 ## asked ("ceiling" of the answer, if the ground gives one) and where that
 ## was; above it, within SKY_REACH, there is nothing to meet and the ground
@@ -58,6 +63,8 @@ var _here_at := Vector3.INF
 ## How far (m) a ceiling holds around where it was given (campo_golfe.gd
 ## gives the highest of the cell and its neighbours: 8 m cells).
 const SKY_REACH := 7.5
+## Faster than this (m/s), something passing is a vehicle, not an animal.
+const VEHICLE_SPEED := 2.0
 
 
 static func tuning() -> Dictionary:
@@ -75,7 +82,7 @@ static func flat(_x: float, _z: float) -> Dictionary:
 
 func launch(origin: Vector3, velocity: Vector3, spin_back: float, spin_side: float, keep: float) -> void:
 	pos = origin
-	vel = velocity
+	vel = velocity * float(mods.get("foguete", 1.0))
 	backspin = spin_back
 	side = spin_side
 	landing_keep = keep
@@ -84,11 +91,12 @@ func launch(origin: Vector3, velocity: Vector3, spin_back: float, spin_side: flo
 	time = 0.0
 	landed_at = Vector3.INF
 	stuck = false
+	run_over = 0
 	_sky = Vector3(0.0, INF, 0.0)
 	_here = {}
 	_here_at = Vector3.INF
 	# A putt (no lift) starts rolling.
-	state = "rolando" if velocity.y <= 0.01 else "voo"
+	state = "rolando" if vel.y <= 0.01 else "voo"
 
 func moving() -> bool:
 	return state in ["voo", "rolando"]
@@ -127,7 +135,7 @@ func _fly(dt: float, wind: Vector3, ground: Callable, cup: Vector3) -> void:
 		var ring: Dictionary = below.ring
 		if pos.y > float(ring.low) and pos.y < float(ring.high):
 			vel += (ring.push as Vector3) * dt
-	if below.has("solid") and pos.y < float(below.solid.top):
+	if below.has("solid") and pos.y < float(below.solid.top) and not mods.has("fantasma"):
 		_bounce_off(below.solid, true)
 		below = ground.call(pos.x, pos.z)
 	if pos.y <= float(below.h):
@@ -188,8 +196,20 @@ func _roll(dt: float, ground: Callable, cup: Vector3) -> void:
 	var grip := friction
 	friction *= float(mods.get("atrito", {}).get(lie, 1.0))
 	vel -= n * vel.dot(n)
-	if here.has("solid"):
+	if here.has("solid") and not mods.has("fantasma"):
 		_bounce_off(here.solid, false)
+	# The magnet: near the cup the ball turns toward it and is nudged on
+	# (a little more than the grass holds it back; not a sling).
+	var magnet: Dictionary = mods.get("ima", {})
+	var to_hole := Vector3(cup.x - pos.x, 0.0, cup.z - pos.z)
+	if not magnet.is_empty() and to_hole.length() < float(magnet.get("raio", 12.0)) and to_hole.length() > 0.01:
+		var toward := to_hole.normalized()
+		var flat_speed := Vector2(vel.x, vel.z).length()
+		if flat_speed > 0.01:
+			var heading := Vector3(vel.x, 0.0, vel.z) / flat_speed
+			heading = heading.slerp(toward, minf(1.0, float(magnet.get("guia", 3.0)) * dt)).normalized()
+			vel = Vector3(heading.x * flat_speed, vel.y, heading.z * flat_speed)
+		vel += toward * float(magnet.get("puxao", 0.8)) * dt
 	if here.has("push"):
 		vel += (here.push as Vector3) * dt
 	var speed := vel.length()
@@ -202,7 +222,7 @@ func _roll(dt: float, ground: Callable, cup: Vector3) -> void:
 	pos.y = float(_here.h)
 	_here_at = pos
 	var to_cup := Vector2(pos.x - cup.x, pos.z - cup.z).length()
-	if to_cup < _phys("buraco") and vel.length() < _phys("captura"):
+	if to_cup < _phys("buraco") and vel.length() < _phys("captura") * float(magnet.get("captura", 1.0)):
 		_holed(cup)
 		return
 	# At rest when slow and the slope cannot overcome the grass.
@@ -225,9 +245,17 @@ func _bounce_off(solid: Dictionary, flying: bool) -> void:
 	flat *= keep
 	# Something moving (a cart, a bike) also carries the ball along with it.
 	var carry: Variant = solid.get("v")
+	var lift := vel.y * (keep if flying else 1.0)
 	if carry is Vector2:
 		flat += carry
-	vel = Vector3(flat.x, vel.y * (keep if flying else 1.0), flat.y)
+		# Golfe Caos traffic: a vehicle (not an animal) throws the ball.
+		var traffic: Dictionary = mods.get("transito", {})
+		if not traffic.is_empty() and (carry as Vector2).length() > VEHICLE_SPEED:
+			flat += (carry as Vector2) * (float(traffic.get("multiplica", 2.2)) - 1.0)
+			lift = maxf(lift, float(traffic.get("sobe", 6.0)))
+			run_over += 1
+			state = "voo"
+	vel = Vector3(flat.x, lift, flat.y)
 	var edge := c + out * (float(solid.r) + 0.05)
 	pos.x = edge.x
 	pos.z = edge.y
