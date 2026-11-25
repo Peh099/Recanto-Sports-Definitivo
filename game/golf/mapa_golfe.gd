@@ -25,9 +25,8 @@ const TINTS := {
 var hole: Dictionary = {}
 ## Golfers' balls: [{p: Vector3, color: Color, own: bool, playing: bool}].
 var balls: Array = []
-## The aim of the golfer at the ball: from the ball to where a full swing lands.
-var aim_from := Vector3.INF
-var aim_to := Vector3.INF
+## Nominal path shown by the aim guide.
+var aim_path := PackedVector3Array()
 ## The free camera: {focus: Vector3, forward: Vector3} (empty: off).
 var view: Dictionary = {}
 ## High tide (Golfe Caos): the bunkers show as water.
@@ -125,6 +124,11 @@ func set_hole(h: Dictionary) -> void:
 			_dots.append([Vector3(tree.p.x, 0, tree.p.y), 1.5 * float(tree.size), Color("#1f4a25")])
 	for rock in h.get("rocks", []):
 		_dots.append([Vector3(rock[0].x, 0, rock[0].y), float(rock[1]), Color("#9a958c")])
+	for prop in h.get("props", []):
+		var spot: Vector2 = prop[0]
+		var radius := float(COURSE.COURSE_PROPS[prop[1]].r)
+		var color := VISUAL.MINT if prop[1] == "rebatedor" else VISUAL.YELLOW
+		_dots.append([Vector3(spot.x, 0, spot.y), radius, color])
 	queue_redraw()
 
 func _draw() -> void:
@@ -177,12 +181,16 @@ func _draw() -> void:
 	draw_colored_polygon(PackedVector2Array([pin + Vector2(0, -13), pin + Vector2(8, -10), pin + Vector2(0, -7)]), VISUAL.CORAL)
 	draw_circle(pin, 2.0, VISUAL.NIGHT)
 	# The aim line.
-	if aim_from.is_finite() and aim_to.is_finite():
-		var aim := clip_segment(to_map(f, aim_from), to_map(f, aim_to), inner)
-		if not aim.is_empty():
-			draw_dashed_line(aim[0], aim[1], VISUAL.YELLOW, 2.0, 5.0)
-			if inner.grow(-4.0).has_point(aim[1]):
-				draw_arc(aim[1], 4.0, 0, TAU, 12, VISUAL.YELLOW, 2.0)
+	if aim_path.size() > 1:
+		var previous := to_map(f, aim_path[0])
+		for i in range(1, aim_path.size()):
+			var next := to_map(f, aim_path[i])
+			var segment := clip_segment(previous, next, inner)
+			if not segment.is_empty():
+				draw_line(segment[0], segment[1], VISUAL.YELLOW, 2.0, true)
+			previous = next
+		if inner.grow(-4.0).has_point(previous):
+			draw_arc(previous, 4.0, 0, TAU, 12, VISUAL.YELLOW, 2.0)
 	# Where the free camera looks: a small cone toward its forward.
 	if not view.is_empty():
 		var at := to_map(f, view.focus)

@@ -118,7 +118,11 @@ func step(dt: float, wind: Vector3, ground: Callable, cup: Vector3) -> void:
 	else:
 		_roll(dt, ground, cup)
 	if time > MAX_TIME and moving():
-		state = "parada"
+		var below := _surface(ground.call(pos.x, pos.z))
+		pos.y = float(below.h)
+		lie = String(below.lie)
+		vel = Vector3.ZERO
+		state = lie if lie in ["agua", "fora"] else "parada"
 
 func _fly(dt: float, wind: Vector3, ground: Callable, cup: Vector3) -> void:
 	var speed := vel.length()
@@ -208,6 +212,9 @@ func _roll(dt: float, ground: Callable, cup: Vector3) -> void:
 	vel -= n * vel.dot(n)
 	if here.has("solid") and not mods.has("fantasma"):
 		_bounce_off(here.solid, false)
+		if state == "voo":
+			_here_at = Vector3.INF
+			return
 	# The magnet: near the cup the ball turns toward it and is nudged on
 	# (a little more than the grass holds it back; not a sling).
 	var magnet: Dictionary = mods.get("ima", {})
@@ -238,6 +245,11 @@ func _roll(dt: float, ground: Callable, cup: Vector3) -> void:
 		return
 	pos.y = float(_here.h)
 	_here_at = pos
+	lie = String(_here.lie)
+	if lie in ["agua", "fora"]:
+		state = lie
+		vel = Vector3.ZERO
+		return
 	var to_cup := Vector2(pos.x - cup.x, pos.z - cup.z).length()
 	if to_cup < _phys("buraco") and vel.length() < _phys("captura") * float(magnet.get("captura", 1.0)):
 		_holed(cup)
@@ -262,7 +274,7 @@ func _bounce_off(solid: Dictionary, flying: bool) -> void:
 	out = out.normalized()
 	if flat.dot(out) < 0.0:
 		flat -= out * 2.0 * flat.dot(out)
-	var keep := float(tuning().get("obstaculos", {}).get("solido_quique", 0.35))
+	var keep := float(solid.get("rebound", tuning().get("obstaculos", {}).get("solido_quique", 0.35)))
 	flat *= keep
 	# Something moving (a cart, a bike) also carries the ball along with it.
 	var carry: Variant = solid.get("v")

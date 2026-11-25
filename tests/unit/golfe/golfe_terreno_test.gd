@@ -236,11 +236,83 @@ func test_the_hud_names_the_ground_with_what_it_costs() -> void:
 	assert_str(GAME.ground_text("fairway")).is_equal("FAIRWAY")
 	assert_str(GAME.ground_text("agua")).starts_with("ÁGUA · força 45%")
 
-func test_a_ball_sits_deeper_in_sand_than_in_rough_than_on_the_fairway() -> void:
+func test_all_playable_surfaces_have_feedback_and_a_name() -> void:
 	var feel: Dictionary = GAME.GROUND_FEEL
-	assert_float(float(feel.bunker.sink)).is_greater(float(feel.rough.sink))
-	assert_float(float(feel.rough.sink)).is_greater(float(feel.fairway.sink))
-	assert_float(float(feel.green.sink)).is_equal(0.0)
-	# Every ground the ball can lie on has its feel and its name.
 	for lie in ["tee", "fairway", "franja", "green", "rough", "mato", "bunker", "duna", "agua", "lama", "calcada", "telhado"]:
 		assert_bool(feel.has(lie) and GAME.GROUND_NAMES.has(lie)).is_true()
+
+func test_ball_and_club_clear_the_drawn_bunker_rim() -> void:
+	var game := _game()
+	var golfer = game.golfers[0]
+	var bunker: Vector2 = game.hole_data.bunkers[0][0]
+	var spot := Vector2.ZERO
+	var difference := 0.0
+	for ix in range(-24, 25):
+		for iz in range(-24, 25):
+			var sample := bunker + Vector2(ix, iz) * 0.25
+			var delta := COURSE.visible_height(game.hole_data, sample.x, sample.y) - COURSE.height(game.hole_data, sample.x, sample.y)
+			if delta > difference:
+				difference = delta
+				spot = sample
+	assert_float(difference).is_greater(0.03)
+	golfer.ball.pos = Vector3(spot.x, COURSE.height(game.hole_data, spot.x, spot.y), spot.y)
+	golfer.ball.lie = String(COURSE.query(game.hole_data, spot.x, spot.y).lie)
+	game.current = 0
+	game.state = "mira"
+	game._place_golfers()
+	game._animate(0.0)
+	assert_float(golfer.ball_mesh.position.y - game.BALL_SHOWN).is_equal_approx(COURSE.visible_height(game.hole_data, spot.x, spot.y), 0.001)
+
+	golfer.anim = "golfe_swing"
+	for phase in [0.15, 0.30, 0.45, 0.55, 0.70]:
+		golfer.anim_t = phase * 1.15
+		game._animate(0.0)
+		var head := golfer.club_mesh.get_child(1) as MeshInstance3D
+		for x in [-1, 1]:
+			for y in [-1, 1]:
+				for z in [-1, 1]:
+					var corner := head.to_global(Vector3(x, y, z) * (head.mesh as BoxMesh).size * 0.5)
+					assert_float(corner.y).is_greater_equal(COURSE.visible_height(game.hole_data, corner.x, corner.z))
+
+func test_rolling_ball_follows_the_drawn_ground_at_a_bunker() -> void:
+	COURSE.use(MORRO)
+	var h := COURSE.hole(0)
+	var bunker: Vector2 = h.bunkers[0][0]
+	var spot := bunker
+	var difference := 0.0
+	for ix in range(-24, 25):
+		for iz in range(-24, 25):
+			var sample := bunker + Vector2(ix, iz) * 0.25
+			var delta := COURSE.height(h, sample.x, sample.y) - COURSE.visible_height(h, sample.x, sample.y)
+			if delta > difference:
+				difference = delta
+				spot = sample
+	assert_float(difference).is_greater(0.03)
+	var ground := func(x: float, z: float) -> Dictionary: return COURSE.query(h, x, z, true)
+	var ball := BALL.new()
+	ball.pos = Vector3(spot.x, COURSE.height(h, spot.x, spot.y), spot.y)
+	ball.vel = Vector3.RIGHT * 2.0
+	ball.state = "rolando"
+	ball.step(BALL.DT, Vector3.ZERO, ground, COURSE.pin(h))
+	assert_str(ball.state).is_equal("rolando")
+	assert_float(ball.pos.y).is_equal_approx(COURSE.visible_height(h, ball.pos.x, ball.pos.z), 0.001)
+
+func test_aim_shows_nominal_range_at_locked_power() -> void:
+	var game := _game()
+	var golfer = game.golfers[0]
+	game.current = 0
+	game.aim = game.start_aim(game.hole_data, golfer.ball.pos)
+	game.state = "mira"
+	game._update_landing_marker()
+	var full: Vector3 = game._landing_point
+	game._set_power(0.5)
+	var half: Vector3 = game._landing_point
+	assert_float(full.distance_to(golfer.ball.pos)).is_greater(half.distance_to(golfer.ball.pos))
+	assert_float(half.y).is_equal_approx(golfer.ball.pos.y + game.BALL_SHOWN + 0.05, 0.001)
+	game.wind = Vector3(3.0, 0.0, 5.0)
+	game.spin = Vector2(0.35, -0.5)
+	game.ground = func(x: float, _z: float) -> Dictionary:
+		return {"h": x + 100.0, "n": Vector3(1, 1, 0).normalized(), "lie": "rough"}
+	game.ground_still = game.ground
+	game._update_landing_marker()
+	assert_vector(game._landing_point).is_equal(half)

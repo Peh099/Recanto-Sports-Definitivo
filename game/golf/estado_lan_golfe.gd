@@ -45,6 +45,7 @@ static func apply(court: Node, data: Dictionary) -> void:
 	if not _valid(data, court.golfers.size()):
 		return
 	var previous_state: String = court.state
+	var previous_phase: String = court._phase()
 	var previous_current: int = court.current
 	var previous_hole: int = court.hole_index
 	var previous_aim: Vector3 = court.aim
@@ -114,7 +115,7 @@ static func apply(court: Node, data: Dictionary) -> void:
 			g.bombed = bool(row[5])
 			g.shot_item = String(row[6]) if String(row[6]) in CHAOS.ITEMS else ""
 		court.show_boxes_taken(chaos.boxes)
-	court.guest_changed(previous_state, previous_current, previous_hole, previous_aim, previous_club)
+	court.guest_changed(previous_state, previous_current, previous_hole, previous_aim, previous_club, previous_phase)
 
 ## The race part of [param data] (each golfer's own swing, points and
 ## place): on the guest it follows its own golfer, its meter running here.

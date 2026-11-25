@@ -102,3 +102,39 @@ func test_the_green_tilts_by_its_slope() -> void:
 		var pin := COURSE.pin(h)
 		var fall := COURSE.slope(h, pin.x, pin.z)
 		assert_float(fall.length()).override_failure_message("%s %d" % [course, i + 1]).is_greater(0.005))
+
+func test_new_hazards_are_distributed_and_affect_the_ball() -> void:
+	_each_hole(func(course: String, i: int, h: Dictionary):
+		var label := "%s %d" % [course, i + 1]
+		assert_int(h.props.size()).override_failure_message(label).is_greater_equal(2)
+		var maintenance_count := 0
+		for mover in h.movers:
+			if mover[2] in ["cortador", "varredeira"]:
+				maintenance_count += 1
+		assert_int(maintenance_count).override_failure_message(label).is_greater_equal(1))
+
+	COURSE.use(0)
+	var h := COURSE.hole(1)
+	var ball = load("res://game/golf/bola_golfe.gd").new()
+	var speeds := {}
+	for prop in h.props:
+		var spot: Vector2 = prop[0]
+		var ground := COURSE.query(h, spot.x, spot.y, true)
+		assert_bool(ground.has("solid")).is_true()
+		ball.pos = Vector3(spot.x + 0.25, ground.h, spot.y)
+		ball.vel = Vector3(-4, 0, 0)
+		ball._bounce_off(ground.solid, false)
+		speeds[prop[1]] = ball.vel.x
+	assert_float(float(speeds.get("rebatedor", 0.0))).is_greater(3.0)
+
+	var index := (h.movers as Array).size() - 1
+	var before := COURSE.mover_at(h, index, COURSE.clock)
+	var after := COURSE.mover_at(h, index, COURSE.clock + 0.25)
+	assert_bool(before.p != after.p).is_true()
+	var center: Vector2 = before.p
+	var collision := COURSE.query(h, center.x, center.y)
+	assert_bool(collision.has("solid") and collision.solid.has("v")).is_true()
+	ball.pos = Vector3(center.x + 0.25, collision.h, center.y)
+	ball.vel = Vector3.ZERO
+	ball._bounce_off(collision.solid, false)
+	assert_float(ball.vel.length()).is_greater(2.0)

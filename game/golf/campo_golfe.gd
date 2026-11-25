@@ -65,7 +65,14 @@ const PAD_PUSH_DEFAULT := 7.0
 const RING_PUSH_DEFAULT := 55.0
 ## The things that pass: radius and height (m, solid for the ball), speed
 ## (m/s) and whether a paved track is drawn under them.
+const COURSE_PROPS := {
+	"fardos": {"r": 1.45, "top": 1.35, "rebound": 0.22},
+	"barris": {"r": 1.15, "top": 1.65, "rebound": 0.52},
+	"rebatedor": {"r": 1.25, "top": 0.9, "rebound": 0.95},
+}
 const MOVERS := {
+	"cortador": {"r": 1.35, "top": 1.35, "speed": 2.8, "track": false},
+	"varredeira": {"r": 1.25, "top": 1.65, "speed": 3.6, "track": false},
 	"carrinho": {"r": 1.5, "top": 1.9, "speed": 4.5, "track": true},
 	"capivara": {"r": 0.8, "top": 0.9, "speed": 1.3, "track": false},
 	"bicicleta": {"r": 0.9, "top": 1.7, "speed": 6.0, "track": true},
@@ -381,9 +388,78 @@ static func _course_holes() -> Array:
 	if not _shaped_holes.has(id):
 		var list: Array = []
 		for h in COURSES[_course].holes:
-			list.append(shaped(h))
+			list.append(_with_course_props(shaped(h), list.size(), id))
 		_shaped_holes[id] = list
 	return _shaped_holes[id]
+
+## Place hazards along the final course path so the layouts stay consistent
+## in local matches and on LAN, including the bent holes.
+static func _with_course_props(h: Dictionary, index: int, course_id: String) -> Dictionary:
+	var out := h.duplicate(true)
+	out["props"] = []
+	out["movers"] = out.get("movers", [])
+	var side_sign := 1.0 if index % 2 == 0 else -1.0
+	var kinds := ["fardos", "barris", "rebatedor"]
+	for i in kinds.size():
+		var section := _path_section(out.path, [0.24, 0.48, 0.75][i])
+		for side in [side_sign, -side_sign]:
+			var spot: Vector2 = section[0] + section[1] * side * (8.0 + i * 2.0)
+			if _prop_spot_open(out, spot):
+				out.props.append([spot, kinds[(i + index) % kinds.size()]])
+				break
+		side_sign *= -1.0
+	for i in 2:
+		for shift in [0.0, -0.05, 0.05, -0.10, 0.10]:
+			var section := _path_section(out.path, [0.35, 0.63][i] + shift)
+			var a: Vector2 = section[0] - section[1] * 12.0
+			var b: Vector2 = section[0] + section[1] * 12.0
+			var clear := true
+			for step in 9:
+				if not _prop_spot_open(out, a.lerp(b, step / 8.0)):
+					clear = false
+					break
+			if clear:
+				var kind := "varredeira" if (i == 1 or course_id == "centro") else "cortador"
+				out.movers.append([a, b, kind, float((index * 7 + i * 13) % 24)])
+				break
+	return out
+
+static func _path_section(path: Array, fraction: float) -> Array[Vector2]:
+	var length := 0.0
+	for i in range(1, path.size()):
+		length += (path[i - 1] as Vector2).distance_to(path[i])
+	var remaining := length * fraction
+	for i in range(1, path.size()):
+		var a: Vector2 = path[i - 1]
+		var b: Vector2 = path[i]
+		var span := a.distance_to(b)
+		if span > 0.0 and remaining <= span:
+			var direction := (b - a) / span
+			return [a.lerp(b, remaining / span), direction.orthogonal()]
+		remaining -= span
+	return [path.back(), Vector2.RIGHT]
+
+static func _prop_spot_open(h: Dictionary, spot: Vector2) -> bool:
+	if lie(h, spot.x, spot.y) not in ["fairway", "rough", "mato", "calcada"]:
+		return false
+	for key in ["bunkers", "trees", "rocks"]:
+		for item in h.get(key, []):
+			if spot.distance_to(item[0]) < float(item[1]) + 3.0:
+				return false
+	for block in h.get("buildings", []):
+		if spot.distance_to(block[0]) < (block[1] as Vector2).length() * 0.5 + 3.0:
+			return false
+	for prop in h.props:
+		if spot.distance_to(prop[0]) < 4.0:
+			return false
+	for mover in h.movers:
+		if spot.distance_to(Geometry2D.get_closest_point_to_segment(spot, mover[0], mover[1])) < 4.0:
+			return false
+	if h.has("road"):
+		var road: Array = h.road
+		if spot.distance_to(Geometry2D.get_closest_point_to_segment(spot, road[0], road[1])) < float(road[2]) + 2.0:
+			return false
+	return true
 
 ## Hole [param h] as played: stretched and bent by CURVES (itself if it
 ## has no curve).
@@ -647,6 +723,31 @@ static func height(h: Dictionary, x: float, z: float) -> float:
 	var s := _shape(h)
 	return _height(s, x, z, _along(s, x, z))
 
+## Height of the triangles drawn by _ground(), which can differ from the
+## analytical terrain between vertices, particularly on a bunker rim.
+static func visible_height(h: Dictionary, x: float, z: float, mesh: Dictionary = {}) -> float:
+	var rect: Rect2 = mesh.rect if not mesh.is_empty() else _bounds(h)
+	var cell := (Vector2(x, z) - rect.position) / CELL
+	var base := cell.floor()
+	var uv := cell - base
+	if not mesh.is_empty() and base.x >= 0 and base.y >= 0 and base.x < int(mesh.nx) and base.y < int(mesh.nz):
+		var ys: PackedFloat32Array = mesh.ys
+		var stride := int(mesh.nx) + 1
+		var i := int(base.y) * stride + int(base.x)
+		var east := ys[i + 1]
+		var south := ys[i + stride]
+		if uv.x + uv.y <= 1.0:
+			return ys[i] * (1.0 - uv.x - uv.y) + east * uv.x + south * uv.y
+		return ys[i + stride + 1] * (uv.x + uv.y - 1.0) + east * (1.0 - uv.y) + south * (1.0 - uv.x)
+	var corner := rect.position + base * CELL
+	var east := height(h, corner.x + CELL, corner.y)
+	var south := height(h, corner.x, corner.y + CELL)
+	if uv.x + uv.y <= 1.0:
+		var north_west := height(h, corner.x, corner.y)
+		return north_west * (1.0 - uv.x - uv.y) + east * uv.x + south * uv.y
+	var south_east := height(h, corner.x + CELL, corner.y + CELL)
+	return south_east * (uv.x + uv.y - 1.0) + east * (1.0 - uv.y) + south * (1.0 - uv.x)
+
 ## height() on the shape, with the point's _along() [param w] (d, t).
 static func _height(s: Shape, x: float, z: float, w: Vector2) -> float:
 	var p := Vector2(x, z)
@@ -779,27 +880,37 @@ static func query(h: Dictionary, x: float, z: float, still := false) -> Dictiona
 	# The normal from two extra samples beside this one (the ball asks for the
 	# ground thousands of times per planned shot: half the cost of normal()).
 	var s := _shape(h)
-	var y := _height(s, x, z, _along(s, x, z))
+	var where := _along(s, x, z)
+	var y := _height(s, x, z, where)
 	var e := 0.25
 	var n := Vector3(y - _height(s, x + e, z, _along(s, x + e, z)), e, y - _height(s, x, z + e, _along(s, x, z + e))).normalized()
-	var result := {"h": y, "n": n, "lie": _play_lie(h, s, x, z, _lie(s, x, z, _along(s, x, z)))}
-	var p := Vector2(x, z)
 	var grid := _grid(h)
+	var result := {"h": visible_height(h, x, z, grid.mesh), "n": n, "lie": _play_lie(h, s, x, z, _lie(s, x, z, where))}
+	var p := Vector2(x, z)
 	var cell := _cell(p)
+	var rooftop: Dictionary = grid.rooftop
+	var on_roof := false
+	if not rooftop.is_empty():
+		var local: Vector2 = p - rooftop.c
+		var front: Vector2 = rooftop.front
+		on_roof = absf(local.dot(front)) <= float(rooftop.d) * 0.5 and absf(local.dot(Vector2(front.y, -front.x))) <= float(rooftop.w) * 0.5
 	# The highest anything gets (ground, obstacles, arches, what passes)
 	# within a cell of here: a ball flying above it needs no ground there.
 	result["ceiling"] = grid.ceilings.get(cell, INF)
 	for solid in grid.solids.get(cell, []):
-		if p.distance_to(solid.c) < float(solid.r):
-			result["solid"] = {"c": solid.c, "r": solid.r, "top": float(result.h) + float(solid.top)}
+		if (not solid.has("roof") or on_roof) and p.distance_to(solid.c) < float(solid.r):
+			result["solid"] = {"c": solid.c, "r": solid.r, "top": y + float(solid.top)}
+			if solid.has("rebound"):
+				result.solid["rebound"] = solid.rebound
 			if solid.has("roof"):
 				result.solid["roof"] = true
+				result.solid.top = grid.roof_height
 			break
 	if not still and not result.has("solid"):
 		for k in (h.get("movers", []) as Array).size():
 			var now := mover_at(h, k, clock)
 			if p.distance_to(now.p) < float(now.r):
-				result["solid"] = {"c": now.p, "r": now.r, "top": float(result.h) + float(now.top), "v": now.v}
+				result["solid"] = {"c": now.p, "r": now.r, "top": height(h, now.p.x, now.p.y) + float(now.top), "v": now.v}
 				break
 	for pad in grid.pads:
 		var local: Vector2 = p - pad.c
@@ -861,7 +972,7 @@ static func _grid(h: Dictionary) -> Dictionary:
 		_last = [h, _grids[key], roof]
 		return _grids[key]
 	var solids := {}
-	var add := func(c: Vector2, r: float, top: float, on_top := false) -> void:
+	var add := func(c: Vector2, r: float, top: float, on_top := false, rebound := -1.0) -> void:
 		var low := _cell(c - Vector2(r, r))
 		var high := _cell(c + Vector2(r, r))
 		for i in range(low.x, high.x + 1):
@@ -872,9 +983,14 @@ static func _grid(h: Dictionary) -> Dictionary:
 				var solid := {"c": c, "r": r, "top": top}
 				if on_top:
 					solid["roof"] = true
+				if rebound >= 0.0:
+					solid["rebound"] = rebound
 				solids[cell].append(solid)
 	for rock in h.get("rocks", []):
 		add.call(rock[0], float(rock[1]), float(rock[2]))
+	for prop in h.get("props", []):
+		var info: Dictionary = COURSE_PROPS[prop[1]]
+		add.call(prop[0], info.r, info.top, false, info.rebound)
 	for tree in all_trees(h):
 		add.call(tree.p, 1.5 * float(tree.size), 5.6 * float(tree.size))
 	# The low hedges along the rough's edge: a rolling ball bounces off them.
@@ -908,7 +1024,9 @@ static func _grid(h: Dictionary) -> Dictionary:
 		var c: Vector2 = ring[0]
 		rings.append({"c": c, "y": height(h, c.x, c.y) + float(ring[1]), "dir": (ring[2] as Vector2).normalized(),
 			"r": ring[3], "push": _tuning_push("arco", RING_PUSH_DEFAULT)})
-	var grid := {"solids": solids, "pads": pads, "rings": rings, "total": _shape(h).total, "ceilings": _ceilings(h, solids, rings)}
+	var mesh: Dictionary = _drawn_heights if is_same(_drawn_heights.get("h"), h) else {}
+	var grid := {"solids": solids, "pads": pads, "rings": rings, "total": _shape(h).total, "mesh": mesh,
+		"rooftop": top_block, "roof_height": roof_cup(h).y, "ceilings": _ceilings(h, solids, rings)}
 	_grids[key] = grid
 	_last = [h, grid, roof]
 	return grid
@@ -1200,6 +1318,7 @@ static func build(parent: Node3D, index: int) -> Node3D:
 	_water(root, h)
 	_trees(root, h)
 	_rocks(root, h)
+	_course_props(root, h)
 	_tufts(root, h)
 	_boundary(root, h)
 	_pads(root, h)
@@ -1867,6 +1986,8 @@ static func _movers(root: Node3D, h: Dictionary) -> void:
 				_bike(node)
 			"carro":
 				_car(node, k)
+			"cortador", "varredeira":
+				_maintenance_vehicle(node, kind == "varredeira")
 			_:
 				_cart(node)
 		root.add_child(node)
@@ -1934,6 +2055,51 @@ static func _wheel(parent: Node3D, at: Vector3, radius: float, material: Materia
 	var wheel := _cylinder(parent, material, radius, radius, 0.14, 0.0)
 	wheel.position = at
 	wheel.rotation.z = PI / 2.0
+
+## Static obstacles match the radius and height used by the ball query.
+static func _course_props(root: Node3D, h: Dictionary) -> void:
+	var straw := _flat("#c49a4f", 0.94)
+	var strap := _flat("#705233", 0.85)
+	var coral := _flat("#e46c52", 0.42)
+	var white := _flat("#fff0d5", 0.56)
+	var rubber := _flat("#273443", 0.8)
+	var mint := _flat("#4dce9d", 0.4)
+	for prop in h.get("props", []):
+		var spot: Vector2 = prop[0]
+		var kind: String = prop[1]
+		var node := Node3D.new()
+		root.add_child(node)
+		node.position = Vector3(spot.x, height(h, spot.x, spot.y), spot.y)
+		match kind:
+			"fardos":
+				_box(node, Vector3(2.25, 0.75, 1.65), Vector3(0, 0.375, 0), straw)
+				_box(node, Vector3(1.75, 0.60, 1.55), Vector3(0, 1.05, 0), straw)
+				for x in [-0.64, 0.64]:
+					_box(node, Vector3(0.06, 0.61, 1.56), Vector3(x, 1.05, 0), strap)
+			"barris":
+				for x in [-0.53, 0.53]:
+					_cylinder(node, coral, 0.54, 0.54, 1.65, 0.825).position.x = x
+					_cylinder(node, white, 0.55, 0.55, 0.25, 1.07).position.x = x
+			"rebatedor":
+				_cylinder(node, rubber, 1.24, 1.24, 0.2, 0.10)
+				_cylinder(node, rubber, 1.19, 1.19, 0.55, 0.46)
+				_cylinder(node, mint, 1.25, 1.25, 0.16, 0.75)
+				_cylinder(node, white, 0.63, 0.63, 0.09, 0.855)
+
+static func _maintenance_vehicle(node: Node3D, sweeper: bool) -> void:
+	var paint := _flat("#ed8755" if sweeper else "#76a53a", 0.52)
+	var dark := _flat("#272b36", 0.76)
+	var glass := _flat("#9fc0d2", 0.24)
+	_box(node, Vector3(1.35, 0.48, 1.9), Vector3(0, 0.54, 0), paint)
+	_box(node, Vector3(0.86, 0.56, 0.72), Vector3(0, 1.0, 0.28), glass if sweeper else dark)
+	if sweeper:
+		_box(node, Vector3(0.99, 0.12, 0.88), Vector3(0, 1.57, 0.28), paint)
+		_cylinder(node, dark, 0.42, 0.42, 0.16, 0.16).position.z = -0.92
+	else:
+		_box(node, Vector3(1.5, 0.22, 0.70), Vector3(0, 0.23, -0.79), paint)
+	for x in [-0.69, 0.69]:
+		for z in [-0.62, 0.63]:
+			_wheel(node, Vector3(x, 0.28, z), 0.28, dark)
 
 ## A golf cart: white body, green canopy on four posts, black wheels.
 static func _cart(node: Node3D) -> void:

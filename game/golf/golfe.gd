@@ -68,18 +68,18 @@ const GROUND_SOUNDS := {
 ## of its name on the HUD. Sand swallows the ball and sprays; the rough hides
 ## it and throws grass; the water splashes; the sidewalk only knocks.
 const GROUND_FEEL := {
-	"tee": {"sink": 0.0, "spray": Color("#7fbf5a"), "amount": 8, "sound": ["grass", -14.0, 1.2]},
-	"fairway": {"sink": 0.01, "spray": Color("#6ab64a"), "amount": 10, "sound": ["grass", -12.0, 1.15]},
-	"franja": {"sink": 0.01, "spray": Color("#74b850"), "amount": 8, "sound": ["grass", -14.0, 1.2]},
-	"green": {"sink": 0.0, "spray": Color("#8fd468"), "amount": 3, "sound": ["grass", -20.0, 1.35]},
-	"rough": {"sink": 0.04, "spray": Color("#3f7a34"), "amount": 26, "sound": ["grass", -5.0, 0.9]},
-	"mato": {"sink": 0.05, "spray": Color("#5b6b34"), "amount": 30, "sound": ["grass", -4.0, 0.8]},
-	"bunker": {"sink": 0.055, "spray": Color("#ecd9a4"), "amount": 48, "sound": ["sand", -1.0, 0.85]},
-	"duna": {"sink": 0.05, "spray": Color("#e3cf98"), "amount": 40, "sound": ["sand", -2.0, 0.95]},
+	"tee": {"spray": Color("#7fbf5a"), "amount": 8, "sound": ["grass", -14.0, 1.2]},
+	"fairway": {"spray": Color("#6ab64a"), "amount": 10, "sound": ["grass", -12.0, 1.15]},
+	"franja": {"spray": Color("#74b850"), "amount": 8, "sound": ["grass", -14.0, 1.2]},
+	"green": {"spray": Color("#8fd468"), "amount": 3, "sound": ["grass", -20.0, 1.35]},
+	"rough": {"spray": Color("#3f7a34"), "amount": 26, "sound": ["grass", -5.0, 0.9]},
+	"mato": {"spray": Color("#5b6b34"), "amount": 30, "sound": ["grass", -4.0, 0.8]},
+	"bunker": {"spray": Color("#ecd9a4"), "amount": 48, "sound": ["sand", -1.0, 0.85]},
+	"duna": {"spray": Color("#e3cf98"), "amount": 40, "sound": ["sand", -2.0, 0.95]},
 	"agua": {"sink": 0.06, "spray": Color("#d8eeff"), "amount": 60, "sound": ["water", 0.0, 1.0]},
-	"lama": {"sink": 0.06, "spray": Color("#6b5236"), "amount": 30, "sound": ["dirt", -2.0, 0.7]},
-	"calcada": {"sink": 0.0, "spray": Color("#b8b2a6"), "amount": 14, "sound": ["floor", -6.0, 1.1]},
-	"telhado": {"sink": 0.0, "spray": Color("#78bf58"), "amount": 10, "sound": ["floor", -8.0, 1.0]},
+	"lama": {"spray": Color("#6b5236"), "amount": 30, "sound": ["dirt", -2.0, 0.7]},
+	"calcada": {"spray": Color("#b8b2a6"), "amount": 14, "sound": ["floor", -6.0, 1.1]},
+	"telhado": {"spray": Color("#78bf58"), "amount": 10, "sound": ["floor", -8.0, 1.0]},
 }
 ## The name of each ground on the HUD and its tint there.
 const GROUND_NAMES := {"tee": "Tee", "fairway": "Fairway", "franja": "Franja", "green": "Green", "rough": "Rough",
@@ -101,8 +101,8 @@ const AIM_FAST := 0.55
 const AIM_RAMP := Vector2(0.35, 1.8)
 const AIM_GREEN := 0.4
 const CLUB_LENGTH := 0.95
-## Height (m) of the club head's centre over the ground when it rests on it.
-const CLUB_SOLE := 0.035
+## Clearance for the head box (including when it tilts at impact).
+const CLUB_CLEARANCE := 0.07
 ## Seconds a result stays on screen, and between holes.
 const RESULT_TIME := 1.7
 const HOLE_END_TIME := 3.2
@@ -270,6 +270,7 @@ var _contact_left := -1.0
 ## The predicted path of a full swing: a line from the ball to where it lands.
 var _landing_marker: MeshInstance3D
 var _landing_point := Vector3.ZERO
+var _aim_path := PackedVector3Array()
 var _slope_grid: MeshInstance3D
 var _camera_target := Vector3.ZERO
 # HUD
@@ -373,57 +374,81 @@ static func places(totals: Array) -> Array:
 
 # ------------------------------------------------------------------- world ---
 func _build_world() -> void:
-	var orla := COURSE.theme() == "orla"
+	var theme := COURSE.theme()
+	var sky_top := Color("#528bc5")
+	var horizon := Color("#ccdce7")
+	var fill := Color("#d7e4f0")
+	var sunlight := Color("#fff0d5")
+	var sun_angle := Vector3(-40, 32, 0)
+	match theme:
+		"orla":
+			sky_top = Color("#559bd9")
+			horizon = Color("#e1e8e7")
+			fill = Color("#d8e9f4")
+			sunlight = Color("#fff0d8")
+			sun_angle = Vector3(-39, 129, 0)
+		"centro":
+			sky_top = Color("#698fba")
+			horizon = Color("#d6e0e8")
+			fill = Color("#dbe5ef")
+			sunlight = Color("#fff3e6")
+			sun_angle = Vector3(-53, -37, 0)
+
 	var env := WorldEnvironment.new()
 	var environment := Environment.new()
 	var sky := Sky.new()
-	# A procedural sky: its light and its reflections on the water.
 	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color("#3f7fc4") if not orla else Color("#4a8fd0")
-	sky_material.sky_horizon_color = Color("#bcd6e8") if not orla else Color("#d9e6ea")
-	sky_material.ground_horizon_color = sky_material.sky_horizon_color
-	sky_material.ground_bottom_color = Color("#5d6b5a")
-	sky_material.energy_multiplier = 1.0 if not orla else 1.1
+	sky_material.sky_top_color = sky_top
+	sky_material.sky_horizon_color = horizon
+	sky_material.ground_horizon_color = horizon
+	sky_material.ground_bottom_color = Color("#77806e")
 	sky.sky_material = sky_material
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	# A bright sunny day: strong sky fill so the shade is not murky.
-	environment.ambient_light_energy = 1.05
+	# A neutral fill keeps the shadow side of the golfer and ball readable.
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = fill
+	environment.ambient_light_energy = 0.48 if theme != "centro" else 0.57
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	# A tone mapper that keeps the bright greens and the sky from blowing out.
 	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
-	environment.tonemap_exposure = 1.25
+	environment.tonemap_exposure = 1.10
 	environment.adjustment_enabled = true
-	environment.adjustment_saturation = 1.05
+	environment.adjustment_saturation = 1.03
 	environment.adjustment_contrast = 1.02
-	# Haze only far away: the surroundings fade into the horizon, the course
-	# stays clear.
 	environment.fog_enabled = true
 	environment.fog_mode = Environment.FOG_MODE_DEPTH
-	environment.fog_light_color = Color("#b9cfdc") if not orla else Color("#cbdbe4")
-	# Light: the city, the coast and the mountains (cenario_golfe.gd, up to
-	# 1.75 km out) stay readable, only bluer and paler with distance.
-	environment.fog_density = 0.42
-	environment.fog_depth_begin = 380.0
-	environment.fog_depth_end = 2000.0
+	environment.fog_light_color = horizon
+	environment.fog_density = 0.35
+	environment.fog_depth_begin = 420.0
+	environment.fog_depth_end = 1900.0
 	environment.fog_sky_affect = 0.0
 	environment.ssao_enabled = true
-	environment.ssao_intensity = 0.8
+	environment.ssao_radius = 1.15
+	environment.ssao_intensity = 0.72
+	environment.ssao_light_affect = 0.25
 	environment.ssr_enabled = true
 	environment.ssr_max_steps = 48
 	environment.glow_enabled = true
-	environment.glow_intensity = 0.35
-	environment.glow_bloom = 0.04
+	environment.glow_intensity = 0.18
+	environment.glow_bloom = 0.015
 	env.environment = environment
 	add_child(env)
+
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-48, 35, 0) if not orla else Vector3(-34, 150, 0)
-	sun.light_energy = 1.3
-	sun.light_color = Color("#fff3df") if not orla else Color("#ffe6c4")
+	sun.rotation_degrees = sun_angle
+	sun.light_energy = 1.36
+	sun.light_color = sunlight
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 160.0
-	sun.shadow_blur = 1.5
+	sun.shadow_opacity = 0.82
+	sun.light_angular_distance = 0.8
+	sun.directional_shadow_max_distance = 180.0
+	# Reserve a cascade for the player, ball and nearby contours.
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_split_1 = 0.065
+	sun.directional_shadow_split_2 = 0.21
+	sun.directional_shadow_split_3 = 0.48
+	sun.directional_shadow_blend_splits = true
+	sun.shadow_blur = 1.2
 	# Smoother edges than the default for this scene (put back on leaving).
 	var viewport := Engine.get_main_loop().root as Viewport
 	if viewport != null and viewport.msaa_3d == Viewport.MSAA_DISABLED:
@@ -880,7 +905,7 @@ func _guest_frame(dt: float) -> void:
 
 ## The host's state arrived (estado_lan_golfe.gd already set the fields):
 ## rebuild what changed with it on this screen.
-func guest_changed(previous_state: String, previous_current: int, previous_hole: int, previous_aim: Vector3, previous_club: int) -> void:
+func guest_changed(previous_state: String, previous_current: int, previous_hole: int, previous_aim: Vector3, previous_club: int, previous_phase: String) -> void:
 	if state != previous_state:
 		state_time = 0.0
 		if state == "fim_buraco":
@@ -893,8 +918,8 @@ func guest_changed(previous_state: String, previous_current: int, previous_hole:
 	if current != previous_current or hole_index != previous_hole:
 		viewing = false
 		_update_slope_grid()
-	var mine := current >= 0 and golfers[current].own and _phase() == "mira"
-	if mine and (state != previous_state or current != previous_current or aim.distance_to(previous_aim) > 0.0005 or golfers[current].club != previous_club):
+	var mine := current >= 0 and golfers[current].own and _phase() in ["mira", "forca", "precisao"]
+	if mine and (_phase() != previous_phase or current != previous_current or hole_index != previous_hole or aim.distance_to(previous_aim) > 0.0005 or golfers[current].club != previous_club):
 		_update_landing_marker()
 	elif not mine:
 		_landing_marker.visible = false
@@ -1026,6 +1051,7 @@ func _press(command: String, seen_mark := NAN) -> void:
 			if chaos and state == "mira":
 				if g.energy >= 1.0:
 					g.armed = not g.armed
+					_update_landing_marker()
 					_show_message("TERREMOTO ARMADO" if g.armed else "TERREMOTO GUARDADO", 1.0, VISUAL.CORAL if g.armed else VISUAL.MUTED)
 				else:
 					_show_message("ESPECIAL %d%%" % roundi(g.energy * 100.0), 0.8, VISUAL.LAVENDER)
@@ -1088,6 +1114,7 @@ func _set_power(value: float) -> void:
 	power_mark = clampf(value, 0.0, 1.0)
 	mark = power_mark
 	state = "precisao"
+	_update_landing_marker()
 
 ## The 3rd press (or none): the swing starts, the ball leaves at contact.
 func _swing_now(accuracy: Variant) -> void:
@@ -1417,9 +1444,7 @@ func _animate(dt: float) -> void:
 		var phase := -1.0 if looping else clampf(g.anim_t / length, 0.0, 1.0)
 		g.motion.animate(g.anim, dt, 1.0, looping, phase, true)
 		_pose_club(g)
-		# At rest the ball sits into its ground (deep in sand, hidden in rough).
-		var sink := 0.0 if g.ball.moving() else float(GROUND_FEEL.get(String(g.ball.lie), {}).get("sink", 0.0))
-		g.ball_mesh.position = g.ball.pos + Vector3.UP * (BALL_SHOWN - sink)
+		g.ball_mesh.position = _visible_ball_center(g.ball.pos, g.ball.lie, g.ball.moving())
 		g.ball_mesh.visible = not g.holed
 		if chaos:
 			_item_look(g)
@@ -1428,6 +1453,27 @@ func _animate(dt: float) -> void:
 			var node: Node3D = box.node
 			node.rotation.y += dt * 1.6
 			node.position.y = float(box.y) + 0.8 + 0.18 * sin(COURSE.clock * 2.4 + float(box.p.x))
+
+## Keep the render sphere tangent to the drawn surface. The simulation
+## stores the contact point at ground level, not the centre of the sphere.
+func _visible_ball_center(at: Vector3, lie: String, moving := false) -> Vector3:
+	var center := at + Vector3.UP * BALL_SHOWN
+	if lie == "agua" and not moving:
+		center.y -= float(GROUND_FEEL.agua.sink)
+		return center
+	var surface_y := COURSE.visible_height(hole_data, at.x, at.z)
+	center.y = (maxf(at.y, surface_y) if moving or lie == "telhado" else surface_y) + BALL_SHOWN
+	return center
+
+func _club_floor(at: Vector3) -> float:
+	var floor_y := COURSE.visible_height(hole_data, at.x, at.z)
+	var surface: Dictionary = ground_still.call(at.x, at.z)
+	var solid: Dictionary = surface.get("solid", {})
+	if solid.get("roof", false) and at.y >= float(solid.top) - 1.5:
+		floor_y = maxf(floor_y, float(solid.top))
+	if surface.lie == "agua":
+		floor_y = maxf(floor_y, COURSE.water_surface(hole_data, at.x, at.z))
+	return floor_y
 
 ## The club follows the hands: from the chest through the grip.
 func _pose_club(g: Golfer) -> void:
@@ -1443,30 +1489,39 @@ func _pose_club(g: Golfer) -> void:
 	var grip := skeleton.global_transform * ((skeleton.get_bone_global_pose(left).origin + skeleton.get_bone_global_pose(right).origin) * 0.5)
 	var body := skeleton.global_transform * skeleton.get_bone_global_pose(chest).origin
 	var along := (grip - body).normalized()
-	var reach := 1.0
-	var addressing := current >= 0 and golfers[current] == g and g.anim == "golfe_postura" and state in ["mira", "bot"]
-	if addressing:
-		# At address the head sits on the grass just behind the ball (the
-		# shaft stretches or shortens a little to get there).
-		var flat_aim := Vector3(aim.x, 0.0, aim.z).normalized()
-		var sole := g.ball.pos - flat_aim * (BALL_SHOWN + 0.04) + Vector3.UP * CLUB_SOLE
-		reach = clampf(grip.distance_to(sole) / CLUB_LENGTH, 0.7, 1.35)
-		along = (sole - grip).normalized()
-	elif ground.is_valid():
-		# The head never sinks into the ground: where it would, the club tilts
-		# up (same way across the ground) until its sole rests on the grass.
-		for k in 2:
-			var head := grip + along * CLUB_LENGTH
-			var rest := float(ground.call(head.x, head.z).h) + CLUB_SOLE
-			var flat := Vector3(along.x, 0.0, along.z)
-			if head.y >= rest or flat.length() < 0.001:
-				break
-			var drop := clampf((rest - grip.y) / CLUB_LENGTH, -1.0, 1.0)
-			along = flat.normalized() * sqrt(1.0 - drop * drop) + Vector3.UP * drop
+	var head := grip + along * CLUB_LENGTH
+	var addressing := g.anim == "golfe_postura" and (
+		(race and state == "corrida" and g.race_phase == "mira")
+		or (current >= 0 and golfers[current] == g and state in ["mira", "bot"]))
+	var contact_weight := 0.0
+	if g.anim in ["golfe_swing", "golfe_putt"]:
+		var length := 0.9 if g.anim == "golfe_putt" else 1.15
+		var contact := float(MOVES.CONTACT.get(g.anim, 0.5)) * length
+		contact_weight = 1.0 - smoothstep(0.0, 0.13, absf(g.anim_t - contact))
+	if addressing or contact_weight > 0.0:
+		var flat_aim := g.race_aim if race else aim
+		flat_aim.y = 0.0
+		flat_aim = flat_aim.normalized()
+		var ball_point := g.safe if g.ball.moving() else g.ball.pos
+		var target := _visible_ball_center(ball_point, g.ball.lie)
+		target -= flat_aim * (BALL_SHOWN + (0.06 if addressing else 0.035))
+		head = target if addressing else head.lerp(target, contact_weight)
+	if ground_still.is_valid():
+		# Check the head footprint: an uphill edge can be above its centre.
+		var floor_y := _club_floor(head)
+		for offset in [Vector3(0.06, 0, 0), Vector3(-0.06, 0, 0), Vector3(0, 0, 0.06), Vector3(0, 0, -0.06)]:
+			floor_y = maxf(floor_y, _club_floor(head + offset))
+		head.y = maxf(head.y, floor_y + CLUB_CLEARANCE)
+		for fraction in [0.5, 0.75]:
+			var shaft_point := grip.lerp(head, fraction)
+			var clearance := _club_floor(shaft_point) + 0.014 - shaft_point.y
+			head.y += maxf(clearance, 0.0) / fraction
 	g.club_mesh.global_position = grip
-	if along.length() > 0.1 and absf(along.dot(Vector3.UP)) < 0.999:
-		g.club_mesh.look_at(grip + along, Vector3.UP)
-	g.club_mesh.scale = Vector3(1.0, 1.0, reach)
+	var shaft := head - grip
+	if shaft.length_squared() > 0.0001:
+		var up := Vector3.FORWARD if absf(shaft.normalized().dot(Vector3.UP)) > 0.99 else Vector3.UP
+		g.club_mesh.look_at(head, up)
+		g.club_mesh.scale = Vector3(1.0, 1.0, shaft.length() / CLUB_LENGTH)
 
 
 # ---------------------------------------------------------------- camera ---
@@ -1611,36 +1666,34 @@ const DASH_GROWTH := 0.0036
 ## no spin), from the ball to where it first lands; on the green, the putt's
 ## line along the ground.
 func _update_landing_marker() -> void:
-	if current < 0:
+	if current < 0 or not golfers[current].own or autoplay:
 		_landing_marker.visible = false
 		return
 	var g := golfers[current]
-	var points := PackedVector3Array()
-	if String(RULES.club(g.club).id) == RULES.PUTTER:
-		var reach := minf(float(RULES.club(g.club).distancia), _distance(g) + 2.0)
-		# From just in front of the ball, not through it (it would look sunk).
-		var walked := BALL_SHOWN * 1.6
-		while walked <= reach:
-			var spot: Vector3 = g.ball.pos + aim * walked
-			spot.y = float(ground_still.call(spot.x, spot.z).h) + 0.04
-			points.append(spot)
-			walked += 0.5
+	var locked := _phase() == "precisao"
+	var power := (g.race_power if race else power_mark) if locked else 1.0
+	var direction := g.race_aim if race else aim
+	var club := RULES.club(g.club)
+	var origin := g.ball.pos + Vector3.UP * (BALL_SHOWN + 0.05)
+	var points := PackedVector3Array([origin])
+	if String(club.id) == RULES.PUTTER:
+		points.append(origin + direction * float(club.distancia) * power)
 	else:
-		var launch := RULES.shot(g.club, {"power": 1.0, "error": 0.0}, aim, g.ball.lie, Vector2.ZERO, _card(g))
+		var launch := RULES.shot(g.club, {"power": power, "error": 0.0}, direction, "fairway", Vector2.ZERO, _card(g))
+		var flat_ground := func(_x: float, _z: float) -> Dictionary:
+			return {"h": 0.0, "n": Vector3.UP, "lie": "fairway"}
 		var flight := BALL.new()
-		flight.mods = g.ball.mods
-		flight.launch(g.ball.pos + Vector3.UP * 0.02, launch.velocity, launch.back, launch.side, 0.0)
-		points.append(flight.pos)
+		flight.launch(Vector3.UP * 0.02, launch.velocity, 0.0, 0.0, launch.keep)
 		var steps := 0
-		var pin := COURSE.pin(hole_data)
-		while flight.state == "voo" and steps < int(15.0 / BALL.DT):
-			flight.step(BALL.DT, Vector3.ZERO, ground_still, pin)
+		while flight.moving() and flight.bounces == 0:
+			flight.step(BALL.DT, Vector3.ZERO, flat_ground, Vector3.INF)
 			steps += 1
-			if steps % 6 == 0 or flight.state != "voo":
-				points.append(flight.pos + Vector3.UP * 0.05)
-	_landing_point = points[points.size() - 1] if not points.is_empty() else g.ball.pos
+			if steps % 6 == 0 or flight.bounces > 0:
+				points.append(origin + flight.pos)
+	_landing_point = points[-1]
+	_aim_path = points
 	_landing_marker.mesh = _ribbon(points)
-	_landing_marker.visible = g.own and not autoplay and points.size() > 1
+	_landing_marker.visible = _landing_marker.mesh.get_surface_count() > 0
 
 ## A dashed flat band along [param points]: dashes sized to the shot's
 ## length, wider far from the ball so it reads at any distance, fading
@@ -1652,6 +1705,8 @@ func _ribbon(points: PackedVector3Array) -> ArrayMesh:
 	var total := 0.0
 	for i in range(1, points.size()):
 		total += points[i - 1].distance_to(points[i])
+	if total <= 0.001:
+		return mesh
 	# Dashes short by the ball (close to the camera) and longer far away, so
 	# they look even on screen.
 	var longest := clampf(total / 28.0, 0.25, 6.0)
@@ -1667,7 +1722,6 @@ func _ribbon(points: PackedVector3Array) -> ArrayMesh:
 		for k in range(1, n + 1):
 			dense.append(a.lerp(b, float(k) / n))
 		along += a.distance_to(b)
-	var side := aim.cross(Vector3.UP).normalized()
 	var vertices := PackedVector3Array()
 	var colors := PackedColorArray()
 	var walked := 0.0
@@ -1676,6 +1730,9 @@ func _ribbon(points: PackedVector3Array) -> ArrayMesh:
 		var a := dense[i - 1]
 		var b := dense[i]
 		var step := a.distance_to(b)
+		var side := (b - a).cross(Vector3.UP).normalized()
+		if side.is_zero_approx():
+			continue
 		walked += step
 		var dash := clampf(0.35 + walked * 0.045, 0.25, longest)
 		phase += step / dash
@@ -1919,8 +1976,7 @@ func _update_map() -> void:
 		balls.append({"p": g.ball.pos, "color": COLORS[i % COLORS.size()], "own": g.own, "playing": i == current})
 	_map.set("balls", balls)
 	var aiming := current >= 0 and _phase() in ["mira", "forca", "precisao"] and _landing_marker.visible
-	_map.set("aim_from", golfers[current].ball.pos if aiming else Vector3.INF)
-	_map.set("aim_to", _landing_point if aiming else Vector3.INF)
+	_map.set("aim_path", _aim_path if aiming else PackedVector3Array())
 	_map.set("view", {"focus": _free_focus, "forward": Vector3(-sin(_free_yaw), 0, -cos(_free_yaw))} if viewing else {})
 	_map.queue_redraw()
 
@@ -2066,7 +2122,7 @@ func _sound(stream: AudioStream, volume_db := 0.0, pitch := 1.0) -> void:
 
 
 # ----------------------------------------------------------- pause, intro ---
-const CONTROLS_TEXT := "{esquerda}/{direita} ou analógico: mirar  •  {taco_anterior}/{taco_proximo}: trocar de taco  •  {ver_campo}: câmera livre (mover com {frente}/{tras}/{esquerda}/{direita}, girar com {taco_anterior}/{taco_proximo}, zoom na roda do mouse)\n{tacada}: tacada em 3 toques — começa, define a força, acerta a precisão perto da marca\nDurante o swing segure {frente} (topspin), {tras} (backspin), {esquerda}/{direita} (curva)\nA linha tracejada amarela mostra o caminho da tacada cheia. No green, as setas mostram a queda.\nO minimapa mostra o buraco de cima, as bolas, a mira e o que passa pelo campo (carrinhos, capivaras, bicicletas)."
+const CONTROLS_TEXT := "{esquerda}/{direita} ou analógico: mirar  •  {taco_anterior}/{taco_proximo}: trocar de taco  •  {ver_campo}: câmera livre (mover com {frente}/{tras}/{esquerda}/{direita}, girar com {taco_anterior}/{taco_proximo}, zoom na roda do mouse)\n{tacada}: tacada em 3 toques — começa, define a força, acerta a precisão perto da marca\nDurante o swing segure {frente} (topspin), {tras} (backspin), {esquerda}/{direita} (curva)\nA linha tracejada indica a direção e o alcance aproximado em terreno plano. No green, as setas mostram a queda.\nO minimapa mostra o buraco de cima, as bolas, a mira e o que passa pelo campo (carrinhos, capivaras, bicicletas)."
 
 func controls_text() -> String:
 	return KEYS.fill("golfe", CONTROLS_TEXT)
@@ -2131,7 +2187,8 @@ func _splash(g: Golfer, launch: Dictionary) -> Dictionary:
 	var water: Dictionary = RULES.tuning().get("agua", {})
 	var span: Array = water.get("forca", [0.55, 1.0])
 	var off := deg_to_rad(_rng.randf_range(-1.0, 1.0) * float(water.get("desvio", 25.0)))
-	var v: Vector3 = (launch.velocity as Vector3).rotated(Vector3.UP, off) * _rng.randf_range(float(span[0]), float(span[1]))
+	var keep := _rng.randf_range(float(span[0]), float(span[1]))
+	var v: Vector3 = (launch.velocity as Vector3).rotated(Vector3.UP, off) * keep
 	v.y = maxf(v.y, float(water.get("sobe", 6.0)))
 	var out := launch.duplicate()
 	out.velocity = v
@@ -2203,6 +2260,8 @@ func _race_frame(dt: float) -> void:
 				if g.race_mark >= 1.0:
 					g.race_power = 1.0
 					g.race_phase = "precisao"
+					if g.own:
+						_update_landing_marker()
 			"precisao":
 				g.race_spin = _race_spin(g)
 				g.race_mark -= dt * _meter_speed() * 1.3
@@ -2418,6 +2477,8 @@ func _press_race(g: Golfer, command: String, seen_mark := NAN) -> void:
 					g.race_power = clampf(at, 0.0, 1.0)
 					g.race_mark = g.race_power
 					g.race_phase = "precisao"
+					if g.own:
+						_update_landing_marker()
 				"precisao":
 					_race_swing(g, RULES.swing(g.race_power, at, _card(g).tecnica))
 		"taco_proximo", "taco_anterior":
@@ -2444,6 +2505,7 @@ func _press_race(g: Golfer, command: String, seen_mark := NAN) -> void:
 			if chaos and g.race_phase == "mira" and g.energy >= 1.0:
 				g.armed = not g.armed
 				if g.own:
+					_update_landing_marker()
 					_show_message("TERREMOTO ARMADO" if g.armed else "TERREMOTO GUARDADO", 1.0, VISUAL.CORAL if g.armed else VISUAL.MUTED)
 
 ## [param g] swings with [param result] (RULES.swing()): the ball leaves at
@@ -2789,6 +2851,8 @@ func _ground_fx(at: Vector3, lie: String, power: float) -> void:
 	bit.material = paint
 	spray.mesh = bit
 	spray.position = at + Vector3.UP * 0.05
+	if not splash:
+		spray.position.y = _visible_ball_center(at, lie).y - BALL_SHOWN + 0.05
 	add_child(spray)
 	spray.emitting = true
 	get_tree().create_timer(spray.lifetime + 0.4).timeout.connect(spray.queue_free)
