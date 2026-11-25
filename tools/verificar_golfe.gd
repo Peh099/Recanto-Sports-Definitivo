@@ -9,7 +9,7 @@ extends SceneTree
 ## --arte also the menu card art game/ui/recanto/golfe.png. The saved
 ## inventory is restored after (tools/save_seguro.gd).
 ##
-##   tools/rodar_oculto.sh tools/verificar_golfe.gd <pasta-de-saida> [--arte] [--completa] [--orla]
+##   tools/rodar_oculto.sh tools/verificar_golfe.gd <pasta-de-saida> [--arte] [--completa] [--orla | --centro]
 
 const BACKUP := "user://atleta_inventario.verificar_golfe.cfg"
 var _out := ""
@@ -32,7 +32,7 @@ func _shot(name: String) -> void:
 
 func _run() -> void:
 	var full := "--completa" in OS.get_cmdline_user_args()
-	var course := 1 if "--orla" in OS.get_cmdline_user_args() else 0
+	var course := 2 if "--centro" in OS.get_cmdline_user_args() else (1 if "--orla" in OS.get_cmdline_user_args() else 0)
 	root.get_node("GameConfig").set_meta("golfe_settings",
 		{"rivals": ["Luis", "Hian", "Aleatório"], "holes": 9, "course": course} if full else {"rivals": ["Luis"], "holes": 3, "course": course})
 	change_scene_to_file("res://game/golf/golfe.tscn")

@@ -1,7 +1,9 @@
 extends RefCounted
 ## The golf courses of Recanto Sports (game/golf/golfe.gd), original:
 ## "Morro do Recanto" (9 holes on a hill above the city) and "Orla do
-## Recanto" (6 holes by the sea, with a long par 6 around a corner). Each hole
+## Recanto" (6 holes by the sea, with a long par 6 around a corner) and "Centro
+## do Recanto" (downtown: a par 5 turning at a crossroads, cars on the
+## avenue, a big tree in the corner, towers all around). Each hole
 ## is data — the path of its fairway (tee first, the pin last), widths, the
 ## green and its slope, bunkers, lakes, heights along the path and its
 ## obstacles — and these functions turn it into the ground the ball plays on
@@ -24,12 +26,21 @@ extends RefCounted
 ## (smooth humps of the ground) and movers [[Vector2 a, Vector2 b, kind]]:
 ## things that pass across the hole, back and forth from a to b, solid for
 ## the ball where they are at the course clock (MOVERS: "carrinho" a golf
-## cart, "capivara", "bicicleta"); the ball they hit takes their speed.
+## cart, "capivara", "bicicleta", "carro" a car driving one way, again and
+## again; an optional 4th value starts it that many m along); the ball they
+## hit takes their speed.
+##
+## A city hole ("city": true) has a street "road" [Vector2 a, Vector2 b,
+## half width] (asphalt, flat, crossing the hole and running on past it),
+## buildings instead of trees past its rough (solid, see blocks()) and
+## "buildings" [[Vector2 centre, Vector2 size, height]] placed first.
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const TERRAIN_SHADER := preload("res://game/golf/spatial_env_golf_terrain.gdshader")
 const WATER_SHADER := preload("res://game/golf/spatial_env_golf_water.gdshader")
 const GRASS_SHADER := preload("res://game/golf/spatial_env_golf_grass.gdshader")
+## The land around each hole (city, coast, mountains, sky).
+const SCENERY := preload("res://game/golf/cenario_golfe.gd")
 ## Mesh cell (m) and how far the ground is drawn past the rough.
 const CELL := 2.0
 const MARGIN := 40.0
@@ -49,6 +60,7 @@ const MOVERS := {
 	"carrinho": {"r": 1.5, "top": 1.9, "speed": 4.5, "track": true},
 	"capivara": {"r": 0.8, "top": 0.9, "speed": 1.3, "track": false},
 	"bicicleta": {"r": 0.9, "top": 1.7, "speed": 6.0, "track": true},
+	"carro": {"r": 2.3, "top": 1.6, "speed": 9.0, "track": false, "loop": true},
 }
 ## Height (m) of the rolling swells of the ground, everywhere but the tee,
 ## the green and around the water.
@@ -247,10 +259,38 @@ const ORLA := [
 	},
 ]
 
+const CENTRO := [
+	{
+		# From the tee up a street to the crossroads, right along the avenue
+		# (cars both ways), then up past the big tree to the green. Cutting
+		# the corners means the buildings.
+		"name": "Cruzamento", "par": 5, "city": true,
+		"path": [Vector2(0, 0), Vector2(0, -140), Vector2(175, -140), Vector2(175, -254)], "heights": [1.0, 0.0, 0.5],
+		"fairway_half": 12.0, "fairway_from": 0.1, "corridor_half": 24.0,
+		"green_radius": 13.0, "green_slope": Vector2(0.025, 0.02),
+		"bunkers": [[Vector2(190, -242), 4.5], [Vector2(158, -264), 4.0]],
+		"lakes": [],
+		"trees": [[Vector2(164, -172), 3.2]],
+		"road": [Vector2(-480, -140), Vector2(520, -140), 8.0],
+		"buildings": [[Vector2(-92, -212), Vector2(24, 30), 74.0]],
+		"mounds": [[Vector2(-6, -60), 9.0, 1.4], [Vector2(8, -96), 7.0, 1.0], [Vector2(186, -206), 8.0, 1.2]],
+		"movers": [
+			[Vector2(520, -137.0), Vector2(-480, -137.0), "carro", 0.0],
+			[Vector2(520, -137.0), Vector2(-480, -137.0), "carro", 260.0],
+			[Vector2(520, -137.0), Vector2(-480, -137.0), "carro", 540.0],
+			[Vector2(520, -137.0), Vector2(-480, -137.0), "carro", 790.0],
+			[Vector2(-480, -143.0), Vector2(520, -143.0), "carro", 120.0],
+			[Vector2(-480, -143.0), Vector2(520, -143.0), "carro", 470.0],
+			[Vector2(-480, -143.0), Vector2(520, -143.0), "carro", 720.0],
+		],
+	},
+]
+
 ## The courses: {id, name, theme, holes}.
 const COURSES := [
 	{"id": "morro", "name": "Morro do Recanto", "theme": "morro", "holes": MORRO},
 	{"id": "orla", "name": "Orla do Recanto", "theme": "orla", "holes": ORLA},
+	{"id": "centro", "name": "Centro do Recanto", "theme": "centro", "holes": CENTRO},
 ]
 
 ## The course being played (use()); the functions below read its holes.
@@ -370,12 +410,22 @@ static func height(h: Dictionary, x: float, z: float) -> float:
 	# Rolling swells (flattened around the water, so lakes stay bowls), the
 	# hole's mounds, and the land rising past the rough (the hill, the dunes).
 	var lake := _lake_value(h, x, z)
-	y += relief(x, z) * smoothstep(1.0, 2.6, lake)
+	var city := bool(h.get("city", false))
+	# In the city the swells stay on the lawns: the street and the sidewalks
+	# past the rough are flat.
+	var lawn := 1.0
+	if city:
+		lawn = 1.0 - smoothstep(float(h.corridor_half), float(h.corridor_half) + 8.0, float(where.d))
+		var road: Array = h.get("road", [])
+		if not road.is_empty():
+			lawn *= smoothstep(float(road[2]) + 1.0, float(road[2]) + 9.0, road_distance(h, x, z))
+	y += relief(x, z) * smoothstep(1.0, 2.6, lake) * lawn
 	for m in h.get("mounds", []):
 		var d := Vector2(x, z).distance_to(m[0])
 		if d < float(m[1]):
 			y += float(m[2]) * (0.5 + 0.5 * cos(PI * d / float(m[1])))
-	y += maxf(0.0, float(where.d) - float(h.corridor_half) * 0.7) * 0.16
+	if not city:
+		y += maxf(0.0, float(where.d) - float(h.corridor_half) * 0.7) * 0.16
 	# The tee box is flat.
 	var tee_p: Vector2 = h.path[0]
 	var tee_w := 1.0 - smoothstep(TEE_RADIUS, TEE_RADIUS + 4.0, Vector2(x, z).distance_to(tee_p))
@@ -398,6 +448,18 @@ static func height(h: Dictionary, x: float, z: float) -> float:
 	if lake < 1.6:
 		y -= 1.4 * (1.0 - smoothstep(0.6, 1.6, lake))
 	return y
+
+## Distance (m) from (x, z) to the middle of a city hole's street (INF
+## without one).
+static func road_distance(h: Dictionary, x: float, z: float) -> float:
+	var road: Array = h.get("road", [])
+	if road.is_empty():
+		return INF
+	var a: Vector2 = road[0]
+	var b: Vector2 = road[1]
+	var seg := b - a
+	var u := clampf((Vector2(x, z) - a).dot(seg) / maxf(seg.length_squared(), 0.001), 0.0, 1.0)
+	return Vector2(x, z).distance_to(a + seg * u)
 
 ## The rolling swells of every hole (m, about ±SWELL): three waves of
 ## different lengths, so the ground never repeats in a line.
@@ -495,7 +557,13 @@ static func mover_at(h: Dictionary, k: int, time: float) -> Dictionary:
 	var b: Vector2 = mover[1]
 	var info: Dictionary = MOVERS.get(String(mover[2]), MOVERS.carrinho)
 	var span := maxf(a.distance_to(b), 0.1)
-	var run := time * float(info.speed) + k * 37.0
+	var run := time * float(info.speed) + (float(mover[3]) if mover.size() > 3 else k * 37.0)
+	if bool(info.get("loop", false)):
+		# One way only: at the far end it starts again (out of sight, past
+		# the hole).
+		var ahead := (b - a) / span
+		return {"p": a.lerp(b, fmod(run, span) / span), "dir": ahead, "v": ahead * float(info.speed),
+			"r": float(info.r), "top": float(info.top)}
 	var going := fmod(run, span * 2.0) < span
 	var dir := (b - a) / span * (1.0 if going else -1.0)
 	return {"p": a.lerp(b, pingpong(run, span) / span), "dir": dir, "v": dir * float(info.speed),
@@ -528,6 +596,18 @@ static func _grid(h: Dictionary) -> Dictionary:
 		add.call(rock[0], float(rock[1]), float(rock[2]))
 	for tree in all_trees(h):
 		add.call(tree.p, 1.5 * float(tree.size), 5.6 * float(tree.size))
+	# Buildings: their footprint filled with posts the ball bounces off.
+	for block in blocks(h):
+		var c: Vector2 = block.c
+		var ahead: Vector2 = block.front
+		var across := Vector2(ahead.y, -ahead.x)
+		var nx := maxi(1, ceili(float(block.w) / 6.0))
+		var nz := maxi(1, ceili(float(block.d) / 6.0))
+		for i in nx:
+			for j in nz:
+				var u := (i + 0.5) / nx - 0.5
+				var v := (j + 0.5) / nz - 0.5
+				add.call(c + across * u * float(block.w) + ahead * v * float(block.d), 4.3, float(block.tall))
 	var pads: Array = []
 	for pad in h.get("pads", []):
 		pads.append({"c": pad[0], "dir": (pad[1] as Vector2).normalized(), "length": pad[2], "width": pad[3],
@@ -547,6 +627,9 @@ static func all_trees(h: Dictionary) -> Array:
 	var trees: Array = []
 	for tree in h.get("trees", []):
 		trees.append({"p": tree[0], "size": float(tree[1]), "kind": 0})
+	if bool(h.get("city", false)):
+		# In the city the hole is lined with buildings (blocks()).
+		return trees
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(String(h.name))
 	for i in range(1, h.path.size()):
@@ -567,12 +650,107 @@ static func all_trees(h: Dictionary) -> Array:
 	return trees
 
 
+static var _blocks := {}
+
+## The buildings of a city hole, past its rough and its street (always the
+## same): [{c, w (along its front), d (deep), tall, front (the way its front
+## faces: to the hole or the street)}]. Rows along every leg and along the
+## street, then the gaps filled, all inside the hole's drawn ground.
+static func blocks(h: Dictionary) -> Array:
+	if not bool(h.get("city", false)):
+		return []
+	var key := "%s/%s" % [String(COURSES[_course].id), String(h.name)]
+	if _blocks.has(key):
+		return _blocks[key]
+	var rect := _bounds(h)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(String(h.name) + "predios")
+	var list: Array = []
+	var half := float(h.corridor_half)
+	var road: Array = h.get("road", [])
+	var road_half := float(road[2]) if not road.is_empty() else 0.0
+	var fits := func(c: Vector2, w: float, d: float, front: Vector2) -> bool:
+		var across := Vector2(front.y, -front.x)
+		for u in [-0.5, 0.0, 0.5]:
+			for v in [-0.5, 0.0, 0.5]:
+				var p: Vector2 = c + across * u * w + front * v * d
+				if not rect.has_point(p) or float(along(h, p.x, p.y).d) < half + 3.0 or road_distance(h, p.x, p.y) < road_half + 5.0:
+					return false
+		for other in list:
+			if c.distance_to(other.c) < (maxf(w, d) + maxf(float(other.w), float(other.d))) * 0.5 - 1.5:
+				return false
+		return true
+	for b in h.get("buildings", []):
+		var size: Vector2 = b[1]
+		list.append({"c": b[0], "w": size.x, "d": size.y, "tall": float(b[2]), "front": _facing(h, b[0])})
+	# Rows facing each leg and the street, across their sidewalks.
+	var lines: Array = []
+	for i in range(1, h.path.size()):
+		lines.append([h.path[i - 1], h.path[i], half + 5.0, 1.0])
+	if not road.is_empty():
+		lines.append([road[0], road[1], road_half + 6.0, 1.3])
+	for line in lines:
+		var a: Vector2 = line[0]
+		var b: Vector2 = line[1]
+		var dir := (b - a).normalized()
+		var side := Vector2(-dir.y, dir.x)
+		for sign in [-1.0, 1.0]:
+			var s := -60.0
+			while s < a.distance_to(b) + 60.0:
+				var w := rng.randf_range(16.0, 22.0)
+				var d := rng.randf_range(16.0, 24.0)
+				var c: Vector2 = a + dir * (s + w * 0.5) + side * float(sign) * (float(line[2]) + d * 0.5)
+				var front: Vector2 = -side * float(sign)
+				if fits.call(c, w, d, front):
+					list.append({"c": c, "w": w, "d": d, "tall": rng.randf_range(18.0, 52.0) * float(line[3]), "front": front})
+				s += w + rng.randf_range(1.5, 4.0)
+	# The gaps behind.
+	var step := 23.0
+	var x := rect.position.x + step * 0.5
+	while x < rect.end.x:
+		var z := rect.position.y + step * 0.5
+		while z < rect.end.y:
+			var c := Vector2(x + rng.randf_range(-3, 3), z + rng.randf_range(-3, 3))
+			var w := rng.randf_range(15.0, 20.0)
+			var d := rng.randf_range(15.0, 20.0)
+			var front := _facing(h, c)
+			if fits.call(c, w, d, front):
+				list.append({"c": c, "w": w, "d": d, "tall": rng.randf_range(12.0, 40.0), "front": front})
+			z += step
+		x += step
+	_blocks[key] = list
+	return list
+
+## The way a building at [param c] faces: toward the nearest of the hole's
+## legs and its street, square to them.
+static func _facing(h: Dictionary, c: Vector2) -> Vector2:
+	var segs: Array = []
+	for i in range(1, h.path.size()):
+		segs.append([h.path[i - 1], h.path[i]])
+	var road: Array = h.get("road", [])
+	if not road.is_empty():
+		segs.append([road[0], road[1]])
+	var best := INF
+	var to := Vector2(0, -1)
+	for seg in segs:
+		var a: Vector2 = seg[0]
+		var ab: Vector2 = seg[1] - a
+		var q: Vector2 = a + ab * clampf((c - a).dot(ab) / maxf(ab.length_squared(), 0.001), 0.0, 1.0)
+		if c.distance_to(q) < best:
+			best = c.distance_to(q)
+			to = q - c
+	if absf(to.x) > absf(to.y):
+		return Vector2(signf(to.x), 0.0)
+	return Vector2(0.0, signf(to.y) if to.y != 0.0 else -1.0)
+
+
 # ---------------------------------------------------------------- meshes ---
 ## sRGB tints of each ground kind (the terrain shader adds the grain).
 const COLORS := {
 	"tee": Color("#6aa84c"), "fairway": Color("#5fa244"), "fairway_b": Color("#54953c"),
 	"rough": Color("#3f7a34"), "fora": Color("#2e5f2c"), "bunker": Color("#dcc690"),
 	"green": Color("#78bf58"), "franja": Color("#66ac4a"), "lama": Color("#6b5236"), "agua": Color("#3d6f5c"),
+	"asfalto": Color("#4b4d53"), "calcada": Color("#b3ada0"),
 }
 ## What the terrain shader blends per kind: [fine cut, sand, mud, wild]
 ## (spatial_env_golf_terrain.gdshader).
@@ -580,6 +758,7 @@ const SURFACES := {
 	"tee": [0.55, 0.0, 0.0, 0.0], "fairway": [0.45, 0.0, 0.0, 0.0], "fairway_b": [0.45, 0.0, 0.0, 0.0],
 	"rough": [0.0, 0.0, 0.0, 0.0], "fora": [0.0, 0.0, 0.0, 1.0], "bunker": [0.0, 1.0, 0.0, 0.0],
 	"green": [1.0, 0.0, 0.0, 0.0], "franja": [0.7, 0.0, 0.0, 0.0], "lama": [0.0, 0.0, 1.0, 0.0], "agua": [0.0, 0.0, 0.7, 0.0],
+	"asfalto": [0.0, 0.0, 0.0, 0.0], "calcada": [0.0, 0.0, 0.0, 0.0],
 }
 const ORLA_COLORS := {"fora": Color("#8f9a5a"), "rough": Color("#4d8238")}
 
@@ -605,14 +784,36 @@ static func build(parent: Node3D, index: int) -> Node3D:
 	_pads(root, h)
 	_rings(root, h)
 	_movers(root, h)
+	if bool(h.get("city", false)):
+		_downtown(root, h)
 	_tee_markers(root, h)
 	_flag(root, h)
-	if theme() == "orla":
-		_beach(root, h)
-	else:
-		_city(root, h)
-	_hills(root, h)
+	SCENERY.build(root, _scenery_info(h))
 	return root
+
+## What cenario_golfe.gd needs to dress the land around hole [param h]: the
+## exact extent of the ground mesh (its edge vertices), the ground and its
+## look there, where the hole's wild ground is, the lakes.
+static func _scenery_info(h: Dictionary) -> Dictionary:
+	var rect := _bounds(h)
+	var drawn := Rect2(rect.position, Vector2((int(rect.size.x / CELL) + 1) * CELL, (int(rect.size.y / CELL) + 1) * CELL))
+	var total := length(h)
+	var lakes: Array = []
+	for k in _lakes(h).size():
+		lakes.append([_lakes(h)[k][0], _lakes(h)[k][1], water_level(h, k)])
+	return {
+		"theme": theme(), "rect": drawn, "cell": CELL, "seed": String(h.name), "noise": _noise_texture(), "lakes": lakes,
+		"height": func(x: float, z: float) -> float: return height(h, x, z),
+		"look": func(x: float, z: float) -> Array:
+			var kind := _look_kind(h, x, z, total)
+			var surface: Array = SURFACES.get(kind, SURFACES.rough)
+			var tint := _color(kind)
+			tint.a = float(surface[3])
+			return [tint, Vector2(float(surface[0]), float(surface[1])), float(surface[2])],
+		"road": h.get("road", []),
+		"wild": func(x: float, z: float) -> bool:
+			return not bool(h.get("city", false)) and lie(h, x, z) == "fora" and float(along(h, x, z).d) > float(h.corridor_half) + 14.0,
+	}
 
 ## The area drawn for a hole (x, z): the path and its rough, plus a margin.
 static func bounds(h: Dictionary) -> Rect2:
@@ -628,6 +829,12 @@ static func _bounds(h: Dictionary) -> Rect2:
 ## fringe around the green.
 static func _look_kind(h: Dictionary, x: float, z: float, total: float) -> String:
 	var kind := lie(h, x, z)
+	if bool(h.get("city", false)):
+		# The street's asphalt across the hole, sidewalks past the rough.
+		if kind in ["fairway", "rough", "fora"] and road_distance(h, x, z) < float((h.road as Array)[2]):
+			return "asfalto"
+		if kind == "fora":
+			return "calcada"
 	if kind == "fairway":
 		# Mowing stripes across the fairway, every 12 m along it.
 		return "fairway" if int(float(along(h, x, z).t) * total / 12.0) % 2 == 0 else "fairway_b"
@@ -873,6 +1080,9 @@ static func _tufts(root: Node3D, h: Dictionary) -> void:
 		# Mostly on the rough; thinner past it, where they would only speckle.
 		if kind != "rough" and not (kind == "fora" and rng.randf() < 0.25):
 			continue
+		# No grass on the city's street and sidewalks.
+		if bool(h.get("city", false)) and (kind == "fora" or road_distance(h, x, z) < float((h.road as Array)[2]) + 1.0):
+			continue
 		var size := rng.randf_range(0.7, 1.4)
 		var t := Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3(size, size * rng.randf_range(0.8, 1.5), size)), Vector3(x, height(h, x, z) - 0.02, z))
 		spots.append([t, _color(kind).lightened(rng.randf_range(0.0, 0.15))])
@@ -966,6 +1176,9 @@ static func _boundary(root: Node3D, h: Dictionary) -> void:
 				# Only where this really is the edge (not inside another leg).
 				if lie(h, p.x, p.y) != "fora" or float(along(h, p.x, p.y).d) > half + 2.0:
 					continue
+				# Never across a street.
+				if road_distance(h, p.x, p.y) < float((h.get("road", [0, 0, 0.0]) as Array)[2]) + 3.0:
+					continue
 				stakes.append(Vector3(p.x, height(h, p.x, p.y) + 0.5, p.y))
 				var q: Vector2 = p + side * float(sign) * 1.6
 				bushes.append(Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.y)).scaled(Vector3(1.4, 1.0, STAKE_STEP * 0.95)), Vector3(q.x, height(h, q.x, q.y) + 0.35, q.y)))
@@ -989,7 +1202,7 @@ static func _boundary(root: Node3D, h: Dictionary) -> void:
 	var hedge_node := MultiMeshInstance3D.new()
 	hedge_node.name = "CercaViva"
 	hedge_node.multimesh = hedge_mm
-	hedge_node.material_override = _flat("#2c5a2e" if theme() == "morro" else "#6f7d45")
+	hedge_node.material_override = _flat("#6f7d45" if theme() == "orla" else "#2c5a2e")
 	root.add_child(hedge_node)
 
 ## Boost strips: yellow chevrons on the ground pointing along the push.
@@ -1150,122 +1363,6 @@ static func _flag(root: Node3D, h: Dictionary) -> void:
 	sign.position.y = 4.6
 	flag.add_child(sign)
 
-## The city below the hill: houses with roofs and windows far around.
-static func _city(root: Node3D, h: Dictionary) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(String(h.name) + "cidade")
-	var rect := _bounds(h)
-	var centre := rect.get_center()
-	var reach := rect.size.length() * 0.5 + 50.0
-	var walls: Array = []
-	for tone in ["#e9c27a", "#d98c6a", "#efe2c6", "#86b2c4", "#c493b4", "#e8a463", "#d6ccb2"]:
-		walls.append(_flat(tone, 0.85))
-	var roof := _flat("#a4533d", 0.8)
-	var window := _flat("#3a4660", 0.3)
-	for k in 110:
-		var angle := rng.randf_range(0.0, TAU)
-		var dist := reach + rng.randf_range(0.0, 150.0)
-		var size := Vector3(rng.randf_range(5, 10), rng.randf_range(4, 9), rng.randf_range(5, 10))
-		var house := Node3D.new()
-		house.position = Vector3(centre.x + cos(angle) * dist, -10.0 + rng.randf_range(-4.0, 10.0), centre.y + sin(angle) * dist)
-		house.rotation.y = rng.randf_range(0, TAU)
-		var body := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.size = size
-		body.mesh = box
-		body.position.y = size.y * 0.5
-		body.material_override = walls[k % walls.size()]
-		house.add_child(body)
-		var top := MeshInstance3D.new()
-		var prism := PrismMesh.new()
-		prism.size = Vector3(size.x + 0.6, 2.2, size.z + 0.6)
-		top.mesh = prism
-		top.position.y = size.y + 1.1
-		top.material_override = roof
-		house.add_child(top)
-		var pane := MeshInstance3D.new()
-		var glass := BoxMesh.new()
-		glass.size = Vector3(size.x * 0.6, size.y * 0.35, 0.1)
-		pane.mesh = glass
-		pane.position = Vector3(0, size.y * 0.55, size.z * 0.5 + 0.05)
-		pane.material_override = window
-		house.add_child(pane)
-		root.add_child(house)
-
-## By the sea: a wide sand beach, the open sea beyond and beach kiosks.
-static func _beach(root: Node3D, h: Dictionary) -> void:
-	var rect := _bounds(h)
-	var centre := rect.get_center()
-	var sea := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(3000, 3000)
-	plane.subdivide_width = 4
-	plane.subdivide_depth = 4
-	sea.mesh = plane
-	sea.position = Vector3(centre.x, -2.2, centre.y)
-	var water := ShaderMaterial.new()
-	water.shader = WATER_SHADER
-	water.set_shader_parameter("detail", _noise_texture())
-	water.set_shader_parameter("deep", Color("#1c6a8c"))
-	sea.material_override = water
-	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(sea)
-	var sand := MeshInstance3D.new()
-	var ring := CylinderMesh.new()
-	ring.top_radius = rect.size.length() * 0.5 + 40.0
-	ring.bottom_radius = ring.top_radius + 30.0
-	ring.height = 3.0
-	ring.radial_segments = 48
-	sand.mesh = ring
-	sand.position = Vector3(centre.x, -2.6, centre.y)
-	sand.material_override = _flat("#e6d3a3", 1.0)
-	root.add_child(sand)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(String(h.name) + "quiosques")
-	var canvas := [_flat("#f2765f"), _flat("#58b6c9"), _flat("#f4d35e"), _flat("#f4f1e8")]
-	var wood := _flat("#a07a52")
-	for k in 26:
-		var angle := rng.randf_range(0.0, TAU)
-		var dist := ring.top_radius + rng.randf_range(4.0, 24.0)
-		var kiosk := Node3D.new()
-		kiosk.position = Vector3(centre.x + cos(angle) * dist, -1.0, centre.y + sin(angle) * dist)
-		_cylinder(kiosk, wood, 0.12, 0.12, 2.6, 1.3)
-		var top := MeshInstance3D.new()
-		var cone := CylinderMesh.new()
-		cone.top_radius = 0.0
-		cone.bottom_radius = 2.2
-		cone.height = 0.9
-		top.mesh = cone
-		top.position.y = 2.9
-		top.material_override = canvas[k % canvas.size()]
-		kiosk.add_child(top)
-		root.add_child(kiosk)
-
-## Low, far hills all around, so the horizon is land and not the void.
-static func _hills(root: Node3D, h: Dictionary) -> void:
-	var rect := _bounds(h)
-	var centre := rect.get_center()
-	var reach := rect.size.length() * 0.5 + (330.0 if theme() == "morro" else 420.0)
-	var tones := [_flat("#4f7a48", 1.0), _flat("#5d8650", 1.0), _flat("#456c44", 1.0)] if theme() == "morro" \
-		else [_flat("#6f8a5a", 1.0), _flat("#7e9563", 1.0)]
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(String(h.name) + "morros")
-	for k in 18:
-		var angle := k * TAU / 18.0 + rng.randf_range(-0.1, 0.1)
-		if theme() == "orla" and k % 3 == 0:
-			continue   # gaps open to the sea
-		var hill := MeshInstance3D.new()
-		var dome := SphereMesh.new()
-		dome.radius = rng.randf_range(90.0, 160.0)
-		dome.height = dome.radius * rng.randf_range(0.5, 0.8)
-		dome.radial_segments = 16
-		dome.rings = 6
-		hill.mesh = dome
-		hill.position = Vector3(centre.x + cos(angle) * reach, -dome.height * 0.3, centre.y + sin(angle) * reach)
-		hill.material_override = tones[k % tones.size()]
-		hill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(hill)
-
 ## The things that pass across the hole: a paved track under the carts and
 ## bikes, and a model per mover (moved by place_movers() every frame).
 static func _movers(root: Node3D, h: Dictionary) -> void:
@@ -1283,6 +1380,8 @@ static func _movers(root: Node3D, h: Dictionary) -> void:
 				_capybara(node)
 			"bicicleta":
 				_bike(node)
+			"carro":
+				_car(node, k)
 			_:
 				_cart(node)
 		root.add_child(node)
@@ -1298,11 +1397,18 @@ static func place_movers(root: Node3D, h: Dictionary) -> void:
 		var now := mover_at(h, k, clock)
 		var p: Vector2 = now.p
 		var node: Node3D = nodes[k]
-		node.position = Vector3(p.x, height(h, p.x, p.y), p.y)
+		var y := height(h, p.x, p.y)
+		# Past the hole's ground (cars running on): on the street drawn there.
+		var out := _bounds(h)
+		if not out.has_point(p):
+			var q := Vector2(clampf(p.x, out.position.x, out.end.x), clampf(p.y, out.position.y, out.end.y))
+			y = SCENERY.ground(p) + 0.4 * smoothstep(0.0, 20.0, p.distance_to(q))
+		node.position = Vector3(p.x, y, p.y)
 		node.rotation.y = atan2(-now.dir.x, -now.dir.y)
 		var body := node.get_node_or_null("Corpo") as Node3D
 		if body != null:
 			body.position.y = 0.04 * absf(sin(clock * 9.0 + k))
+	SCENERY.animate(root, clock)
 
 ## A flat paved band from [param a] to [param b] that follows the ground.
 static func _track(h: Dictionary, a: Vector2, b: Vector2, material: Material) -> MeshInstance3D:
@@ -1421,3 +1527,115 @@ static func _bike(node: Node3D) -> void:
 	_box(body, Vector3(0.3, 0.1, 0.3), Vector3(0, 1.72, -0.08), _flat("#f4d35e", 0.6))
 	for x in [-0.12, 0.12]:
 		_box(body, Vector3(0.1, 0.5, 0.1), Vector3(x, 0.72, 0.1), _flat("#2a2d36", 0.8))
+
+## A car: a body in one of a few colours (by [param k]), the glass cabin,
+## lights front (-z, the way it goes) and back, four wheels.
+static func _car(node: Node3D, k: int) -> void:
+	var body := Node3D.new()
+	body.name = "Corpo"
+	node.add_child(body)
+	var paints := ["#d9352b", "#f4f1e8", "#2f78c4", "#f4d35e", "#3a3c42", "#7cc26a", "#c9ccd3"]
+	var paint := _flat(paints[k % paints.size()], 0.35)
+	var dark := _flat("#1d1f24", 0.8)
+	_box(body, Vector3(1.8, 0.65, 4.3), Vector3(0, 0.62, 0), paint)
+	_box(body, Vector3(1.6, 0.55, 2.2), Vector3(0, 1.22, 0.25), _flat("#1f2a36", 0.1))
+	_box(body, Vector3(1.64, 0.08, 1.9), Vector3(0, 1.52, 0.3), paint)
+	_box(body, Vector3(1.84, 0.12, 4.34), Vector3(0, 0.34, 0), dark)
+	for x in [-0.6, 0.6]:
+		_box(body, Vector3(0.38, 0.16, 0.05), Vector3(x, 0.78, -2.16), _flat("#fff6d0", 0.2))
+		_box(body, Vector3(0.38, 0.14, 0.05), Vector3(x, 0.8, 2.16), _flat("#c8231b", 0.3))
+	for x in [-0.9, 0.9]:
+		for z in [-1.35, 1.35]:
+			_wheel(node, Vector3(x, 0.33, z), 0.33, dark)
+
+## The city of a city hole: its buildings (the scenery's towers, fitted to
+## each footprint of blocks()), the street's lane marks and zebra crossings,
+## street lights along it and traffic lights at the crossroads.
+static func _downtown(root: Node3D, h: Dictionary) -> void:
+	var placed := {}
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(String(h.name) + "fachadas")
+	for block in blocks(h):
+		var tall := float(block.tall)
+		var kind := "torre%d" % rng.randi_range(0, 7) if tall > 30.0 else "predio%d" % rng.randi_range(0, 3)
+		var box: AABB = SCENERY._proto(kind).get_aabb()
+		var front: Vector2 = block.front
+		var c: Vector2 = block.c
+		var size := Vector3(float(block.w) / maxf(box.size.x - 0.4, 1.0), tall / maxf(box.end.y, 1.0), float(block.d) / maxf(box.size.z - 1.6, 1.0))
+		var basis := Basis(Vector3.UP, atan2(front.x, front.y)) * Basis.from_scale(size)
+		var tint := Color(String(SCENERY.TOWER_TINTS[rng.randi_range(0, SCENERY.TOWER_TINTS.size() - 1)]))
+		if not placed.has(kind):
+			placed[kind] = []
+		placed[kind].append([Transform3D(basis, Vector3(c.x, height(h, c.x, c.y) - 0.1, c.y)), tint])
+	for kind in placed:
+		var node: MultiMeshInstance3D = SCENERY._instances(kind, placed[kind])
+		node.name = "Predios_%s" % kind
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		root.add_child(node)
+	var road: Array = h.get("road", [])
+	if road.is_empty():
+		return
+	var rect := _bounds(h)
+	var half_play := float(h.corridor_half)
+	var kit = SCENERY.Kit.new()
+	var a: Vector2 = road[0]
+	var b: Vector2 = road[1]
+	var half := float(road[2])
+	var dir := (b - a).normalized()
+	var across := Vector2(-dir.y, dir.x)
+	var white := Color("#eeeae0")
+	var yellow := Color("#f2c230")
+	var lift := 0.03
+	# Lane marks: the dashed yellow middle, white edges (the scenery draws the
+	# street on past the hole).
+	var s := 0.0
+	while s < a.distance_to(b):
+		var p := a + dir * s
+		var q := a + dir * (s + 3.0)
+		if rect.has_point(p) and rect.has_point(q):
+			var ya := height(h, p.x, p.y) + lift
+			var yb := height(h, q.x, q.y) + lift
+			if int(s / 3.0) % 2 == 0:
+				kit.strip(p, q, ya, yb, across, -0.12, 0.12, yellow)
+			kit.strip(p, q, ya, yb, across, half - 0.55, half - 0.3, white)
+			kit.strip(p, q, ya, yb, across, -half + 0.3, -half + 0.55, white)
+		s += 3.0
+	# Zebra crossings beside each crossroads (where the street meets a leg),
+	# and traffic lights at their corners, only out of play.
+	var dark := Color("#2d2f35")
+	for corner in h.path:
+		var j: Vector2 = a + dir * clampf((corner - a).dot(dir), 0.0, a.distance_to(b))
+		if j.distance_to(corner) > half + 2.0:
+			continue
+		for sign in [-1.0, 1.0]:
+			var mid: Vector2 = j + dir * float(sign) * (half_play + 5.0)
+			if float(along(h, mid.x, mid.y).d) < half_play + 2.0 or not rect.has_point(mid):
+				continue
+			var y := height(h, mid.x, mid.y) + lift
+			var k := -half + 0.6
+			while k < half - 0.6:
+				kit.strip(mid - dir * 2.0, mid + dir * 2.0, y, y, across, k, k + 0.6, white)
+				k += 1.2
+			for side in [-1.0, 1.0]:
+				var post: Vector2 = mid - dir * float(sign) * 2.6 + across * float(side) * (half + 1.2)
+				var base := Vector3(post.x, height(h, post.x, post.y), post.y)
+				kit.cylinder(base, 0.1, 3.6, 6, dark)
+				var head := base + Vector3.UP * 3.3 + Vector3(-across.x, 0, -across.y) * float(side) * 0.1
+				kit.box(head, Vector3(0.4, 1.2, 0.4), dark)
+				var face := Vector3(dir.x, 0, dir.y) * float(sign)
+				for l in 3:
+					kit.panel(head + Vector3.UP * (0.38 - l * 0.38), face, 0.26, 0.26, [Color("#e0443a"), Color("#f2c230"), Color("#4ccf6a")][l], 1.0, 0.21)
+	# Street lights along both sides, out of play.
+	s = 0.0
+	while s < a.distance_to(b):
+		for side in [-1.0, 1.0]:
+			var p: Vector2 = a + dir * (s + (15.0 if side > 0.0 else 0.0)) + across * float(side) * (half + 2.2)
+			if not rect.has_point(p) or float(along(h, p.x, p.y).d) < half_play + 3.0:
+				continue
+			var base := Vector3(p.x, height(h, p.x, p.y), p.y)
+			var inward := Vector3(-across.x, 0, -across.y) * float(side)
+			kit.cylinder(base, 0.12, 8.0, 6, dark)
+			kit.box(base + Vector3.UP * 8.0 + inward * 1.1, Vector3(0.18, 0.12, 0.18) + Vector3(absf(inward.x), 0, absf(inward.z)) * 2.0, dark)
+			kit.box(base + Vector3.UP * 7.85 + inward * 2.0, Vector3(0.5, 0.12, 0.5), Color("#fff4d6"), 1.0)
+		s += 30.0
+	root.add_child(kit.node("Rua"))

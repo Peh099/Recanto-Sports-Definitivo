@@ -63,6 +63,8 @@ const AIM_FAST := 0.55
 const AIM_RAMP := Vector2(0.35, 1.8)
 const AIM_GREEN := 0.4
 const CLUB_LENGTH := 0.95
+## Height (m) of the club head's centre over the ground when it rests on it.
+const CLUB_SOLE := 0.035
 ## Seconds a result stays on screen, and between holes.
 const RESULT_TIME := 1.7
 const HOLE_END_TIME := 3.2
@@ -258,25 +260,28 @@ func _build_world() -> void:
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	environment.ambient_light_energy = 0.7
+	# A bright sunny day: strong sky fill so the shade is not murky.
+	environment.ambient_light_energy = 1.05
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	# A tone mapper that keeps the bright greens and the sky from blowing out.
 	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
-	environment.tonemap_exposure = 1.0
+	environment.tonemap_exposure = 1.25
 	environment.adjustment_enabled = true
-	environment.adjustment_saturation = 0.95
-	environment.adjustment_contrast = 1.04
+	environment.adjustment_saturation = 1.05
+	environment.adjustment_contrast = 1.02
 	# Haze only far away: the surroundings fade into the horizon, the course
 	# stays clear.
 	environment.fog_enabled = true
 	environment.fog_mode = Environment.FOG_MODE_DEPTH
-	environment.fog_light_color = Color("#b9cfdc") if not orla else Color("#d8d4c4")
-	environment.fog_density = 0.55
-	environment.fog_depth_begin = 260.0
-	environment.fog_depth_end = 1300.0
+	environment.fog_light_color = Color("#b9cfdc") if not orla else Color("#cbdbe4")
+	# Light: the city, the coast and the mountains (cenario_golfe.gd, up to
+	# 1.75 km out) stay readable, only bluer and paler with distance.
+	environment.fog_density = 0.42
+	environment.fog_depth_begin = 380.0
+	environment.fog_depth_end = 2000.0
 	environment.fog_sky_affect = 0.0
 	environment.ssao_enabled = true
-	environment.ssao_intensity = 1.2
+	environment.ssao_intensity = 0.8
 	environment.ssr_enabled = true
 	environment.ssr_max_steps = 48
 	environment.glow_enabled = true
@@ -286,7 +291,7 @@ func _build_world() -> void:
 	add_child(env)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48, 35, 0) if not orla else Vector3(-34, 150, 0)
-	sun.light_energy = 1.05
+	sun.light_energy = 1.3
 	sun.light_color = Color("#fff3df") if not orla else Color("#ffe6c4")
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 160.0
@@ -415,7 +420,8 @@ func _club_model() -> Node3D:
 	club.add_child(shaft)
 	var head := MeshInstance3D.new()
 	var box := BoxMesh.new()
-	box.size = Vector3(0.05, 0.06, 0.11)
+	# Toe to heel across the shaft, flat along the ground at address.
+	box.size = Vector3(0.11, 0.05, 0.07)
 	head.mesh = box
 	head.position = Vector3(0, 0, -CLUB_LENGTH)
 	var dark := StandardMaterial3D.new()
@@ -1087,9 +1093,30 @@ func _pose_club(g: Golfer) -> void:
 	var grip := skeleton.global_transform * ((skeleton.get_bone_global_pose(left).origin + skeleton.get_bone_global_pose(right).origin) * 0.5)
 	var body := skeleton.global_transform * skeleton.get_bone_global_pose(chest).origin
 	var along := (grip - body).normalized()
+	var reach := 1.0
+	var addressing := current >= 0 and golfers[current] == g and g.anim == "golfe_postura" and state in ["mira", "bot"]
+	if addressing:
+		# At address the head sits on the grass just behind the ball (the
+		# shaft stretches or shortens a little to get there).
+		var flat_aim := Vector3(aim.x, 0.0, aim.z).normalized()
+		var sole := g.ball.pos - flat_aim * (BALL_SHOWN + 0.04) + Vector3.UP * CLUB_SOLE
+		reach = clampf(grip.distance_to(sole) / CLUB_LENGTH, 0.7, 1.35)
+		along = (sole - grip).normalized()
+	elif ground.is_valid():
+		# The head never sinks into the ground: where it would, the club tilts
+		# up (same way across the ground) until its sole rests on the grass.
+		for k in 2:
+			var head := grip + along * CLUB_LENGTH
+			var rest := float(ground.call(head.x, head.z).h) + CLUB_SOLE
+			var flat := Vector3(along.x, 0.0, along.z)
+			if head.y >= rest or flat.length() < 0.001:
+				break
+			var drop := clampf((rest - grip.y) / CLUB_LENGTH, -1.0, 1.0)
+			along = flat.normalized() * sqrt(1.0 - drop * drop) + Vector3.UP * drop
 	g.club_mesh.global_position = grip
 	if along.length() > 0.1 and absf(along.dot(Vector3.UP)) < 0.999:
 		g.club_mesh.look_at(grip + along, Vector3.UP)
+	g.club_mesh.scale = Vector3(1.0, 1.0, reach)
 
 
 # ---------------------------------------------------------------- camera ---
@@ -1241,7 +1268,8 @@ func _update_landing_marker() -> void:
 	var points := PackedVector3Array()
 	if String(RULES.club(g.club).id) == RULES.PUTTER:
 		var reach := minf(float(RULES.club(g.club).distancia), _distance(g) + 2.0)
-		var walked := 0.0
+		# From just in front of the ball, not through it (it would look sunk).
+		var walked := BALL_SHOWN * 1.6
 		while walked <= reach:
 			var spot: Vector3 = g.ball.pos + aim * walked
 			spot.y = float(ground_still.call(spot.x, spot.z).h) + 0.04
@@ -1647,7 +1675,7 @@ func _present_match() -> void:
 		sides[0 if g.own else 1].athletes.append({"look": g.look, "name": g.name,
 			"tag": "VOCÊ" if g.own else ("CPU" if g.bot else "LAN"), "info": "NV %d" % int(PROGRESS.snapshot().level) if g.own else "",
 			"stats": g.attr.base, "style": ATTR.style_name(String(g.attr.ficha.get("estilo", "")))})
-	var intro := VERSUS.play(self, {"sport": "golfe", "details": ["%d buracos" % round_holes, COURSE.course_name(), "Par %d" % _course_par()],
+	var intro := VERSUS.play(self, {"sport": "golfe", "details": [("%d buracos" % round_holes) if round_holes != 1 else "1 buraco", COURSE.course_name(), "Par %d" % _course_par()],
 		"teams": sides, "skippable": true})
 	await intro.finished
 	presenting = false
