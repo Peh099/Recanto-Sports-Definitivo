@@ -32,6 +32,9 @@ var _frame: Dictionary = {}
 var _texture: ImageTexture
 var _dots: Array = []
 
+func _init() -> void:
+	# A safety net under the clipping in _draw(): nothing spills off the panel.
+	clip_contents = true
 
 ## How a hole fits a box of [param box] pixels: {right, dir: the world axes
 ## that become the map's x and up (world x, z as Vector2), origin: the map
@@ -77,6 +80,28 @@ static func render(h: Dictionary, f: Dictionary) -> Image:
 			image.set_pixel(i, j, TINTS.get(COURSE.lie(h, world.x, world.y), TINTS.rough))
 	return image
 
+## The part of the segment [param a]-[param b] inside [param rect]
+## (Liang-Barsky): [from, to], or empty when it misses it.
+static func clip_segment(a: Vector2, b: Vector2, rect: Rect2) -> Array:
+	var d := b - a
+	var t0 := 0.0
+	var t1 := 1.0
+	for side in [[-d.x, a.x - rect.position.x], [d.x, rect.end.x - a.x], [-d.y, a.y - rect.position.y], [d.y, rect.end.y - a.y]]:
+		var q := float(side[1])
+		var pp := float(side[0])
+		if is_zero_approx(pp):
+			if q < 0.0:
+				return []
+			continue
+		var t := q / pp
+		if pp < 0.0:
+			t0 = maxf(t0, t)
+		else:
+			t1 = minf(t1, t)
+		if t0 > t1:
+			return []
+	return [a + d * t0, a + d * t1]
+
 ## Shows hole [param h] (call once per hole, after the map has its size).
 func set_hole(h: Dictionary) -> void:
 	hole = h
@@ -96,6 +121,9 @@ func _draw() -> void:
 	if hole.is_empty() or _texture == null:
 		return
 	var f := _frame
+	# Nothing is drawn past the panel's inner edge (a street crossing the
+	# hole runs far beyond it).
+	var inner := Rect2(Vector2.ONE * PADDING, size - Vector2.ONE * PADDING * 2.0)
 	var picture := Rect2(f.offset, (f.size as Vector2) * float(f.scale))
 	draw_texture_rect(_texture, picture, false)
 	var scale := float(f.scale)
@@ -110,10 +138,15 @@ func _draw() -> void:
 	# The things passing across: their track, and where they are now.
 	for k in (hole.get("movers", []) as Array).size():
 		var mover: Array = hole.movers[k]
-		draw_line(to_map(f, Vector3(mover[0].x, 0, mover[0].y)), to_map(f, Vector3(mover[1].x, 0, mover[1].y)), Color(1, 1, 1, 0.18), 2.0)
+		var track := clip_segment(to_map(f, Vector3(mover[0].x, 0, mover[0].y)), to_map(f, Vector3(mover[1].x, 0, mover[1].y)), inner)
+		if not track.is_empty():
+			draw_line(track[0], track[1], Color(1, 1, 1, 0.18), 2.0)
 		var now := COURSE.mover_at(hole, k, COURSE.clock)
 		var p: Vector2 = now.p
-		draw_circle(to_map(f, Vector3(p.x, 0, p.y)), maxf(2.5, float(now.r) * scale * 1.4), Color("#ff9d3c"))
+		var radius := maxf(2.5, float(now.r) * scale * 1.4)
+		var spot := to_map(f, Vector3(p.x, 0, p.y))
+		if inner.grow(-radius).has_point(spot):
+			draw_circle(spot, radius, Color("#ff9d3c"))
 	# The cup.
 	var pin := to_map(f, COURSE.pin(hole))
 	draw_line(pin, pin + Vector2(0, -13), Color("#f4f4f0"), 1.5)
@@ -121,10 +154,11 @@ func _draw() -> void:
 	draw_circle(pin, 2.0, Color("#141414"))
 	# The aim line.
 	if aim_from.is_finite() and aim_to.is_finite():
-		var a := to_map(f, aim_from)
-		var b := to_map(f, aim_to)
-		draw_dashed_line(a, b, Color("#ffc928"), 2.0, 5.0)
-		draw_arc(b, 4.0, 0, TAU, 12, Color("#ffc928"), 2.0)
+		var aim := clip_segment(to_map(f, aim_from), to_map(f, aim_to), inner)
+		if not aim.is_empty():
+			draw_dashed_line(aim[0], aim[1], Color("#ffc928"), 2.0, 5.0)
+			if inner.grow(-4.0).has_point(aim[1]):
+				draw_arc(aim[1], 4.0, 0, TAU, 12, Color("#ffc928"), 2.0)
 	# Where the free camera looks: a small cone toward its forward.
 	if not view.is_empty():
 		var at := to_map(f, view.focus)
