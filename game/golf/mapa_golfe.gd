@@ -34,6 +34,8 @@ var view: Dictionary = {}
 var tide := false
 ## Golfe Caos item boxes still standing (world points).
 var boxes: Array = []
+## Golfe Caos rooftop cup (Vector3.INF: none): a second, blue flag.
+var roof_cup := Vector3.INF
 var _frame: Dictionary = {}
 var _texture: ImageTexture
 var _dots: Array = []
@@ -162,6 +164,13 @@ func _draw() -> void:
 		if inner.grow(-4.0).has_point(spot):
 			draw_rect(Rect2(spot - Vector2(3.5, 3.5), Vector2(7, 7)), VISUAL_BOX)
 			draw_rect(Rect2(spot - Vector2(3.5, 3.5), Vector2(7, 7)), Color("#14172b"), false, 1.0)
+	# The rooftop cup (Golfe Caos).
+	if roof_cup.is_finite():
+		var top := to_map(f, roof_cup)
+		if inner.grow(-8.0).has_point(top):
+			draw_line(top, top + Vector2(0, -11), Color("#f4f4f0"), 1.5)
+			draw_colored_polygon(PackedVector2Array([top + Vector2(0, -11), top + Vector2(7, -8.5), top + Vector2(0, -6)]), Color("#58b6c9"))
+			draw_circle(top, 2.0, Color("#141414"))
 	# The cup.
 	var pin := to_map(f, COURSE.pin(hole))
 	draw_line(pin, pin + Vector2(0, -13), Color("#f4f4f0"), 1.5)

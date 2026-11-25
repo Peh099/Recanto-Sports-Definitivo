@@ -1139,6 +1139,7 @@ var _golf_course: CHOICES.Options
 var _golf_holes: CHOICES.Options
 var _golf_count: CHOICES.Options
 var _golf_mode: CHOICES.Options
+var _golf_format: CHOICES.Options
 var _golf_rivals: VBoxContainer
 var _golf_pickers: Array[OptionButton] = []
 var _golf_picks: Array = ["Aleatório", "Aleatório", "Aleatório"]
@@ -1173,9 +1174,16 @@ func _build_golf_pages() -> void:
 		courses.append(GOLF.COURSE.course_name(i))
 	_golf_course = CHOICES.add_to(page, "Campo", courses, "")
 	_golf_course.item_selected.connect(func(_index: int): _golf_fit_holes())
-	# Golfe Caos (design/gdd/golfe-caos.md), local or LAN.
-	_golf_mode = CHOICES.add_to(page, "Modo", ["Normal", "Caos"], "", [GOLF_GREEN, VISUAL.CORAL])
+	# Golfe Caos (design/gdd/golfe-caos.md), local or LAN; side by side with
+	# the format (so the page still fits without scrolling).
+	var styles := GridContainer.new()
+	styles.columns = 2
+	page.add_child(styles)
+	_golf_mode = CHOICES.add_to(styles, "Modo", ["Normal", "Caos"], "", [GOLF_GREEN, VISUAL.CORAL])
 	_golf_mode.tooltip_text = "Caos: uma carta maluca por buraco, bolas que se empurram e o Terremoto."
+	# Corrida: everyone plays at once, points by order into the cup.
+	_golf_format = CHOICES.add_to(styles, "Formato", ["Tacadas", "Corrida"], "", [GOLF_GREEN, VISUAL.MINT])
+	_golf_format.tooltip_text = "Corrida: todos jogam ao mesmo tempo; quem acerta o buraco primeiro ganha mais pontos."
 	var grid := GridContainer.new()
 	grid.columns = 2
 	page.add_child(grid)
@@ -1235,7 +1243,7 @@ func _golf_settings() -> Dictionary:
 	for picker in _golf_pickers:
 		rivals.append(picker.get_item_text(picker.selected))
 	return GOLF.normalize({"rivals": rivals, "holes": GOLF.ROUNDS[_golf_holes.selected], "course": _golf_course.selected,
-		"chaos": _golf_mode.selected == 1})
+		"chaos": _golf_mode.selected == 1, "race": _golf_format.selected == 1})
 
 func _golf_launch() -> void:
 	GameConfig.set_meta("golfe_settings", _golf_settings())
@@ -1251,6 +1259,7 @@ func _golf_restore(previous: Dictionary) -> void:
 	_golf_course.select(int(settings.course))
 	_golf_holes.select(maxi(0, GOLF.ROUNDS.find(int(settings.holes))))
 	_golf_mode.select(1 if bool(settings.get("chaos", false)) else 0)
+	_golf_format.select(1 if bool(settings.get("race", false)) else 0)
 	_golf_fit_holes()
 	for k in settings.rivals.size():
 		_golf_picks[k] = settings.rivals[k]

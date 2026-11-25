@@ -44,8 +44,8 @@ var landed_at := Vector3.INF
 ## for the hole's card {gravidade, atrito: {lie: mult}, inclinacao, quique,
 ## quique_max, retencao}, the items {foguete: launch speed mult, ima: {raio,
 ## puxao, captura} (pulled to the cup), fantasma: true (through every
-## obstacle)} and the traffic {transito: {multiplica, sobe}}; empty: the
-## plain game. [member sticky]: the Terremoto shot,
+## obstacle)}, the traffic {transito: {multiplica, sobe}} and extra cups
+## {cups: [Vector3]} (the rooftop hole); empty: the plain game. [member sticky]: the Terremoto shot,
 ## the ball stops dead where it first touches the ground ([member stuck]
 ## then says it did).
 var mods: Dictionary = {}
@@ -65,6 +65,12 @@ var _here_at := Vector3.INF
 const SKY_REACH := 7.5
 ## Faster than this (m/s), something passing is a vehicle, not an animal.
 const VEHICLE_SPEED := 2.0
+## A ball this far (m) below a roof's top or less, over it, is on the roof
+## (it came from above); lower, it meets the walls.
+const ROOF_STEP := 0.6
+## Rolling off a roof: a drop bigger than this (m) to the ground below and
+## the ball falls (flies) instead of following the ground.
+const ROOF_DROP := 0.5
 
 
 static func tuning() -> Dictionary:
@@ -129,7 +135,7 @@ func _fly(dt: float, wind: Vector3, ground: Callable, cup: Vector3) -> void:
 	pos += vel * dt
 	if pos.y > _sky.y and Vector2(pos.x - _sky.x, pos.z - _sky.z).length() < SKY_REACH:
 		return
-	var below: Dictionary = ground.call(pos.x, pos.z)
+	var below: Dictionary = _surface(ground.call(pos.x, pos.z))
 	_sky = Vector3(pos.x, float(below.get("ceiling", INF)), pos.z)
 	if below.has("ring"):
 		var ring: Dictionary = below.ring
@@ -137,7 +143,7 @@ func _fly(dt: float, wind: Vector3, ground: Callable, cup: Vector3) -> void:
 			vel += (ring.push as Vector3) * dt
 	if below.has("solid") and pos.y < float(below.solid.top) and not mods.has("fantasma"):
 		_bounce_off(below.solid, true)
-		below = ground.call(pos.x, pos.z)
+		below = _surface(ground.call(pos.x, pos.z))
 	if pos.y <= float(below.h):
 		pos.y = float(below.h)
 		_touch(below, cup)
@@ -156,6 +162,10 @@ func _touch(below: Dictionary, cup: Vector3) -> void:
 	var at_cup := Vector2(pos.x - cup.x, pos.z - cup.z).length() < _phys("buraco")
 	if at_cup and (vel.length() < 9.0 or sticky):
 		_holed(cup)
+		return
+	var other := _other_cup(INF if sticky else 9.0)
+	if other.is_finite():
+		_holed(other)
 		return
 	if sticky:
 		vel = Vector3.ZERO
@@ -181,7 +191,7 @@ func _touch(below: Dictionary, cup: Vector3) -> void:
 
 func _roll(dt: float, ground: Callable, cup: Vector3) -> void:
 	# The ground where the last step left the ball was asked for already.
-	var here: Dictionary = _here if pos == _here_at else ground.call(pos.x, pos.z)
+	var here: Dictionary = _here if pos == _here_at else _surface(ground.call(pos.x, pos.z))
 	lie = String(here.lie)
 	if lie in ["agua", "fora"]:
 		state = lie
@@ -218,12 +228,23 @@ func _roll(dt: float, ground: Callable, cup: Vector3) -> void:
 		vel = vel / speed * slowed
 	vel += downhill * dt
 	pos += vel * dt
-	_here = ground.call(pos.x, pos.z)
+	var was := lie
+	_here = _surface(ground.call(pos.x, pos.z))
+	# Off the edge of a roof: it falls.
+	if was == "telhado" and pos.y - float(_here.h) > ROOF_DROP:
+		state = "voo"
+		_here = {}
+		_here_at = Vector3.INF
+		return
 	pos.y = float(_here.h)
 	_here_at = pos
 	var to_cup := Vector2(pos.x - cup.x, pos.z - cup.z).length()
 	if to_cup < _phys("buraco") and vel.length() < _phys("captura") * float(magnet.get("captura", 1.0)):
 		_holed(cup)
+		return
+	var other := _other_cup(_phys("captura") * float(magnet.get("captura", 1.0)))
+	if other.is_finite():
+		_holed(other)
 		return
 	# At rest when slow and the slope cannot overcome the grass.
 	if vel.length() < _phys("parada") and downhill.length() < grip * 0.9 and not here.has("push"):
@@ -260,6 +281,32 @@ func _bounce_off(solid: Dictionary, flying: bool) -> void:
 	pos.x = edge.x
 	pos.z = edge.y
 	hits += 1
+
+## The ground's answer as the ball meets it: over a roof (a "roof" solid)
+## and no lower than ROOF_STEP under its top, the roof itself (flat, the
+## "telhado" lie, no wall).
+func _surface(answer: Dictionary) -> Dictionary:
+	var solid: Variant = answer.get("solid")
+	if not (solid is Dictionary and (solid as Dictionary).has("roof")):
+		return answer
+	var top := float(solid.top)
+	if pos.y < top - ROOF_STEP:
+		return answer
+	var on_top := answer.duplicate()
+	on_top.erase("solid")
+	on_top.h = top
+	on_top.n = Vector3.UP
+	on_top.lie = "telhado"
+	return on_top
+
+## An extra cup (mods "cups") the ball is at, slower than [param fastest]
+## (m/s); Vector3.INF when none.
+func _other_cup(fastest: float) -> Vector3:
+	for c in mods.get("cups", []):
+		var at: Vector3 = c
+		if Vector2(pos.x - at.x, pos.z - at.z).length() < _phys("buraco") and absf(pos.y - at.y) < 1.0 and vel.length() < fastest:
+			return at
+	return Vector3.INF
 
 ## Gravity on this ball (m/s²): the game's, times the card's.
 func _gravity() -> float:

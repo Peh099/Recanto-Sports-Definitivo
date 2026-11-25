@@ -299,6 +299,11 @@ static var _grids := {}
 ## The course clock (s): where the movers are. golfe.gd runs it; a LAN guest
 ## takes the host's.
 static var clock := 0.0
+## Golfe Caos: city holes get the rooftop hole (golfe.gd sets it before a
+## hole is built; design/gdd/golfe-caos.md, fase 3).
+static var roof := false
+## Heights (m) the rooftop building may have.
+const ROOF_TALL := Vector2(16.0, 34.0)
 
 
 static func course_count() -> int:
@@ -347,7 +352,7 @@ static func length(h: Dictionary) -> float:
 
 ## The hole the ground was last asked about and its ready data (_grid()):
 ## [hole, data], swapped in one assignment (the bots plan on a worker).
-static var _last: Array = [{}, {}]
+static var _last: Array = [{}, {}, false]
 ## The same for the hole's shape (_shape()).
 static var _last_shape: Array = [{}, null]
 static var _shapes := {}
@@ -633,6 +638,8 @@ static func query(h: Dictionary, x: float, z: float, still := false) -> Dictiona
 	for solid in grid.solids.get(cell, []):
 		if p.distance_to(solid.c) < float(solid.r):
 			result["solid"] = {"c": solid.c, "r": solid.r, "top": float(result.h) + float(solid.top)}
+			if solid.has("roof"):
+				result.solid["roof"] = true
 			break
 	if not still and not result.has("solid"):
 		for k in (h.get("movers", []) as Array).size():
@@ -693,14 +700,14 @@ static func _tuning_push(key: String, fallback: float) -> float:
 ## rings with their pushes (built once per hole).
 static func _grid(h: Dictionary) -> Dictionary:
 	var last: Array = _last
-	if is_same(last[0], h):
+	if is_same(last[0], h) and last.size() > 2 and bool(last[2]) == roof:
 		return last[1]
-	var key := "%s/%s" % [String(COURSES[_course].id), String(h.name)]
+	var key := "%s/%s%s" % [String(COURSES[_course].id), String(h.name), "/telhado" if roof else ""]
 	if _grids.has(key):
-		_last = [h, _grids[key]]
+		_last = [h, _grids[key], roof]
 		return _grids[key]
 	var solids := {}
-	var add := func(c: Vector2, r: float, top: float) -> void:
+	var add := func(c: Vector2, r: float, top: float, on_top := false) -> void:
 		var low := _cell(c - Vector2(r, r))
 		var high := _cell(c + Vector2(r, r))
 		for i in range(low.x, high.x + 1):
@@ -708,13 +715,19 @@ static func _grid(h: Dictionary) -> Dictionary:
 				var cell := Vector2i(i, j)
 				if not solids.has(cell):
 					solids[cell] = []
-				solids[cell].append({"c": c, "r": r, "top": top})
+				var solid := {"c": c, "r": r, "top": top}
+				if on_top:
+					solid["roof"] = true
+				solids[cell].append(solid)
 	for rock in h.get("rocks", []):
 		add.call(rock[0], float(rock[1]), float(rock[2]))
 	for tree in all_trees(h):
 		add.call(tree.p, 1.5 * float(tree.size), 5.6 * float(tree.size))
-	# Buildings: their footprint filled with posts the ball bounces off.
+	# Buildings: their footprint filled with posts the ball bounces off (on
+	# the rooftop building's, a ball coming from above lands instead).
+	var top_block := roof_block(h)
 	for block in blocks(h):
+		var on_top := not top_block.is_empty() and is_same(block, top_block)
 		var c: Vector2 = block.c
 		var ahead: Vector2 = block.front
 		var across := Vector2(ahead.y, -ahead.x)
@@ -724,7 +737,7 @@ static func _grid(h: Dictionary) -> Dictionary:
 			for j in nz:
 				var u := (i + 0.5) / nx - 0.5
 				var v := (j + 0.5) / nz - 0.5
-				add.call(c + across * u * float(block.w) + ahead * v * float(block.d), 4.3, float(block.tall))
+				add.call(c + across * u * float(block.w) + ahead * v * float(block.d), 4.3, float(block.tall), on_top)
 	var pads: Array = []
 	for pad in h.get("pads", []):
 		pads.append({"c": pad[0], "dir": (pad[1] as Vector2).normalized(), "length": pad[2], "width": pad[3],
@@ -736,7 +749,7 @@ static func _grid(h: Dictionary) -> Dictionary:
 			"r": ring[3], "push": _tuning_push("arco", RING_PUSH_DEFAULT)})
 	var grid := {"solids": solids, "pads": pads, "rings": rings, "total": _shape(h).total, "ceilings": _ceilings(h, solids, rings)}
 	_grids[key] = grid
-	_last = [h, grid]
+	_last = [h, grid, roof]
 	return grid
 
 ## Per lookup cell, the highest anything reaches in it or the cells around
@@ -919,6 +932,36 @@ static func blocks(h: Dictionary) -> Array:
 		x += step
 	_blocks[key] = list
 	return list
+
+## The rooftop building of a city hole (with [member roof] on): of the
+## buildings ROOF_TALL high, the one nearest the straight line from the tee
+## to the cup (the short cut); {} when there is none.
+static func roof_block(h: Dictionary) -> Dictionary:
+	if not roof or not bool(h.get("city", false)):
+		return {}
+	var tee: Vector2 = h.path[0]
+	var cup: Vector2 = h.path[h.path.size() - 1]
+	var best := {}
+	var nearest := INF
+	for block in blocks(h):
+		var tall := float(block.tall)
+		if tall < ROOF_TALL.x or tall > ROOF_TALL.y:
+			continue
+		var c: Vector2 = block.c
+		var ab := cup - tee
+		var q := tee + ab * clampf((c - tee).dot(ab) / maxf(ab.length_squared(), 0.001), 0.0, 1.0)
+		if c.distance_to(q) < nearest:
+			nearest = c.distance_to(q)
+			best = block
+	return best
+
+## The rooftop cup (Vector3.INF when the hole has none).
+static func roof_cup(h: Dictionary) -> Vector3:
+	var block := roof_block(h)
+	if block.is_empty():
+		return Vector3.INF
+	var c: Vector2 = block.c
+	return Vector3(c.x, height(h, c.x, c.y) + float(block.tall), c.y)
 
 ## The way a building at [param c] faces: toward the nearest of the hole's
 ## legs and its street, square to them.
@@ -1527,10 +1570,10 @@ static func _tee_markers(root: Node3D, h: Dictionary) -> void:
 
 ## The flag: a tall pole and cloth, a light column above the cup and a
 ## "BURACO" sign that shows through everything, so it reads from the tee.
-static func _flag(root: Node3D, h: Dictionary) -> void:
-	var p := pin(h)
+static func _flag(root: Node3D, h: Dictionary, at := Vector3.INF, label := "▼ BURACO") -> void:
+	var p := pin(h) if at == Vector3.INF else at
 	var flag := Node3D.new()
-	flag.name = "Bandeira"
+	flag.name = "Bandeira" if at == Vector3.INF else "BandeiraTelhado"
 	flag.position = p
 	root.add_child(flag)
 	var cup := MeshInstance3D.new()
@@ -1577,7 +1620,7 @@ static func _flag(root: Node3D, h: Dictionary) -> void:
 	flag.add_child(beam)
 	var sign := Label3D.new()
 	sign.name = "Placa"
-	sign.text = "▼ BURACO"
+	sign.text = label
 	sign.font = VISUAL.DISPLAY
 	sign.font_size = 22
 	sign.outline_size = 6
@@ -1589,6 +1632,34 @@ static func _flag(root: Node3D, h: Dictionary) -> void:
 	sign.pixel_size = 0.0008
 	sign.position.y = 4.6
 	flag.add_child(sign)
+
+## The rooftop building: walls with bands of windows, a lawn on its flat
+## roof with the rooftop cup and its flag in the middle.
+static func _rooftop(root: Node3D, h: Dictionary, block: Dictionary) -> void:
+	var kit = SCENERY.Kit.new()
+	var w := float(block.w)
+	var d := float(block.d)
+	var tall := float(block.tall)
+	var wall := Color("#e9d9c4")
+	var glass := Color("#2e4058")
+	kit.box(Vector3(0, tall * 0.5 - 1.0, 0), Vector3(w, tall + 2.0, d), wall)
+	var floors := int(tall / 3.2)
+	for f in range(1, floors):
+		var y := f * 3.2 + 0.6
+		for face in [[Vector3.BACK, w, d], [Vector3.FORWARD, w, d], [Vector3.RIGHT, d, w], [Vector3.LEFT, d, w]]:
+			var normal: Vector3 = face[0]
+			kit.panel(normal * float(face[2]) * 0.5 + Vector3.UP * y, normal, float(face[1]) - 1.6, 1.4, glass, 1.0, 0.04)
+	# A pale trim around the roof edge, the lawn just above it.
+	kit.box(Vector3(0, tall - 0.05, 0), Vector3(w + 0.3, 0.2, d + 0.3), Color("#f3efe6"))
+	kit.box(Vector3(0, tall + 0.07, 0), Vector3(w - 0.4, 0.06, d - 0.4), Color("#78bf58"))
+	var node: MeshInstance3D = kit.node("PredioTelhado")
+	var c: Vector2 = block.c
+	var front: Vector2 = block.front
+	node.position = Vector3(c.x, height(h, c.x, c.y), c.y)
+	node.rotation.y = atan2(front.x, front.y)
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	root.add_child(node)
+	_flag(root, h, roof_cup(h), "▼ TELHADO")
 
 ## The things that pass across the hole: a paved track under the carts and
 ## bikes, and a model per mover (moved by place_movers() every frame).
@@ -1782,9 +1853,13 @@ static func _downtown(root: Node3D, h: Dictionary) -> void:
 	var placed := {}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(String(h.name) + "fachadas")
+	var top_block := roof_block(h)
 	for block in blocks(h):
 		var tall := float(block.tall)
 		var kind := "torre%d" % rng.randi_range(0, 7) if tall > 30.0 else "predio%d" % rng.randi_range(0, 3)
+		if not top_block.is_empty() and is_same(block, top_block):
+			_rooftop(root, h, block)
+			continue
 		var box: AABB = SCENERY._proto(kind).get_aabb()
 		var front: Vector2 = block.front
 		var c: Vector2 = block.c

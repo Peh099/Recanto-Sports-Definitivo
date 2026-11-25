@@ -43,6 +43,7 @@ const COURSE := preload("res://game/golf/campo_golfe.gd")
 const MOVES := preload("res://game/avatar/movimentos_golfe.gd")
 const MAP := preload("res://game/golf/mapa_golfe.gd")
 const CHAOS := preload("res://game/golf/caos_golfe.gd")
+const RACE := preload("res://game/golf/corrida_golfe.gd")
 const PAUSE_SCENE := preload("res://game/ui/pause_menu.tscn")
 const SOUND_HIT := preload("res://game/basketball/audio/pass.ogg")
 const SOUND_BOUNCE := preload("res://game/basketball/audio/bounce.ogg")
@@ -110,6 +111,35 @@ class Golfer:
 	var fuse := 0
 	var push_from := Vector3.INF
 	var push_depth := 0
+	## Phase 3: this bot goes for the rooftop cup on its next shot.
+	var try_roof := false
+	## The last swing was perfect (energy), and its Terremoto went off.
+	var last_perfect := false
+	var quaked := false
+	## Corrida (everyone at once): this golfer's own swing — its step
+	## ("espera" ball resting before the next shot, "mira", "forca",
+	## "precisao", "tacada", "voo", "empurrada" knocked away), the time left
+	## in it, its aim, meter mark and power, spin, the shot waiting for the
+	## contact, a bot's plan, its place in the cup this hole (0: not in) and
+	## the points of each hole.
+	var race_phase := ""
+	var race_t := 0.0
+	var race_aim := Vector3.FORWARD
+	var race_mark := 0.0
+	var race_power := 0.0
+	var race_spin := Vector2.ZERO
+	var race_pending: Dictionary = {}
+	var race_contact := 0.0
+	var race_plan: Dictionary = {}
+	var race_place := 0
+	var race_held := 0.0
+	var points: Array = []
+
+	func total_points() -> int:
+		var sum := 0
+		for p in points:
+			sum += int(p)
+		return sum
 	## The bomb goes off once a hole.
 	var bombed := false
 	## Phase 2: the item kept from a box ("" none), whether it is armed for
@@ -130,6 +160,14 @@ var golfers: Array[Golfer] = []
 ## whose balls were knocked and still move, whether this shot's Terremoto
 ## went off, the last swing's "perfect", the camera's shake left (s).
 var chaos := false
+## Corrida: everyone plays at once (design/gdd/golfe-caos.md, fase 3); the
+## time left once the first ball is in (INF: nobody yet), how many are in,
+## the bots waiting for a plan and the one being planned.
+var race := false
+var _race_left := INF
+var _race_arrived := 0
+var _race_queue: Array[Golfer] = []
+var _plan_for: Golfer = null
 var chaos_card := ""
 var _knocked: Array[Golfer] = []
 var _quaked := false
@@ -139,6 +177,8 @@ var _shake := 0.0
 ## balls riding a capybara [{g, k: its mover, until: course clock, from}].
 var _boxes: Array = []
 var _rides: Array = []
+## Phase 3: the rooftop cup of this hole (Vector3.INF: none).
+var _roof_cup := Vector3.INF
 var hole_index := 0
 ## Holes in this round (the first ones of the course).
 var round_holes := 3
@@ -213,6 +253,7 @@ var _strip: PanelContainer
 var _result: PanelContainer
 var _map: Control
 var _chaos_label: Label
+var _race_label: Label
 var _energy_label: Label
 
 
@@ -225,6 +266,9 @@ func _ready() -> void:
 	round_holes = mini(int(chosen.get("holes", 3)), COURSE.count())
 	# Golfe Caos (on LAN too: the host draws, the snapshot carries it).
 	chaos = bool(chosen.get("chaos", false))
+	race = bool(chosen.get("race", false))
+	# The rooftop hole of the city holes, a Caos thing (phase 3).
+	COURSE.roof = chaos
 	_build_world()
 	if not preset_settings.is_empty():
 		_build_golfers_lan(preset_settings)
@@ -268,7 +312,8 @@ static func normalize(settings: Dictionary) -> Dictionary:
 		clean.append(RANDOM)
 	var holes := int(settings.get("holes", 3))
 	var course := clampi(int(settings.get("course", 0)), 0, COURSE.course_count() - 1)
-	return {"rivals": clean, "holes": holes if holes in ROUNDS else 3, "course": course, "chaos": bool(settings.get("chaos", false))}
+	return {"rivals": clean, "holes": holes if holes in ROUNDS else 3, "course": course, "chaos": bool(settings.get("chaos", false)),
+		"race": bool(settings.get("race", false))}
 
 ## Places of [param totals] (strokes; fewer is better): 1 for the best, ties
 ## share a place.
@@ -479,10 +524,14 @@ func _start_hole(index: int) -> void:
 	if hole_node != null:
 		hole_node.queue_free()
 	hole_node = COURSE.build(self, index)
+	_roof_cup = COURSE.roof_cup(hole_data)
 	var data := hole_data
 	if chaos and not is_guest():
 		chaos_card = CHAOS.draw(_rng, chaos_card, hole_data)
 	_rides.clear()
+	_race_left = INF
+	_race_arrived = 0
+	_race_queue.clear()
 	var tide := chaos and chaos_card == "mare"
 	ground = func(x: float, z: float) -> Dictionary: return _tide(COURSE.query(data, x, z), tide)
 	ground_still = func(x: float, z: float) -> Dictionary: return _tide(COURSE.query(data, x, z, true), tide)
@@ -506,6 +555,11 @@ func _start_hole(index: int) -> void:
 		g.ball.lie = "tee"
 		g.item_armed = false
 		g.shot_item = ""
+		g.race_phase = ""
+		g.race_place = 0
+		g.race_plan = {}
+		g.race_pending = {}
+		g.quaked = false
 		g.ball.mods = _shot_mods(g) if chaos else {}
 		g.ball.sticky = false
 		g.safe = spot
@@ -529,6 +583,7 @@ func _start_hole(index: int) -> void:
 		_map.set("tide", tide)
 		_map.call("set_hole", hole_data)
 		_map.set("boxes", _box_spots())
+		_map.set("roof_cup", _roof_cup)
 	if camera != null:
 		camera.position = Vector3.ZERO
 		_camera_target = Vector3.ZERO
@@ -623,6 +678,8 @@ func _end_hole() -> void:
 	var par := int(hole_data.par)
 	for g in golfers:
 		g.scores.append(g.strokes)
+		if race:
+			g.points.append(RACE.points_for(g.race_place) if g.race_place > 0 else 0)
 		if g.strokes <= par:
 			g.attr.scored()
 		else:
@@ -634,12 +691,25 @@ func _end_hole() -> void:
 func _finish() -> void:
 	state = "fim"
 	var you := own_golfer()
+	var reward := {}
+	if race:
+		# The most points; fewer strokes break a tie.
+		var place: Array = RACE.places(golfers.map(func(o): return o.total_points()), golfers.map(func(o): return o.total()))
+		var mine := golfers.find(you)
+		var won_race := int(place[mine]) == 1 and place.count(1) == 1
+		var best := 0
+		for g in golfers:
+			if g != you:
+				best = maxi(best, g.total_points())
+		if Engine.get_main_loop().root.has_node("GameConfig"):
+			reward = PROGRESS.finish_match(won_race, {"sport": "golfe", "mine": you.total_points(), "theirs": best, "unit": "pontos"})
+		_show_result(won_race, reward)
+		return
 	var best_rival := 999
 	for g in golfers:
 		if g != you:
 			best_rival = mini(best_rival, g.total())
 	var won := you.total() < best_rival
-	var reward := {}
 	if Engine.get_main_loop().root.has_node("GameConfig"):
 		reward = PROGRESS.finish_match(won, {"sport": "golfe", "mine": you.total(), "theirs": best_rival, "unit": "tacadas"})
 	_show_result(won, reward)
@@ -667,7 +737,12 @@ func _physics_process(dt: float) -> void:
 		"inicio":
 			_overview_camera(dt)
 			if state_time > 2.8:
-				_next_turn()
+				if race:
+					_race_begin()
+				else:
+					_next_turn()
+		"corrida":
+			_race_frame(dt)
 		"mira":
 			if not viewing:
 				_aim_input(dt)
@@ -722,12 +797,21 @@ func _guest_frame(dt: float) -> void:
 	# This guest's own meter runs here, ahead of the network (apply_snapshot
 	# leaves it alone while the swing is on).
 	if current >= 0 and golfers[current].own:
-		if state == "forca":
+		if _phase() == "forca":
 			mark = minf(1.0, mark + dt * _meter_speed())
-		elif state == "precisao":
+		elif _phase() == "precisao":
 			mark = maxf(-1.0, mark - dt * _meter_speed() * 1.3)
+		if race and state == "corrida":
+			# The race keeps the meter per golfer: this one runs here.
+			golfers[current].race_mark = mark
 	_message_left -= dt
 	_message.visible = _message_left > 0.0
+	if race and state == "corrida":
+		if _race_left < INF:
+			_race_left = maxf(0.0, _race_left - dt)
+		_race_camera(dt)
+		_update_hud()
+		return
 	match state:
 		"inicio", "fim_buraco", "fim":
 			_overview_camera(dt)
@@ -752,7 +836,7 @@ func guest_changed(previous_state: String, previous_current: int, previous_hole:
 	if current != previous_current or hole_index != previous_hole:
 		viewing = false
 		_update_slope_grid()
-	var mine := current >= 0 and golfers[current].own and state == "mira"
+	var mine := current >= 0 and golfers[current].own and _phase() == "mira"
 	if mine and (state != previous_state or current != previous_current or aim.distance_to(previous_aim) > 0.0005 or golfers[current].club != previous_club):
 		_update_landing_marker()
 	elif not mine:
@@ -823,13 +907,18 @@ func local_press(command: String) -> void:
 	if is_guest():
 		# The mark as this screen shows it: the host takes it if close to its own.
 		lan.call("send_press", command, mark)
+	elif race:
+		_press_race(own_golfer(), command)
 	else:
 		_press(command)
 
 ## A press from a LAN guest in [param seat] (lan_golfe.gd), on the host;
 ## [param seen_mark]: the meter as the guest saw it when pressing.
 func remote_press(seat: int, command: String, seen_mark := NAN) -> void:
-	if current == seat and golfers[seat].person:
+	if race:
+		if seat >= 0 and seat < golfers.size() and golfers[seat].person:
+			_press_race(golfers[seat], command, seen_mark)
+	elif current == seat and golfers[seat].person:
 		_press(command, seen_mark)
 
 ## How far a guest's meter may be from the host's and still count (its
@@ -947,6 +1036,7 @@ func _swing_now(accuracy: Variant) -> void:
 
 func _start_swing(g: Golfer, result: Dictionary, chosen_spin: Vector2) -> void:
 	_last_perfect = bool(result.get("perfect", false))
+	g.last_perfect = _last_perfect
 	var launch := RULES.shot(g.club, result, aim, g.ball.lie, chosen_spin, _card(g))
 	launch.wind = RULES.felt_wind(wind, float(_card(g).folego))
 	_pending_launch = launch
@@ -963,6 +1053,14 @@ func _launch() -> void:
 	var g := golfers[current]
 	var launch := _pending_launch
 	_pending_launch = {}
+	_launch_ball(g, launch)
+	_slope_grid.visible = false
+	state = "voo"
+	state_time = 0.0
+
+## [param g]'s ball leaves with [param launch] (RULES.shot() plus the wind
+## felt): the armed item and Terremoto are spent, one stroke more.
+func _launch_ball(g: Golfer, launch: Dictionary) -> void:
 	g.safe = g.ball.pos
 	g.shot_item = g.item if g.item_armed else ""
 	if g.item_armed:
@@ -972,16 +1070,16 @@ func _launch() -> void:
 	if g.ball.sticky:
 		g.energy = 0.0
 		g.armed = false
-	_quaked = false
-	_knocked.clear()
+	g.quaked = false
+	if not race:
+		_quaked = false
+		_knocked.clear()
 	g.ball.launch(g.ball.pos + Vector3.UP * 0.02, launch.velocity, launch.back, launch.side, launch.keep)
 	g.ball.set_meta("wind", launch.wind)
 	g.strokes += 1
 	g.fuse += 1
-	_sound(SOUND_HIT, -2.0, 0.9 if String(RULES.club(g.club).id) == RULES.PUTTER else 0.7)
-	_slope_grid.visible = false
-	state = "voo"
-	state_time = 0.0
+	if not race or g.own:
+		_sound(SOUND_HIT, -2.0, 0.9 if String(RULES.club(g.club).id) == RULES.PUTTER else 0.7)
 
 func _fly(dt: float) -> void:
 	var g := golfers[current]
@@ -1026,8 +1124,12 @@ func _ball_stopped(g: Golfer) -> void:
 	match String(g.ball.state):
 		"buraco":
 			g.holed = true
-			g.ball.pos = pin
+			var on_roof := _roof_cup.is_finite() and g.ball.pos.distance_to(_roof_cup) < 1.0
+			if not on_roof:
+				g.ball.pos = pin
 			var name := RULES.score_name(g.strokes, int(hole_data.par))
+			if on_roof:
+				name = "Buraco no telhado! · " + name
 			_show_message(name.to_upper(), 2.2, VISUAL.YELLOW if g.strokes <= int(hole_data.par) else VISUAL.CREAM)
 			_sound(SOUND_CHEER, -4.0)
 			g.anim = "golfe_comemora"
@@ -1041,13 +1143,15 @@ func _ball_stopped(g: Golfer) -> void:
 		_:
 			g.ball.state = "parada"
 			var lie_name: String = {"fairway": "FAIRWAY", "rough": "ROUGH", "bunker": "BUNKER", "green": "GREEN", "tee": "TEE", "lama": "LAMA"}.get(g.ball.lie, String(g.ball.lie).to_upper())
-			if not _quaked:
+			if not _quaked and (not race or g.own):
 				_show_message("%s · %d m do buraco" % [lie_name, roundi(_distance(g))], 1.6, VISUAL.CREAM)
 	if chaos:
 		_chaos_after_shot(g)
 	if not g.holed and g.strokes >= RULES.max_strokes():
 		g.holed = true
 		_show_message("%s recolhe a bola" % g.name, 1.6, VISUAL.MUTED)
+	if race:
+		return
 	state = "resultado"
 	state_time = 0.0
 
@@ -1086,6 +1190,18 @@ func _plan_shot(g: Golfer) -> Dictionary:
 		var spot := _layup(from, reach * share)
 		if targets.is_empty() or spot.distance_to(targets.back()) > 4.0:
 			targets.append(spot)
+	# Phase 3: now and then a bot goes for the rooftop cup (when it is nearer
+	# than the real one and in reach), if its shot really ends up there.
+	if g.try_roof and _roof_cup.is_finite() and lie != "telhado":
+		var roof_far := Vector2(_roof_cup.x - from.x, _roof_cup.z - from.z).length()
+		var roof_club := RULES.best_club(roof_far, lie)
+		var roof_reach := float(RULES.club(roof_club).distancia) * float(RULES.lie_info(lie).get("forca", 1.0))
+		if roof_far < _distance(g) and roof_far <= roof_reach * 1.02:
+			var try := _plan_to(g, roof_club, _roof_cup, felt, card)
+			var ends := _simulate_ball(g, roof_club, try.aim, float(try.power), felt, card)
+			if String(ends.lie) == "telhado" or String(ends.state) == "buraco":
+				var miss := clampf(_rng.randfn(0.0, 0.03 / float(card.tecnica)), -0.1, 0.1)
+				return {"club": roof_club, "aim": try.aim, "power": float(try.power), "accuracy": miss}
 	var plan := {}
 	for target in targets:
 		plan = _plan_to(g, club, target, felt, card)
@@ -1124,6 +1240,8 @@ func _plan_to(g: Golfer, club: int, target: Vector3, felt: Vector3, card: Dictio
 ## the ball are pure functions; nothing else changes while a bot thinks).
 func _start_plan(g: Golfer) -> void:
 	_finish_plan_task()
+	# (Drawn here, on the main thread: the plan runs on a worker.)
+	g.try_roof = chaos and _roof_cup.is_finite() and _rng.randf() < float(CHAOS.tuning().get("telhado", {}).get("bot", 0.35))
 	_bot_plan = {}
 	_plan_out = {}
 	_plan_task = WorkerThreadPool.add_task(func(): _plan_out = _plan_shot(g), true, "plano do bot do golfe")
@@ -1559,6 +1677,9 @@ func _build_hud() -> void:
 	_chaos_label = VISUAL.label("", 16, VISUAL.YELLOW, VISUAL.NUMBERS)
 	_chaos_label.visible = chaos
 	column.add_child(_chaos_label)
+	_race_label = VISUAL.label("", 16, VISUAL.MINT, VISUAL.NUMBERS)
+	_race_label.visible = race
+	column.add_child(_race_label)
 	var wind_box := VISUAL.hud_panel(VISUAL.LINE, 12)
 	wind_box.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	wind_box.offset_left = -190
@@ -1657,8 +1778,14 @@ func _update_hud() -> void:
 	_hole_label.text = "BURACO %d · %s · PAR %d" % [hole_index + 1, String(hole_data.name).to_upper(), int(hole_data.par)]
 	var parts: Array = []
 	for g in golfers:
-		parts.append("%s %d (%+d)" % ["VOCÊ" if g.own else g.name, g.total(), g.total() - _par_so_far(g)])
+		if race:
+			parts.append("%s %d pts%s" % ["VOCÊ" if g.own else g.name, g.total_points(), (" · %dº" % g.race_place) if g.race_place > 0 else ""])
+		else:
+			parts.append("%s %d (%+d)" % ["VOCÊ" if g.own else g.name, g.total(), g.total() - _par_so_far(g)])
 	_score_label.text = "   ·   ".join(parts)
+	if race:
+		var running := state == "corrida" and _race_left < INF
+		_race_label.text = ("CORRIDA · TEMPO: %d s" % ceili(maxf(_race_left, 0.0))) if running else "CORRIDA · todos jogam ao mesmo tempo"
 	_wind_label.text = "%.0f m/s" % wind.length()
 	var facing := -camera.global_basis.z
 	var relative := atan2(wind.x, wind.z) - atan2(facing.x, facing.z)
@@ -1672,8 +1799,9 @@ func _update_hud() -> void:
 		var lie_name: String = {"fairway": "Fairway", "rough": "Rough", "bunker": "Bunker", "green": "Green", "tee": "Tee", "lama": "Lama"}.get(g.ball.lie, "")
 		_info_label.text = "%s · até %d m · buraco a %d m · tacada %d" % [lie_name, roundi(float(club.distancia)), roundi(_distance(g)), g.strokes + 1]
 	_meter.set("mark", mark)
-	_meter.set("power", power_mark if state in ["precisao", "tacada"] else -1.0)
-	_meter.set("active", state in ["forca", "precisao"])
+	var phase := _phase()
+	_meter.set("power", power_mark if phase in ["precisao", "tacada"] else -1.0)
+	_meter.set("active", phase in ["forca", "precisao"])
 	_meter.set("zone", float(RULES.tuning().get("medidor", {}).get("zona_perfeita", 0.02)) * (float(_card(golfers[current]).tecnica) if current >= 0 else 1.0))
 	_meter.queue_redraw()
 	if viewing:
@@ -1698,7 +1826,7 @@ func _update_map() -> void:
 			continue
 		balls.append({"p": g.ball.pos, "color": COLORS[i % COLORS.size()], "own": g.own, "playing": i == current})
 	_map.set("balls", balls)
-	var aiming := current >= 0 and state in ["mira", "forca", "precisao"] and _landing_marker.visible
+	var aiming := current >= 0 and _phase() in ["mira", "forca", "precisao"] and _landing_marker.visible
 	_map.set("aim_from", golfers[current].ball.pos if aiming else Vector3.INF)
 	_map.set("aim_to", _landing_point if aiming else Vector3.INF)
 	_map.set("view", {"focus": _free_focus, "forward": Vector3(-sin(_free_yaw), 0, -cos(_free_yaw))} if viewing else {})
@@ -1728,7 +1856,7 @@ func _show_scorecard(on: bool) -> void:
 	if not on:
 		return
 	var grid := GridContainer.new()
-	grid.columns = round_holes + 2
+	grid.columns = round_holes + (3 if race else 2)
 	grid.add_theme_constant_override("h_separation", 18 if round_holes > 3 else 30)
 	grid.add_theme_constant_override("v_separation", 6)
 	_scorecard.add_child(grid)
@@ -1739,11 +1867,25 @@ func _show_scorecard(on: bool) -> void:
 	cell.call("BURACO", 14, VISUAL.MUTED)
 	for i in round_holes:
 		cell.call(str(i + 1), 16, VISUAL.CREAM if i == hole_index else VISUAL.MUTED)
-	cell.call("TOTAL", 14, VISUAL.MUTED)
+	cell.call("PONTOS" if race else "TOTAL", 14, VISUAL.MUTED)
+	if race:
+		cell.call("TACADAS", 14, VISUAL.MUTED)
 	cell.call("PAR", 14, VISUAL.MUTED)
 	for i in round_holes:
 		cell.call(str(int(COURSE.hole(i).par)), 16, VISUAL.MUTED)
+	if race:
+		cell.call("", 16, VISUAL.MUTED)
 	cell.call(str(_course_par()), 16, VISUAL.MUTED)
+	if race:
+		# Corrida: the points of each hole, their total, the strokes (tie-break).
+		for g in golfers:
+			cell.call("VOCÊ" if g.own else g.name, 20, VISUAL.CREAM, VISUAL.DISPLAY)
+			for i in round_holes:
+				var got := int(g.points[i]) if i < g.points.size() else -1
+				cell.call(str(got) if got >= 0 else "·", 20, VISUAL.YELLOW if got >= 3 else (VISUAL.CREAM if got > 0 else VISUAL.MUTED))
+			cell.call(str(g.total_points()), 20, VISUAL.YELLOW)
+			cell.call(str(g.total()), 20, VISUAL.CREAM)
+		return
 	for g in golfers:
 		cell.call("VOCÊ" if g.own else g.name, 20, VISUAL.CREAM, VISUAL.DISPLAY)
 		for i in round_holes:
@@ -1762,15 +1904,22 @@ func _show_result(won: bool, reward: Dictionary) -> void:
 	_result.add_child(box)
 	var totals: Array = golfers.map(func(o): return o.total())
 	var place: Array = places(totals)
+	if race:
+		place = RACE.places(golfers.map(func(o): return o.total_points()), totals)
 	var tied := not won and int(place[golfers.find(own_golfer())]) == 1
 	var title := VISUAL.label("VITÓRIA!" if won else ("EMPATE" if tied else "DERROTA"), 52, VISUAL.YELLOW if won else VISUAL.CORAL, VISUAL.DISPLAY)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 	var order: Array = range(golfers.size())
 	order.sort_custom(func(a, b): return int(totals[a]) < int(totals[b]))
+	if race:
+		order = RACE.ranking(golfers.map(func(o): return o.total_points()), totals)
 	for i in order:
 		var g := golfers[i]
-		var line := VISUAL.label("%dº  %s  %d tacadas (%+d)" % [int(place[i]), "VOCÊ" if g.own else g.name, g.total(), g.total() - _par_so_far(g)], 22 if golfers.size() > 2 else 24, VISUAL.YELLOW if g.own else VISUAL.CREAM, VISUAL.NUMBERS)
+		var text := "%dº  %s  %d tacadas (%+d)" % [int(place[i]), "VOCÊ" if g.own else g.name, g.total(), g.total() - _par_so_far(g)]
+		if race:
+			text = "%dº  %s  %d pontos · %d tacadas" % [int(place[i]), "VOCÊ" if g.own else g.name, g.total_points(), g.total()]
+		var line := VISUAL.label(text, 22 if golfers.size() > 2 else 24, VISUAL.YELLOW if g.own else VISUAL.CREAM, VISUAL.NUMBERS)
 		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(line)
 	if not reward.is_empty():
@@ -1858,6 +2007,317 @@ func _present_match() -> void:
 	await intro.finished
 	presenting = false
 
+# ---------------------------------------------------------------- corrida ---
+## The step of this screen's swing: the round's state, or in a race the
+## local golfer's own.
+func _phase() -> String:
+	if race and state == "corrida" and current >= 0:
+		return golfers[current].race_phase
+	return state
+
+## Whether a bot plays [param g] here (bots, and this screen's golfer on
+## autoplay).
+func _race_bot(g: Golfer) -> bool:
+	return g.bot or (g.own and autoplay)
+
+## The race starts on the hole: everyone gets ready at once; this screen
+## follows its own golfer.
+func _race_begin() -> void:
+	state = "corrida"
+	state_time = 0.0
+	current = golfers.find(own_golfer())
+	for g in golfers:
+		g.race_phase = "espera"
+		g.race_t = RACE.reaction(_rng) if _race_bot(g) else 0.0
+	_landing_marker.visible = false
+
+## One frame of the race: each golfer's swing, every ball moving, the
+## deadline, then the end of the hole.
+func _race_frame(dt: float) -> void:
+	_race_plans()
+	for g in golfers:
+		if g.holed:
+			continue
+		g.race_t += dt if g.race_phase != "espera" else -dt
+		match g.race_phase:
+			"espera":
+				if g.race_t <= 0.0 and not g.ball.moving() and not _rides.any(func(r: Dictionary) -> bool: return r.g == g):
+					_race_ready(g)
+			"mira":
+				if _race_bot(g):
+					if not g.race_plan.is_empty() and g.race_t > 0.4:
+						_race_bot_swing(g)
+					elif g.race_plan.is_empty() and _plan_for != g and not _race_queue.has(g):
+						# (A person who left the room: the bot takes over.)
+						_race_queue.append(g)
+				else:
+					_race_aim(g, dt)
+			"forca":
+				g.race_spin = _race_spin(g)
+				g.race_mark = minf(1.0, g.race_mark + dt * _meter_speed())
+				if g.race_mark >= 1.0:
+					g.race_power = 1.0
+					g.race_phase = "precisao"
+			"precisao":
+				g.race_spin = _race_spin(g)
+				g.race_mark -= dt * _meter_speed() * 1.3
+				var limit := float(RULES.tuning().get("medidor", {}).get("erro_max", 0.13))
+				if g.race_mark < -limit - 0.02:
+					_race_swing(g, RULES.swing(g.race_power, null, _card(g).tecnica))
+			"tacada":
+				g.race_contact -= dt
+				if g.race_contact <= 0.0 and not g.race_pending.is_empty():
+					var launch := g.race_pending
+					g.race_pending = {}
+					_launch_ball(g, launch)
+					g.race_phase = "voo"
+	_race_balls(dt)
+	if _race_left < INF:
+		_race_left -= dt
+		if _race_left <= 0.0:
+			for g in golfers:
+				if not g.holed:
+					g.holed = true
+					g.race_phase = ""
+			_show_message("TEMPO!", 1.6, VISUAL.CORAL)
+	var me := golfers[current]
+	aim = me.race_aim
+	mark = me.race_mark
+	power_mark = me.race_power
+	_race_camera(dt)
+	if golfers.all(func(g: Golfer) -> bool: return g.holed and not g.ball.moving()) and _rides.is_empty():
+		_landing_marker.visible = false
+		_end_hole()
+
+## The camera of this screen's golfer: its ball in the air, its aim, or the
+## whole hole once it is in.
+func _race_camera(dt: float) -> void:
+	var me := golfers[current]
+	if viewing:
+		_free_camera(dt)
+	elif me.holed:
+		_overview_camera(dt)
+	elif me.race_phase in ["voo", "empurrada"]:
+		_flight_camera(dt)
+	else:
+		_aim_camera(dt)
+
+## Every ball moving, stepped together (with the knocks and the Terremoto
+## in the Caos); a shot that comes to rest is played out for its golfer.
+func _race_balls(dt: float) -> void:
+	var steps := maxi(1, int(ceil(dt / BALL.DT)))
+	var pin := COURSE.pin(hole_data)
+	var hits: Array = golfers.map(func(g: Golfer) -> int: return g.ball.run_over)
+	for i in steps:
+		for g in golfers:
+			if g.ball.moving():
+				var blowing: Vector3 = g.ball.get_meta("wind", Vector3.ZERO) if g.race_phase == "voo" else Vector3.ZERO
+				g.ball.step(dt / steps, blowing, ground, pin)
+		if chaos:
+			_knock_balls()
+			for g in golfers:
+				if g.ball.stuck and not g.quaked and g.race_phase == "voo":
+					g.quaked = true
+					_quake(g)
+	if chaos:
+		for k in golfers.size():
+			if golfers[k].ball.run_over > int(hits[k]):
+				_show_message("ATROPELOU A BOLA!", 1.4, VISUAL.CORAL)
+		_take_boxes()
+	for g in golfers:
+		if g.ball.moving():
+			continue
+		if _knocked.has(g):
+			_knocked.erase(g)
+			_knocked_stopped(g)
+		elif g.race_phase == "voo":
+			_ball_stopped(g)
+			if g.holed and String(g.ball.state) == "buraco":
+				_race_arrive(g)
+			if chaos:
+				_capybaras(g)
+			_race_rest(g)
+
+## [param g] is in the cup: its place, and the clock starts for the rest.
+func _race_arrive(g: Golfer) -> void:
+	if g.race_place > 0:
+		return
+	_race_arrived += 1
+	g.race_place = _race_arrived
+	_show_message("%s CHEGOU EM %dº · +%d" % ["VOCÊ" if g.own else g.name.to_upper(), g.race_place, RACE.points_for(g.race_place)], 1.8, VISUAL.YELLOW)
+	if _race_left == INF:
+		_race_left = RACE.deadline()
+
+## After a shot (or a knock): a pause, then the next shot.
+func _race_rest(g: Golfer) -> void:
+	g.race_phase = "espera" if not g.holed else ""
+	g.race_t = RACE.reaction(_rng) if _race_bot(g) else RACE.pause()
+	g.race_plan = {}
+	if g.own:
+		_landing_marker.visible = false
+
+## [param g]'s ball is at rest: it lines up its next shot (a bot asks for a
+## plan; the hurricane blows anew).
+func _race_ready(g: Golfer) -> void:
+	g.race_phase = "mira"
+	g.race_t = 0.0
+	g.race_held = 0.0
+	g.race_mark = 0.0
+	g.race_power = 0.0
+	g.race_spin = Vector2.ZERO
+	g.race_plan = {}
+	g.race_aim = start_aim(hole_data, g.ball.pos)
+	g.club = RULES.best_club(_distance(g), g.ball.lie)
+	g.shot_item = ""
+	if chaos:
+		g.ball.mods = _shot_mods(g)
+		if chaos_card == "furacao":
+			wind = RULES.wind(_rng) * CHAOS.wind_scale(chaos_card)
+	_place_racer(g)
+	if _race_bot(g):
+		if not _race_queue.has(g):
+			_race_queue.append(g)
+	elif g.own:
+		aim = g.race_aim
+		_update_landing_marker()
+
+## The bots' plans, one at a time on a worker thread (they share caches).
+func _race_plans() -> void:
+	if _plan_task >= 0:
+		if not WorkerThreadPool.is_task_completed(_plan_task):
+			return
+		_finish_plan_task()
+		var g := _plan_for
+		_plan_for = null
+		if g != null and g.race_phase == "mira" and not g.ball.moving() and not _plan_out.is_empty():
+			g.race_plan = _plan_out
+			g.race_aim = _plan_out.aim
+			g.club = int(_plan_out.club)
+			g.race_t = 0.0
+			_place_racer(g)
+	while _plan_task < 0 and not _race_queue.is_empty():
+		var g: Golfer = _race_queue.pop_front()
+		if g.race_phase != "mira" or g.holed:
+			continue
+		g.try_roof = chaos and _roof_cup.is_finite() and _rng.randf() < float(CHAOS.tuning().get("telhado", {}).get("bot", 0.35))
+		if chaos:
+			_bot_item(g)
+		_plan_out = {}
+		_plan_for = g
+		_plan_task = WorkerThreadPool.add_task(func(): _plan_out = _plan_shot(g), true, "plano do bot do golfe (corrida)")
+
+## A bot swings its plan (with the Terremoto when it would hit someone).
+func _race_bot_swing(g: Golfer) -> void:
+	var plan := g.race_plan
+	if chaos and g.energy >= 1.0 and bool(CHAOS.tuning().get("bot_terremoto", true)):
+		g.armed = _quake_would_hit(g, float(plan.power), g.race_aim)
+	g.race_power = float(plan.power)
+	_race_swing(g, RULES.swing(g.race_power, float(plan.accuracy), _card(g).tecnica))
+
+## A person's aim in a race: this screen's stick or a LAN guest's.
+func _race_aim(g: Golfer, dt: float) -> void:
+	if g.own and viewing:
+		return
+	var turn := _race_axis(g).x
+	if absf(turn) <= 0.1:
+		g.race_held = 0.0
+		return
+	g.race_held += dt
+	g.race_aim = g.race_aim.rotated(Vector3.UP, -turn * aim_rate(g.race_held, String(g.ball.lie) == "green") * dt).normalized()
+	_place_racer(g)
+	if g.own:
+		aim = g.race_aim
+		_marker_age += dt
+		if _marker_age >= MARKER_EVERY:
+			_marker_age = 0.0
+			_update_landing_marker()
+
+func _race_axis(g: Golfer) -> Vector2:
+	if g.own and not autoplay:
+		return KEYS.move("golfe")
+	if g.person and lan != null:
+		var data: Dictionary = lan.call("input_for", g.seat)
+		return data.get("axis", Vector2.ZERO)
+	return Vector2.ZERO
+
+func _race_spin(g: Golfer) -> Vector2:
+	var held := _race_axis(g)
+	return Vector2(clampf(held.x, -1, 1), clampf(-held.y, -1, 1))
+
+## A press of [param g] in a race ([param seen_mark]: a LAN guest's meter).
+func _press_race(g: Golfer, command: String, seen_mark := NAN) -> void:
+	if state != "corrida" or g.holed:
+		return
+	var at := g.race_mark
+	if is_finite(seen_mark) and absf(seen_mark - g.race_mark) <= MARK_TOLERANCE:
+		at = clampf(seen_mark, -1.0, 1.0)
+	match command:
+		"tacada":
+			match g.race_phase:
+				"mira":
+					if g.own:
+						viewing = false
+					g.race_phase = "forca"
+					g.race_mark = 0.0
+				"forca":
+					g.race_power = clampf(at, 0.0, 1.0)
+					g.race_mark = g.race_power
+					g.race_phase = "precisao"
+				"precisao":
+					_race_swing(g, RULES.swing(g.race_power, at, _card(g).tecnica))
+		"taco_proximo", "taco_anterior":
+			if g.race_phase == "mira":
+				g.club = RULES.cycle(g.club, 1 if command == "taco_proximo" else -1, g.ball.lie)
+				if g.own:
+					_update_landing_marker()
+		"item":
+			if chaos and g.race_phase == "mira" and g.item != "":
+				g.item_armed = not g.item_armed
+				g.ball.mods = _shot_mods(g)
+				if g.own:
+					_update_landing_marker()
+					_show_message("%s %s" % [CHAOS.ITEM_NAMES[g.item], "PRONTO" if g.item_armed else "GUARDADO"], 1.0, VISUAL.MINT if g.item_armed else VISUAL.MUTED)
+		"especial":
+			if chaos and g.race_phase == "mira" and g.energy >= 1.0:
+				g.armed = not g.armed
+				if g.own:
+					_show_message("TERREMOTO ARMADO" if g.armed else "TERREMOTO GUARDADO", 1.0, VISUAL.CORAL if g.armed else VISUAL.MUTED)
+
+## [param g] swings with [param result] (RULES.swing()): the ball leaves at
+## the club's contact.
+func _race_swing(g: Golfer, result: Dictionary) -> void:
+	g.last_perfect = bool(result.get("perfect", false))
+	var launch := RULES.shot(g.club, result, g.race_aim, g.ball.lie, g.race_spin, _card(g))
+	launch.wind = RULES.felt_wind(wind, float(_card(g).folego))
+	g.race_pending = launch
+	var putting := String(RULES.club(g.club).id) == RULES.PUTTER
+	g.anim = "golfe_putt" if putting else "golfe_swing"
+	g.anim_t = 0.0
+	g.race_contact = float(MOVES.CONTACT.get(g.anim, 0.5)) * (0.9 if putting else 1.15)
+	g.race_phase = "tacada"
+	if g.own:
+		_landing_marker.visible = false
+		if result.get("perfect", false):
+			_show_message("PERFEITA!", 0.9, VISUAL.YELLOW)
+		elif result.get("missed", false):
+			_show_message("ERROU A BATIDA", 0.9, VISUAL.CORAL)
+
+## [param g] stands at its own ball, facing its own aim.
+func _place_racer(g: Golfer) -> void:
+	var direction := g.race_aim
+	direction.y = 0.0
+	direction = direction.normalized() if direction.length() > 0.01 else Vector3.FORWARD
+	var front := direction.cross(Vector3.UP)
+	var spot := g.ball.pos - front * 0.62
+	spot.y = float(ground.call(spot.x, spot.z).h)
+	g.node.position = spot
+	g.node.rotation.y = atan2(front.x, front.z)
+	g.node.visible = not g.holed
+	if g.anim not in ["golfe_swing", "golfe_putt"]:
+		g.anim = "golfe_postura"
+		g.anim_t = 0.0
+
+
 # ------------------------------------------------------------------- caos ---
 ## The ground's answer at high tide: a bunker is water.
 static func _tide(answer: Dictionary, tide: bool) -> Dictionary:
@@ -1872,6 +2332,8 @@ static func _tide(answer: Dictionary, tide: bool) -> Dictionary:
 func _shot_mods(g: Golfer) -> Dictionary:
 	var mods := CHAOS.ball_mods(chaos_card).duplicate(true)
 	mods.merge(CHAOS.traffic_mods())
+	if _roof_cup.is_finite():
+		mods["cups"] = [_roof_cup]
 	if g.item_armed:
 		mods.merge(CHAOS.item_mods(g.item))
 	return mods
@@ -1892,6 +2354,7 @@ func _apply_card_look(on_map := true) -> void:
 		_map.set("tide", tide)
 		_map.call("set_hole", hole_data)
 		_map.set("boxes", _box_spots())
+		_map.set("roof_cup", _roof_cup)
 
 ## The item boxes of the hole: a spinning "?" cube over each spot.
 func _build_boxes() -> void:
@@ -1936,10 +2399,7 @@ func _box_spots() -> Array:
 ## A box a ball rolls, rests or flies low by goes to the ball's owner (one
 ## item each: with one kept, the box stays).
 func _take_boxes() -> void:
-	var shooter := golfers[current]
-	var balls: Array[Golfer] = [shooter]
-	balls.append_array(_knocked)
-	for g in balls:
+	for g in golfers:
 		if g.holed or g.item != "" or String(g.ball.state) not in ["voo", "rolando", "parada"]:
 			continue
 		for box in _boxes:
@@ -1967,9 +2427,12 @@ func show_boxes_taken(taken: Array) -> void:
 	if _map != null:
 		_map.set("boxes", _box_spots())
 
-## After a shot: balls left at rest by a capybara are taken for a ride.
-func _capybaras() -> void:
+## After a shot: balls left at rest by a capybara are taken for a ride
+## (in a race, only [param only]'s: the others may be lining up a shot).
+func _capybaras(only: Golfer = null) -> void:
 	for g in golfers:
+		if only != null and g != only:
+			continue
 		if g.holed or g.ball.moving() or _rides.any(func(r: Dictionary) -> bool: return r.g == g):
 			continue
 		var k := CHAOS.capybara_near(hole_data, g.ball.pos, COURSE.clock)
@@ -2107,17 +2570,25 @@ func _gain(g: Golfer, kind: String) -> void:
 ## Every moving ball against every ball at rest of someone else still on
 ## the hole (not the one who swung): a touch knocks it away.
 func _knock_balls() -> void:
-	var shooter := golfers[current]
-	var movers: Array[Golfer] = [shooter]
-	movers.append_array(_knocked)
+	# Turns: the shooter's ball and the knocked ones; the race: every ball
+	# in the air or rolling (each golfer's shot is depth 0).
+	var shooter: Golfer = golfers[current] if not race and current >= 0 else null
+	var movers: Array[Golfer] = []
+	if race:
+		for g in golfers:
+			if g.ball.moving():
+				movers.append(g)
+	else:
+		movers.append(shooter)
+		movers.append_array(_knocked)
 	for mover in movers:
 		if not mover.ball.moving():
 			continue
-		var depth := 0 if mover == shooter else mover.push_depth
+		var depth := 0 if (mover == shooter or (race and not _knocked.has(mover))) else mover.push_depth
 		if depth >= CHAOS.chain() or mover.ball.mods.has("fantasma"):
 			continue
 		for rest in golfers:
-			if rest == mover or rest == shooter or rest.holed or rest.ball.moving():
+			if rest == mover or rest == shooter or rest.holed or String(rest.ball.state) != "parada":
 				continue
 			var hit := CHAOS.collide(mover.ball.pos, mover.ball.vel, rest.ball.pos)
 			if hit.is_empty():
@@ -2135,6 +2606,11 @@ func _knock(g: Golfer, velocity: Vector3, depth: int) -> void:
 		g.push_from = g.ball.pos
 	g.push_depth = depth
 	g.ball.sticky = false
+	if race:
+		# Its swing (if any) is off: it plays again once the ball stops.
+		g.race_phase = "empurrada"
+		g.race_pending = {}
+		g.anim = "golfe_postura"
 	g.ball.launch(g.ball.pos + Vector3.UP * 0.02, velocity, 0.0, 0.0, 1.0)
 	if not _knocked.has(g):
 		_knocked.append(g)
@@ -2146,7 +2622,7 @@ func _quake(g: Golfer) -> void:
 	_quaked = true
 	var centre: Vector3 = g.ball.pos
 	for other in golfers:
-		if other == g or other.holed or other.ball.moving():
+		if other == g or other.holed or String(other.ball.state) != "parada":
 			continue
 		var push := CHAOS.quake_velocity(centre, other.ball.pos)
 		if push.is_finite():
@@ -2188,7 +2664,8 @@ func _knocked_stopped(g: Golfer) -> void:
 	match String(g.ball.state):
 		"buraco":
 			g.holed = true
-			g.ball.pos = COURSE.pin(hole_data)
+			if not (_roof_cup.is_finite() and g.ball.pos.distance_to(_roof_cup) < 1.0):
+				g.ball.pos = COURSE.pin(hole_data)
 			_show_message("A BOLA DE %s CAIU NO BURACO!" % g.name.to_upper(), 1.8, VISUAL.YELLOW)
 		"agua", "fora":
 			g.strokes += RULES.penalty()
@@ -2201,13 +2678,17 @@ func _knocked_stopped(g: Golfer) -> void:
 	g.ball.vel = Vector3.ZERO
 	g.push_from = Vector3.INF
 	g.push_depth = 0
+	if race:
+		if g.holed and String(g.ball.state) == "buraco":
+			_race_arrive(g)
+		_race_rest(g)
 	if not g.holed and g.strokes >= RULES.max_strokes():
 		g.holed = true
 
 ## After [param g]'s shot is played out: energy for a good shot, and the
 ## bomb going off when its fuse is spent.
 func _chaos_after_shot(g: Golfer) -> void:
-	if _last_perfect:
+	if g.last_perfect:
 		_gain(g, "perfeita")
 	if String(g.ball.state) == "parada" and String(g.ball.lie) in ["fairway", "green"]:
 		_gain(g, "bom_lugar")
@@ -2229,9 +2710,9 @@ func _chaos_after_shot(g: Golfer) -> void:
 
 ## Whether [param g]'s planned shot (aim and club now, [param power]) would
 ## land within the Terremoto's reach of someone else's ball at rest.
-func _quake_would_hit(g: Golfer, power: float) -> bool:
+func _quake_would_hit(g: Golfer, power: float, toward := Vector3.ZERO) -> bool:
 	var felt := RULES.felt_wind(wind, float(_card(g).folego))
-	var ball := _simulate_ball(g, g.club, aim, power, felt, _card(g))
+	var ball := _simulate_ball(g, g.club, aim if toward == Vector3.ZERO else toward, power, felt, _card(g))
 	var landed: Vector3 = ball.landed_at if ball.landed_at != Vector3.INF else ball.pos
 	for other in golfers:
 		if other != g and not other.holed and Vector2(other.ball.pos.x - landed.x, other.ball.pos.z - landed.z).length() < CHAOS.quake_radius() * 0.9:

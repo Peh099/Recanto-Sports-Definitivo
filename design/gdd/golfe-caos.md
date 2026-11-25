@@ -3,7 +3,7 @@
 Complementa o golfe normal (`game/golf/`, regras em `game/data/golfe.json`).
 Escolhido no menu do golfe ("Modo: Normal | Caos"); o golfe normal não muda.
 Ideias do autor do Recanto (2026-11-25), em três fases. Fase 1 feita (commit
-8797d5b); a fase 2 está especificada no fim; a fase 3, só listada.
+8797d5b), fase 2 feita (commit 27ab58a); a fase 3 está especificada no fim.
 
 ## Visão geral
 
@@ -220,6 +220,62 @@ altura}`, `bot_terremoto` (liga ou desliga o uso pelos bots).
    travar; capturas da caixa, do item em uso, da capivara e do atropelamento em
    `production/qa/evidence/`.
 
-## Fase 3 (a especificar)
+## Fase 3 (especificação)
 
-- Buraco no telhado (Centro) e o formato Corrida (todos jogam ao mesmo tempo).
+Decisões do autor (2026-11-25): Corrida com pontos por chegada; Corrida local **e**
+na LAN; Corrida como formato dos dois modos (Normal e Caos); os bots às vezes
+tentam o telhado.
+
+### Buraco no telhado (Centro, só no Caos)
+- Em cada buraco de cidade (`"city": true`), um prédio é o **prédio do telhado**: entre
+  os prédios de 16 a 34 m de altura, o mais perto da linha reta do tee ao green
+  (o atalho). A escolha é a partir do buraco, e por isso é a mesma em todas as telas.
+- O prédio ganha um telhado plano com grama, um **buraco com bandeira** no meio e
+  mureta baixa. No minimapa ele aparece como uma bandeirinha a mais.
+- **Física:** as paredes continuam batendo a bola de volta (os "postes" de hoje). Uma
+  bola que chega **por cima** (a até 0,6 m abaixo do topo) pousa no telhado, que
+  é o terreno `telhado` (quica e rola como o fairway). Da beirada, a bola cai
+  (passa a voar) até o chão.
+- **Buraco do telhado:** vale como acertar o buraco, com as tacadas que a pessoa tem
+  ("BURACO NO TELHADO!"). Mesmo raio e mesma velocidade de captura do buraco normal.
+- Dá para jogar **a partir do telhado** (terreno `telhado`: os tacos do fairway, sem driver nem putter).
+- **Bots:** quando o buraco do telhado está ao alcance do taco e mais perto que o
+  buraco de verdade, tentam o telhado com chance de **35 %** (`caos.telhado.bot`),
+  se a simulação da tacada termina no telhado; senão, jogam como sempre.
+
+### Corrida (formato: "Tacadas | Corrida", Normal ou Caos, local e LAN)
+- **Todos jogam ao mesmo tempo:** não há vez. Cada jogador, com a bola parada,
+  mira, escolhe taco e bate quando quiser (as mesmas 3 batidas do medidor). As bolas
+  voam juntas e se empurram, no Caos.
+- **Pontos por chegada:** em cada buraco, quem acerta primeiro ganha **3** pontos, o segundo **2**,
+  o terceiro **1** e o quarto **0** (`corrida.pontos`). Quem recolhe a bola (8 tacadas) ou
+  não termina a tempo ganha 0.
+- **Prazo:** quando o primeiro acerta, os outros têm **45 s** (`corrida.prazo`) para
+  terminar; o que sobrar acaba com 0 pontos. O buraco também acaba quando todos acertam.
+- **Vencedor:** mais pontos; empate desempata por menos tacadas no total.
+- **Placar:** o cartão mostra os pontos de cada buraco e o total de pontos; as tacadas
+  ficam como desempate.
+- **Bots:** pensam como hoje, mas com um tempo de reação de **0,8 a 2,0 s**
+  (`corrida.reacao`) depois que a bola deles para, para que a pessoa possa disputar.
+  Um planejamento por vez (os planos não rodam juntos).
+- **Câmera e HUD:** sempre a sua bola e a sua mira; o medidor é o seu. Um aviso no
+  topo mostra o prazo ("TEMPO: 32 s") depois do primeiro acerto.
+- **Esperando:** quem já acertou fica olhando o campo (câmera aberta) até o buraco acabar.
+- **LAN:** cada pessoa tem a própria mira e o próprio medidor. O anfitrião guarda o estado de
+  cada jogador (fase da tacada, mira, marca, força). O snapshot leva isso por jogador,
+  mais pontos e ordem de chegada. O convidado segue a própria bola e roda o próprio
+  medidor na tela, como hoje; as batidas vão com a marca que ele viu.
+
+### Critérios de aceite (fase 3)
+1. O prédio do telhado é sempre o mesmo num buraco de cidade e fica entre 16 e 34 m. *(teste)*
+2. Uma bola que cai por cima no telhado fica nele (terreno `telhado`); uma que bate
+   na parede volta; uma que rola para fora da beirada cai na rua. *(testes da física)*
+3. A bola que cai no buraco do telhado conta como acerto do buraco. *(teste)*
+4. Corrida: os pontos seguem a ordem de chegada (3, 2, 1, 0); quem recolhe a bola
+   fica com 0; vence quem tem mais pontos e, empatado, menos tacadas. *(teste)*
+5. Corrida: duas bolas de jogadores diferentes podem estar no ar ao mesmo tempo, e o
+   buraco acaba no prazo depois do primeiro acerto. *(teste)*
+6. Partida de Corrida com bots (Normal e Caos) termina sem travar
+   (`verificar_golfe --corrida`); na LAN com dois processos, o convidado bate enquanto
+   o anfitrião também joga (`verificar_golfe_lan --corrida`). Capturas do telhado e da
+   Corrida em `production/qa/evidence/`.

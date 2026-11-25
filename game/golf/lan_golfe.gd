@@ -264,7 +264,7 @@ static func round_config(config: Dictionary, people: Dictionary, rng: RandomNumb
 		if String(lineup[seat]).is_empty():
 			var free: Array = FRIENDS.STYLES.keys().filter(func(n): return n not in lineup)
 			lineup[seat] = String(free[rng.randi() % free.size()]) if not free.is_empty() else "Samuel"
-	return {"holes": int(config.holes), "course": int(config.get("course", 0)), "chaos": bool(config.get("chaos", false)),
+	return {"holes": int(config.holes), "course": int(config.get("course", 0)), "chaos": bool(config.get("chaos", false)), "race": bool(config.get("race", false)),
 		"lineup": lineup, "people": people}
 
 func _host_start() -> void:

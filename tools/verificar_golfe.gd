@@ -9,8 +9,10 @@ extends SceneTree
 ## --arte also the menu card art game/ui/recanto/golfe.png. The saved
 ## inventory is restored after (tools/save_seguro.gd).
 ##
-##   tools/rodar_oculto.sh tools/verificar_golfe.gd <pasta-de-saida> [--arte] [--completa] [--orla | --centro] [--caos]
-## (--caos: the Golfe Caos, design/gdd/golfe-caos.md).
+##   tools/rodar_oculto.sh tools/verificar_golfe.gd <pasta-de-saida> [--arte] [--completa] [--orla | --centro] [--caos] [--corrida]
+## (--caos: the Golfe Caos, design/gdd/golfe-caos.md; --corrida: the race
+## format, everyone at once; the race also prints the points and catches two
+## balls in the air together).
 
 const BACKUP := "user://atleta_inventario.verificar_golfe.cfg"
 var _out := ""
@@ -35,14 +37,31 @@ func _run() -> void:
 	var full := "--completa" in OS.get_cmdline_user_args()
 	var course := 2 if "--centro" in OS.get_cmdline_user_args() else (1 if "--orla" in OS.get_cmdline_user_args() else 0)
 	var chaos := "--caos" in OS.get_cmdline_user_args()
+	var race := "--corrida" in OS.get_cmdline_user_args()
 	root.get_node("GameConfig").set_meta("golfe_settings",
-		{"rivals": ["Luis", "Hian", "Aleatório"], "holes": 9, "course": course, "chaos": chaos} if full else {"rivals": ["Luis"], "holes": 3, "course": course, "chaos": chaos})
+		{"rivals": ["Luis", "Hian", "Aleatório"], "holes": 9, "course": course, "chaos": chaos, "race": race} if full else {"rivals": ["Luis"], "holes": 3, "course": course, "chaos": chaos, "race": race})
 	change_scene_to_file("res://game/golf/golfe.tscn")
 	await _wait(1.5)
 	_shot("golfe_apresentacao")
 	var game := current_scene
 	await _wait(6.0)
 	_shot("golfe_buraco1_tee")
+	# Golfe Caos on a city hole: the rooftop cup, from the free camera
+	# (after the presentation, before the computer plays).
+	if game.chaos and game._roof_cup.is_finite():
+		while game.presenting:
+			await _wait(0.2)
+		await _wait(0.5)
+		game.set_free_camera(true)
+		# From high over the side the building faces (the hole: the towers
+		# around are taller).
+		var front: Vector2 = game.COURSE.roof_block(game.hole_data).front
+		game._free_focus = game._roof_cup
+		game._free_distance = 85.0
+		game._free_yaw = atan2(front.x, front.y)
+		await _wait(1.5)
+		_shot("golfe_caos_telhado")
+		game.set_free_camera(false)
 	# The computer plays from here on (before the turn comes to the player).
 	game.autoplay = true
 	# The free camera (Space): over the landing spot, then flown ahead.
@@ -107,6 +126,11 @@ func _run() -> void:
 				shots.capivara = true
 				print("CAPIVARA buraco %d" % [game.hole_index + 1])
 				_shot("golfe_caos_capivara")
+		# The race: two balls in the air at once, caught once.
+		if game.race and game.golfers.filter(func(g): return g.ball.moving()).size() >= 2 and not shots.has("corrida"):
+			shots.corrida = true
+			print("CORRIDA bolas juntas no buraco %d" % [game.hole_index + 1])
+			_shot("golfe_corrida_juntas")
 		if game.state != last_state:
 			if game.state == "resultado" and game.current >= 0:
 				var g = game.golfers[game.current]
@@ -130,6 +154,8 @@ func _run() -> void:
 	_shot("golfe_fim")
 	for g in game.golfers:
 		print("CARTAO %s %s total %d" % [g.name, g.scores, g.total()])
+		if game.race:
+			print("PONTOS %s %s total %d" % [g.name, g.points, g.total_points()])
 		for i in g.scores.size():
 			if int(g.scores[i]) > int(game.COURSE.hole(i).par) + 4:
 				print("AVISO %s fez %d no buraco %d" % [g.name, g.scores[i], i + 1])

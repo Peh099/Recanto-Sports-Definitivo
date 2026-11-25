@@ -16,6 +16,10 @@ extends SceneTree
 ## must match), the guest checks it got a card on every hole and, holding an
 ## item on its turn, that arming it reaches the host and comes back.
 ##
+## With --corrida (both processes) the round is a race (everyone at once):
+## the guest plays its own swing whenever its ball is at rest, and the host
+## checks the two balls were in the air together at least once.
+##
 ## Prints VERIFICAR_GOLFE_LAN_OK or _FALHOU (exit code 0 / 1).
 
 const BACKUP := "user://atleta_inventario.verificar_golfe_lan_%s.cfg"
@@ -23,6 +27,7 @@ const LIMIT := 420.0
 var _role := ""
 var _out := ""
 var _chaos := false
+var _race := false
 
 func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
@@ -30,6 +35,8 @@ func _initialize() -> void:
 			_role = arg.trim_prefix("--papel=")
 		elif arg == "--caos":
 			_chaos = true
+		elif arg == "--corrida":
+			_race = true
 		elif not arg.begins_with("--"):
 			_out = arg
 	if DisplayServer.get_name() != "headless":
@@ -55,7 +62,7 @@ func _end(ok: bool, why: String) -> void:
 func _run() -> void:
 	var config := root.get_node("GameConfig")
 	if _role == "anfitriao":
-		config.set_meta("golfe_settings", {"rivals": ["Luis"], "holes": 3, "chaos": _chaos})
+		config.set_meta("golfe_settings", {"rivals": ["Luis"], "holes": 3, "chaos": _chaos, "race": _race})
 		config.set_meta("golfe_lan", {"network": "host"})
 	elif _role == "convidado":
 		config.set_meta("golfe_lan", {"network": "join", "address": "127.0.0.1"})
@@ -100,17 +107,29 @@ func _host(session: Node) -> void:
 	var turned := false
 	var last_state := ""
 	var card_hole := -1
+	var together := false
 	waited = 0.0
 	while waited < LIMIT and course.state != "fim":
+		if _race and course.golfers[0].ball.moving() and guest.ball.moving():
+			if not together:
+				print("CORRIDA_ANFITRIAO as duas bolas no ar juntas (buraco %d)" % [course.hole_index + 1])
+			together = true
+		if _race and course.state == "corrida" and guest.race_phase == "mira":
+			if aim_before == Vector3.ZERO:
+				aim_before = guest.race_aim
+			elif guest.race_aim.angle_to(aim_before) > 0.02:
+				turned = true
+		elif _race:
+			aim_before = Vector3.ZERO
 		if _chaos and course.hole_index != card_hole:
 			card_hole = course.hole_index
 			print("CARTA_ANFITRIAO buraco %d: %s" % [card_hole + 1, course.chaos_card])
-		if course.current == 1 and course.state == "mira":
+		if not _race and course.current == 1 and course.state == "mira":
 			if aim_before == Vector3.ZERO:
 				aim_before = course.aim
 			elif course.aim.angle_to(aim_before) > 0.02:
 				turned = true
-		elif course.current != 1:
+		elif not _race and course.current != 1:
 			aim_before = Vector3.ZERO
 		if course.state != last_state:
 			if course.current == 1 and course.state in ["tacada", "resultado"]:
@@ -132,6 +151,11 @@ func _host(session: Node) -> void:
 			_end(false, "%s ficou sem o placar dos 3 buracos: %s" % [g.name, g.scores])
 			return
 	print("CARTAO anfitrião %s · convidado %s" % [course.golfers[0].scores, guest.scores])
+	if _race:
+		print("PONTOS anfitrião %s · convidado %s" % [course.golfers[0].points, guest.points])
+		if not together:
+			_end(false, "Corrida: as duas bolas nunca estiveram no ar juntas")
+			return
 	await _wait(2.0)
 	_end(true, "rodada de 3 buracos com o convidado jogando pela rede")
 
@@ -175,15 +199,22 @@ func _guest(session: Node) -> void:
 			_end(false, "a sala caiu: %s" % session.status.text)
 			return
 		var mine: bool = course.current == session.local_seat
+		var phase: String = course.state
+		if course.race and course.state == "corrida":
+			# The race: this guest's own swing, whenever its ball is at rest.
+			phase = course.own_golfer().race_phase
+			mine = not course.own_golfer().holed
 		# A new turn starts when "mira" comes back (the state arrives a few
 		# frames after a press, so a stale "mira" must not restart the swing).
-		var entered: bool = course.state != seen
-		seen = course.state
+		var entered: bool = phase != seen
+		if entered and course.race:
+			print("FASE_CONVIDADO %s marca %.2f" % [phase, course.mark])
+		seen = phase
 		if not mine:
 			step = ""
 			session.test_input = {}
 			continue
-		match course.state:
+		match phase:
 			"mira":
 				if entered and step not in ["", "virar"]:
 					step = ""   # its turn again (still the farthest from the cup)

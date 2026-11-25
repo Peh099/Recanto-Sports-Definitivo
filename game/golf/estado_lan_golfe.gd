@@ -11,7 +11,9 @@ extends RefCounted
 ## the guest's own screen).
 const PRESSES := ["tacada", "taco_proximo", "taco_anterior", "especial", "item"]
 const CHAOS := preload("res://game/golf/caos_golfe.gd")
-const STATES := ["inicio", "mira", "forca", "precisao", "bot", "tacada", "voo", "resultado", "fim_buraco", "fim"]
+const STATES := ["inicio", "mira", "forca", "precisao", "bot", "tacada", "voo", "resultado", "fim_buraco", "fim", "corrida"]
+## A golfer's own swing step in a race (golfe.gd Golfer.race_phase).
+const RACE_PHASES := ["", "espera", "mira", "forca", "precisao", "tacada", "voo", "empurrada"]
 const BALL_STATES := ["parada", "voo", "rolando", "buraco", "agua", "fora"]
 
 ## The host's round now.
@@ -25,6 +27,11 @@ static func pack(court: Node) -> Dictionary:
 		"mark": court.mark, "power": court.power_mark, "wind": court.wind, "golfers": golfers,
 		"clock": court.COURSE.clock,
 	}
+	if court.race:
+		var racers: Array = []
+		for g in court.golfers:
+			racers.append([g.race_phase, g.race_aim, g.race_mark, g.race_power, g.points.duplicate(), g.race_place])
+		data["race"] = {"golfers": racers, "left": court._race_left if court._race_left < INF else -1.0}
 	if court.chaos:
 		var rows: Array = []
 		for g in court.golfers:
@@ -93,6 +100,7 @@ static func apply(court: Node, data: Dictionary) -> void:
 			# A person who left: the host's bot plays that ball now.
 			g.person = false
 			g.bot = true
+	_apply_race(court, data, own_swing)
 	if not chaos.is_empty():
 		var extra: Array = chaos.golfers
 		for i in extra.size():
@@ -107,6 +115,42 @@ static func apply(court: Node, data: Dictionary) -> void:
 			g.shot_item = String(row[6]) if String(row[6]) in CHAOS.ITEMS else ""
 		court.show_boxes_taken(chaos.boxes)
 	court.guest_changed(previous_state, previous_current, previous_hole, previous_aim, previous_club)
+
+## The race part of [param data] (each golfer's own swing, points and
+## place): on the guest it follows its own golfer, its meter running here.
+static func _apply_race(court: Node, data: Dictionary, own_swing: bool) -> void:
+	if not court.race or not (data.get("race") is Dictionary):
+		return
+	var race: Dictionary = data.race
+	var rows: Variant = race.get("golfers")
+	if not (rows is Array and (rows as Array).size() == court.golfers.size()):
+		return
+	for row in rows:
+		if not (row is Array and (row as Array).size() == 6 and row[0] is String and String(row[0]) in RACE_PHASES and row[1] is Vector3 and row[4] is Array):
+			return
+	var mine := -1
+	for i in court.golfers.size():
+		var g = court.golfers[i]
+		var row: Array = rows[i]
+		var keep_meter: bool = g.own and String(row[0]) == g.race_phase and g.race_phase in ["forca", "precisao"]
+		g.race_phase = String(row[0])
+		if (row[1] as Vector3).length() > 0.01:
+			g.race_aim = (row[1] as Vector3).normalized()
+		if not keep_meter:
+			g.race_mark = clampf(float(row[2]), -1.0, 1.0)
+		g.race_power = clampf(float(row[3]), 0.0, 1.0)
+		g.points = (row[4] as Array).map(func(v): return int(v))
+		g.race_place = int(row[5])
+		if g.own:
+			mine = i
+	var left := float(race.get("left", -1.0))
+	court._race_left = left if left >= 0.0 else INF
+	if mine >= 0 and court.state == "corrida":
+		# This screen follows its own golfer, whatever the host's "current".
+		court.current = mine
+		court.aim = court.golfers[mine].race_aim
+		court.mark = court.golfers[mine].race_mark
+		court.power_mark = court.golfers[mine].race_power
 
 ## The Golfe Caos part of [param data], when well formed (else {}).
 static func _chaos(data: Dictionary, court: Node) -> Dictionary:

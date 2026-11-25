@@ -22,6 +22,7 @@ const SHORT_PUTT := 2.2
 
 func after_test() -> void:
 	COURSE.use(0)
+	COURSE.roof = false
 	if Engine.get_main_loop().root.has_node("GameConfig"):
 		GameConfig.set_meta("golfe_settings", {})
 
@@ -418,3 +419,82 @@ func test_on_lan_the_guest_gets_the_card_boxes_and_items_of_the_host() -> void:
 	assert_str(guest.golfers[1].item).is_equal("ima")
 	assert_float(guest.golfers[0].energy).is_equal_approx(0.6, 0.001)
 	assert_array(guest.boxes_taken()).is_equal(host.boxes_taken())
+
+
+# ------------------------------------------------------------- phase 3 ---
+## The city course (Centro) with the rooftop on: its hole and building.
+const CENTRO := 2
+
+func _roof_hole() -> Dictionary:
+	COURSE.use(CENTRO)
+	COURSE.roof = true
+	return COURSE.hole(0)
+
+## A ball dropped straight down from [param above] m over (x, z) of [param h].
+func _drop(h: Dictionary, at: Vector2, above: float, sideways := Vector3.ZERO, cups := []) -> RefCounted:
+	var ground := func(x: float, z: float) -> Dictionary: return COURSE.query(h, x, z, true)
+	var ball := BALL.new()
+	ball.mods = {"cups": cups} if not cups.is_empty() else {}
+	var start := Vector3(at.x, COURSE.roof_cup(h).y + above, at.y)
+	ball.launch(start, Vector3(0, -1.0, 0) + sideways, 0.0, 0.0, 1.0)
+	ball.state = "voo"
+	while ball.moving():
+		ball.step(BALL.DT, Vector3.ZERO, ground, Vector3(0, -1000, 0))
+	return ball
+
+func test_the_rooftop_building_is_always_the_same_and_mid_height() -> void:
+	# Arrange
+	var h := _roof_hole()
+	# Act
+	var block := COURSE.roof_block(h)
+	# Assert
+	assert_bool(block.is_empty()).is_false()
+	assert_bool(is_same(block, COURSE.roof_block(h))).is_true()
+	assert_float(float(block.tall)).is_between(COURSE.ROOF_TALL.x, COURSE.ROOF_TALL.y)
+
+func test_a_ball_dropping_on_the_roof_stays_on_it() -> void:
+	# Arrange
+	var h := _roof_hole()
+	var block := COURSE.roof_block(h)
+	var off := Vector2(3.0, 2.0)   # beside the cup, not in it
+	# Act
+	var ball := _drop(h, (block.c as Vector2) + off, 6.0)
+	# Assert
+	assert_str(String(ball.lie)).is_equal("telhado")
+	assert_float(ball.pos.y).is_equal_approx(COURSE.roof_cup(h).y, 0.3)
+
+func test_a_ball_rolling_off_the_roof_edge_falls_to_the_street() -> void:
+	# Arrange: on the roof, rolling fast toward its front edge.
+	var h := _roof_hole()
+	var block := COURSE.roof_block(h)
+	var front: Vector2 = block.front
+	# Act
+	var ball := _drop(h, block.c, 0.5, Vector3(front.x, 0, front.y) * 14.0)
+	# Assert
+	assert_float(ball.pos.y).is_less(COURSE.roof_cup(h).y - 5.0)
+
+func test_a_ball_flying_low_into_the_building_bounces_off_its_wall() -> void:
+	# Arrange: 3 m over the street, heading at the building from its front.
+	var h := _roof_hole()
+	var block := COURSE.roof_block(h)
+	var front: Vector2 = block.front
+	var c: Vector2 = block.c
+	var start2 := c + front * (float(block.d) * 0.5 + 8.0)
+	var ground := func(x: float, z: float) -> Dictionary: return COURSE.query(h, x, z, true)
+	var ball := BALL.new()
+	ball.launch(Vector3(start2.x, COURSE.height(h, start2.x, start2.y) + 3.0, start2.y), Vector3(-front.x, 0.5, -front.y) * 14.0, 0.0, 0.0, 1.0)
+	# Act
+	while ball.moving():
+		ball.step(BALL.DT, Vector3.ZERO, ground, Vector3(0, -1000, 0))
+	# Assert: it ended outside the building, in front of it.
+	assert_float((Vector2(ball.pos.x, ball.pos.z) - c).dot(front)).is_greater(float(block.d) * 0.5)
+
+func test_the_rooftop_cup_counts_as_holed() -> void:
+	# Arrange
+	var h := _roof_hole()
+	var cup := COURSE.roof_cup(h)
+	# Act
+	var ball := _drop(h, Vector2(cup.x, cup.z), 2.0, Vector3.ZERO, [cup])
+	# Assert
+	assert_str(String(ball.state)).is_equal("buraco")
+	assert_vector(ball.pos).is_equal_approx(cup, Vector3.ONE * 0.01)
