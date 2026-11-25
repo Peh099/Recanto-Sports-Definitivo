@@ -23,8 +23,10 @@ func test_every_hole_starts_on_the_tee_and_ends_on_the_green() -> void:
 		assert_str(COURSE.lie(h, pin.x, pin.z)).override_failure_message("%s %d: bandeira" % [course, i + 1]).is_equal("green"))
 
 func test_pars_and_lengths_fit_the_hole() -> void:
-	# Par 3 up to ~200 m, par 4 up to ~400 m, par 5 to ~560 m, par 6 beyond.
-	var bands := {3: [100.0, 200.0], 4: [220.0, 400.0], 5: [400.0, 560.0], 6: [560.0, 720.0]}
+	# The bands of real golf, now that the Morro and Orla holes are played
+	# longer and bent (campo_golfe.gd shaped(), PAR_REACH): par 3 up to 250 m,
+	# par 4 up to 470 m, par 5 up to 650 m, par 6 beyond.
+	var bands := {3: [100.0, 250.0], 4: [220.0, 470.0], 5: [400.0, 650.0], 6: [560.0, 760.0]}
 	_each_hole(func(course: String, i: int, h: Dictionary):
 		var band: Array = bands[int(h.par)]
 		assert_float(COURSE.length(h)).override_failure_message("%s %d" % [course, i + 1]).is_between(band[0], band[1]))

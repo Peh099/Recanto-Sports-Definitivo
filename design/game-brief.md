@@ -51,6 +51,7 @@ Sobre fora do escopo: "ainda não".
 - [x] Futebol 2×2 a 4×4 com os bots amigos
 - [x] Sinuca brasileira (regras de bar), efeito, giz, 1v1 e 2v2
 - [x] Golfe em três campos (Morro do Recanto, 9 buracos; Orla do Recanto, 6; Centro do Recanto, 1), com bots; Modo Caos e formato Corrida (`design/gdd/golfe-caos.md`)
+  - Morro e Orla jogados maiores (cerca de +35 % de comprimento) e com curvas (doglegs e curvas em S; `campo_golfe.gd` CURVES); par segue o golfe real (par 3 até 250 m, par 4 até 470 m, par 5 até 650 m)
   - Sem "fora" na borda do rough: além dele a bola joga do mato (duna na Orla, calçada na cidade) e bate e volta em cercas-vivas, árvores e prédios; fora (+1) só além do campo desenhado
   - Na água a bola fica onde caiu: bate dali (fraca e desviada) ou volta com +1 (tecla G)
 - [x] LAN nos seis jogos

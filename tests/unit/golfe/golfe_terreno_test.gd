@@ -12,8 +12,6 @@ const SCENERY := preload("res://game/golf/cenario_golfe.gd")
 const GAME_SCENE := "res://game/golf/golfe.tscn"
 const MORRO := 0
 const CENTRO := 2
-## The first Morro hole's lake (Mirante): its centre.
-const LAKE := Vector2(2, -80)
 
 func after_test() -> void:
 	COURSE.use(0)
@@ -125,9 +123,10 @@ func test_a_ball_in_the_water_stays_there_without_a_stroke() -> void:
 	# Arrange: your shot ends in the lake.
 	var game := _game()
 	var you = game.golfers[0]
+	var lake: Vector2 = game.hole_data.lakes[0][0]
 	game.current = 0
 	you.strokes = 1
-	you.ball.pos = Vector3(LAKE.x, COURSE.height(game.hole_data, LAKE.x, LAKE.y), LAKE.y)
+	you.ball.pos = Vector3(lake.x, COURSE.height(game.hole_data, lake.x, lake.y), lake.y)
 	you.ball.state = "agua"
 	# Act
 	game._ball_stopped(you)
@@ -135,7 +134,7 @@ func test_a_ball_in_the_water_stays_there_without_a_stroke() -> void:
 	assert_int(you.strokes).is_equal(1)
 	assert_str(String(you.ball.lie)).is_equal("agua")
 	assert_str(String(you.ball.state)).is_equal("parada")
-	assert_float(you.ball.pos.y).is_equal_approx(COURSE.water_surface(game.hole_data, LAKE.x, LAKE.y), 0.01)
+	assert_float(you.ball.pos.y).is_equal_approx(COURSE.water_surface(game.hole_data, lake.x, lake.y), 0.01)
 
 func test_leaving_the_water_costs_a_stroke_and_goes_back_where_it_was_hit() -> void:
 	# Arrange: in the water, aiming.
@@ -144,8 +143,9 @@ func test_leaving_the_water_costs_a_stroke_and_goes_back_where_it_was_hit() -> v
 	game.current = 0
 	game.state = "mira"
 	you.strokes = 1
+	var lake: Vector2 = game.hole_data.lakes[0][0]
 	you.safe = Vector3(0, COURSE.height(game.hole_data, 0, -10), -10)
-	you.ball.pos = Vector3(LAKE.x, 0, LAKE.y)
+	you.ball.pos = Vector3(lake.x, 0, lake.y)
 	you.ball.state = "parada"
 	you.ball.lie = "agua"
 	# Act
@@ -180,8 +180,10 @@ func test_a_bot_far_from_the_cup_goes_back_and_near_it_chips_out() -> void:
 	luis.safe = Vector3(0, 0, -10)
 	luis.strokes = 2
 	luis.ball.lie = "agua"
-	luis.ball.pos = Vector3(LAKE.x, 0, LAKE.y)
-	# Act: far (the lake is ~66 m from the Mirante cup).
+	var lake: Vector2 = game.hole_data.lakes[0][0]
+	luis.ball.pos = Vector3(lake.x, 0, lake.y)
+	assert_float(Vector2(lake.x - pin.x, lake.y - pin.z).length()).is_greater(float(RULES.tuning().agua.bot_perto))
+	# Act: far (the lake is well past the bots' reach from the Mirante cup).
 	var far: Dictionary = game._bot_water(luis)
 	# Assert
 	assert_bool(far.is_empty()).is_true()

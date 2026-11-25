@@ -331,11 +331,114 @@ static func theme() -> String:
 	return String(COURSES[_course].theme)
 
 static func count() -> int:
-	return (COURSES[_course].holes as Array).size()
+	return _course_holes().size()
 
 static func hole(index: int) -> Dictionary:
-	var holes: Array = COURSES[_course].holes
+	var holes := _course_holes()
 	return holes[clampi(index, 0, holes.size() - 1)]
+
+# ------------------------------------------------------------ shaping ---
+## The Morro and Orla holes were laid out short and nearly straight; they
+## are played longer (stretched SHAPE_SCALE along their length) and bent:
+## per hole [amplitude m (+ right of the way to the cup), waves (1: one
+## dogleg, 2: an S), stretch (default SHAPE_SCALE)]. Everything on the hole
+## (bunkers, water, trees, rocks, mounds, mud, pads, arches, what passes)
+## goes through the same warp, so it keeps its place beside the path; bends
+## go away from the big waters by the sea. Holes not listed (the Centro) are
+## played as laid out. The par grows with the length when it must.
+const SHAPE_SCALE := 1.35
+const CURVES := {
+	"Mirante": [38.0, 1], "Ladeira": [45.0, 1], "Terraços": [55.0, 2, 1.2], "Varanda": [-48.0, 1],
+	"Caixa d'Água": [-40.0, 1], "Beco": [50.0, 1], "Laje": [-60.0, 2, 1.15], "Ribanceira": [30.0, 1],
+	"Volta pra Casa": [-50.0, 1],
+	"Quiosque": [-50.0, 1], "Duna": [42.0, 1], "Píer": [45.0, 1], "Esquina": [0.0, 0, 1.1],
+	"Coqueiral": [-55.0, 2], "Pôr do Sol": [55.0, 1],
+}
+## A lake this long (m, as played) is the sea or a bay beside the hole: it
+## only stretches, it does not shift across (an ellipse cannot bend with the
+## path; the bends of those holes go away from it).
+const SEA_LAKE := 120.0
+## Longest hole (m along its path) for each par, when the par must grow.
+const PAR_REACH := [[250.0, 3], [470.0, 4], [650.0, 5]]
+## Spacing (m, as laid out) of the points added along a bent path.
+const SHAPE_STEP := 25.0
+static var _shaped_holes := {}
+
+## The current course's holes as played (shaped once).
+static func _course_holes() -> Array:
+	var id := String(COURSES[_course].id)
+	if not _shaped_holes.has(id):
+		var list: Array = []
+		for h in COURSES[_course].holes:
+			list.append(shaped(h))
+		_shaped_holes[id] = list
+	return _shaped_holes[id]
+
+## Hole [param h] as played: stretched and bent by CURVES (itself if it
+## has no curve).
+static func shaped(h: Dictionary) -> Dictionary:
+	var curve: Array = CURVES.get(String(h.name), [])
+	if curve.is_empty():
+		return h
+	var amp := float(curve[0])
+	var waves := float(curve[1])
+	var stretch := float(curve[2]) if curve.size() > 2 else SHAPE_SCALE
+	var depth := 1.0
+	for p in h.path:
+		depth = maxf(depth, -(p as Vector2).y)
+	var reach := depth * stretch
+	# Along the hole (z, toward -z) it stretches; across it shifts by a sine
+	# of the way along (zero at the tee and, for whole waves, at the cup).
+	var warp := func(p: Vector2) -> Vector2:
+		var d := clampf(-p.y * stretch / reach, 0.0, 1.0)
+		return Vector2(p.x + amp * sin(PI * waves * d), p.y * stretch)
+	# A direction at p through the same warp (its derivative).
+	var turn := func(p: Vector2, dir: Vector2) -> Vector2:
+		var d := -p.y * stretch / reach
+		var slope := 0.0
+		if d > 0.0 and d < 1.0:
+			slope = -amp * PI * waves * stretch / reach * cos(PI * waves * d)
+		return Vector2(dir.x + slope * dir.y, dir.y * stretch).normalized()
+	var out := h.duplicate(true)
+	var dense: Array = []
+	for i in h.path.size():
+		if i > 0:
+			var a: Vector2 = h.path[i - 1]
+			var b: Vector2 = h.path[i]
+			# (Points in between only where it bends.)
+			var n := maxi(1, int(a.distance_to(b) / SHAPE_STEP)) if amp != 0.0 else 1
+			for k in range(1, n):
+				dense.append(warp.call(a.lerp(b, float(k) / n)))
+		dense.append(warp.call(h.path[i]))
+	out.path = dense
+	for key in ["bunkers", "trees", "rocks", "mounds", "mud"]:
+		for item in out.get(key, []):
+			item[0] = warp.call(item[0])
+	for lake in out.get("lakes", []):
+		var r: Vector2 = lake[1]
+		var c: Vector2 = lake[0]
+		lake[0] = Vector2(c.x, c.y * stretch) if r.y * stretch > SEA_LAKE else warp.call(c)
+		lake[1] = Vector2(r.x, r.y * stretch)
+	for pad in out.get("pads", []):
+		pad[1] = turn.call(pad[0], pad[1])
+		pad[0] = warp.call(pad[0])
+	for ring in out.get("rings", []):
+		ring[2] = turn.call(ring[0], ring[2])
+		ring[0] = warp.call(ring[0])
+	for mover in out.get("movers", []):
+		mover[0] = warp.call(mover[0])
+		mover[1] = warp.call(mover[1])
+	var walked := 0.0
+	for i in range(1, dense.size()):
+		walked += (dense[i - 1] as Vector2).distance_to(dense[i])
+	var par := int(out.par)
+	var needed := 6
+	for step in PAR_REACH:
+		if walked <= float(step[0]):
+			needed = int(step[1])
+			break
+	out.par = maxi(par, needed)
+	return out
 
 ## Par of the first [param holes] holes of the course.
 static func par(holes := -1) -> int:
