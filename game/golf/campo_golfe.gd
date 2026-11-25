@@ -345,26 +345,118 @@ static func length(h: Dictionary) -> float:
 		total += (h.path[i] - h.path[i - 1]).length()
 	return total
 
+## The hole the ground was last asked about and its ready data (_grid()):
+## [hole, data], swapped in one assignment (the bots plan on a worker).
+static var _last: Array = [{}, {}]
+## The same for the hole's shape (_shape()).
+static var _last_shape: Array = [{}, null]
+static var _shapes := {}
+
+## A hole's data as typed fields, for the ground's sums: the ball asks for
+## the ground hundreds of thousands of times per round (more when a bot
+## plans), and looking each value up by name in the hole's Dictionary was
+## most of its cost — worse with two threads at it (the names are shared).
+class Shape:
+	var path := PackedVector2Array()
+	var total := 0.0
+	var heights := PackedFloat32Array()
+	var corridor := 0.0
+	var fairway := 0.0
+	var fairway_from := 0.0
+	var green_radius := 0.0
+	var green_slope := Vector2.ZERO
+	var tee := Vector2.ZERO
+	var pin := Vector2.ZERO
+	var lake_c := PackedVector2Array()
+	var lake_r := PackedVector2Array()
+	var mound_c := PackedVector2Array()
+	var mound_r := PackedFloat32Array()
+	var mound_h := PackedFloat32Array()
+	var bunker_c := PackedVector2Array()
+	var bunker_r := PackedFloat32Array()
+	var mud_c := PackedVector2Array()
+	var mud_r := PackedFloat32Array()
+	var city := false
+	var has_road := false
+	var road_a := Vector2.ZERO
+	var road_b := Vector2.ZERO
+	var road_half := 0.0
+
+	func _init(h: Dictionary) -> void:
+		for p in h.path:
+			path.append(p)
+		for i in range(1, path.size()):
+			total += path[i - 1].distance_to(path[i])
+		for y in h.heights:
+			heights.append(float(y))
+		corridor = float(h.corridor_half)
+		fairway = float(h.fairway_half)
+		fairway_from = float(h.fairway_from)
+		green_radius = float(h.green_radius)
+		green_slope = h.green_slope
+		tee = path[0]
+		pin = path[path.size() - 1]
+		for lake in h.get("lakes", []):
+			lake_c.append(lake[0])
+			lake_r.append(lake[1])
+		for m in h.get("mounds", []):
+			mound_c.append(m[0])
+			mound_r.append(float(m[1]))
+			mound_h.append(float(m[2]))
+		for b in h.bunkers:
+			bunker_c.append(b[0])
+			bunker_r.append(float(b[1]))
+		for m in h.get("mud", []):
+			mud_c.append(m[0])
+			mud_r.append(float(m[1]))
+		city = bool(h.get("city", false))
+		var road: Array = h.get("road", [])
+		has_road = not road.is_empty()
+		if has_road:
+			road_a = road[0]
+			road_b = road[1]
+			road_half = float(road[2])
+
+## The typed shape of [param h] (built once per hole).
+static func _shape(h: Dictionary) -> Shape:
+	var last: Array = _last_shape
+	if is_same(last[0], h):
+		return last[1]
+	var key := "%s/%s" % [String(COURSES[_course].id), String(h.name)]
+	var s: Shape = _shapes.get(key)
+	# A hole made up by a caller (tests) under a known name: its own shape.
+	if s == null or s.path.size() != (h.path as Array).size() or s.path[s.path.size() - 1] != h.path[h.path.size() - 1]:
+		s = Shape.new(h)
+		_shapes[key] = s
+	_last_shape = [h, s]
+	return s
+
 
 # ---------------------------------------------------------------- ground ---
 ## Nearest point of the path to (x, z): {d: distance, t: 0 tee .. 1 pin}.
 static func along(h: Dictionary, x: float, z: float) -> Dictionary:
+	var w := _along(_shape(h), x, z)
+	return {"d": w.x, "t": w.y}
+
+## along() as Vector2(d, t).
+static func _along(s: Shape, x: float, z: float) -> Vector2:
 	var p := Vector2(x, z)
 	var best := INF
 	var best_t := 0.0
 	var walked := 0.0
-	var total := length(h)
-	for i in range(1, h.path.size()):
-		var a: Vector2 = h.path[i - 1]
-		var b: Vector2 = h.path[i]
-		var seg := b - a
+	var path := s.path
+	var total := maxf(s.total, 0.001)
+	for i in range(1, path.size()):
+		var a := path[i - 1]
+		var seg := path[i] - a
+		var long := seg.length()
 		var u := clampf((p - a).dot(seg) / maxf(seg.length_squared(), 0.001), 0.0, 1.0)
 		var d := p.distance_to(a + seg * u)
 		if d < best:
 			best = d
-			best_t = (walked + seg.length() * u) / maxf(total, 0.001)
-		walked += seg.length()
-	return {"d": best, "t": best_t}
+			best_t = (walked + long * u) / total
+		walked += long
+	return Vector2(best, best_t)
 
 ## The way the hole runs at (x, z): the direction (tee to cup) of the path
 ## segment nearest to it (the later one at a corner).
@@ -386,64 +478,76 @@ static func direction(h: Dictionary, x: float, z: float) -> Vector2:
 
 ## Height of the path at [param t] (smooth between the data's heights).
 static func _path_height(h: Dictionary, t: float) -> float:
-	var hs: Array = h.heights
+	return _path_y(_shape(h), t)
+
+static func _path_y(s: Shape, t: float) -> float:
+	var hs := s.heights
 	var f := clampf(t, 0.0, 1.0) * (hs.size() - 1)
 	var i := mini(int(f), hs.size() - 2)
-	return lerpf(float(hs[i]), float(hs[i + 1]), smoothstep(0.0, 1.0, f - i))
+	return lerpf(hs[i], hs[i + 1], smoothstep(0.0, 1.0, f - i))
 
 static func _lakes(h: Dictionary) -> Array:
 	return h.get("lakes", [])
 
 ## How deep inside the nearest lake (x, z) is: < 1 is water.
 static func _lake_value(h: Dictionary, x: float, z: float) -> float:
+	return _lake_in(_shape(h), x, z)
+
+static func _lake_in(s: Shape, x: float, z: float) -> float:
 	var best := INF
-	for lake in _lakes(h):
-		var c: Vector2 = lake[0]
-		var r: Vector2 = lake[1]
-		best = minf(best, pow((x - c.x) / r.x, 2) + pow((z - c.y) / r.y, 2))
+	for k in s.lake_c.size():
+		var c := s.lake_c[k]
+		var r := s.lake_r[k]
+		var u := (x - c.x) / r.x
+		var v := (z - c.y) / r.y
+		best = minf(best, u * u + v * v)
 	return best
 
 ## Height of the ground at (x, z).
 static func height(h: Dictionary, x: float, z: float) -> float:
-	var where := along(h, x, z)
-	var y := _path_height(h, where.t)
+	var s := _shape(h)
+	return _height(s, x, z, _along(s, x, z))
+
+## height() on the shape, with the point's _along() [param w] (d, t).
+static func _height(s: Shape, x: float, z: float, w: Vector2) -> float:
+	var p := Vector2(x, z)
+	var y := _path_y(s, w.y)
 	# Rolling swells (flattened around the water, so lakes stay bowls), the
 	# hole's mounds, and the land rising past the rough (the hill, the dunes).
-	var lake := _lake_value(h, x, z)
-	var city := bool(h.get("city", false))
+	var lake := _lake_in(s, x, z)
 	# In the city the swells stay on the lawns: the street and the sidewalks
 	# past the rough are flat.
 	var lawn := 1.0
-	if city:
-		lawn = 1.0 - smoothstep(float(h.corridor_half), float(h.corridor_half) + 8.0, float(where.d))
-		var road: Array = h.get("road", [])
-		if not road.is_empty():
-			lawn *= smoothstep(float(road[2]) + 1.0, float(road[2]) + 9.0, road_distance(h, x, z))
+	if s.city:
+		lawn = 1.0 - smoothstep(s.corridor, s.corridor + 8.0, w.x)
+		if s.has_road:
+			lawn *= smoothstep(s.road_half + 1.0, s.road_half + 9.0, _road_from(s, p))
 	y += relief(x, z) * smoothstep(1.0, 2.6, lake) * lawn
-	for m in h.get("mounds", []):
-		var d := Vector2(x, z).distance_to(m[0])
-		if d < float(m[1]):
-			y += float(m[2]) * (0.5 + 0.5 * cos(PI * d / float(m[1])))
-	if not city:
-		y += maxf(0.0, float(where.d) - float(h.corridor_half) * 0.7) * 0.16
+	for k in s.mound_c.size():
+		var d := p.distance_to(s.mound_c[k])
+		if d < s.mound_r[k]:
+			y += s.mound_h[k] * (0.5 + 0.5 * cos(PI * d / s.mound_r[k]))
+	if not s.city:
+		y += maxf(0.0, w.x - s.corridor * 0.7) * 0.16
 	# The tee box is flat.
-	var tee_p: Vector2 = h.path[0]
-	var tee_w := 1.0 - smoothstep(TEE_RADIUS, TEE_RADIUS + 4.0, Vector2(x, z).distance_to(tee_p))
-	y = lerpf(y, float(h.heights[0]), tee_w)
+	var tee_w := 1.0 - smoothstep(TEE_RADIUS, TEE_RADIUS + 4.0, p.distance_to(s.tee))
+	y = lerpf(y, s.heights[0], tee_w)
 	# The green: a tilted plane, blended into the ground around it.
-	var pin_p: Vector2 = h.path[h.path.size() - 1]
-	var to_pin := Vector2(x, z) - pin_p
-	var green_w := 1.0 - smoothstep(float(h.green_radius), float(h.green_radius) + 5.0, to_pin.length())
-	var green_y := float(h.heights[h.heights.size() - 1]) + (h.green_slope as Vector2).dot(to_pin)
+	var to_pin := p - s.pin
+	var green_w := 1.0 - smoothstep(s.green_radius, s.green_radius + 5.0, to_pin.length())
+	var green_y := s.heights[s.heights.size() - 1] + s.green_slope.dot(to_pin)
 	y = lerpf(y, green_y, green_w)
 	# Bunkers sink, with a little lip; mud sits in a shallow dip.
-	for b in h.bunkers:
-		var d := Vector2(x, z).distance_to(b[0])
-		y -= 0.45 * (1.0 - smoothstep(float(b[1]) - 1.5, float(b[1]) + 0.5, d))
-		y += 0.12 * (1.0 - absf(d - float(b[1]) - 0.6) / 0.8) if absf(d - float(b[1]) - 0.6) < 0.8 else 0.0
-	for m in h.get("mud", []):
-		var d := Vector2(x, z).distance_to(m[0])
-		y -= 0.15 * (1.0 - smoothstep(float(m[1]) - 1.0, float(m[1]) + 0.5, d))
+	for k in s.bunker_c.size():
+		var d := p.distance_to(s.bunker_c[k])
+		var r := s.bunker_r[k]
+		y -= 0.45 * (1.0 - smoothstep(r - 1.5, r + 0.5, d))
+		var lip := absf(d - r - 0.6)
+		if lip < 0.8:
+			y += 0.12 * (1.0 - lip / 0.8)
+	for k in s.mud_c.size():
+		var d := p.distance_to(s.mud_c[k])
+		y -= 0.15 * (1.0 - smoothstep(s.mud_r[k] - 1.0, s.mud_r[k] + 0.5, d))
 	# Lakes are bowls.
 	if lake < 1.6:
 		y -= 1.4 * (1.0 - smoothstep(0.6, 1.6, lake))
@@ -452,14 +556,14 @@ static func height(h: Dictionary, x: float, z: float) -> float:
 ## Distance (m) from (x, z) to the middle of a city hole's street (INF
 ## without one).
 static func road_distance(h: Dictionary, x: float, z: float) -> float:
-	var road: Array = h.get("road", [])
-	if road.is_empty():
+	return _road_from(_shape(h), Vector2(x, z))
+
+static func _road_from(s: Shape, p: Vector2) -> float:
+	if not s.has_road:
 		return INF
-	var a: Vector2 = road[0]
-	var b: Vector2 = road[1]
-	var seg := b - a
-	var u := clampf((Vector2(x, z) - a).dot(seg) / maxf(seg.length_squared(), 0.001), 0.0, 1.0)
-	return Vector2(x, z).distance_to(a + seg * u)
+	var seg := s.road_b - s.road_a
+	var u := clampf((p - s.road_a).dot(seg) / maxf(seg.length_squared(), 0.001), 0.0, 1.0)
+	return p.distance_to(s.road_a + seg * u)
 
 ## The rolling swells of every hole (m, about ±SWELL): three waves of
 ## different lengths, so the ground never repeats in a line.
@@ -484,23 +588,27 @@ static func water_level(h: Dictionary, lake_index := 0) -> float:
 
 ## What the ground is at (x, z).
 static func lie(h: Dictionary, x: float, z: float) -> String:
+	var s := _shape(h)
+	return _lie(s, x, z, _along(s, x, z))
+
+## lie() on the shape, with the point's _along() [param w] (d, t).
+static func _lie(s: Shape, x: float, z: float, w: Vector2) -> String:
 	var p := Vector2(x, z)
-	if p.distance_to(h.path[h.path.size() - 1]) <= float(h.green_radius):
+	if p.distance_to(s.pin) <= s.green_radius:
 		return "green"
-	for b in h.bunkers:
-		if p.distance_to(b[0]) <= float(b[1]):
+	for k in s.bunker_c.size():
+		if p.distance_to(s.bunker_c[k]) <= s.bunker_r[k]:
 			return "bunker"
-	for m in h.get("mud", []):
-		if p.distance_to(m[0]) <= float(m[1]):
+	for k in s.mud_c.size():
+		if p.distance_to(s.mud_c[k]) <= s.mud_r[k]:
 			return "lama"
-	if _lake_value(h, x, z) < 1.0:
+	if _lake_in(s, x, z) < 1.0:
 		return "agua"
-	if p.distance_to(h.path[0]) <= TEE_RADIUS:
+	if p.distance_to(s.tee) <= TEE_RADIUS:
 		return "tee"
-	var where := along(h, x, z)
-	if float(where.d) <= float(h.fairway_half) and float(where.t) >= float(h.fairway_from):
+	if w.x <= s.fairway and w.y >= s.fairway_from:
 		return "fairway"
-	if float(where.d) <= float(h.corridor_half):
+	if w.x <= s.corridor:
 		return "rough"
 	return "fora"
 
@@ -511,13 +619,18 @@ static func lie(h: Dictionary, x: float, z: float) -> String:
 static func query(h: Dictionary, x: float, z: float, still := false) -> Dictionary:
 	# The normal from two extra samples beside this one (the ball asks for the
 	# ground thousands of times per planned shot: half the cost of normal()).
-	var y := height(h, x, z)
+	var s := _shape(h)
+	var y := _height(s, x, z, _along(s, x, z))
 	var e := 0.25
-	var n := Vector3(y - height(h, x + e, z), e, y - height(h, x, z + e)).normalized()
-	var result := {"h": y, "n": n, "lie": lie(h, x, z)}
+	var n := Vector3(y - _height(s, x + e, z, _along(s, x + e, z)), e, y - _height(s, x, z + e, _along(s, x, z + e))).normalized()
+	var result := {"h": y, "n": n, "lie": _lie(s, x, z, _along(s, x, z))}
 	var p := Vector2(x, z)
 	var grid := _grid(h)
-	for solid in grid.solids.get(_cell(p), []):
+	var cell := _cell(p)
+	# The highest anything gets (ground, obstacles, arches, what passes)
+	# within a cell of here: a ball flying above it needs no ground there.
+	result["ceiling"] = grid.ceilings.get(cell, INF)
+	for solid in grid.solids.get(cell, []):
 		if p.distance_to(solid.c) < float(solid.r):
 			result["solid"] = {"c": solid.c, "r": solid.r, "top": float(result.h) + float(solid.top)}
 			break
@@ -579,8 +692,12 @@ static func _tuning_push(key: String, fallback: float) -> float:
 ## The hole's obstacles, ready for query(): solids in lookup cells, pads and
 ## rings with their pushes (built once per hole).
 static func _grid(h: Dictionary) -> Dictionary:
+	var last: Array = _last
+	if is_same(last[0], h):
+		return last[1]
 	var key := "%s/%s" % [String(COURSES[_course].id), String(h.name)]
 	if _grids.has(key):
+		_last = [h, _grids[key]]
 		return _grids[key]
 	var solids := {}
 	var add := func(c: Vector2, r: float, top: float) -> void:
@@ -617,9 +734,66 @@ static func _grid(h: Dictionary) -> Dictionary:
 		var c: Vector2 = ring[0]
 		rings.append({"c": c, "y": height(h, c.x, c.y) + float(ring[1]), "dir": (ring[2] as Vector2).normalized(),
 			"r": ring[3], "push": _tuning_push("arco", RING_PUSH_DEFAULT)})
-	var grid := {"solids": solids, "pads": pads, "rings": rings}
+	var grid := {"solids": solids, "pads": pads, "rings": rings, "total": _shape(h).total, "ceilings": _ceilings(h, solids, rings)}
 	_grids[key] = grid
+	_last = [h, grid]
 	return grid
+
+## Per lookup cell, the highest anything reaches in it or the cells around
+## it (m): the ground (sampled, plus a margin for the curve between samples),
+## solids' tops, arches, and the tracks of what passes. A ball above it
+## within a cell of where it was asked meets nothing (bola_golfe.gd).
+static func _ceilings(h: Dictionary, solids: Dictionary, rings: Array) -> Dictionary:
+	var rect := _bounds(h).grow(GRID)
+	var low := _cell(rect.position)
+	var high := _cell(rect.end)
+	var own := {}
+	# The ground mesh's own heights when it was just built (every CELL m),
+	# else a few samples per cell.
+	var mesh: Dictionary = _drawn_heights if is_same(_drawn_heights.get("h"), h) else {}
+	for i in range(low.x, high.x + 1):
+		for j in range(low.y, high.y + 1):
+			var top := _drawn_top(mesh, i, j)
+			if top == -INF:
+				for u in [0.0, 0.5, 1.0]:
+					for v in [0.0, 0.5, 1.0]:
+						top = maxf(top, height(h, (i + u) * GRID, (j + v) * GRID))
+			own[Vector2i(i, j)] = top + 0.8
+	var raise := func(c: Vector2, r: float, top: float) -> void:
+		var a := _cell(c - Vector2(r, r))
+		var b := _cell(c + Vector2(r, r))
+		for i in range(a.x, b.x + 1):
+			for j in range(a.y, b.y + 1):
+				var cell := Vector2i(i, j)
+				own[cell] = maxf(float(own.get(cell, -INF)), top)
+	for m in h.get("mounds", []):
+		var c: Vector2 = m[0]
+		raise.call(c, 0.0, height(h, c.x, c.y) + 0.8)
+	for cell in solids:
+		for solid in solids[cell]:
+			var c: Vector2 = solid.c
+			own[cell] = maxf(float(own.get(cell, -INF)), height(h, c.x, c.y) + float(solid.top) + 0.8)
+	for ring in rings:
+		raise.call(ring.c, float(ring.r), float(ring.y) + float(ring.r) + 0.5)
+	for mover in h.get("movers", []):
+		var info: Dictionary = MOVERS.get(String(mover[2]), MOVERS.carrinho)
+		var a: Vector2 = mover[0]
+		var b: Vector2 = mover[1]
+		var steps := maxi(1, int(a.distance_to(b) / GRID))
+		for s in steps + 1:
+			var p := a.lerp(b, float(s) / steps)
+			if rect.has_point(p):
+				raise.call(p, float(info.r), height(h, p.x, p.y) + float(info.top) + 0.8)
+	_drawn_heights = {}
+	# Each cell takes the highest of itself and its neighbours.
+	var out := {}
+	for cell in own:
+		var top := -INF
+		for di in [-1, 0, 1]:
+			for dj in [-1, 0, 1]:
+				top = maxf(top, float(own.get(cell + Vector2i(di, dj), INF)))
+		out[cell] = top
+	return out
 
 ## Every tree of the hole: the ones in its data (in the rough) and the
 ## ones lining it, past the rough (always the same): [{p, size, kind}].
@@ -649,6 +823,31 @@ static func all_trees(h: Dictionary) -> Array:
 				trees.append({"p": p, "size": size, "kind": kind})
 	return trees
 
+
+## The heights of the ground mesh just built (_ground()): {h, rect, nx, nz,
+## ys}, for _ceilings(); cleared once used.
+static var _drawn_heights := {}
+
+## The highest ground mesh vertex inside lookup cell (i, j), or -INF when the
+## cell is not wholly inside the mesh (or there is none).
+static func _drawn_top(mesh: Dictionary, i: int, j: int) -> float:
+	if mesh.is_empty():
+		return -INF
+	var rect: Rect2 = mesh.rect
+	var nx := int(mesh.nx)
+	var nz := int(mesh.nz)
+	var ia := ceili((i * GRID - rect.position.x) / CELL)
+	var ib := floori(((i + 1) * GRID - rect.position.x) / CELL)
+	var ja := ceili((j * GRID - rect.position.y) / CELL)
+	var jb := floori(((j + 1) * GRID - rect.position.y) / CELL)
+	if ia < 0 or ja < 0 or ib > nx or jb > nz or ia > ib or ja > jb:
+		return -INF
+	var ys: PackedFloat32Array = mesh.ys
+	var top := -INF
+	for jj in range(ja, jb + 1):
+		for ii in range(ia, ib + 1):
+			top = maxf(top, ys[jj * (nx + 1) + ii])
+	return top
 
 static var _blocks := {}
 
@@ -776,6 +975,9 @@ static func build(parent: Node3D, index: int) -> Node3D:
 	root.name = "Buraco%d" % (index + 1)
 	parent.add_child(root)
 	root.add_child(_ground(h))
+	# The ground's lookup data now, on this thread (the bots' planning on a
+	# worker only reads it), from the heights the mesh just took.
+	_grid(h)
 	_water(root, h)
 	_trees(root, h)
 	_rocks(root, h)
@@ -827,17 +1029,20 @@ static func _bounds(h: Dictionary) -> Rect2:
 
 ## What a ground vertex shows: the lie, plus the mowing stripes and the
 ## fringe around the green.
-static func _look_kind(h: Dictionary, x: float, z: float, total: float) -> String:
-	var kind := lie(h, x, z)
+static func _look_kind(h: Dictionary, x: float, z: float, total: float, where := Vector2(-1.0, 0.0)) -> String:
+	var shape := _shape(h)
+	if where.x < 0.0:
+		where = _along(shape, x, z)
+	var kind := _lie(shape, x, z, where)
 	if bool(h.get("city", false)):
 		# The street's asphalt across the hole, sidewalks past the rough.
-		if kind in ["fairway", "rough", "fora"] and road_distance(h, x, z) < float((h.road as Array)[2]):
+		if kind in ["fairway", "rough", "fora"] and _road_from(shape, Vector2(x, z)) < shape.road_half:
 			return "asfalto"
 		if kind == "fora":
 			return "calcada"
 	if kind == "fairway":
 		# Mowing stripes across the fairway, every 12 m along it.
-		return "fairway" if int(float(along(h, x, z).t) * total / 12.0) % 2 == 0 else "fairway_b"
+		return "fairway" if int(where.y * total / 12.0) % 2 == 0 else "fairway_b"
 	if kind in ["rough", "fairway"] and Vector2(x, z).distance_to(h.path[h.path.size() - 1]) <= float(h.green_radius) + FRINGE:
 		return "franja"
 	return kind
@@ -851,12 +1056,17 @@ static func _ground(h: Dictionary) -> MeshInstance3D:
 	var codes := PackedVector2Array()
 	var codes2 := PackedVector2Array()
 	var total := length(h)
+	var shape := _shape(h)
+	var ys := PackedFloat32Array()
 	for j in nz + 1:
 		for i in nx + 1:
 			var x := rect.position.x + i * CELL
 			var z := rect.position.y + j * CELL
-			points.append(Vector3(x, height(h, x, z), z))
-			var kind := _look_kind(h, x, z, total)
+			var where := _along(shape, x, z)
+			var y := _height(shape, x, z, where)
+			points.append(Vector3(x, y, z))
+			ys.append(y)
+			var kind := _look_kind(h, x, z, total, where)
 			var surface: Array = SURFACES.get(kind, SURFACES.rough)
 			var tint := _color(kind)
 			tint.a = float(surface[3])
@@ -888,6 +1098,7 @@ static func _ground(h: Dictionary) -> MeshInstance3D:
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_drawn_heights = {"h": h, "rect": rect, "nx": nx, "nz": nz, "ys": ys}
 	var node := MeshInstance3D.new()
 	node.name = "Gramado"
 	node.mesh = mesh
@@ -1073,10 +1284,12 @@ static func _tufts(root: Node3D, h: Dictionary) -> void:
 	var spots: Array = []
 	var flowers: Array = []
 	var wanted := int(rect.get_area() / 7.0)
+	var shape := _shape(h)
 	for k in wanted:
 		var x := rng.randf_range(rect.position.x, rect.end.x)
 		var z := rng.randf_range(rect.position.y, rect.end.y)
-		var kind := lie(h, x, z)
+		var where := _along(shape, x, z)
+		var kind := _lie(shape, x, z, where)
 		# Mostly on the rough; thinner past it, where they would only speckle.
 		if kind != "rough" and not (kind == "fora" and rng.randf() < 0.25):
 			continue
@@ -1084,7 +1297,7 @@ static func _tufts(root: Node3D, h: Dictionary) -> void:
 		if bool(h.get("city", false)) and (kind == "fora" or road_distance(h, x, z) < float((h.road as Array)[2]) + 1.0):
 			continue
 		var size := rng.randf_range(0.7, 1.4)
-		var t := Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3(size, size * rng.randf_range(0.8, 1.5), size)), Vector3(x, height(h, x, z) - 0.02, z))
+		var t := Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3(size, size * rng.randf_range(0.8, 1.5), size)), Vector3(x, _height(shape, x, z, where) - 0.02, z))
 		spots.append([t, _color(kind).lightened(rng.randf_range(0.0, 0.15))])
 		if kind == "fora" and rng.randf() < 0.12:
 			flowers.append(Vector3(x, height(h, x, z) + 0.3, z))

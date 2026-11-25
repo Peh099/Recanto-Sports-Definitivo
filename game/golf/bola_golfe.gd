@@ -40,6 +40,16 @@ var hits := 0
 var time := 0.0
 ## Where the ball first touched the ground (carry), and the distance.
 var landed_at := Vector3.INF
+## In flight: the highest anything reaches near where the ground was last
+## asked ("ceiling" of the answer, if the ground gives one) and where that
+## was; above it, within SKY_REACH, there is nothing to meet and the ground
+## is not asked again. Rolling: the last answer and where it was given.
+var _sky := Vector3(0.0, INF, 0.0)
+var _here := {}
+var _here_at := Vector3.INF
+## How far (m) a ceiling holds around where it was given (campo_golfe.gd
+## gives the highest of the cell and its neighbours: 8 m cells).
+const SKY_REACH := 7.5
 
 
 static func tuning() -> Dictionary:
@@ -65,6 +75,9 @@ func launch(origin: Vector3, velocity: Vector3, spin_back: float, spin_side: flo
 	hits = 0
 	time = 0.0
 	landed_at = Vector3.INF
+	_sky = Vector3(0.0, INF, 0.0)
+	_here = {}
+	_here_at = Vector3.INF
 	# A putt (no lift) starts rolling.
 	state = "rolando" if velocity.y <= 0.01 else "voo"
 
@@ -97,7 +110,10 @@ func _fly(dt: float, wind: Vector3, ground: Callable, cup: Vector3) -> void:
 	backspin *= exp(-dt * 0.25)
 	vel += acc * dt
 	pos += vel * dt
+	if pos.y > _sky.y and Vector2(pos.x - _sky.x, pos.z - _sky.z).length() < SKY_REACH:
+		return
 	var below: Dictionary = ground.call(pos.x, pos.z)
+	_sky = Vector3(pos.x, float(below.get("ceiling", INF)), pos.z)
 	if below.has("ring"):
 		var ring: Dictionary = below.ring
 		if pos.y > float(ring.low) and pos.y < float(ring.high):
@@ -139,7 +155,8 @@ func _touch(below: Dictionary, cup: Vector3) -> void:
 		vel = along - n * into * bounce
 
 func _roll(dt: float, ground: Callable, cup: Vector3) -> void:
-	var here: Dictionary = ground.call(pos.x, pos.z)
+	# The ground where the last step left the ball was asked for already.
+	var here: Dictionary = _here if pos == _here_at else ground.call(pos.x, pos.z)
 	lie = String(here.lie)
 	if lie in ["agua", "fora"]:
 		state = lie
@@ -160,7 +177,9 @@ func _roll(dt: float, ground: Callable, cup: Vector3) -> void:
 		vel = vel / speed * slowed
 	vel += downhill * dt
 	pos += vel * dt
-	pos.y = float(ground.call(pos.x, pos.z).h)
+	_here = ground.call(pos.x, pos.z)
+	pos.y = float(_here.h)
+	_here_at = pos
 	var to_cup := Vector2(pos.x - cup.x, pos.z - cup.z).length()
 	if to_cup < _phys("buraco") and vel.length() < _phys("captura"):
 		_holed(cup)

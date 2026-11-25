@@ -126,6 +126,11 @@ var aim := Vector3.FORWARD
 var mark := 0.0
 ## How long the aim key has been held (s), for its speed.
 var _aim_held := 0.0
+## The aim marker while the aim turns: redrawn at most every MARKER_EVERY s
+## (a whole simulated flight each time), and once more when the turn stops.
+const MARKER_EVERY := 0.06
+var _marker_age := MARKER_EVERY
+var _marker_stale := false
 var power_mark := 0.0
 var accuracy_mark: Variant = null
 var spin := Vector2.ZERO
@@ -505,7 +510,13 @@ func _next_turn() -> void:
 	else:
 		state = "mira"
 	state_time = 0.0
-	_update_landing_marker()
+	# Only this screen's player aiming sees the marker: no flight to work out
+	# for the others (on a bot's turn it would also run beside its plan).
+	if g.own and not autoplay:
+		_update_landing_marker()
+	else:
+		_landing_marker.visible = false
+		_landing_point = g.ball.pos
 	_update_slope_grid()
 	_update_hud()
 
@@ -794,12 +805,22 @@ func _aim_input(dt: float) -> void:
 	var turn := _held().x
 	if absf(turn) <= 0.1:
 		_aim_held = 0.0
+		_marker_age = MARKER_EVERY
+		if _marker_stale:
+			_marker_stale = false
+			_update_landing_marker()
 		return
 	_aim_held += dt
 	var rate := aim_rate(_aim_held, String(golfers[current].ball.lie) == "green")
 	aim = aim.rotated(Vector3.UP, -turn * rate * dt).normalized()
 	_place_golfers()
-	_update_landing_marker()
+	_marker_age += dt
+	if _marker_age >= MARKER_EVERY:
+		_marker_age = 0.0
+		_marker_stale = false
+		_update_landing_marker()
+	else:
+		_marker_stale = true
 
 ## Aim turn speed (rad/s) after holding the key [param held] s: slow at
 ## first (taps move it a hair), faster when held; slower on the green.
@@ -1304,14 +1325,18 @@ func _ribbon(points: PackedVector3Array) -> ArrayMesh:
 	# Dashes short by the ball (close to the camera) and longer far away, so
 	# they look even on screen.
 	var longest := clampf(total / 28.0, 0.25, 6.0)
+	# Cut into pieces a fifth of the dash there (fine by the ball, coarse
+	# far off: a long drive stays a few hundred pieces).
 	var dense := PackedVector3Array([points[0]])
-	var piece := 0.1
+	var along := 0.0
 	for i in range(1, points.size()):
 		var a := points[i - 1]
 		var b := points[i]
+		var piece := clampf(clampf(0.35 + along * 0.045, 0.25, longest) / 5.0, 0.05, 1.2)
 		var n := maxi(1, ceili(a.distance_to(b) / piece))
 		for k in range(1, n + 1):
 			dense.append(a.lerp(b, float(k) / n))
+		along += a.distance_to(b)
 	var side := aim.cross(Vector3.UP).normalized()
 	var vertices := PackedVector3Array()
 	var colors := PackedColorArray()
