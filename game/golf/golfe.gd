@@ -44,6 +44,12 @@ const MOVES := preload("res://game/avatar/movimentos_golfe.gd")
 const MAP := preload("res://game/golf/mapa_golfe.gd")
 const CHAOS := preload("res://game/golf/caos_golfe.gd")
 const RACE := preload("res://game/golf/corrida_golfe.gd")
+const CARD_VIEW := preload("res://game/golf/carta_caos_golfe.gd")
+## The Caos card: seconds it stays big in the middle, and its scale once
+## tucked under the score panel for the rest of the hole.
+const CARD_HOLD := 2.4
+const CARD_BIG := 0.88
+const CARD_SMALL := 0.4
 const PAUSE_SCENE := preload("res://game/ui/pause_menu.tscn")
 const SOUND_HIT := preload("res://game/basketball/audio/pass.ogg")
 const SOUND_BOUNCE := preload("res://game/basketball/audio/bounce.ogg")
@@ -253,6 +259,12 @@ var _strip: PanelContainer
 var _result: PanelContainer
 var _map: Control
 var _chaos_label: Label
+var _top_panel: Control
+## The Caos card on screen, the hole it was dealt for (-1: none yet) and
+## its animation.
+var _card_view: Control
+var _card_hole := -1
+var _card_tween: Tween
 var _race_label: Label
 var _energy_label: Label
 
@@ -570,12 +582,15 @@ func _start_hole(index: int) -> void:
 		g.club = RULES.best_club(_distance(g), "tee")
 	for g in golfers:
 		g.attr.set_decisive(index == round_holes - 1)
-	var title := "BURACO %d · %s · PAR %d · %d m" % [index + 1, hole_data.name, int(hole_data.par),
+	var title := "BURACO %d · %s · PAR %d · %d m" % [index + 1, String(hole_data.name).to_upper(), int(hole_data.par),
 		roundi(Vector2(tee.x - pin.x, tee.z - pin.z).length())]
-	# (A LAN guest's first hole is built before the host's card arrives.)
-	if chaos and CHAOS.LABELS.has(chaos_card):
-		title += "\nCARTA: %s · %s" % CHAOS.LABELS[chaos_card]
-	_show_message(title, 2.6 if not chaos else 3.4, VISUAL.CREAM)
+	_show_message(title, 2.6, VISUAL.CREAM)
+	# The card itself is dealt once the presentation is over (_deal_card()).
+	_card_hole = -1
+	if _card_view != null:
+		if _card_tween != null:
+			_card_tween.kill()
+		_card_view.visible = false
 	state = "inicio"
 	state_time = 0.0
 	current = -1
@@ -721,6 +736,8 @@ func _physics_process(dt: float) -> void:
 	if presenting or (lan == null and pause_menu != null and pause_menu.call("is_open")):
 		return
 	COURSE.clock += dt
+	if chaos and _card_hole != hole_index and CHAOS.LABELS.has(chaos_card) and state not in ["fim_buraco", "fim"]:
+		_deal_card()
 	if viewing and state not in FREE_STATES:
 		viewing = false
 	if is_guest():
@@ -1607,7 +1624,7 @@ func _ribbon(points: PackedVector3Array) -> ArrayMesh:
 		if fmod(phase, 1.75) > 1.0:
 			continue
 		var t := walked / total
-		var tint := Color("#ffc928", lerpf(1.0, 0.7, t))
+		var tint := Color(VISUAL.YELLOW, lerpf(1.0, 0.7, t))
 		var wa := side * (DASH_WIDTH + a.distance_to(dense[0]) * DASH_GROWTH)
 		var wb := side * (DASH_WIDTH + b.distance_to(dense[0]) * DASH_GROWTH)
 		for v in [a - wa, a + wa, b + wb, a - wa, b + wb, b - wb]:
@@ -1668,16 +1685,17 @@ func _build_hud() -> void:
 	top.offset_top = 14
 	top.offset_right = 470
 	_hud.add_child(top)
+	_top_panel = top
 	var column := VBoxContainer.new()
 	top.add_child(column)
 	_hole_label = VISUAL.label("", 26, VISUAL.CREAM, VISUAL.DISPLAY)
 	column.add_child(_hole_label)
 	_score_label = VISUAL.label("", 16, VISUAL.MUTED, VISUAL.NUMBERS)
 	column.add_child(_score_label)
-	_chaos_label = VISUAL.label("", 16, VISUAL.YELLOW, VISUAL.NUMBERS)
+	_chaos_label = VISUAL.label("", 16, VISUAL.YELLOW)
 	_chaos_label.visible = chaos
 	column.add_child(_chaos_label)
-	_race_label = VISUAL.label("", 16, VISUAL.MINT, VISUAL.NUMBERS)
+	_race_label = VISUAL.label("", 16, VISUAL.MINT)
 	_race_label.visible = race
 	column.add_child(_race_label)
 	var wind_box := VISUAL.hud_panel(VISUAL.LINE, 12)
@@ -1708,7 +1726,9 @@ func _build_hud() -> void:
 	var bottom := PanelContainer.new()
 	_strip = bottom
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bottom.add_theme_stylebox_override("panel", VISUAL.surface(Color(VISUAL.PANEL, 0.72), 10, 7, VISUAL.LINE))
+	# The same HUD panel as the score (docs/identidade-visual: cream on the
+	# dark panel), only slimmer.
+	bottom.add_theme_stylebox_override("panel", VISUAL.surface(Color(VISUAL.PANEL, 0.96), 14, 8, VISUAL.LINE))
 	bottom.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	bottom.offset_left = -330
 	bottom.offset_right = 330
@@ -1755,7 +1775,7 @@ func _build_hud() -> void:
 	_message.offset_bottom = -110
 	_hud.add_child(_message)
 	_scorecard = PanelContainer.new()
-	_scorecard.add_theme_stylebox_override("panel", VISUAL.surface(VISUAL.PANEL, 20, 22, GOLF_GREEN))
+	_scorecard.add_theme_stylebox_override("panel", VISUAL.surface(VISUAL.PANEL, 24, 24, GOLF_GREEN))
 	# Sized by its content, kept centred as it grows.
 	_scorecard.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	_scorecard.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -1763,7 +1783,7 @@ func _build_hud() -> void:
 	_scorecard.hide()
 	_hud.add_child(_scorecard)
 	_result = PanelContainer.new()
-	_result.add_theme_stylebox_override("panel", VISUAL.surface(VISUAL.PANEL, 22, 24, VISUAL.YELLOW))
+	_result.add_theme_stylebox_override("panel", VISUAL.surface(VISUAL.PANEL, 24, 24, VISUAL.YELLOW))
 	_result.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	_result.offset_left = -300
 	_result.offset_right = 300
@@ -1771,6 +1791,10 @@ func _build_hud() -> void:
 	_result.offset_bottom = 190
 	_result.hide()
 	_hud.add_child(_result)
+	_card_view = CARD_VIEW.new()
+	_card_view.name = "CartaCaos"
+	_card_view.visible = false
+	_hud.add_child(_card_view)
 
 func _update_hud() -> void:
 	if hole_data.is_empty():
@@ -1898,6 +1922,8 @@ func _show_scorecard(on: bool) -> void:
 
 func _show_result(won: bool, reward: Dictionary) -> void:
 	_show_scorecard(false)
+	if _card_view != null:
+		_card_view.visible = false
 	_strip.hide()
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 12)
@@ -2348,6 +2374,7 @@ func _apply_card_look(on_map := true) -> void:
 		if String(child.name).begins_with("Mare"):
 			child.queue_free()
 	var tide := chaos_card == "mare"
+	_card_hole = -1
 	if tide:
 		_flood_bunkers()
 	if _map != null and on_map:
@@ -2379,7 +2406,7 @@ func _build_boxes() -> void:
 			mark.text = "?"
 			mark.font_size = 96
 			mark.outline_size = 18
-			mark.modulate = VISUAL.NIGHT
+			VISUAL.world_label(mark, VISUAL.NIGHT)
 			mark.outline_modulate = VISUAL.CREAM
 			var normal := Vector3.FORWARD.rotated(Vector3.UP, side * PI * 0.5)
 			mark.position = normal * 0.56
@@ -2535,6 +2562,34 @@ func _item_look(g: Golfer) -> void:
 	if g.trail != null:
 		g.trail.emitting = fire
 
+## Deals the hole's card: it flips in, big in the middle of the screen,
+## stays a moment, then shrinks under the score panel for the rest of the
+## hole.
+func _deal_card() -> void:
+	if _card_view == null:
+		return
+	_card_hole = hole_index
+	if _card_tween != null:
+		_card_tween.kill()
+	var view := _hud.size
+	var full: Vector2 = CARD_VIEW.CARD_SIZE
+	var pivot := full * 0.5
+	_card_view.card = chaos_card
+	_card_view.visible = true
+	_card_view.position = Vector2(view.x * 0.5 - pivot.x, view.y * 0.5 - 140.0)
+	_card_view.scale = Vector2(0.02, 1.0)
+	_card_view.modulate.a = 1.0
+	# Tucked under the score panel: its top-left corner there once small
+	# (a scaled Control shows at position + pivot * (1 - scale)).
+	var corner := Vector2(_top_panel.position.x, _top_panel.get_rect().end.y + 10.0)
+	var tucked := corner - pivot * (1.0 - CARD_SMALL)
+	_card_tween = create_tween()
+	_card_tween.tween_property(_card_view, "scale", Vector2.ONE * CARD_BIG, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_card_tween.tween_interval(CARD_HOLD)
+	_card_tween.tween_property(_card_view, "position", tucked, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	_card_tween.parallel().tween_property(_card_view, "scale", Vector2.ONE * CARD_SMALL, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	_sound(SOUND_BOUNCE, -6.0, 1.6)
+
 ## High tide: water over every bunker of the hole.
 func _flood_bunkers() -> void:
 	var water := StandardMaterial3D.new()
@@ -2646,7 +2701,7 @@ func _quake_fx(centre: Vector3) -> void:
 	var glow := StandardMaterial3D.new()
 	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glow.albedo_color = Color("#ff8c55", 0.9)
+	glow.albedo_color = Color(VISUAL.CORAL, 0.9)
 	ring.material_override = glow
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ring.position = centre + Vector3.UP * 0.25
@@ -2722,11 +2777,13 @@ func _quake_would_hit(g: Golfer, power: float, toward := Vector3.ZERO) -> bool:
 ## The card, the fuse and this screen's Terremoto energy.
 func _update_chaos_hud() -> void:
 	var you := own_golfer()
-	var labels: Array = CHAOS.LABELS.get(chaos_card, ["", ""])
-	var text := "CARTA: %s · %s" % labels
+	# The card itself is on screen (the small card under this panel); only
+	# the bomb's fuse is written here.
+	var text := ""
 	if chaos_card == "bomba":
-		text += " · já explodiu" if you.bombed else " · pavio %d/%d" % [you.fuse, CHAOS.fuse(int(hole_data.par))]
+		text = "BOMBA · já explodiu" if you.bombed else "BOMBA · pavio %d/%d" % [you.fuse, CHAOS.fuse(int(hole_data.par))]
 	_chaos_label.text = text
+	_chaos_label.visible = not text.is_empty()
 	var item_text := ""
 	if you.item != "":
 		item_text = KEYS.fill("golfe", "%s %s ({item})" % [CHAOS.ITEM_NAMES[you.item], "PRONTO" if you.item_armed else "·"]) + "   "
@@ -2759,25 +2816,36 @@ class Meter extends Control:
 	func _x(v: float) -> float:
 		return (v - LOW) / (1.0 - LOW) * size.x
 
+	## The swing meter in the Recanto palette (docs/identidade-visual): a
+	## rounded night track, the power scale from mint to the action yellow,
+	## the miss side in coral, the perfect band in cream, the set power and
+	## the moving mark as cream ticks outlined in night.
 	func _draw() -> void:
 		var h := size.y
 		var bar := Rect2(0, h * 0.18, size.x, h * 0.64)
-		draw_rect(bar, Color("#14172b"))
-		# Power scale from the impact zone (dark to bright).
+		var track := StyleBoxFlat.new()
+		track.bg_color = VISUAL.NIGHT
+		track.set_corner_radius_all(int(bar.size.y * 0.5))
+		track.border_color = VISUAL.LINE
+		track.set_border_width_all(2)
+		draw_style_box(track, bar.grow(2.0))
 		var steps := 30
 		for i in steps:
 			var v0 := float(i) / steps
 			var v1 := float(i + 1) / steps
-			var c := Color("#3a8f4a").lerp(Color("#ffd45d"), v0)
+			var c := VISUAL.MINT.lerp(VISUAL.YELLOW, v0)
 			draw_rect(Rect2(_x(v0), bar.position.y, _x(v1) - _x(v0), bar.size.y), c)
+		draw_rect(Rect2(_x(LOW), bar.position.y, _x(-zone) - _x(LOW), bar.size.y), Color(VISUAL.CORAL, 0.7))
 		# Impact zone: the perfect band around 0.
-		draw_rect(Rect2(_x(-zone), 0, _x(zone) - _x(-zone), h), Color("#ffffff", 0.85))
-		draw_rect(Rect2(_x(LOW), bar.position.y, _x(-zone) - _x(LOW), bar.size.y), Color("#ff806d", 0.6))
+		draw_rect(Rect2(_x(-zone), 0, _x(zone) - _x(-zone), h), Color(VISUAL.CREAM, 0.9))
 		if power >= 0.0:
-			draw_rect(Rect2(_x(power) - 2, 0, 4, h), Color("#ff806d"))
+			_tick(_x(power), VISUAL.CORAL)
 		if active or power >= 0.0:
-			draw_rect(Rect2(_x(mark) - 3, 0, 6, h), Color("#fff3da"))
-		draw_rect(bar, Color("#fff3da", 0.6), false, 2.0)
+			_tick(_x(mark), VISUAL.CREAM)
+
+	func _tick(x: float, color: Color) -> void:
+		draw_rect(Rect2(x - 4, -1, 8, size.y + 2), VISUAL.NIGHT)
+		draw_rect(Rect2(x - 2, 0, 4, size.y), color)
 
 ## The wind: an arrow turned as seen from the camera, longer when stronger.
 class WindArrow extends Control:
@@ -2787,10 +2855,10 @@ class WindArrow extends Control:
 	func _draw() -> void:
 		var c := size * 0.5
 		var r := minf(size.x, size.y) * 0.45
-		draw_circle(c, r, Color("#14172b"))
-		draw_arc(c, r, 0, TAU, 32, Color("#b8bfda"), 2.0)
+		draw_circle(c, r, VISUAL.NIGHT)
+		draw_arc(c, r, 0, TAU, 32, VISUAL.LINE, 3.0, true)
 		var dir := Vector2(sin(angle), -cos(angle))
 		var tip := c + dir * r * (0.35 + 0.55 * clampf(strength, 0.0, 1.0))
-		draw_line(c - dir * r * 0.5, tip, Color("#8fdc6a"), 4.0)
+		draw_line(c - dir * r * 0.5, tip, GOLF_GREEN, 4.0, true)
 		var side := Vector2(-dir.y, dir.x)
-		draw_colored_polygon(PackedVector2Array([tip + dir * 6, tip - dir * 6 + side * 7, tip - dir * 6 - side * 7]), Color("#8fdc6a"))
+		draw_colored_polygon(PackedVector2Array([tip + dir * 6, tip - dir * 6 + side * 7, tip - dir * 6 - side * 7]), GOLF_GREEN)

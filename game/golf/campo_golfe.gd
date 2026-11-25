@@ -1593,9 +1593,9 @@ static func _flag(root: Node3D, h: Dictionary, at := Vector3.INF, label := "▼ 
 	cloth.mesh = quad
 	cloth.position = Vector3(0.7, 3.15, 0)
 	var red := StandardMaterial3D.new()
-	red.albedo_color = Color("#ff5a4f")
+	red.albedo_color = VISUAL.CORAL
 	red.emission_enabled = true
-	red.emission = Color("#ff5a4f")
+	red.emission = VISUAL.CORAL
 	red.emission_energy_multiplier = 0.35
 	red.cull_mode = BaseMaterial3D.CULL_DISABLED
 	cloth.material_override = red
@@ -1621,11 +1621,9 @@ static func _flag(root: Node3D, h: Dictionary, at := Vector3.INF, label := "▼ 
 	var sign := Label3D.new()
 	sign.name = "Placa"
 	sign.text = label
-	sign.font = VISUAL.DISPLAY
 	sign.font_size = 22
 	sign.outline_size = 6
-	sign.modulate = Color("#ffe08a")
-	sign.outline_modulate = Color("#14172b")
+	VISUAL.world_label(sign, VISUAL.YELLOW)
 	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	sign.no_depth_test = true
 	sign.fixed_size = true

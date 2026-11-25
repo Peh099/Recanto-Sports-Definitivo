@@ -46,6 +46,17 @@ func _run() -> void:
 	var game := current_scene
 	await _wait(6.0)
 	_shot("golfe_buraco1_tee")
+	# Golfe Caos: the hole's card, big as it is dealt, then tucked in the
+	# corner (after the presentation).
+	if game.chaos:
+		# The computer plays from here on (no turn waits for a person).
+		game.autoplay = true
+		while game.presenting:
+			await _wait(0.2)
+		await _wait(0.7)
+		_shot("golfe_caos_carta_grande")
+		await _wait(3.3)
+		_shot("golfe_caos_carta_canto")
 	# Golfe Caos on a city hole: the rooftop cup, from the free camera
 	# (after the presentation, before the computer plays).
 	if game.chaos and game._roof_cup.is_finite():

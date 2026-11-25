@@ -94,7 +94,11 @@ desarma. A energia só é gasta quando a bola sai.
 cai fica a menos de R de alguma bola rival. Fora isso, guardam a energia.
 
 ### HUD
-- Carta do buraco: rótulo abaixo do placar ("LUA · gravidade baixa").
+- Carta do buraco: uma **carta de verdade** (`game/golf/carta_caos_golfe.gd`): moldura na
+  cor da carta (só a paleta de `docs/identidade-visual`), desenho próprio (lua, furacão,
+  cristal de gelo, bola quicando, ondas, bomba), nome e regra. Ela vira no centro da tela
+  quando o buraco começa (depois da apresentação), fica 2,4 s e encolhe para baixo do
+  placar, onde continua durante o buraco. O texto do placar só mostra o pavio da bomba.
 - Energia: medidor fino acima da barra de força, "ESPECIAL NN%" (LAVENDER) e
   "TERREMOTO · PRONTO (R)" (YELLOW) quando cheio. No minimapa, a onda aparece como um anel.
 - Bola-bomba: o pavio fica junto ao placar ("pavio 2/4").

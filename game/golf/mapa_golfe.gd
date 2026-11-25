@@ -9,12 +9,12 @@ extends Control
 ## are drawn every frame from the fields golfe.gd sets.
 
 const COURSE := preload("res://game/golf/campo_golfe.gd")
+## The Recanto palette (docs/identidade-visual) for the markers and panel.
+const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 
 ## Screen pixels per sample of the ground picture (bigger: faster, blurrier).
 const SAMPLE := 2.0
 const PADDING := 8.0
-## Colour of an item box on the map (the HUD's yellow).
-const VISUAL_BOX := Color("#ffd23f")
 ## Map colours of each lie ("fora" is see-through: the hole's shape shows).
 const TINTS := {
 	"tee": Color("#9fd77a"), "fairway": Color("#79c25a"), "rough": Color("#3f7f39"),
@@ -143,9 +143,9 @@ func _draw() -> void:
 	for pad in hole.get("pads", []):
 		var c: Vector2 = pad[0]
 		var d: Vector2 = (pad[1] as Vector2).normalized() * float(pad[2]) * 0.5
-		draw_line(to_map(f, Vector3(c.x - d.x, 0, c.y - d.y)), to_map(f, Vector3(c.x + d.x, 0, c.y + d.y)), Color("#ffd23f"), 3.0)
+		draw_line(to_map(f, Vector3(c.x - d.x, 0, c.y - d.y)), to_map(f, Vector3(c.x + d.x, 0, c.y + d.y)), VISUAL.YELLOW, 3.0)
 	for ring in hole.get("rings", []):
-		draw_arc(to_map(f, Vector3(ring[0].x, 0, ring[0].y)), maxf(3.0, float(ring[3]) * scale), 0, TAU, 16, Color("#8ff0ff"), 1.5)
+		draw_arc(to_map(f, Vector3(ring[0].x, 0, ring[0].y)), maxf(3.0, float(ring[3]) * scale), 0, TAU, 16, VISUAL.MINT, 1.5)
 	# The things passing across: their track, and where they are now.
 	for k in (hole.get("movers", []) as Array).size():
 		var mover: Array = hole.movers[k]
@@ -157,32 +157,32 @@ func _draw() -> void:
 		var radius := maxf(2.5, float(now.r) * scale * 1.4)
 		var spot := to_map(f, Vector3(p.x, 0, p.y))
 		if inner.grow(-radius).has_point(spot):
-			draw_circle(spot, radius, Color("#ff9d3c"))
+			draw_circle(spot, radius, VISUAL.CORAL)
 	# Item boxes (Golfe Caos): small yellow squares.
 	for box in boxes:
 		var spot := to_map(f, box)
 		if inner.grow(-4.0).has_point(spot):
-			draw_rect(Rect2(spot - Vector2(3.5, 3.5), Vector2(7, 7)), VISUAL_BOX)
-			draw_rect(Rect2(spot - Vector2(3.5, 3.5), Vector2(7, 7)), Color("#14172b"), false, 1.0)
+			draw_rect(Rect2(spot - Vector2(3.5, 3.5), Vector2(7, 7)), VISUAL.YELLOW)
+			draw_rect(Rect2(spot - Vector2(3.5, 3.5), Vector2(7, 7)), VISUAL.NIGHT, false, 1.0)
 	# The rooftop cup (Golfe Caos).
 	if roof_cup.is_finite():
 		var top := to_map(f, roof_cup)
 		if inner.grow(-8.0).has_point(top):
-			draw_line(top, top + Vector2(0, -11), Color("#f4f4f0"), 1.5)
-			draw_colored_polygon(PackedVector2Array([top + Vector2(0, -11), top + Vector2(7, -8.5), top + Vector2(0, -6)]), Color("#58b6c9"))
-			draw_circle(top, 2.0, Color("#141414"))
+			draw_line(top, top + Vector2(0, -11), VISUAL.CREAM, 1.5)
+			draw_colored_polygon(PackedVector2Array([top + Vector2(0, -11), top + Vector2(7, -8.5), top + Vector2(0, -6)]), VISUAL.MINT)
+			draw_circle(top, 2.0, VISUAL.NIGHT)
 	# The cup.
 	var pin := to_map(f, COURSE.pin(hole))
-	draw_line(pin, pin + Vector2(0, -13), Color("#f4f4f0"), 1.5)
-	draw_colored_polygon(PackedVector2Array([pin + Vector2(0, -13), pin + Vector2(8, -10), pin + Vector2(0, -7)]), Color("#ff5a4f"))
-	draw_circle(pin, 2.0, Color("#141414"))
+	draw_line(pin, pin + Vector2(0, -13), VISUAL.CREAM, 1.5)
+	draw_colored_polygon(PackedVector2Array([pin + Vector2(0, -13), pin + Vector2(8, -10), pin + Vector2(0, -7)]), VISUAL.CORAL)
+	draw_circle(pin, 2.0, VISUAL.NIGHT)
 	# The aim line.
 	if aim_from.is_finite() and aim_to.is_finite():
 		var aim := clip_segment(to_map(f, aim_from), to_map(f, aim_to), inner)
 		if not aim.is_empty():
-			draw_dashed_line(aim[0], aim[1], Color("#ffc928"), 2.0, 5.0)
+			draw_dashed_line(aim[0], aim[1], VISUAL.YELLOW, 2.0, 5.0)
 			if inner.grow(-4.0).has_point(aim[1]):
-				draw_arc(aim[1], 4.0, 0, TAU, 12, Color("#ffc928"), 2.0)
+				draw_arc(aim[1], 4.0, 0, TAU, 12, VISUAL.YELLOW, 2.0)
 	# Where the free camera looks: a small cone toward its forward.
 	if not view.is_empty():
 		var at := to_map(f, view.focus)
@@ -196,7 +196,7 @@ func _draw() -> void:
 	for ball in balls:
 		var at := to_map(f, ball.p)
 		var radius := 4.5 if ball.playing else 3.5
-		draw_circle(at, radius + 1.5, Color("#14172b"))
+		draw_circle(at, radius + 1.5, VISUAL.NIGHT)
 		draw_circle(at, radius, ball.color)
 		if ball.own:
 			draw_arc(at, radius + 2.5, 0, TAU, 14, Color.WHITE, 1.5)
@@ -206,8 +206,9 @@ static var _box: StyleBoxFlat
 static func _panel() -> StyleBoxFlat:
 	if _box == null:
 		_box = StyleBoxFlat.new()
-		_box.bg_color = Color("#14172b", 0.72)
-		_box.border_color = Color("#424969")
+		# The HUD panel of the other sports (recanto_theme.hud_panel).
+		_box.bg_color = Color(VISUAL.PANEL, 0.96)
+		_box.border_color = VISUAL.LINE
 		_box.set_border_width_all(2)
 		_box.set_corner_radius_all(12)
 	return _box
