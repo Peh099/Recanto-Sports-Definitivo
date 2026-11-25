@@ -159,7 +159,7 @@ func _spot(game: Node, ahead: float) -> Vector3:
 	p.y = float(game.ground.call(p.x, p.z).h)
 	return p
 
-func test_a_rival_ball_knocked_into_water_costs_its_owner_a_stroke_and_goes_back() -> void:
+func test_a_rival_ball_knocked_into_water_stays_there_and_going_back_costs_its_owner_a_stroke() -> void:
 	# Arrange: Luis's ball at rest; the shooter's ball rolls into it.
 	var game := _game()
 	var you = game.golfers[0]
@@ -174,10 +174,13 @@ func test_a_rival_ball_knocked_into_water_costs_its_owner_a_stroke_and_goes_back
 	game._knock_balls()
 	luis.ball.state = "agua"
 	game._knocked_stopped(luis)
-	# Assert
+	# Assert: in the water, no stroke yet; going back costs one and returns
+	# to where it was knocked from.
+	assert_int(luis.strokes).is_equal(1)
+	assert_str(String(luis.ball.lie)).is_equal("agua")
+	game._drop(luis)
 	assert_int(luis.strokes).is_equal(2)
 	assert_vector(luis.ball.pos).is_equal_approx(rest, Vector3.ONE * 0.05)
-	assert_str(String(luis.ball.state)).is_equal("parada")
 
 func test_the_quake_moves_balls_in_reach_and_leaves_far_ones() -> void:
 	# Arrange: the shooter's ball stuck at 60 m; Luis 5 m away. A third

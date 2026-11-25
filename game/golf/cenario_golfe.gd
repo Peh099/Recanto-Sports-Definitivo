@@ -83,6 +83,9 @@ static var _ridge := FastNoiseLite.new()
 static var _occupied := {}
 ## Prototype meshes, built once.
 static var _protos := {}
+## The trees placed inside the hole's own ground, past its rough, by the
+## last build() ([Vector2 where, size]): campo_golfe.gd makes them solid.
+static var wild_spots: Array = []
 
 
 # ------------------------------------------------------------------ build ---
@@ -931,12 +934,15 @@ static func _forest(rng: RandomNumberGenerator, placed: Dictionary, info: Dictio
 		count += 1
 	# Inside the hole's ground, past the rough (not solid: out of play).
 	var wild: Callable = info.wild
+	wild_spots.clear()
 	for k in int(_rect.get_area() / 160.0):
 		var p := Vector2(rng.randf_range(_rect.position.x, _rect.end.x), rng.randf_range(_rect.position.y, _rect.end.y))
 		if not wild.call(p.x, p.y):
 			continue
 		var y := float(_height.call(p.x, p.y))
-		_put(placed, _tree_kind(rng, orla, y), Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3.ONE * rng.randf_range(0.8, 1.25)), Vector3(p.x, y - 0.1, p.y)), _pick(LEAF_TINTS, rng))
+		var size := rng.randf_range(0.8, 1.25)
+		_put(placed, _tree_kind(rng, orla, y), Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3.ONE * size), Vector3(p.x, y - 0.1, p.y)), _pick(LEAF_TINTS, rng))
+		wild_spots.append([p, size])
 
 ## The height a far thing stands at: where the coarse far ground mesh is
 ## (it cuts under sharp peaks), so it never floats above it.

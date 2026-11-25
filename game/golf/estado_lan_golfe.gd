@@ -9,7 +9,7 @@ extends RefCounted
 
 ## Presses a guest may send (teclas_esportes.gd "golfe"; ver_campo stays on
 ## the guest's own screen).
-const PRESSES := ["tacada", "taco_proximo", "taco_anterior", "especial", "item"]
+const PRESSES := ["tacada", "taco_proximo", "taco_anterior", "especial", "item", "dropar"]
 const CHAOS := preload("res://game/golf/caos_golfe.gd")
 const STATES := ["inicio", "mira", "forca", "precisao", "bot", "tacada", "voo", "resultado", "fim_buraco", "fim", "corrida"]
 ## A golfer's own swing step in a race (golfe.gd Golfer.race_phase).

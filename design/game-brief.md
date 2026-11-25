@@ -50,7 +50,9 @@ Sobre fora do escopo: "ainda não".
 - [x] Vôlei 2×2 e 3×3 com bots escolhidos (aliados e adversários), 5 quadras, Modo Caos
 - [x] Futebol 2×2 a 4×4 com os bots amigos
 - [x] Sinuca brasileira (regras de bar), efeito, giz, 1v1 e 2v2
-- [x] Golfe em dois campos (Morro do Recanto, 9 buracos; Orla do Recanto, 6), com bots
+- [x] Golfe em três campos (Morro do Recanto, 9 buracos; Orla do Recanto, 6; Centro do Recanto, 1), com bots; Modo Caos e formato Corrida (`design/gdd/golfe-caos.md`)
+  - Sem "fora" na borda do rough: além dele a bola joga do mato (duna na Orla, calçada na cidade) e bate e volta em cercas-vivas, árvores e prédios; fora (+1) só além do campo desenhado
+  - Na água a bola fica onde caiu: bate dali (fraca e desviada) ou volta com +1 (tecla G)
 - [x] LAN nos seis jogos
 - [x] Atleta personalizável, loja e inventário
 - [x] Progressão: XP, nível, recompensa diária

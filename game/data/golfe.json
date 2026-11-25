@@ -1,5 +1,5 @@
 {
-	"_comentario": "Golfe arcade do Recanto (game/golf/). Distâncias em metros, tempos em segundos. tacos: distância de voo+rolagem com força total no fairway sem vento; angulo de saída (graus); giro = backspin base. terrenos: forca (multiplica a distância), erro (multiplica o desvio), quique (restituição), atrito (desaceleração ao rolar, m/s²), retencao (parte do embalo mantida ao cair: a areia e a lama seguram a bola). obstaculos: impulso (m/s² das faixas de seta na bola rolando), arco (m/s² dos arcos de vento na bola em voo), solido_quique (velocidade que a bola mantém ao bater numa árvore ou pedra). medidor: velocidade da marca (barra por segundo), zona_perfeita e erro_max (fração da barra), curva_por_erro (graus de desvio por barra inteira de erro), errou_forca (força de uma tacada errada). fisica: arrasto, sustentacao (backspin), curva (efeito lateral), buraco (raio de captura, m), captura (velocidade máxima que cai, m/s), parada (velocidade em que a bola para), inclinacao_green (peso da inclinação no rolar).",
+	"_comentario": "Golfe arcade do Recanto (game/golf/). Distâncias em metros, tempos em segundos. tacos: distância de voo+rolagem com força total no fairway sem vento; angulo de saída (graus); giro = backspin base. terrenos: forca (multiplica a distância), erro (multiplica o desvio), quique (restituição), atrito (desaceleração ao rolar, m/s²), retencao (parte do embalo mantida ao cair: a areia e a lama seguram a bola). terrenos também: mato (além do rough, dentro do campo desenhado: jogável), duna (o mesmo na Orla: areia fofa), calcada (o mesmo num buraco de cidade), agua (bater de dentro da água). obstaculos: impulso (m/s² das faixas de seta na bola rolando), arco (m/s² dos arcos de vento na bola em voo), solido_quique (velocidade que a bola mantém ao bater numa árvore ou pedra). medidor: velocidade da marca (barra por segundo), zona_perfeita e erro_max (fração da barra), curva_por_erro (graus de desvio por barra inteira de erro), errou_forca (força de uma tacada errada). fisica: arrasto, sustentacao (backspin), curva (efeito lateral), buraco (raio de captura, m), captura (velocidade máxima que cai, m/s), parada (velocidade em que a bola para), inclinacao_green (peso da inclinação no rolar).",
 	"tacos": [
 		{"id": "driver", "nome": "Driver", "distancia": 230.0, "angulo": 12.0, "giro": 0.8},
 		{"id": "madeira3", "nome": "Madeira 3", "distancia": 200.0, "angulo": 15.0, "giro": 1.0},
@@ -15,7 +15,11 @@
 		"bunker": {"forca": 0.55, "erro": 2.0, "quique": 0.03, "atrito": 9.0, "retencao": 0.08},
 		"green": {"forca": 1.0, "erro": 1.0, "quique": 0.2, "atrito": 0.55, "retencao": 1.0},
 		"lama": {"forca": 0.6, "erro": 1.8, "quique": 0.0, "atrito": 16.0, "retencao": 0.0},
-		"telhado": {"forca": 1.0, "erro": 1.0, "quique": 0.3, "atrito": 3.2, "retencao": 1.0}
+		"telhado": {"forca": 1.0, "erro": 1.0, "quique": 0.3, "atrito": 3.2, "retencao": 1.0},
+		"mato": {"forca": 0.65, "erro": 1.9, "quique": 0.12, "atrito": 7.0, "retencao": 0.4},
+		"calcada": {"forca": 0.9, "erro": 1.3, "quique": 0.45, "atrito": 2.4, "retencao": 0.9},
+		"duna": {"forca": 0.7, "erro": 1.6, "quique": 0.05, "atrito": 8.0, "retencao": 0.2},
+		"agua": {"forca": 0.45, "erro": 3.0, "quique": 0.0, "atrito": 99.0, "retencao": 0.0}
 	},
 	"obstaculos": {"impulso": 7.0, "arco": 55.0, "solido_quique": 0.35},
 	"areia_wedge": 0.85,
@@ -24,6 +28,7 @@
 	"efeito": {"topspin_rolagem": 0.5, "backspin_rolagem": 0.6, "curva_graus": 9.0},
 	"fisica": {"gravidade": 9.8, "arrasto": 0.0016, "sustentacao": 0.045, "curva": 0.8, "buraco": 0.13, "captura": 1.9, "parada": 0.07, "inclinacao_green": 0.6},
 	"regras": {"max_tacadas": 8, "penalidade": 1, "sem_putter_do_tee": true},
+	"agua": {"_comentario": "Bater de dentro da água (a bola fica onde caiu; voltar custa +1): desvio em graus para cada lado, forca: parte da tacada que sai (mín., máx.), sobe: m/s mínimos para cima, bot_perto: até quantos m do buraco um bot bate da água (mais longe, volta com +1).", "desvio": 25.0, "forca": [0.55, 1.0], "sobe": 6.0, "bot_perto": 45.0},
 	"corrida": {
 		"_comentario": "Golfe Corrida (design/gdd/golfe-caos.md, fase 3): todos jogam ao mesmo tempo. pontos: por ordem de chegada no buraco (1º, 2º...); prazo: s para os outros terminarem depois do primeiro acerto; reacao: s (mín., máx.) que um bot espera antes da próxima tacada; pausa: s que uma pessoa espera depois que a bola para.",
 		"pontos": [3, 2, 1, 0],

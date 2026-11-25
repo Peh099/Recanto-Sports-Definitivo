@@ -1,0 +1,194 @@
+extends GdUnitTestSuite
+## Golf ground past the rough and water (game/golf/campo_golfe.gd query(),
+## bola_golfe.gd, golfe.gd): past the rough is "mato" ("calcada" in the
+## city), playable; out of bounds only past the drawn ground; the hedges,
+## the trees there and the buildings send the ball back; a ball in the water
+## stays there: a wild shot from it, or back with a stroke.
+
+const COURSE := preload("res://game/golf/campo_golfe.gd")
+const BALL := preload("res://game/golf/bola_golfe.gd")
+const RULES := preload("res://game/golf/regras_golfe.gd")
+const SCENERY := preload("res://game/golf/cenario_golfe.gd")
+const GAME_SCENE := "res://game/golf/golfe.tscn"
+const MORRO := 0
+const CENTRO := 2
+## The first Morro hole's lake (Mirante): its centre.
+const LAKE := Vector2(2, -80)
+
+func after_test() -> void:
+	COURSE.use(0)
+	COURSE.roof = false
+	if Engine.get_main_loop().root.has_node("GameConfig"):
+		GameConfig.set_meta("golfe_settings", {})
+
+func _game(course := MORRO) -> Node:
+	GameConfig.set_meta("golfe_settings", {"rivals": ["Luis"], "holes": 3, "course": course})
+	var game: Node = auto_free(load(GAME_SCENE).instantiate())
+	add_child(game)
+	return game
+
+## A point [param out] m past the rough's edge, beside the first leg.
+func _past_rough(h: Dictionary, out: float) -> Vector2:
+	var a: Vector2 = h.path[0]
+	var b: Vector2 = h.path[1]
+	var dir := (b - a).normalized()
+	return a.lerp(b, 0.5) + Vector2(-dir.y, dir.x) * (float(h.corridor_half) + out)
+
+func _roll(ball: RefCounted, ground: Callable) -> void:
+	while ball.moving():
+		ball.step(BALL.DT, Vector3.ZERO, ground, Vector3(0, -1000, 0))
+
+func test_past_the_rough_is_playable_mato_and_only_past_the_map_is_out() -> void:
+	# Arrange
+	COURSE.use(MORRO)
+	var h := COURSE.hole(0)
+	var inside := _past_rough(h, 8.0)
+	var outside := _past_rough(h, COURSE.MARGIN + 30.0)
+	# Act / Assert
+	assert_str(String(COURSE.query(h, inside.x, inside.y).lie)).is_equal("mato")
+	assert_str(String(COURSE.query(h, outside.x, outside.y).lie)).is_equal("fora")
+
+func test_past_the_rough_by_the_sea_is_dune_sand() -> void:
+	# Arrange
+	COURSE.use(1)
+	var h := COURSE.hole(0)
+	var inside := _past_rough(h, 8.0)
+	# Act / Assert
+	assert_str(String(COURSE.query(h, inside.x, inside.y).lie)).is_equal("duna")
+
+func test_past_the_rough_in_the_city_is_the_sidewalk() -> void:
+	COURSE.use(CENTRO)
+	var h := COURSE.hole(0)
+	var p := _past_rough(h, 3.0)
+	var lie := String(COURSE.query(h, p.x, p.y).lie)
+	assert_bool(lie in ["calcada", "rough", "fairway"]).is_true()
+	assert_bool(lie != "fora").is_true()
+
+func test_a_rolling_ball_bounces_back_off_a_hedge() -> void:
+	# Arrange: a ball rolling straight across a hedge from the rough side.
+	COURSE.use(MORRO)
+	var h := COURSE.hole(0)
+	var hedge: Array = COURSE._hedges(h)[0]
+	var at: Vector2 = hedge[0]
+	var dir: Vector2 = hedge[1]
+	var across := Vector2(-dir.y, dir.x)
+	var ground := func(x: float, z: float) -> Dictionary: return COURSE.query(h, x, z, true)
+	# Which side is the rough: the one nearer the path.
+	var inner := at + across * 4.0 if float(COURSE.along(h, (at + across * 4.0).x, (at + across * 4.0).y).d) < float(COURSE.along(h, (at - across * 4.0).x, (at - across * 4.0).y).d) else at - across * 4.0
+	var out := (at - inner).normalized()
+	var ball := BALL.new()
+	ball.launch(Vector3(inner.x, COURSE.height(h, inner.x, inner.y) + 0.02, inner.y), Vector3(out.x, 0, out.y) * 9.0, 0.0, 0.0, 1.0)
+	# Act
+	_roll(ball, ground)
+	# Assert: still on the rough side of the hedge.
+	assert_float((Vector2(ball.pos.x, ball.pos.z) - at).dot(out)).is_less(0.0)
+	assert_int(ball.hits).is_greater(0)
+
+func test_the_trees_planted_past_the_rough_stand_for_the_ball() -> void:
+	# Arrange: a built hole (its scenery planted the trees).
+	var game := _game()
+	assert_bool(SCENERY.wild_spots.is_empty()).is_false()
+	var tree: Array = SCENERY.wild_spots[0]
+	var at: Vector2 = tree[0]
+	# Act
+	var answer := COURSE.query(game.hole_data, at.x, at.y, true)
+	# Assert
+	assert_bool(answer.has("solid")).is_true()
+
+func test_a_ball_flying_into_a_city_building_comes_back_in_play() -> void:
+	# Arrange: low over the sidewalk, heading straight at a building.
+	COURSE.use(CENTRO)
+	var h := COURSE.hole(0)
+	# A building whose front sidewalk is inside the drawn ground (some stand
+	# past it, among the scenery).
+	var block := {}
+	var start := Vector2.ZERO
+	for candidate in COURSE.blocks(h):
+		var spot: Vector2 = candidate.c + candidate.front * (float(candidate.d) * 0.5 + 7.0)
+		if COURSE.bounds(h).grow(-10.0).has_point(spot):
+			block = candidate
+			start = spot
+			break
+	assert_bool(block.is_empty()).is_false()
+	var front: Vector2 = block.front
+	var c: Vector2 = block.c
+	var ground := func(x: float, z: float) -> Dictionary: return COURSE.query(h, x, z, true)
+	var ball := BALL.new()
+	ball.launch(Vector3(start.x, COURSE.height(h, start.x, start.y) + 2.5, start.y), Vector3(-front.x, 0.4, -front.y) * 16.0, 0.0, 0.0, 1.0)
+	# Act
+	_roll(ball, ground)
+	# Assert: not out of bounds, in front of the building.
+	assert_str(String(ball.state)).is_not_equal("fora")
+	assert_float((Vector2(ball.pos.x, ball.pos.z) - c).dot(front)).is_greater(float(block.d) * 0.5)
+
+func test_a_ball_in_the_water_stays_there_without_a_stroke() -> void:
+	# Arrange: your shot ends in the lake.
+	var game := _game()
+	var you = game.golfers[0]
+	game.current = 0
+	you.strokes = 1
+	you.ball.pos = Vector3(LAKE.x, COURSE.height(game.hole_data, LAKE.x, LAKE.y), LAKE.y)
+	you.ball.state = "agua"
+	# Act
+	game._ball_stopped(you)
+	# Assert
+	assert_int(you.strokes).is_equal(1)
+	assert_str(String(you.ball.lie)).is_equal("agua")
+	assert_str(String(you.ball.state)).is_equal("parada")
+	assert_float(you.ball.pos.y).is_equal_approx(COURSE.water_surface(game.hole_data, LAKE.x, LAKE.y), 0.01)
+
+func test_leaving_the_water_costs_a_stroke_and_goes_back_where_it_was_hit() -> void:
+	# Arrange: in the water, aiming.
+	var game := _game()
+	var you = game.golfers[0]
+	game.current = 0
+	game.state = "mira"
+	you.strokes = 1
+	you.safe = Vector3(0, COURSE.height(game.hole_data, 0, -10), -10)
+	you.ball.pos = Vector3(LAKE.x, 0, LAKE.y)
+	you.ball.state = "parada"
+	you.ball.lie = "agua"
+	# Act
+	game._press("dropar")
+	# Assert
+	assert_int(you.strokes).is_equal(2)
+	assert_vector(you.ball.pos).is_equal_approx(you.safe, Vector3.ONE * 0.01)
+	assert_str(String(you.ball.lie)).is_not_equal("agua")
+
+func test_a_shot_from_the_water_is_thrown_off_and_splashes_up() -> void:
+	# Arrange
+	var game := _game()
+	var you = game.golfers[0]
+	you.ball.lie = "agua"
+	var straight := {"velocity": Vector3(0, 2.0, -30.0), "back": 0.0, "side": 0.0, "keep": 0.75}
+	game._rng.seed = 3
+	# Act
+	var wild: Dictionary = game._splash(you, straight)
+	you.ball.lie = "fairway"
+	var dry: Dictionary = game._splash(you, straight)
+	# Assert
+	var v: Vector3 = wild.velocity
+	assert_float(v.y).is_greater_equal(float(RULES.tuning().agua.sobe))
+	assert_bool(v.is_equal_approx(straight.velocity)).is_false()
+	assert_vector(dry.velocity).is_equal(straight.velocity)
+
+func test_a_bot_far_from_the_cup_goes_back_and_near_it_chips_out() -> void:
+	# Arrange
+	var game := _game()
+	var luis = game.golfers[1]
+	var pin: Vector3 = COURSE.pin(game.hole_data)
+	luis.safe = Vector3(0, 0, -10)
+	luis.strokes = 2
+	luis.ball.lie = "agua"
+	luis.ball.pos = Vector3(LAKE.x, 0, LAKE.y)
+	# Act: far (the lake is ~66 m from the Mirante cup).
+	var far: Dictionary = game._bot_water(luis)
+	# Assert
+	assert_bool(far.is_empty()).is_true()
+	assert_int(luis.strokes).is_equal(3)
+	# Near the cup: a chip from the water.
+	luis.ball.lie = "agua"
+	luis.ball.pos = pin + Vector3(0, 0, 20)
+	var near: Dictionary = game._bot_water(luis)
+	assert_bool(near.is_empty()).is_false()
+	assert_int(luis.strokes).is_equal(3)

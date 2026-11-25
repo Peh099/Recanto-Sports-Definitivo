@@ -108,6 +108,7 @@ const COMMANDS := {
 		["ver_campo", "Ver o campo", {"t": "key", "c": KEY_SPACE}, {"t": "joyb", "c": JOY_BUTTON_Y}],
 		["especial", "Especial (Golfe Caos: Terremoto)", {"t": "key", "c": KEY_R}, {"t": "joyb", "c": JOY_BUTTON_B}],
 		["item", "Item (Golfe Caos: foguete, ímã, fantasma)", {"t": "key", "c": KEY_F}, {"t": "joyb", "c": JOY_BUTTON_A}],
+		["dropar", "Sair da água (volta com +1)", {"t": "key", "c": KEY_G}, {"t": "joyb", "c": JOY_BUTTON_DPAD_DOWN}],
 	],
 }
 

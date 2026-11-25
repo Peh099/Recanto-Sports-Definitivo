@@ -640,7 +640,16 @@ func _next_turn() -> void:
 		state = "bot"
 		if chaos:
 			_bot_item(g)
-		_start_plan(g)
+		# In the water: near the cup it splashes out, farther it goes back +1.
+		var splash := _bot_water(g)
+		if splash.is_empty():
+			_start_plan(g)
+		else:
+			_finish_plan_task()
+			_bot_plan = splash
+			aim = splash.aim
+			g.club = int(splash.club)
+			_place_golfers()
 	else:
 		state = "mira"
 	state_time = 0.0
@@ -909,7 +918,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if current < 0 or not golfers[current].own or autoplay:
 		return
-	for command in ["tacada", "taco_proximo", "taco_anterior", "especial", "item"]:
+	for command in ["tacada", "taco_proximo", "taco_anterior", "especial", "item", "dropar"]:
 		if KEYS.pressed("golfe", command, event):
 			local_press(command)
 			get_viewport().set_input_as_handled()
@@ -966,6 +975,12 @@ func _press(command: String, seen_mark := NAN) -> void:
 		"taco_proximo", "taco_anterior":
 			if state == "mira":
 				g.club = RULES.cycle(g.club, 1 if command == "taco_proximo" else -1, g.ball.lie)
+				_update_landing_marker()
+		"dropar":
+			if state == "mira" and String(g.ball.lie) == "agua":
+				_drop(g)
+				aim = start_aim(hole_data, g.ball.pos)
+				_place_golfers()
 				_update_landing_marker()
 		"item":
 			if chaos and state == "mira" and g.item != "":
@@ -1054,7 +1069,7 @@ func _swing_now(accuracy: Variant) -> void:
 func _start_swing(g: Golfer, result: Dictionary, chosen_spin: Vector2) -> void:
 	_last_perfect = bool(result.get("perfect", false))
 	g.last_perfect = _last_perfect
-	var launch := RULES.shot(g.club, result, aim, g.ball.lie, chosen_spin, _card(g))
+	var launch := _splash(g, RULES.shot(g.club, result, aim, g.ball.lie, chosen_spin, _card(g)))
 	launch.wind = RULES.felt_wind(wind, float(_card(g).folego))
 	_pending_launch = launch
 	var putting := String(RULES.club(g.club).id) == RULES.PUTTER
@@ -1151,15 +1166,18 @@ func _ball_stopped(g: Golfer) -> void:
 			_sound(SOUND_CHEER, -4.0)
 			g.anim = "golfe_comemora"
 			g.anim_t = 0.0
-		"agua", "fora":
+		"agua":
+			# It stays in the water: next shot from there (wild) or back +1.
+			_rest_in_water(g)
+		"fora":
 			g.strokes += RULES.penalty()
-			_show_message("%s · +%d" % ["ÁGUA" if g.ball.state == "agua" else "FORA", RULES.penalty()], 1.8, VISUAL.CORAL)
+			_show_message("FORA · +%d" % RULES.penalty(), 1.8, VISUAL.CORAL)
 			g.ball.pos = g.safe
 			g.ball.state = "parada"
 			g.ball.lie = String(ground.call(g.safe.x, g.safe.z).lie)
 		_:
 			g.ball.state = "parada"
-			var lie_name: String = {"fairway": "FAIRWAY", "rough": "ROUGH", "bunker": "BUNKER", "green": "GREEN", "tee": "TEE", "lama": "LAMA"}.get(g.ball.lie, String(g.ball.lie).to_upper())
+			var lie_name: String = {"fairway": "FAIRWAY", "rough": "ROUGH", "bunker": "BUNKER", "green": "GREEN", "tee": "TEE", "lama": "LAMA", "mato": "MATO", "duna": "DUNA", "calcada": "CALÇADA", "telhado": "TELHADO", "agua": "ÁGUA"}.get(g.ball.lie, String(g.ball.lie).to_upper())
 			if not _quaked and (not race or g.own):
 				_show_message("%s · %d m do buraco" % [lie_name, roundi(_distance(g))], 1.6, VISUAL.CREAM)
 	if chaos:
@@ -1820,7 +1838,7 @@ func _update_hud() -> void:
 		var g := golfers[current]
 		var club := RULES.club(g.club)
 		_club_label.text = "%s · %s" % ["VOCÊ" if g.own else g.name.to_upper(), String(club.nome).to_upper()]
-		var lie_name: String = {"fairway": "Fairway", "rough": "Rough", "bunker": "Bunker", "green": "Green", "tee": "Tee", "lama": "Lama"}.get(g.ball.lie, "")
+		var lie_name: String = {"fairway": "Fairway", "rough": "Rough", "bunker": "Bunker", "green": "Green", "tee": "Tee", "lama": "Lama", "mato": "Mato", "duna": "Duna", "calcada": "Calçada", "telhado": "Telhado", "agua": "Água"}.get(g.ball.lie, "")
 		_info_label.text = "%s · até %d m · buraco a %d m · tacada %d" % [lie_name, roundi(float(club.distancia)), roundi(_distance(g)), g.strokes + 1]
 	_meter.set("mark", mark)
 	var phase := _phase()
@@ -1834,6 +1852,8 @@ func _update_hud() -> void:
 		_hint.text = KEYS.fill("golfe", "{esquerda}/{direita} mirar · {taco_anterior}/{taco_proximo} taco · {tacada} tacada (3 toques) · segure {frente}/{tras}/{esquerda}/{direita} no swing: efeito · {ver_campo} câmera livre · {pausa} pausa")
 		if chaos:
 			_hint.text += KEYS.fill("golfe", " · {especial} terremoto · {item} item")
+		if current >= 0 and golfers[current].own and String(golfers[current].ball.lie) == "agua" and _phase() == "mira":
+			_hint.text = KEYS.fill("golfe", "NA ÁGUA · {tacada} bater daqui (imprecisa) · {dropar} voltar (+1) · ") + _hint.text
 	if chaos:
 		_update_chaos_hud()
 	_update_map()
@@ -2033,6 +2053,56 @@ func _present_match() -> void:
 	await intro.finished
 	presenting = false
 
+# ------------------------------------------------------------------ água ---
+## [param g]'s ball stays where it went in, floating: the next shot is from
+## there (wild, see _splash()) or back where it was hit with a stroke more.
+func _rest_in_water(g: Golfer) -> void:
+	g.ball.state = "parada"
+	g.ball.lie = "agua"
+	g.ball.vel = Vector3.ZERO
+	g.ball.pos.y = COURSE.water_surface(hole_data, g.ball.pos.x, g.ball.pos.z)
+	if not race or g.own:
+		var who := "VOCÊ" if g.own else g.name.to_upper()
+		_show_message(KEYS.fill("golfe", "ÁGUA! %s · BATA DAQUI OU {dropar} PARA VOLTAR (+1)" % who) if g.own else "%s NA ÁGUA" % who, 2.2, VISUAL.MINT)
+
+## Back from the water to where the ball was hit, one stroke more.
+func _drop(g: Golfer) -> void:
+	g.strokes += RULES.penalty()
+	g.ball.pos = g.safe
+	g.ball.state = "parada"
+	g.ball.lie = String(ground.call(g.safe.x, g.safe.z).lie)
+	g.club = RULES.best_club(_distance(g), g.ball.lie)
+	_show_message("%s VOLTA · +%d" % ["VOCÊ" if g.own else g.name.to_upper(), RULES.penalty()], 1.4, VISUAL.CORAL)
+
+## A shot from inside the water ([param launch]: RULES.shot()): weaker and
+## thrown off line at random, and it always splashes up and out.
+func _splash(g: Golfer, launch: Dictionary) -> Dictionary:
+	if String(g.ball.lie) != "agua":
+		return launch
+	var water: Dictionary = RULES.tuning().get("agua", {})
+	var span: Array = water.get("forca", [0.55, 1.0])
+	var off := deg_to_rad(_rng.randf_range(-1.0, 1.0) * float(water.get("desvio", 25.0)))
+	var v: Vector3 = (launch.velocity as Vector3).rotated(Vector3.UP, off) * _rng.randf_range(float(span[0]), float(span[1]))
+	v.y = maxf(v.y, float(water.get("sobe", 6.0)))
+	var out := launch.duplicate()
+	out.velocity = v
+	return out
+
+## A bot in the water: near the cup a plain chip at it from there; farther,
+## back with a stroke (then it plans as usual: {} returned).
+func _bot_water(g: Golfer) -> Dictionary:
+	if String(g.ball.lie) != "agua":
+		return {}
+	var distance := _distance(g)
+	if distance > float(RULES.tuning().get("agua", {}).get("bot_perto", 45.0)):
+		_drop(g)
+		return {}
+	var club := RULES.best_club(distance, "agua")
+	var reach := float(RULES.club(club).distancia) * float(RULES.lie_info("agua").get("forca", 1.0))
+	var pin := COURSE.pin(hole_data)
+	var toward := Vector3(pin.x - g.ball.pos.x, 0, pin.z - g.ball.pos.z).normalized()
+	return {"club": club, "aim": toward, "power": clampf(distance / maxf(reach, 1.0), 0.15, 1.0), "accuracy": 0.0}
+
 # ---------------------------------------------------------------- corrida ---
 ## The step of this screen's swing: the round's state, or in a race the
 ## local golfer's own.
@@ -2201,7 +2271,13 @@ func _race_ready(g: Golfer) -> void:
 			wind = RULES.wind(_rng) * CHAOS.wind_scale(chaos_card)
 	_place_racer(g)
 	if _race_bot(g):
-		if not _race_queue.has(g):
+		var splash := _bot_water(g)
+		if not splash.is_empty():
+			g.race_plan = splash
+			g.race_aim = splash.aim
+			g.club = int(splash.club)
+			_place_racer(g)
+		elif not _race_queue.has(g):
 			_race_queue.append(g)
 	elif g.own:
 		aim = g.race_aim
@@ -2296,6 +2372,14 @@ func _press_race(g: Golfer, command: String, seen_mark := NAN) -> void:
 				g.club = RULES.cycle(g.club, 1 if command == "taco_proximo" else -1, g.ball.lie)
 				if g.own:
 					_update_landing_marker()
+		"dropar":
+			if g.race_phase == "mira" and String(g.ball.lie) == "agua":
+				_drop(g)
+				g.race_aim = start_aim(hole_data, g.ball.pos)
+				_place_racer(g)
+				if g.own:
+					aim = g.race_aim
+					_update_landing_marker()
 		"item":
 			if chaos and g.race_phase == "mira" and g.item != "":
 				g.item_armed = not g.item_armed
@@ -2313,7 +2397,7 @@ func _press_race(g: Golfer, command: String, seen_mark := NAN) -> void:
 ## the club's contact.
 func _race_swing(g: Golfer, result: Dictionary) -> void:
 	g.last_perfect = bool(result.get("perfect", false))
-	var launch := RULES.shot(g.club, result, g.race_aim, g.ball.lie, g.race_spin, _card(g))
+	var launch := _splash(g, RULES.shot(g.club, result, g.race_aim, g.ball.lie, g.race_spin, _card(g)))
 	launch.wind = RULES.felt_wind(wind, float(_card(g).folego))
 	g.race_pending = launch
 	var putting := String(RULES.club(g.club).id) == RULES.PUTTER
@@ -2722,9 +2806,13 @@ func _knocked_stopped(g: Golfer) -> void:
 			if not (_roof_cup.is_finite() and g.ball.pos.distance_to(_roof_cup) < 1.0):
 				g.ball.pos = COURSE.pin(hole_data)
 			_show_message("A BOLA DE %s CAIU NO BURACO!" % g.name.to_upper(), 1.8, VISUAL.YELLOW)
-		"agua", "fora":
+		"agua":
+			# Back from the water it would go where it was knocked from.
+			g.safe = g.push_from
+			_rest_in_water(g)
+		"fora":
 			g.strokes += RULES.penalty()
-			_show_message("BOLA DE %s · %s · +%d" % [g.name.to_upper(), "ÁGUA" if g.ball.state == "agua" else "FORA", RULES.penalty()], 1.8, VISUAL.CORAL)
+			_show_message("BOLA DE %s · FORA · +%d" % [g.name.to_upper(), RULES.penalty()], 1.8, VISUAL.CORAL)
 			g.ball.pos = g.push_from
 			g.ball.state = "parada"
 			g.ball.lie = String(ground.call(g.ball.pos.x, g.ball.pos.z).lie)

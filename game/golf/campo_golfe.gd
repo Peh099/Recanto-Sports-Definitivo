@@ -12,7 +12,9 @@ extends RefCounted
 ## Coordinates of a hole: meters, x to the right of the tee, z forward is
 ## negative (Vector2(x, z) in the data), y up. The ground query is the
 ## Callable bola_golfe.gd expects: {h, n, lie} with lie "tee" | "fairway" |
-## "rough" | "bunker" | "lama" | "green" | "agua" | "fora", plus, where an
+## "rough" | "bunker" | "lama" | "green" | "agua" | "mato" (past the rough,
+## inside the drawn ground: playable, hard) | "duna" (the same by the sea:
+## soft sand) | "calcada" (the same on a city hole) | "fora" (past the drawn ground: out of bounds), plus, where an
 ## obstacle stands: "solid" {c, r, top} (trees and rocks: the ball bounces
 ## off), "push" Vector3 (a boost strip: the rolling ball speeds up along its
 ## arrow) and "ring" {low, high, push} (a wind arch: the ball flying through
@@ -47,9 +49,16 @@ const MARGIN := 40.0
 const TEE_RADIUS := 4.5
 ## Width of the fringe drawn around a green (m, looks only).
 const FRINGE := 1.8
-## Spacing of the trees lining a hole (m) and of the out-of-bounds stakes.
+## Spacing of the trees lining a hole (m) and of the hedges along the
+## rough's edge.
 const TREE_STEP := 15.0
 const STAKE_STEP := 12.0
+## A hedge piece: its length along the edge (m), its top over the ground
+## (m: a rolling or low ball meets it, a flying one passes) and the posts
+## that make it solid for the ball.
+const HEDGE_LENGTH := STAKE_STEP * 0.95
+const HEDGE_TOP := 0.8
+const HEDGE_POSTS := 8
 ## Size of the obstacle lookup cells (m).
 const GRID := 8.0
 const PAD_PUSH_DEFAULT := 7.0
@@ -508,6 +517,17 @@ static func _lake_in(s: Shape, x: float, z: float) -> float:
 		best = minf(best, u * u + v * v)
 	return best
 
+## Where a ball resting in the water at (x, z) floats: the surface of the
+## lake it is in (the ground, a flooded bunker, when none).
+static func water_surface(h: Dictionary, x: float, z: float) -> float:
+	var lakes := _lakes(h)
+	for k in lakes.size():
+		var c: Vector2 = lakes[k][0]
+		var r: Vector2 = lakes[k][1]
+		if pow((x - c.x) / r.x, 2) + pow((z - c.y) / r.y, 2) < 1.05:
+			return water_level(h, k)
+	return height(h, x, z)
+
 ## Height of the ground at (x, z).
 static func height(h: Dictionary, x: float, z: float) -> float:
 	var s := _shape(h)
@@ -591,7 +611,18 @@ static func water_level(h: Dictionary, lake_index := 0) -> float:
 	var c: Vector2 = lakes[clampi(lake_index, 0, lakes.size() - 1)][0]
 	return _path_height(h, along(h, c.x, c.y).t) - 0.35
 
-## What the ground is at (x, z).
+## The lie the ball plays from: past the rough but inside the drawn ground
+## it is "mato" ("calcada" in the city), playable; only past the drawn ground
+## is it "fora" (out of bounds).
+static func _play_lie(h: Dictionary, s: Shape, x: float, z: float, kind: String) -> String:
+	if kind != "fora" or not _bounds(h).has_point(Vector2(x, z)):
+		return kind
+	if s.city:
+		return "calcada"
+	return "duna" if theme() == "orla" else "mato"
+
+## What the ground is at (x, z) (the look: "fora" is everything past the
+## rough; the ball's lie there comes from query()).
 static func lie(h: Dictionary, x: float, z: float) -> String:
 	var s := _shape(h)
 	return _lie(s, x, z, _along(s, x, z))
@@ -628,7 +659,7 @@ static func query(h: Dictionary, x: float, z: float, still := false) -> Dictiona
 	var y := _height(s, x, z, _along(s, x, z))
 	var e := 0.25
 	var n := Vector3(y - _height(s, x + e, z, _along(s, x + e, z)), e, y - _height(s, x, z + e, _along(s, x, z + e))).normalized()
-	var result := {"h": y, "n": n, "lie": _lie(s, x, z, _along(s, x, z))}
+	var result := {"h": y, "n": n, "lie": _play_lie(h, s, x, z, _lie(s, x, z, _along(s, x, z)))}
 	var p := Vector2(x, z)
 	var grid := _grid(h)
 	var cell := _cell(p)
@@ -723,6 +754,13 @@ static func _grid(h: Dictionary) -> Dictionary:
 		add.call(rock[0], float(rock[1]), float(rock[2]))
 	for tree in all_trees(h):
 		add.call(tree.p, 1.5 * float(tree.size), 5.6 * float(tree.size))
+	# The low hedges along the rough's edge: a rolling ball bounces off them.
+	for hedge in _hedges(h):
+		var at: Vector2 = hedge[0]
+		var dir: Vector2 = hedge[1]
+		for k in HEDGE_POSTS:
+			var u := (k + 0.5) / HEDGE_POSTS - 0.5
+			add.call(at + dir * u * HEDGE_LENGTH, 0.8, HEDGE_TOP)
 	# Buildings: their footprint filled with posts the ball bounces off (on
 	# the rooftop building's, a ball coming from above lands instead).
 	var top_block := roof_block(h)
@@ -1046,7 +1084,38 @@ static func build(parent: Node3D, index: int) -> Node3D:
 	_tee_markers(root, h)
 	_flag(root, h)
 	SCENERY.build(root, _scenery_info(h))
+	# The trees the scenery planted in the hole's own ground stand for the
+	# ball too.
+	_add_solids(h, SCENERY.wild_spots)
 	return root
+
+## Adds trees ([Vector2 where, size]) to the hole's obstacles after the grid
+## was built (cells and their ceilings).
+static func _add_solids(h: Dictionary, trees: Array) -> void:
+	var grid := _grid(h)
+	# (The grid is kept between builds of the same hole: added once.)
+	if grid.get("wild", false):
+		return
+	grid["wild"] = true
+	var solids: Dictionary = grid.solids
+	var ceilings: Dictionary = grid.ceilings
+	for tree in trees:
+		var c: Vector2 = tree[0]
+		var size := float(tree[1])
+		var r := 1.5 * size
+		var top := 5.6 * size
+		var low := _cell(c - Vector2(r, r))
+		var high := _cell(c + Vector2(r, r))
+		var peak := height(h, c.x, c.y) + top
+		for i in range(low.x - 1, high.x + 2):
+			for j in range(low.y - 1, high.y + 2):
+				var cell := Vector2i(i, j)
+				if i >= low.x and i <= high.x and j >= low.y and j <= high.y:
+					if not solids.has(cell):
+						solids[cell] = []
+					solids[cell].append({"c": c, "r": r, "top": top})
+				# A ceiling is the highest in the cell and the ones around it.
+				ceilings[cell] = maxf(float(ceilings.get(cell, -INF)), peak)
 
 ## What cenario_golfe.gd needs to dress the land around hole [param h]: the
 ## exact extent of the ground mesh (its edge vertices), the ground and its
@@ -1421,18 +1490,11 @@ static func _clump_mesh() -> ArrayMesh:
 	_clump = st.commit()
 	return _clump
 
-## The edge of play: white stakes every few meters along the rough's edge
-## and a low hedge just past them.
-static func _boundary(root: Node3D, h: Dictionary) -> void:
-	var stake := CylinderMesh.new()
-	stake.top_radius = 0.05
-	stake.bottom_radius = 0.06
-	stake.height = 1.0
-	stake.radial_segments = 6
-	var hedge := BoxMesh.new()
-	hedge.size = Vector3(1.0, 0.9, 1.0)
-	var stakes: Array = []
-	var bushes: Array = []
+## The low hedges along the rough's edge: [Vector2 centre, Vector2 the way
+## it runs], one every STAKE_STEP m where that really is the edge (not inside
+## another leg, never across a street). Always the same.
+static func _hedges(h: Dictionary) -> Array:
+	var list: Array = []
 	var half := float(h.corridor_half)
 	for i in range(1, h.path.size()):
 		var a: Vector2 = h.path[i - 1]
@@ -1449,20 +1511,20 @@ static func _boundary(root: Node3D, h: Dictionary) -> void:
 				# Never across a street.
 				if road_distance(h, p.x, p.y) < float((h.get("road", [0, 0, 0.0]) as Array)[2]) + 3.0:
 					continue
-				stakes.append(Vector3(p.x, height(h, p.x, p.y) + 0.5, p.y))
-				var q: Vector2 = p + side * float(sign) * 1.6
-				bushes.append(Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.y)).scaled(Vector3(1.4, 1.0, STAKE_STEP * 0.95)), Vector3(q.x, height(h, q.x, q.y) + 0.35, q.y)))
-	var stake_mm := MultiMesh.new()
-	stake_mm.transform_format = MultiMesh.TRANSFORM_3D
-	stake_mm.mesh = stake
-	stake_mm.instance_count = stakes.size()
-	for k in stakes.size():
-		stake_mm.set_instance_transform(k, Transform3D(Basis(), stakes[k]))
-	var stake_node := MultiMeshInstance3D.new()
-	stake_node.name = "Estacas"
-	stake_node.multimesh = stake_mm
-	stake_node.material_override = _flat("#f4f2ea", 0.6)
-	root.add_child(stake_node)
+				list.append([p + side * float(sign) * 1.6, dir])
+	return list
+
+## The edge of the rough: a low hedge (solid for a rolling ball, see
+## _grid()). Past it the ground is "mato" (playable); out of bounds is only
+## past the drawn ground, so there are no white stakes.
+static func _boundary(root: Node3D, h: Dictionary) -> void:
+	var hedge := BoxMesh.new()
+	hedge.size = Vector3(1.0, 0.9, 1.0)
+	var bushes: Array = []
+	for piece in _hedges(h):
+		var q: Vector2 = piece[0]
+		var dir: Vector2 = piece[1]
+		bushes.append(Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.y)).scaled(Vector3(1.4, 1.0, HEDGE_LENGTH)), Vector3(q.x, height(h, q.x, q.y) + 0.35, q.y)))
 	var hedge_mm := MultiMesh.new()
 	hedge_mm.transform_format = MultiMesh.TRANSFORM_3D
 	hedge_mm.mesh = hedge

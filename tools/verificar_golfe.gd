@@ -137,6 +137,13 @@ func _run() -> void:
 				shots.capivara = true
 				print("CAPIVARA buraco %d" % [game.hole_index + 1])
 				_shot("golfe_caos_capivara")
+		# A ball resting in the water or in the mato (playable), caught once.
+		for g in game.golfers:
+			for lie in ["agua", "mato", "duna", "calcada"]:
+				if String(g.ball.lie) == lie and String(g.ball.state) == "parada" and not g.holed and not shots.has(lie):
+					shots[lie] = true
+					print("TERRENO %s %s no buraco %d" % [g.name, lie, game.hole_index + 1])
+					_shot("golfe_terreno_" + lie)
 		# The race: two balls in the air at once, caught once.
 		if game.race and game.golfers.filter(func(g): return g.ball.moving()).size() >= 2 and not shots.has("corrida"):
 			shots.corrida = true
