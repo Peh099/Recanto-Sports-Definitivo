@@ -63,6 +63,7 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	var local_velocity := basis.inverse() * velocity
 	local_velocity.y = 0.0
 	var grounded := bool(state.get("grounded", actor.global_position.y < 0.04))
+	var serve_stance := bool(state.get("serve_stance", false)) and grounded
 	var speed := local_velocity.length() if grounded and not bool(state.serving) and not bool(state.trick) else 0.0
 	var blend := 1.0 if reset else 1.0 - exp(-14.0 * delta)
 	_speed = lerpf(_speed, speed, blend)
@@ -128,6 +129,8 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	skeleton.set_bone_pose_position(hip, rest.origin + skeleton.global_basis.inverse() * displacement)
 	var drive := _direction * moving_weight
 	var hips_yaw := twist * 0.28 + sin(phase * TAU) * lerpf(0.07, 0.14, run) * moving_weight
+	if serve_stance:
+		hips_yaw -= 0.12 * (1.0 - moving_weight)
 	var lean := Basis(Vector3.FORWARD, -drive.x * 0.10) * Basis(Vector3.RIGHT, 0.055 + drive.z * lerpf(0.04, 0.16, run))
 	if bool(state.serving):
 		lean = Basis(Vector3.RIGHT, -0.16 * serve_load)
@@ -147,6 +150,9 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 		var ankle_rest: Vector3 = skeleton.get_bone_global_rest(_bones["Foot" + suffix]).origin
 		var home := actor.to_local(skeleton.global_transform * ankle_rest)
 		home.x += side * anatomy * (float(tuning.get("ready_extra_width", 0.045)) * lerpf(1.0, 0.35, moving_weight) + float(tuning.lateral_extra_width) * lateral * moving_weight)
+		# A staggered service base plants the front foot toward the net.
+		# Reposition only the anchored idle feet; gameplay roots stay fixed.
+		home.z += (0.065 if side > 0.0 else -0.065) * anatomy if serve_stance else 0.0
 		var p := fposmod(phase + (0.0 if side > 0.0 else 0.5), 1.0)
 		var height := 0.0
 		var pitch := float(state.get("ready_pitch", 0.0))
@@ -171,6 +177,8 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 		elif planted:
 			if not was_planted:
 				anchor = old.get("landing", old.get("base", goal)) if walking else old.get("base", goal)
+			if moving_weight < 0.03:
+				anchor = anchor.lerp(goal, 1.0 if reset else 1.0 - exp(-8.0 * delta))
 			goal = anchor
 		else:
 			if was_planted:

@@ -227,6 +227,10 @@ func _verify_serve_hold() -> void:
 			var palm := animator.palm_surface(-1.0)
 			var center: Vector3 = palm[0] + palm[1] * court.R
 			_check(court.ball.position.distance_to(center) < 0.0001, "waiting serve ball touches the actual free palm on both court sides")
+		var skeleton := animator.experimental_skeleton
+		var right_foot: Vector3 = court.athletes[actor].to_local(skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone("Foot.R")).origin)
+		var left_foot: Vector3 = court.athletes[actor].to_local(skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone("Foot.L")).origin)
+		_check(right_foot.z - left_foot.z > 0.08, "serve starts with a stable staggered base")
 		_check(not court.tennis_visuals[actor].support_active, "serving hand holds ball instead of racket throat")
 		court.lan.target_positions = court.athletes.map(func(player): return player.position)
 		court.lan.target_ball = court.ball.position + Vector3.UP * 0.5
