@@ -121,6 +121,13 @@ func _run() -> void:
 				_check(palm_error.is_finite() and palm_error.length() < 0.030 and palm_error.dot(surface[1]) > 0.0,
 					"racket remains in the palm envelope %d %s %d" % [actor, pose, frame])
 				var skeleton := motion.experimental_skeleton
+				for body_name in ["Hips", "Chest"]:
+					var body_bone := skeleton.find_bone(body_name)
+					var body_rotation := skeleton.get_bone_pose_rotation(body_bone)
+					if previous_rotations.has(body_bone):
+						_check(rad_to_deg(previous_rotations[body_bone].angle_to(body_rotation)) <= 4.52,
+							"continuous weight transfer %d %s %s" % [actor, pose, body_name])
+					previous_rotations[body_bone] = body_rotation
 				for suffix: String in [".R", ".L"]:
 					_check(motion.wrist_bend(1.0 if suffix == ".R" else -1.0) <= TENNIS_VISUAL.WRIST_LIMIT + 0.01, "anatomical wrist bend %d %s %s" % [actor, pose, suffix])
 					for entry in [["UpperArm", 520.0], ["Forearm", 420.0], ["Hand", 220.0]]:

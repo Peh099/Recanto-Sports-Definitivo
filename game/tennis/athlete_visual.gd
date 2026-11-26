@@ -201,6 +201,8 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 	body_state.roll_tuck = tuck
 	body_state.charging = charging or (preparing and preparation < 0.60)
 	body_state.serve_stance = holding_ball or serving or overhead > 0.0
+	body_state.stroke_phase = _stroke_time / STROKE_DURATION if stroking else -1.0
+	body_state.stroke_side = _side
 	body.pose(skeleton, rig, velocity, body_state, twist, ball, delta, reset)
 	# The imported body's knee/neck blend bones were still carrying the
 	# previous generic pose after the tennis IK changed the main joints.

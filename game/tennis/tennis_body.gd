@@ -103,11 +103,16 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	move_depth = lerpf(move_depth, float(tuning.walk_hip_drop), walk_weight)
 	var depth := lerpf(float(tuning.ready_hip_drop), move_depth, moving_weight)
 	var tuck := float(state.get("roll_tuck", 0.0))
+	var stroke_phase := float(state.get("stroke_phase", -1.0))
+	var stroke_side := float(state.get("stroke_side", 1.0))
+	var stroke_drive := smoothstep(0.12, 0.72, stroke_phase) if stroke_phase >= 0.0 else 0.0
 	if bool(state.trick):
 		depth = lerpf(depth, 0.095, tuck)
 	depth += float(state.get("ready_compression", 0.0))
 	if bool(state.charging):
 		depth = maxf(depth, float(tuning.charge_hip_drop))
+	if stroke_phase >= 0.0:
+		depth = maxf(depth, lerpf(0.045, 0.014, stroke_drive))
 	var serve_load := clampf(float(state.toss) / 0.6, 0.0, 1.0) if bool(state.serving) else 0.0
 	var overhead := 1.0 - clampf(float(state.overhead) / 0.38, 0.0, 1.0)
 	if bool(state.serving):
@@ -129,6 +134,8 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	skeleton.set_bone_pose_position(hip, rest.origin + skeleton.global_basis.inverse() * displacement)
 	var drive := _direction * moving_weight
 	var hips_yaw := twist * 0.28 + sin(phase * TAU) * lerpf(0.07, 0.14, run) * moving_weight
+	if stroke_phase >= 0.0:
+		hips_yaw += stroke_side * lerpf(-0.06, 0.12, stroke_drive)
 	if serve_stance:
 		hips_yaw -= 0.12 * (1.0 - moving_weight)
 	var lean := Basis(Vector3.FORWARD, -drive.x * 0.10) * Basis(Vector3.RIGHT, 0.055 + drive.z * lerpf(0.04, 0.16, run))
@@ -140,7 +147,10 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 		lean = Basis(Vector3.RIGHT, 0.55 * tuck)
 	_rotate(skeleton, hip, (Basis(Vector3.RIGHT, 0.75 * tuck) * Basis(Vector3.UP, hips_yaw)).get_rotation_quaternion(), delta, reset, 420.0)
 	_rotate(skeleton, _bones.Spine, (Basis(Vector3.UP, twist * 0.36) * lean).get_rotation_quaternion(), delta, reset, 540.0)
-	_rotate(skeleton, _bones.Chest, (Basis(Vector3.RIGHT, 0.35 * tuck) * Basis(Vector3.UP, twist * 0.36 - sin(phase * TAU) * lerpf(0.10, 0.20, run) * moving_weight)).get_rotation_quaternion(), delta, reset, 540.0)
+	var chest_yaw := twist * 0.36 - sin(phase * TAU) * lerpf(0.10, 0.20, run) * moving_weight
+	if stroke_phase >= 0.0:
+		chest_yaw += stroke_side * lerpf(-0.08, 0.18, stroke_drive)
+	_rotate(skeleton, _bones.Chest, (Basis(Vector3.RIGHT, 0.35 * tuck) * Basis(Vector3.UP, chest_yaw)).get_rotation_quaternion(), delta, reset, 540.0)
 	var to_ball := actor.to_local(ball)
 	var gaze := clampf(atan2(to_ball.x, maxf(0.3, to_ball.z)), -0.40, 0.40) if to_ball.z > 0.0 else 0.0
 	_rotate(skeleton, _bones.Head, (Basis(Vector3.RIGHT, 0.70 * tuck) * Basis(Vector3.UP, (gaze - twist * 0.7) * (1.0 - tuck))).get_rotation_quaternion(), delta, reset, 280.0)
