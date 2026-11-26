@@ -53,6 +53,9 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	if _skeleton_id != skeleton.get_instance_id():
 		_bind(skeleton)
 		reset = true
+	if reset:
+		feet.clear()
+		_pelvis_offset = 0.0
 	var basis := actor.global_basis.orthonormalized()
 	var upper_length: float = (skeleton.global_basis * _rests["Shin.R"].origin).length()
 	var lower_length: float = (skeleton.global_basis * _rests["Foot.R"].origin).length()
@@ -67,22 +70,23 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	if speed > 0.06:
 		var heading := lerp_angle(atan2(_direction.x, _direction.z), atan2(local_velocity.x, local_velocity.z), blend)
 		_direction = Vector3(sin(heading), 0, cos(heading))
-	var walk_limit := float(tuning.get("walk_max_speed", 1.2)) * anatomy
-	var walking := _speed <= walk_limit
-	var run := smoothstep(walk_limit, float(tuning.speed_for_full_cycle), _speed)
 	var lateral := absf(_direction.x)
+	var walk_limit := float(tuning.walk_max_speed)
+	var walking := _speed <= walk_limit
+	var walk_weight := 1.0 - smoothstep(walk_limit, float(tuning.walk_transition_speed), _speed)
+	var run := smoothstep(walk_limit, float(tuning.speed_for_full_cycle), _speed)
 	gait = "idle" if moving_weight < 0.03 else ("shuffle" if lateral > 0.75 else ("walk" if walking else "run"))
 	var hz := lerpf(float(tuning.cycle_hz_slow), float(tuning.cycle_hz_fast), run)
-	if walking:
-		hz = lerpf(0.85, 1.8, smoothstep(0.0, walk_limit, _speed))
 	_clock += delta
 	# Derive the contact duration from the available leg reach. A stance
 	# target then travels back at root speed, instead of skating with it.
 	var reach_limit := float(tuning.step_reach) * anatomy * lerpf(1.0, 0.82, lateral)
 	var contact := clampf(2.0 * reach_limit * hz / maxf(_speed, 0.01), 0.14, float(tuning.stance_share))
-	if walking:
-		contact = 0.64
-		hz = maxf(hz, _speed * contact / maxf(2.0 * reach_limit, 0.001))
+	var walk_contact := float(tuning.walk_stance_share)
+	var walk_hz := maxf(lerpf(0.80, float(tuning.walk_cycle_hz), smoothstep(0.0, walk_limit, _speed)),
+		_speed * walk_contact / maxf(2.0 * reach_limit, 0.001))
+	contact = lerpf(contact, walk_contact, walk_weight)
+	hz = lerpf(hz, walk_hz, walk_weight)
 	if lateral > 0.75:
 		contact = 0.60
 		hz = maxf(hz, minf(4.5, _speed * contact / (0.28 * anatomy)))
@@ -95,8 +99,7 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	phase = fposmod(phase + delta * hz * moving_weight, 1.0)
 	var reach := minf(reach_limit, _speed * contact / (2.0 * hz)) * moving_weight
 	var move_depth := lerpf(float(tuning.moving_hip_drop), float(tuning.lateral_hip_drop), lateral)
-	if walking:
-		move_depth = 0.012
+	move_depth = lerpf(move_depth, float(tuning.walk_hip_drop), walk_weight)
 	var depth := lerpf(float(tuning.ready_hip_drop), move_depth, moving_weight)
 	var tuck := float(state.get("roll_tuck", 0.0))
 	if bool(state.trick):
@@ -115,8 +118,12 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	var hip: int = _bones.Hips
 	var rest: Transform3D = _rests.Hips
 	var breath := sin(_clock * 2.2) * 0.002 * anatomy * (1.0 - moving_weight)
-	var bounce := -cos(phase * TAU * 2.0) * (0.002 if walking else lerpf(0.006, 0.019, run)) * anatomy * moving_weight
-	var shift := (sin(phase * TAU) * (0.035 if walking else 0.018) * moving_weight + sin(_clock * 1.8) * 0.005 * (1.0 - moving_weight)) * anatomy
+	var bounce := -cos(phase * TAU * 2.0) * lerpf(lerpf(0.006, 0.019, run), 0.004, walk_weight) * anatomy * moving_weight
+	# Mid-stance is after touchdown. Shift over the supporting hip before
+	# handing the load to the opposite foot during the next double support.
+	var transfer := sin((phase - (walk_contact * 0.5 - 0.25) * walk_weight) * TAU)
+	var shift := (transfer * lerpf(0.018, float(tuning.walk_weight_shift), walk_weight) * moving_weight
+		+ sin(_clock * 1.8) * 0.005 * (1.0 - moving_weight)) * anatomy
 	var displacement := basis * Vector3(shift, -_hip_drop + breath + bounce, 0)
 	skeleton.set_bone_pose_position(hip, rest.origin + skeleton.global_basis.inverse() * displacement)
 	var drive := _direction * moving_weight
@@ -144,9 +151,11 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 		var height := 0.0
 		var pitch := float(state.get("ready_pitch", 0.0))
 		var planted := p < contact or moving_weight < 0.02
+		var heel_pitch := lerpf(-8.0, -6.0, walk_weight)
+		var toe_pitch := lerpf(18.0, 12.0, walk_weight)
 		if moving_weight > 0.001 and grounded and p < contact:
 			var support := p / contact
-			pitch = deg_to_rad(lerpf(-8.0, 0.0, smoothstep(0.0, 0.25, support)) + 18.0 * smoothstep(0.65, 1.0, support)) * moving_weight * (1.0 - lateral)
+			pitch = deg_to_rad(heel_pitch * (1.0 - smoothstep(0.0, 0.22, support)) + toe_pitch * smoothstep(0.68, 1.0, support)) * moving_weight * (1.0 - lateral)
 		var goal := actor.to_global(home)
 		# Ground contact is an actual world-space anchor. The old root-relative
 		# curve only cancelled actor movement at a constant forward speed;
@@ -161,7 +170,7 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 			anchor = goal
 		elif planted:
 			if not was_planted:
-				anchor = old.get("base", goal)
+				anchor = old.get("landing", old.get("base", goal)) if walking else old.get("base", goal)
 			goal = anchor
 		else:
 			if was_planted:
@@ -171,9 +180,10 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 			var remaining := (1.0 - p) / maxf(hz * moving_weight, 0.1)
 			var landing := actor.to_global(home + _direction * reach) + velocity * remaining
 			goal = takeoff.lerp(landing, smoothstep(0.0, 1.0, progress))
-			var lift := float(tuning.get("walk_step_lift", 0.025)) if walking else lerpf(float(tuning.step_lift), float(tuning.run_step_lift), run)
+			var lift := lerpf(lerpf(float(tuning.step_lift), float(tuning.run_step_lift), run), float(tuning.walk_step_lift), walk_weight)
 			height = sin(progress * PI) * lerpf(lift, float(tuning.lateral_step_lift), lateral) * anatomy * moving_weight
-			pitch = deg_to_rad(lerpf(18.0, -8.0, progress)) * moving_weight * (1.0 - lateral)
+			pitch = deg_to_rad(lerpf(toe_pitch, heel_pitch, smoothstep(0.0, 1.0, progress))) * moving_weight * (1.0 - lateral)
+			old["landing"] = landing
 		# Lateral recovery stays outside the other shin rather than crossing it.
 		if bool(state.trick):
 			goal = actor.to_global(home.lerp(Vector3(side * 0.09 * anatomy, home.y, 0.035 * anatomy), tuck))
@@ -214,7 +224,9 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 		goal.z += roll_offset.z
 		goal.y = actor.global_position.y - sole_min + height + 0.001
 		plans.append({"side": side, "goal": goal, "pitch": pitch, "planted": planted and grounded and not bool(state.get("ready_airborne", false)),
-			"anchor": anchor, "takeoff": takeoff, "lift_phase": lift_phase, "base": base})
+			"anchor": anchor, "takeoff": takeoff, "lift_phase": lift_phase, "base": base,
+			"landing": old.get("landing", base), "swing_height": height,
+			"landing_load": (1.0 - smoothstep(0.55, 0.75, lateral)) * walk_weight * smoothstep(0.79, 1.0, p)})
 	if lateral > 0.75 and moving_weight > 0.03:
 		var right := actor.to_local(plans[0].goal)
 		var left := actor.to_local(plans[1].goal)
@@ -227,20 +239,35 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	# crouch makes the runner cycle both knees underneath a hovering torso.
 	if grounded and moving_weight > 0.03 and not bool(state.trick):
 		var available := INF
+		var incoming_clearance := INF
+		var incoming_load := 0.0
 		for plan in plans:
-			if not plan.planted:
+			if not plan.planted and float(plan.landing_load) <= 0.0:
 				continue
 			var suffix := ".R" if float(plan.side) > 0 else ".L"
 			var thigh_at := skeleton.to_global(skeleton.get_bone_global_pose(_bones["Thigh" + suffix]).origin)
 			var a: float = (skeleton.global_basis * _rests["Shin" + suffix].origin).length()
 			var b: float = (skeleton.global_basis * _rests["Foot" + suffix].origin).length()
-			var support_flex := lerpf(18.0 if walking else 24.0, 34.0, lateral)
+			var support_flex := lerpf(lerpf(24.0, float(tuning.walk_support_flex_degrees), walk_weight), 34.0, lateral)
 			var span := sqrt(a*a + b*b + 2.0*a*b*cos(deg_to_rad(support_flex)))
 			var horizontal := Vector2(plan.goal.x - thigh_at.x, plan.goal.z - thigh_at.z).length()
 			var vertical := sqrt(maxf(0.001, span*span - horizontal*horizontal))
-			available = minf(available, float(plan.goal.y) + vertical - thigh_at.y)
+			var clearance := float(plan.goal.y) + vertical - thigh_at.y
+			if plan.planted:
+				available = minf(available, clearance)
+			else:
+				incoming_clearance = clearance - float(plan.swing_height)
+				incoming_load = float(plan.landing_load)
 		if is_finite(available):
-			_pelvis_offset = clampf(available, -0.12 * anatomy, 0.04 * anatomy) * moving_weight
+			# Make room for the arriving leg before heel strike. Adding its
+			# reach constraint all at once jolts the pelvis and drags the
+			# other shoe even though its contact anchor has not moved.
+			if incoming_load > 0.0:
+				available = lerpf(available, minf(available, incoming_clearance), incoming_load)
+			var reachable := clampf(available, -0.12 * anatomy, 0.04 * anatomy) * moving_weight
+			# The rear foot leaving the floor removes a reach constraint.
+			# Rising immediately would pull both soles up on that frame.
+			_pelvis_offset = minf(reachable, _pelvis_offset + lerpf(100.0, float(tuning.walk_pelvis_rise_speed) * anatomy, walk_weight) * delta)
 		else:
 			_pelvis_offset = lerpf(_pelvis_offset, 0.0, blend)
 		skeleton.set_bone_pose_position(hip, skeleton.get_bone_pose_position(hip) + skeleton.global_basis.inverse() * Vector3.UP * _pelvis_offset)
@@ -255,7 +282,7 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 		var horizontal := Vector2(goal.x - hip_at.x, goal.z - hip_at.z).length()
 		goal.y = minf(goal.y, hip_at.y - sqrt(maxf(0.0, shortest*shortest - horizontal*horizontal)))
 		feet[side] = {"at": goal, "lift": goal, "planted": plan.planted, "anchor": plan.anchor,
-			"takeoff": plan.takeoff, "lift_phase": plan.lift_phase, "base": plan.base}
+			"takeoff": plan.takeoff, "lift_phase": plan.lift_phase, "base": plan.base, "landing": plan.landing}
 		_solve_leg(skeleton, actor, side, goal, float(plan.pitch), delta, reset)
 	var lowest := minf(sole_height(skeleton, actor, 1.0), sole_height(skeleton, actor, -1.0))
 	_floor_raise = maxf(0.0, 0.001 - lowest) if grounded else 0.0

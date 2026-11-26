@@ -35,6 +35,7 @@ var pitch := 0.13
 var distance := 4.1
 var orbiting := false
 var focus := 0
+var grip_view := -1
 var timeline: HSlider
 var play_button: Button
 var time_label: Label
@@ -185,17 +186,27 @@ func _build_panel() -> void:
 	column.add_child(timeline)
 	row = HBoxContainer.new()
 	column.add_child(row)
-	_button(row, "Frente", func(): angle = 0.0; _update_camera())
-	_button(row, "Lado", func(): angle = PI * 0.5; _update_camera())
-	_button(row, "Costas", func(): angle = PI; _update_camera())
+	_button(row, "Frente", func(): grip_view = -1; angle = 0.0; _update_camera())
+	_button(row, "Lado", func(): grip_view = -1; angle = PI * 0.5; _update_camera())
+	_button(row, "Costas", func(): grip_view = -1; angle = PI; _update_camera())
 	var focus_choice := OptionButton.new()
 	for title_text in ["Corpo inteiro", "Braços e raquete", "Mão da raquete", "Mão de apoio", "Pernas e pés"]:
 		focus_choice.add_item(title_text)
 	focus_choice.item_selected.connect(func(index: int):
+		grip_view = -1
 		focus = index
 		distance = [4.1, 1.6, 0.60, 0.60, 1.8][index]
 		_update_camera())
 	column.add_child(focus_choice)
+	row = HBoxContainer.new()
+	column.add_child(row)
+	for index in 4:
+		_button(row, ["Palma", "Dorso", "Polegar", "Dedos"][index], func():
+			grip_view = index
+			playing = false
+			focus_choice.select(2)
+			_refresh()
+			_update_camera())
 	var overlay := CheckButton.new()
 	overlay.text = "Mostrar ossos e contatos"
 	overlay.toggled.connect(func(on: bool): inspector.visible = on; _inspect(0.0))
@@ -305,6 +316,17 @@ func _refresh() -> void:
 		move_list.select(selected)
 
 func _update_camera() -> void:
+	if grip_view >= 0:
+		var motion := MOTION.from_rig(rig) as MOTION
+		if motion != null:
+			var palm := motion.palm_surface(1.0)
+			var normal: Vector3 = palm[1]
+			var fingers: Vector3 = palm[2]
+			var across := fingers.cross(-normal).normalized()
+			var views := [normal, -normal, across + normal * 0.35, fingers + normal * 0.35]
+			var center: Vector3 = palm[0]
+			camera.look_at_from_position(center + (views[grip_view] as Vector3).normalized() * 0.60, center)
+			return
 	var target := actor.position + Vector3(0, 0.9, 0)
 	if focus == 1:
 		target = actor.position + Vector3(0, 0.85, 0.15)
@@ -321,6 +343,8 @@ func _orbit(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			orbiting = event.pressed
+			if orbiting:
+				grip_view = -1
 		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			distance = clampf(distance * (0.9 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.1), 0.25, 8.0)
 	elif event is InputEventMouseMotion and orbiting:

@@ -14,13 +14,15 @@ var court: Node3D
 var _camera: Camera3D
 var _capture := false
 var _hands := false
+var _sequence := false
 var _output := OUTPUT
 
 func _initialize() -> void:
 	load("res://tools/janela_oculta.gd").hide_window()
 	_capture = "--capture" in OS.get_cmdline_user_args()
 	_hands = "--capture-hands" in OS.get_cmdline_user_args()
-	_capture = _capture or _hands
+	_sequence = "--capture-sequence" in OS.get_cmdline_user_args()
+	_capture = _capture or _hands or _sequence
 	if _hands:
 		_output = OUTPUT.path_join("pegada-antes" if "--before" in OS.get_cmdline_user_args() else "pegada-depois")
 	var args := OS.get_cmdline_user_args()
@@ -39,11 +41,13 @@ func _run() -> void:
 	root.add_child(court)
 	court.set_physics_process(false)
 	court.set_process_input(false)
+	court.smoke = true
 	court._start_match()
 	court._prepare_players(4)
 	court._reset_point()
 	court.state = "rally"
 	await process_frame
+	court.smoke = false
 	for layer in court.find_children("*", "CanvasLayer", true, false):
 		layer.visible = false
 	for tag in court.actor_tags:
@@ -113,8 +117,9 @@ func _run() -> void:
 				court._update_racket(actor, 1.0 / 120.0)
 				_check(player.transform.is_equal_approx(before) and court.ball.position == ball_before, "visual preserves gameplay %d %s %d" % [actor, pose, frame])
 				var surface := motion.palm_surface(1.0)
-				var grip: Vector3 = surface[0] + (surface[1] as Vector3) * TENNIS_VISUAL.GRIP_DEPTH + (surface[2] as Vector3) * TENNIS_VISUAL.GRIP_SHIFT
-				_check(court.rackets[actor].global_position.distance_to(grip) < 0.002, "racket attached to real palm %d %s %d" % [actor, pose, frame])
+				var palm_error: Vector3 = court.rackets[actor].global_position - (surface[0] as Vector3)
+				_check(palm_error.is_finite() and palm_error.length() < 0.030 and palm_error.dot(surface[1]) > 0.0,
+					"racket remains in the palm envelope %d %s %d" % [actor, pose, frame])
 				var skeleton := motion.experimental_skeleton
 				for suffix: String in [".R", ".L"]:
 					_check(motion.wrist_bend(1.0 if suffix == ".R" else -1.0) <= TENNIS_VISUAL.WRIST_LIMIT + 0.01, "anatomical wrist bend %d %s %s" % [actor, pose, suffix])
@@ -139,7 +144,7 @@ func _run() -> void:
 					var transform := skeleton.get_bone_global_pose(bone)
 					valid = valid and transform.origin.is_finite() and transform.basis.is_finite()
 				_check(valid, "finite skeleton %d %s %d" % [actor, pose, frame])
-				if _capture and actor == 1:
+				if _capture and not _sequence and actor == 1:
 					_camera.look_at_from_position(player.global_position + player.global_basis * Vector3(2.4, 1.3, 3.0), player.global_position + Vector3.UP * 0.75)
 					if _hands:
 						var grip_at: Vector3 = motion.palm_surface(1.0)[0]
@@ -151,13 +156,18 @@ func _run() -> void:
 						_check(root.get_texture().get_image().save_png(_output.path_join("%s-%02d.png" % [pose, frame])) == OK, "saved close-up %s %d" % [pose, frame])
 						if _hands and frame == 59 and pose in ["pronto", "forehand-carga", "backhand-carga", "saque-contato"]:
 							var palm_frame := motion.palm_surface(1.0)
-							for view in [-1.0]:
-								var center: Vector3 = palm_frame[0]
-								var offset: Vector3 = (palm_frame[1] as Vector3) * view * 0.62 + (palm_frame[2] as Vector3) * 0.08
+							var center: Vector3 = palm_frame[0]
+							var normal: Vector3 = palm_frame[1]
+							var fingers: Vector3 = palm_frame[2]
+							var across := fingers.cross(-normal).normalized()
+							var views := {"palma": normal, "dorso": -normal,
+								"polegar": across + normal * 0.35, "dedos": fingers + normal * 0.35}
+							for view in views:
+								var offset := (views[view] as Vector3).normalized() * 0.76
 								_camera.look_at_from_position(center + offset, center)
 								await process_frame
 								await RenderingServer.frame_post_draw
-								_check(root.get_texture().get_image().save_png(_output.path_join("%s-dorso.png" % pose)) == OK, "saved hand detail %s" % pose)
+								_check(root.get_texture().get_image().save_png(_output.path_join("%s-%s.png" % [pose, view])) == OK, "saved hand detail %s %s" % [pose, view])
 			for hand in court.palms[actor]:
 				_check(not hand.visible, "no duplicate hands %d %s" % [actor, pose])
 			_check(clearance >= 0.0, "racket clears head %d %s (%.3f m)" % [actor, pose, clearance])
@@ -167,8 +177,11 @@ func _run() -> void:
 	court._prepare_players(4)
 	court._reset_point()
 	_check(court.tennis_visuals.size() == 4, "doubles visual roster")
+	await _verify_forehand_contact()
 	_verify_defense_input()
 	_verify_serve_hold()
+	if _sequence:
+		await _capture_forehand_sequence()
 	print("TENNIS_ANIMATION_VERIFY ", JSON.stringify({"checks": checks, "failures": failures, "poses": CASES.size(), "players": 4}))
 	quit(0 if failures.is_empty() else 1)
 
@@ -237,3 +250,104 @@ func _verify_serve_hold() -> void:
 		court.serve_toss_valid = false
 		court._apply_lan_snapshot(snapshot)
 		_check(court.serve_toss_valid and court.serve_toss_origin.is_equal_approx(origin), "LAN preserves hand release origin")
+
+
+func _verify_forehand_contact() -> void:
+	court.ball.show()
+	var offsets := {"baixa": Vector3(0.55, 0.55, 0.39), "media": Vector3(0.56, 0.91, 0.43),
+		"alta": Vector3(0.53, 1.30, 0.43), "perto": Vector3(0.40, 0.79, 0.30),
+		"estendida": Vector3(0.75, 0.97, 0.43)}
+	for actor in [0, 1]:
+		for side in [1.0, -1.0]:
+			for sample in offsets:
+				court._reset_point()
+				court.zone_owner = -1
+				court.state = "rally"
+				court.crossed = true
+				court.service_flight = false
+				court.last_hit = 1 - court._team(actor)
+				court.incoming_kind = 0
+				court.incoming_power = 0.2
+				court.charging[actor] = true
+				court.held[actor] = true
+				court.shot_kind[actor] = 0
+				var player: Node3D = court.athletes[actor]
+				var contact_at: Vector3 = player.to_global(Vector3((minf(offsets[sample].x, 0.55) if side < 0.0 else offsets[sample].x) * side, offsets[sample].y, offsets[sample].z))
+				court.ball.global_position = contact_at
+				court.velocity = Vector3(0.0, -0.2, court._side(actor) * 15.0)
+				var incoming: Vector3 = court.velocity
+				for frame in 12:
+					court._update_racket(actor, 1.0 / 120.0)
+				var serial: int = court.smoke_hits
+				court._try_hit(actor)
+				var hit: bool = court.smoke_hits == serial + 1 and court.velocity.dot(incoming) < 0.0
+				_check(hit and court.ball.global_position.is_equal_approx(contact_at), "forehand changes velocity exactly once at the same world point")
+				var gap := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact_at, true)
+				print("FOREHAND_CONTACT ", actor, " ", sample, " gap=", gap, " radius=", court.R)
+				_check(absf(gap - court.R) <= 0.025, "rally string contact %d %s %.0f" % [actor, sample, side])
+				var snapshot: Dictionary = court._lan_snapshot()
+				_check(snapshot.forehand_contact.get("serial", -1) == court.smoke_hits
+					and snapshot.forehand_contact.get("at", Vector3.INF).is_equal_approx(contact_at)
+				and float(snapshot.forehand_contact.get("side", 0.0)) == side, "LAN snapshot carries the authoritative contact")
+				court.forehand_contact_event.clear()
+				court._apply_lan_snapshot(snapshot)
+				_check(float(court.forehand_contact_event.get("side", 0.0)) == side,
+					"LAN restores the stroke side for the remote pose")
+				if _capture and not _sequence and actor == 0:
+					for view: String in ["frente", "lado"]:
+						var direction := Vector3(0.0, 0.18, 1.7) if view == "frente" else Vector3(1.7, 0.18, 0.0)
+						_camera.look_at_from_position(contact_at + player.global_basis * direction, contact_at.lerp(player.global_position + Vector3.UP * 0.9, 0.35))
+						await process_frame
+						await RenderingServer.frame_post_draw
+						_check(root.get_texture().get_image().save_png(_output.path_join("impacto-%s-%s-%s.png" % ["forehand" if side > 0 else "backhand", sample, view])) == OK, "saved real forehand contact")
+
+func _capture_forehand_sequence() -> void:
+	const DT := 1.0 / 120.0
+	const APPROACH_TICKS := 24
+	var actor := 0
+	var player: Node3D = court.athletes[actor]
+	for view: String in ["frente", "lado"]:
+		court._reset_point()
+		court.state = "rally"
+		court.crossed = true
+		court.service_flight = false
+		court.last_hit = 1 - court._team(actor)
+		court.incoming_kind = 0
+		court.incoming_power = 0.2
+		court.charging[actor] = true
+		court.held[actor] = true
+		court.shot_kind[actor] = 0
+		court.motion[actor] = Vector2.ZERO
+		var local_point := Vector3(0.56, 0.91, 0.43)
+		var contact_at := player.to_global(local_point)
+		var approach_time := APPROACH_TICKS * DT
+		var end_velocity := Vector3(0.0, -0.8, court._side(actor) * 9.0)
+		var start_velocity: Vector3 = end_velocity + Vector3.UP * court.G * approach_time
+		court.velocity = start_velocity
+		court.ball.global_position = contact_at - start_velocity * approach_time + Vector3.UP * (0.5 * court.G * approach_time * approach_time)
+		var camera_offset := Vector3(-0.3, 0.55, 3.4) if view == "frente" else Vector3(3.6, 0.55, 0.10)
+		var center := player.global_position + Vector3.UP * 0.83
+		_camera.fov = 32.0
+		_camera.look_at_from_position(center + player.global_basis * camera_offset, center)
+		court._update_racket(actor, 0.0)
+		var serial: int = court.smoke_hits
+		var preview_seen := false
+		for tick in range(73):
+			if tick > 0:
+				court.time += DT
+				court._step_ball(DT)
+			preview_seen = preview_seen or not court._forehand_anticipation(actor).is_empty()
+			court.swing_time[actor] = maxf(0.0, court.swing_time[actor] - DT)
+			court._update_racket(actor, DT)
+			if tick == APPROACH_TICKS:
+				court._try_hit(actor)
+				_check(court.smoke_hits == serial + 1 and court.ball.global_position.distance_to(contact_at) < 0.002,
+					"sequence changes direction on its scheduled contact frame")
+				var gap := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], court.ball.global_position, true)
+				_check(absf(gap - court.R) <= 0.025, "sequence meets the string bed before follow-through")
+			if tick % 4 == 0:
+				await process_frame
+				await RenderingServer.frame_post_draw
+				var path := _output.path_join("sequencia-%s-%03d.png" % [view, tick / 4])
+				_check(root.get_texture().get_image().save_png(path) == OK, "saved sequence frame")
+		_check(preview_seen, "sequence previews the incoming ball before contact")

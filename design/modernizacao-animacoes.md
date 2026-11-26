@@ -1,0 +1,31 @@
+# Modernização das animações esportivas
+
+## Objetivo
+
+Melhorar apoio, transferência de peso, continuidade e contato nos seis esportes, mantendo o atleta chibi do Recanto Sports e a resposta dos controles arcade. O tênis é o piloto. A referência inicial é a main em `c5bf1f52` e a [auditoria de animações do tênis](tenis-revisao-animacoes.md).
+
+## Arquitetura aprovada
+
+- O esporte controla posição, velocidade, regras e física. A animação recebe esses estados pelo mesmo caminho para jogadores e bots e adapta a pose ao movimento efetivo.
+- O controlador compartilhado de apoio parte das passadas do basquete, que o vôlei já reutiliza. Mantém fase e apoio por pé e trata caminhada com duplo apoio, corrida, deslocamento lateral, recuo, arrancada, freada, pivô e aterrissagem. Cada esporte ajusta postura, cadência e amplitude.
+- A pose de base e os gestos esportivos são compostos com controle de cabeça, tronco, braços e pernas. As poses de ação descrevem preparação, carga, contato, acompanhamento e recuperação. Cinemática inversa corrige apoios e alvos alcançáveis depois da composição. Os auxiliares de deformação são atualizados ao final.
+- Cada impacto tem um evento da partida com atleta, ação, instante, ponto e direção. Pose, objeto, som, efeitos e replay usam a mesma referência. Em LAN, o host resolve o evento e o convidado o apresenta na linha do tempo dos estados recebidos. Qualquer mudança de alcance ou janela de ação que afete a jogabilidade exige decisão específica.
+- Usar o rig carregado hoje como base. O GLB de origem tem 20 juntas com pesos. A cena processada deve ser inventariada no Godot. Ajustar neutros e avaliar a deformação da malha e das roupas antes de considerar novos ossos. Uma eventual extensão precisa oferecer um grau de liberdade comprovadamente necessário e preservar os clipes atuais.
+
+## Etapas e validação
+
+| Etapa | Entrega |
+|---|---|
+| 0. Referência | Inventário do rig carregado, capturas reproduzíveis e referências de apoio, tempo de contato e tempo de quadro. Usar as cenas existentes e registrar qual versão e configuração produziram as evidências. |
+| 1. Tênis A03 e A02 | Aprovar a pegada estática em quatro vistas e a postura de espera. Depois validar um ciclo de caminhada com duplo apoio, bacia sobre a perna de sustentação e saída de calcanhar antes da ponta. Avançar então para corrida, lateral, recuo, arrancada, freada e reversão. |
+| 2. Tênis A01, A04 e A05 | Sincronizar bola e cordas no mesmo quadro de impacto. Validar alcance próximo e limite, bolas baixas, médias e altas, de frente e de lado a 0,25×. Aprovar poses-chave de corpo inteiro e a cadeia completa do saque. Cobrir golpes em movimento, variantes de face da raquete, smash, defesa e especial. |
+| 3. Basquete e vôlei | Migrar a composição por esporte. Validar dribles, arremessos, passes, defesa, rebotes, enterradas e contatos, inclusive em primeira pessoa no basquete. No vôlei, validar manchete, levantamento, saque, ataque, bloqueio, mergulho e aterrissagem, com a bola real em partida e replay. |
+| 4. Futebol | Validar condução, passes, chutes, fintas, desarmes e deslocamentos usando o pé de apoio. Rever defesas do goleiro por altura e alcance e as transições de comemoração. |
+| 5. Sinuca e golfe | Na sinuca, validar caminhada ao redor da mesa, mão de ponte, pegada, preparação, tacada, acompanhamento e giz. No golfe, validar postura, backswing, transferência de peso, downswing, impacto, acompanhamento, putt e recuperação em terrenos de inclinações diferentes. |
+
+## Critérios de qualidade
+
+- Executar gdUnit4 para regressões de apoio, continuidade, evento de impacto único, regras, controles e LAN onde aplicável. Comparar a mesma cena antes e depois para custo de CPU e tempo de quadro.
+- Validar no Godot os ciclos completos a 1× e 0,25×, com câmera de partida e vistas frontal, lateral e traseira. Inspecionar pele, roupas, contato com piso e equipamentos com câmera fixa, luz difusa e rasante e diferentes proporções do avatar.
+- No tênis, aplicar todos os critérios da auditoria. A pegada requer cabo entre palma e falanges, polegar em oposição e superfície sem colapso ou interpenetração. A caminhada requer apoio contínuo e duplo apoio legível. No impacto, a bola toca as cordas no quadro em que muda de direção. O saque deve ser legível em silhueta.
+- Registrar por etapa arquivos alterados, problemas resolvidos, testes realmente executados, evidências visuais, limitações e próximos passos. Seguir o protocolo de aprovação de `CLAUDE.md` antes de editar cada conjunto de arquivos.

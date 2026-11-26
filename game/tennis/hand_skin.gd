@@ -56,7 +56,9 @@ static func _repair(instance: MeshInstance3D, cloth: bool) -> ArrayMesh:
 			var touched := false
 			for side in [1.0, -1.0]:
 				var suffix := ".R" if side > 0.0 else ".L"
-				if not binds.has("Fingers1" + suffix):
+				if not (binds.has("Hand" + suffix) and binds.has("Forearm" + suffix)
+						and binds.has("Fingers1" + suffix) and binds.has("Fingers2" + suffix)
+						and binds.has("Thumb" + suffix)):
 					continue
 				var hand: int = binds["Hand" + suffix]
 				var forearm: int = binds["Forearm" + suffix]
@@ -87,17 +89,24 @@ static func _repair(instance: MeshInstance3D, cloth: bool) -> ArrayMesh:
 							weights[bind] = float(weights.get(bind, 0.0)) * (1.0 + transfer / total)
 						weights[forearm] = float(weights[forearm]) - transfer
 						touched = true
-					# A 12 mm transition around these pivots folds the thick
-					# palm skin back on itself when curled. Spread each hinge
-					# over 36 mm; overlapping hinges need hierarchical weights.
-					# Keep the thumb mask and proximal forearm untouched.
+					# Keep the palm pad on the hand through the first crease.
+					# Vertices on the back can follow the knuckle sooner; the
+					# palm side stays attached farther down the finger so the
+					# two sides do not collapse into the same crease.
 					var mass := float(weights.get(hand, 0.0)) + float(weights.get(fingers[0], 0.0)) + float(weights.get(fingers[1], 0.0))
-					if mass > 0.00001:
-						var first := smoothstep(0.022, 0.058, along)
-						var second := smoothstep(0.042, 0.078, along)
+					var finger_mass := float(weights.get(fingers[0], 0.0)) + float(weights.get(fingers[1], 0.0))
+					var knuckle_start := 0.010
+					if mass > 0.00001 and (along > knuckle_start or finger_mass > 0.0):
+						var depth := local.dot(MOTION._hand_axis(MOTION.HAND_BACK, side))
+						var palm_side := 1.0 - smoothstep(0.001, 0.028, depth)
+						# A wider transition spreads compression across the
+						# palm and proximal finger instead of one mesh ring.
+						var first := smoothstep(knuckle_start, 0.068, along - 0.006 * palm_side)
+						var second := smoothstep(0.042, 0.085, along - 0.003 * palm_side)
+						var distal := minf(first, second)
 						weights[hand] = mass * (1.0 - first)
-						weights[fingers[0]] = mass * first * (1.0 - second)
-						weights[fingers[1]] = mass * first * second
+						weights[fingers[0]] = mass * (first - distal)
+						weights[fingers[1]] = mass * distal
 						touched = true
 			if touched:
 				_write(bytes, vertex, weights)

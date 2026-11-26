@@ -8,12 +8,15 @@ const RACKET := preload("res://game/tennis/racket.gd")
 const GROUND_ROLL := preload("res://game/tennis/ground_roll.gd")
 const TENNIS_BODY := preload("res://game/tennis/tennis_body.gd")
 const RACKET_SCALE := 0.72
-const GRIP_WRAP := Vector2(2.05, 0.95)
-const GRIP_DEPTH := 0.012
-const GRIP_SHIFT := 0.008
+const GRIP_WRAP := Vector2(1.62, 0.90)
+const GRIP_DEPTH := 0.019
+const GRIP_SHIFT := 0.010
+const GRIP_THUMB_SHIFT := 0.007
+const SUPPORT_HANDLE_Y := 0.14
+const SUPPORT_DEPTH := 0.020
 const WRIST_LIMIT := 32.0
 const GRIP_TURN := PI * 0.5 - atan(0.42 / 0.82)
-const READY := [Vector3(0.08, 0.67, 0.18), Vector3(0.70, 0.50, 0.50), Vector3(-0.58, 0.81, 0.0)]
+const READY := [Vector3(0.05, 0.67, 0.20), Vector3(0.40, 0.62, 0.50), Vector3(-0.58, 0.81, 0.0)]
 # Palm, handle direction, string normal. Coordinates follow the sports model
 # (+Z toward the net, +X the model's right hand), as in the opening's grip.
 const FOREHAND := [
@@ -38,6 +41,7 @@ const OVERHEAD := [
 	[1.0, Vector3(0.25, 0.66, 0.22), Vector3(0.65, 0.10, 0.70), Vector3.LEFT],
 ]
 const STROKE_DURATION := 0.42
+const FOREHAND_CONTACT_PHASE := 0.18
 
 var body := TENNIS_BODY.new()
 var _last_position := Vector3.ZERO
@@ -70,6 +74,7 @@ var support_active := false
 var support_target := Vector3.ZERO
 var support_error := 0.0
 var skin_repairs := 0
+var _forehand_contact: Array = []
 
 ## Poses the imported athlete and its held racket; returns false for the
 ## legacy, unskinned avatar so the court can use its original fallback.
@@ -142,9 +147,11 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 	var overhead: float = state.overhead if active else 0.0
 	var charging: bool = state.charging and active
 	var special: bool = state.special and active
+	var preview: Dictionary = state.get("forehand_preview", {})
 	_overhead_pose = serving or overhead > 0.0
 	var to_ball := actor.to_local(ball)
 	if swing > _last_swing + 0.01:
+		_forehand_contact.clear()
 		_side = float(state.side)
 		_stroke_time = 0.0
 		_stroke_from = [_palm, _handle, _strings]
@@ -152,6 +159,9 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 	elif not reset:
 		_stroke_time += delta
 	var stroking := _stroke_time < STROKE_DURATION and active and not serving and overhead <= 0.0
+	var preparing := not preview.is_empty() and active and not (stroking or serving or holding_ball or special or trick)
+	var preparation := float(preview.get("weight", 0.0)) if preparing else 0.0
+	var fitted_stroke := stroking and not _forehand_contact.is_empty()
 	if charging and swing <= 0.0 and not stroking and absf(to_ball.x) > 0.12:
 		_side = signf(to_ball.x)
 	_last_swing = swing
@@ -159,8 +169,12 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 	var twist := 0.0
 	if charging:
 		twist = _side * 0.85
+	if preparing:
+		twist = lerpf(0.72, 0.10, preparation)
 	if stroking:
-		twist = lerpf(_stroke_twist_from, -_side * 0.70, smoothstep(0.05, 0.85, _stroke_time / STROKE_DURATION))
+		var phase := _stroke_time / STROKE_DURATION
+		var turn_start := FOREHAND_CONTACT_PHASE if fitted_stroke else 0.05
+		twist = lerpf(_stroke_twist_from, -_side * 0.70, smoothstep(turn_start, 0.85, phase))
 	if serving:
 		twist = lerpf(0.10, 0.78, smoothstep(0.0, 0.6, float(state.toss)))
 	elif overhead > 0.0:
@@ -170,7 +184,7 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 	_last_twist = twist
 	# Reference: shoulders stay facing the court during lateral recovery.
 	rig.rotation = Vector3.ZERO
-	var warming := active and grounded and speed < 0.12 and not (charging or stroking or serving or overhead > 0.0 or special or trick)
+	var warming := active and grounded and speed < 0.12 and not (charging or preparing or stroking or serving or overhead > 0.0 or special or trick)
 	_ready_clock += delta
 	_ready_weight = lerpf(_ready_weight, 1.0 if warming else 0.0, 1.0 - exp(-16.0 * delta))
 	var warmup := TENNIS_BODY.ready_hop(_ready_clock, body.tuning) * _ready_weight
@@ -185,6 +199,7 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 	body_state.ready_pitch = warmup.z
 	body_state.trick = trick
 	body_state.roll_tuck = tuck
+	body_state.charging = charging or (preparing and preparation < 0.60)
 	body.pose(skeleton, rig, velocity, body_state, twist, ball, delta, reset)
 	# The imported body's knee/neck blend bones were still carrying the
 	# previous generic pose after the tennis IK changed the main joints.
@@ -208,7 +223,7 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 		key = [Vector3(0.40, 0.78, 0.23), Vector3(0.70, 0.45, 0.50), Vector3.BACK]
 		free_goal = Vector3(-0.28, 0.82, 0.20)
 	elif stroking:
-		var contact := sample(FOREHAND if _side > 0.0 else BACKHAND, 1.0)
+		var contact := _forehand_contact if not _forehand_contact.is_empty() else sample(FOREHAND if _side > 0.0 else BACKHAND, 1.0)
 		var finish := [Vector3(-0.06 if _side > 0.0 else 0.42, 0.73, 0.28),
 			Vector3(-0.85, 0.30, 0.40) if _side > 0.0 else Vector3(0.85, -0.15, 0.80), Vector3.BACK]
 		var keys := [[0.0, _stroke_from[0], _stroke_from[1], _stroke_from[2]]]
@@ -216,11 +231,19 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 			# A tap backhand drops the head forward before crossing sides;
 			# the shortest upward arc from the ready pose cuts through the face.
 			keys.append([0.09, Vector3(0.16, 0.62, 0.31), Vector3(0.20, -0.35, 1), Vector3.LEFT])
-		keys.append([0.27 if _side < 0.0 else 0.18, contact[0], contact[1], contact[2]])
+		keys.append([0.27 if _side < 0.0 else FOREHAND_CONTACT_PHASE, contact[0], contact[1], contact[2]])
 		keys.append([0.65, finish[0], finish[1], finish[2]])
 		keys.append([1.0, READY[0], READY[1], READY[2]])
 		key = sample(keys, _stroke_time / STROKE_DURATION)
 		free_goal = Vector3(-0.32, 0.76, -0.03 if _side > 0.0 else 0.20)
+	elif preparing:
+		var load := sample(FOREHAND, 0.0)
+		var strike := sample(FOREHAND, 1.0)
+		var at: Vector3 = rig.to_local(preview.point)
+		var height := clampf((at.y - 0.88) * 0.25, -0.17, 0.19)
+		strike[0] += Vector3(clampf((at.x - 0.55) * 0.25, -0.07, 0.09), height, 0.0)
+		key = _blend_key(load, strike, preparation)
+		free_goal = Vector3(-0.25, 0.76, 0.27).lerp(Vector3(-0.32, 0.76, -0.03), preparation)
 	elif charging:
 		key = sample(FOREHAND if _side > 0.0 else BACKHAND, 0.0)
 		free_goal = Vector3(-0.25, 0.76, 0.27) if _side > 0.0 else Vector3(-0.26, 0.73, 0.30)
@@ -265,14 +288,14 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 	# One-handed backhand: lead with the hitting shoulder while the free arm
 	# balances. The short model's arms cannot overlap on a two-handed grip
 	# without forcing a hand through the torso or interpenetrating fingers.
-	var support := not (holding_ball or serving or overhead > 0.0 or special or trick or charging or stroking) and speed < 2.0
+	var support := not (holding_ball or serving or overhead > 0.0 or special or trick or charging or preparing or stroking) and speed < 2.0
 	# After a serve or stroke, wait until the handle returns within reach.
 	# Chasing an overhead racket with the off hand folds the elbow and pulls
 	# the hand across the chest during recovery.
 	if support:
 		var normal := -racket.global_basis.z.normalized()
 		var fingers := racket.global_basis.y.normalized().rotated(normal, GRIP_TURN)
-		var at := racket.to_global(racket.get_meta("support_point", Vector3(0, 0.09, 0))) - normal * GRIP_DEPTH
+		var at := racket.to_global(Vector3.UP * SUPPORT_HANDLE_Y) - normal * SUPPORT_DEPTH
 		var wrist := at - motion.palm_offset(-1.0, fingers, normal)
 		# The requested palm frame can be corrected by wrist IK, so include
 		# its offset rather than treating the palm as the wrist joint.
@@ -296,9 +319,9 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 		# target: fitting it a second time used to displace the support hand.
 		free_normal = -racket.global_basis.z.normalized()
 		free_fingers = racket.global_basis.y.normalized().rotated(free_normal, GRIP_TURN)
-		free_at = racket.to_global(racket.get_meta("support_point", Vector3(0, 0.09, 0))) - free_normal * GRIP_DEPTH
+		free_at = racket.to_global(Vector3.UP * SUPPORT_HANDLE_Y) - free_normal * SUPPORT_DEPTH
 	support_target = free_at
-	motion.set_hand_wrap(-1.0, Vector2(0.65, 0.35) if holding_ball else (Vector2(0.40, 0.35) if support else (Vector2(0.85, 0.40) if stepping else Vector2(0.18, 0.15))))
+	motion.set_hand_wrap(-1.0, Vector2(0.65, 0.35) if holding_ball else (Vector2(0.58, 0.42) if support else (Vector2(0.85, 0.40) if stepping else Vector2(0.18, 0.15))))
 	var free_wrist := free_at - motion.palm_offset(-1.0, free_fingers, free_normal)
 	for attempt in (6 if support else 1):
 		motion.reach_experimental_arm(-1.0, free_wrist,
@@ -331,6 +354,104 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 	_initialized = true
 	return true
 
+## Fit the real string bed to a forehand impact at the current physics
+## position. The arm solver keeps the original bone lengths and the racket
+## stays attached to the palm throughout the fit.
+func forehand_impact(rig: Node3D, racket: Node3D, ball_center: Vector3, ball_radius: float, side := 1.0) -> bool:
+	var motion := MOTION.from_rig(rig) as MOTION
+	if motion == null or motion.experimental_skeleton == null or not _initialized:
+		return false
+	var skeleton := motion.experimental_skeleton
+	var bones := PackedInt32Array()
+	var previous: Array[Quaternion] = []
+	for name in ["UpperArm.R", "Forearm.R", "Hand.R"]:
+		var bone := skeleton.find_bone(name)
+		bones.append(bone)
+		previous.append(skeleton.get_bone_pose_rotation(bone))
+	var previous_roll := motion.last_roll.duplicate()
+	var previous_wrap: Vector2 = motion.hand_wrap.get(1.0, Vector2.ZERO)
+	var basis := rig.global_basis.orthonormalized()
+	var shoulder := motion.experimental_shoulder(1.0)
+	var direction_to_ball := shoulder.direction_to(ball_center)
+	if shoulder.distance_to(ball_center) > motion.experimental_arm_length(1.0) + 0.66:
+		return false
+	var normal := basis.z
+	var authored_handle: Vector3 = basis * (FOREHAND[-1][2] if side > 0.0 else BACKHAND[-1][2])
+	# A few handle directions cover low balls and balls outside the elbow.
+	# Pointing the racket head through the test ball is not sufficient:
+	# the final check uses the strings and the head's actual clearances.
+	var best: Array[Quaternion] = []
+	var best_gap := INF
+	var best_roll := previous_roll
+	var string_center: Vector3 = racket.get_meta("head_center", RACKET.HEAD)
+	var elbow := basis * (Vector3(0.65, -0.40, -0.14) if side > 0.0 else Vector3(0.05, -0.42, 0.46))
+	motion.set_hand_wrap(1.0, GRIP_WRAP)
+	var lateral := basis.x * (1.0 if side > 0.0 else -1.0)
+	for handle: Vector3 in [authored_handle, direction_to_ball, direction_to_ball + basis.y * 0.5,
+			direction_to_ball - basis.y * 0.45, lateral + basis.y * 0.7, basis.y,
+			lateral - basis.y * 0.5, basis.y - lateral * 0.5]:
+		handle = handle.normalized()
+		var face := (normal - handle * normal.dot(handle)).normalized()
+		if face.is_zero_approx():
+			continue
+		var fingers := handle.rotated(face, -GRIP_TURN)
+		var start := ball_center - face * ball_radius - handle * string_center.y * RACKET_SCALE
+		var wrist := start - motion.palm_offset(1.0, fingers, face)
+		for attempt in range(7):
+			motion.reach_experimental_arm(1.0, wrist, elbow, fingers, face)
+			_grip(racket, motion)
+			var measured_face := racket.global_basis.z.normalized()
+			var error := ball_center - measured_face * ball_radius - racket.to_global(string_center)
+			var gap := forehand_string_gap(racket, ball_center, true)
+			if absf(gap - ball_radius) < best_gap and _racket_clears_head(racket, motion):
+				best_gap = absf(gap - ball_radius)
+				best.clear()
+				for bone in bones:
+					best.append(skeleton.get_bone_pose_rotation(bone))
+				best_roll = motion.last_roll.duplicate()
+			wrist += error.limit_length(0.20)
+		if best_gap <= 0.012:
+			break
+	var fitted := best_gap <= 0.025
+	for i in bones.size():
+		skeleton.set_bone_pose_rotation(bones[i], best[i] if fitted else previous[i])
+	motion.last_roll = best_roll if fitted else previous_roll
+	motion.set_hand_wrap(1.0, GRIP_WRAP if fitted else previous_wrap)
+	motion._update_arm_blends(".R")
+	_grip(racket, motion)
+	if not fitted:
+		return false
+	for bone in bones:
+		_arm_rotations[bone] = skeleton.get_bone_pose_rotation(bone)
+	var palm: Vector3 = motion.palm_surface(1.0)[0]
+	_palm = Vector3(0.22, 0.88, 0.0) + basis.inverse() * (palm - shoulder) * (0.32 / motion.experimental_arm_length(1.0))
+	_handle = basis.inverse() * racket.global_basis.y.normalized()
+	_strings = basis.inverse() * racket.global_basis.z.normalized()
+	_side = side
+	_stroke_from = [_palm, _handle, _strings]
+	_forehand_contact = _stroke_from.duplicate()
+	_stroke_twist_from = _last_twist
+	_stroke_time = STROKE_DURATION * (FOREHAND_CONTACT_PHASE if side > 0.0 else 0.27)
+	_last_swing = 0.21
+	return true
+
+## Distance from the ball center to the nearest part of the string bed.
+static func forehand_string_gap(racket: Node3D, center: Vector3, require_inside := false) -> float:
+	var head_center: Vector3 = racket.get_meta("head_center", RACKET.HEAD)
+	var outline: Vector2 = racket.get_meta("head_radius", RACKET.RADII)
+	var local := racket.to_local(center) - head_center
+	var ellipse := Vector2(local.x / (outline.x - 0.012), local.y / (outline.y - 0.012))
+	if require_inside and ellipse.length_squared() > 1.0:
+		return INF
+	var on_strings := ellipse.limit_length(1.0) * (outline - Vector2.ONE * 0.012)
+	return center.distance_to(racket.to_global(head_center + Vector3(on_strings.x, on_strings.y, 0.0)))
+
+func _racket_clears_head(racket: Node3D, motion: MOTION) -> bool:
+	var skeleton := motion.experimental_skeleton
+	var head := skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone("Head"))
+	var center := head.origin + head.basis.y.normalized() * 0.22
+	return forehand_string_gap(racket, center) >= 0.26
+
 func _fit_point(actor: Node3D, motion: MOTION, side: float, point: Vector3) -> Vector3:
 	# Match the authored pose to the player's height and build, including
 	# the chest's current crouch/twist; never stretch the skinned arms.
@@ -355,7 +476,7 @@ func _grip(racket: Node3D, motion: MOTION) -> void:
 	var across := fingers.cross(-facing).normalized()
 	var handle := (across * 0.82 + fingers * 0.42).normalized()
 	var face := handle.cross(facing).normalized()
-	var at: Vector3 = surface[0] + facing * GRIP_DEPTH + fingers * GRIP_SHIFT
+	var at: Vector3 = surface[0] + facing * GRIP_DEPTH + fingers * GRIP_SHIFT + across * GRIP_THUMB_SHIFT
 	racket.global_transform = Transform3D(Basis(face, handle, face.cross(handle)).scaled(Vector3.ONE * RACKET_SCALE), at)
 
 func _smooth_arm(motion: MOTION, side: float, delta: float, reset: bool) -> void:
