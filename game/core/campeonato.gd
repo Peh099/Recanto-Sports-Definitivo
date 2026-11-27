@@ -169,7 +169,7 @@ static func create(participants: Array, sports: Array, bot_level: int, seed: int
 		"me": me, "humans": humans.duplicate() if not humans.is_empty() else [me], "lan": not humans.is_empty()}
 
 ## Sports a LAN championship can play so far (design/campeonato.md, fase 2).
-const LAN_SPORTS := ["futebol", "golfe"]
+const LAN_SPORTS := ["volei", "futebol", "golfe"]
 
 ## The sports of [param sports] a championship can play [param on_lan].
 static func playable(sports: Array, on_lan: bool) -> Array:

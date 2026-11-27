@@ -12,7 +12,7 @@ ao fim de cada partida.
   escolhe o próximo esporte, os convidados entram na sala LAN daquele esporte
   automaticamente e o resultado volta para o campeonato.
 
-## Fase 2 — LAN (fatia 1: futebol e golfe)
+## Fase 2 — LAN (fatias 1 e 2: futebol, golfe e vôlei)
 - **Sala do campeonato** (`game/net/campeonato_lan.gd`, UDP 7831): fica sob a raiz,
   então sobrevive às trocas de cena. O anfitrião clica em "Hospedar sala", e os
   amigos entram pelo IP (até 4 pessoas). Os bots amigos completam o número de
@@ -20,7 +20,7 @@ ao fim de cada partida.
 - **Identidade:** cada pessoa entra com o nome do perfil, que fica único
   ("Pedro 2"). Nomes de bots amigos e "Você" são reservados. Em cada computador,
   a própria linha aparece com "· você".
-- **Esportes na LAN** (`LAN_SPORTS`): por enquanto, futebol e golfe. Os outros
+- **Esportes na LAN** (`LAN_SPORTS`): por enquanto, vôlei, futebol e golfe. Os outros
   ficam desativados na configuração.
 - **Partida:** o anfitrião abre a sala LAN do esporte com as vagas fixas do
   sorteio. Com a sala aberta, o campeonato manda os outros entrarem nela. Ninguém
@@ -30,6 +30,9 @@ ao fim de cada partida.
 - **Futebol na LAN:** o goleiro é sempre bot. Um time com h pessoas tem pelo
   menos h + 1 vagas, e o goleiro extra é enchimento, que não pontua
   (`soccer_lan_lineup`, `soccer_seats`).
+- **Vôlei na LAN:** o time do anfitrião é a CASA, com ele na vaga 0. Os
+  companheiros dele são os "aliados", e o outro time são os "rivais"
+  (`match.gd _build_seats`). Não há restrição de posição.
 - **Resultado:** só o anfitrião registra (`report_match`) e manda a tabela nova
   para todos. Os convidados veem o painel sem controles: as regras de cada
   esporte aparecem em texto. Um campeonato LAN não é salvo em disco.

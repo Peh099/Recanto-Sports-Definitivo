@@ -1780,6 +1780,7 @@ func _champ_launch() -> void:
 		match sport:
 			"futebol": _champ_soccer_lan(state, room, played, pick)
 			"golfe": _champ_golf_lan(state, room, played, pick)
+			"volei": _champ_volleyball_lan(state, room, played, pick)
 		return
 	match sport:
 		"basquete": _champ_basketball(played, pick)
@@ -1905,6 +1906,27 @@ func _champ_golf_lan(state: Dictionary, room: Node, played: Dictionary, pick: Ca
 		seats[order[i]] = i
 	GameConfig.set_meta("golfe_lan", {"network": "host", "campeonato": _champ_room_options(state, room, seats)})
 	_wipe_to("res://game/golf/lan_golfe.tscn")
+
+## Volleyball room as host: the host's team is CASA with the host in slot 0,
+## its teammates the "allies" and the other team the "rivals" (match.gd
+## _build_seats); people's slots are open for them, friend bots play their own.
+func _champ_volleyball_lan(state: Dictionary, room: Node, played: Dictionary, pick: Callable) -> void:
+	var humans: Array = state.humans
+	var seats := CHAMP.seats(played, String(room.me))
+	var size: int = played.teams[0].size()
+	var bot := func(id): return VOLLEYBALL.RANDOM if id == CHAMP.FILL or id in humans else String(id)
+	GameConfig.set_meta("recanto_volleyball", {"map": pick.call("quadra"), "team_size": size,
+		"points": [7, 15, 25][pick.call("pontos")], "allies": seats.mates.map(bot), "rivals": seats.rivals.map(bot)})
+	var slots := {String(room.me): 0}
+	for i in seats.mates.size():
+		slots[String(seats.mates[i])] = 1 + i
+	for i in seats.rivals.size():
+		slots[String(seats.rivals[i])] = size + i
+	var people := {}
+	for id in humans:
+		people[id] = slots[id]
+	GameConfig.set_meta("volleyball_lan", {"network": "host", "campeonato": _champ_room_options(state, room, people)})
+	_wipe_to("res://game/volleyball/lan_session.tscn")
 
 func _champ_golf(played: Dictionary, pick: Callable) -> void:
 	var rivals: Array = played.golfers.filter(func(id): return id != CHAMP.YOU)

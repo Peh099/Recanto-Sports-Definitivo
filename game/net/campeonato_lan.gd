@@ -26,6 +26,7 @@ const MAX_PEOPLE := 4
 const SPORT_ROOMS := {
 	"futebol": ["futebol_lan", "res://game/soccer/lan_futebol.tscn"],
 	"golfe": ["golfe_lan", "res://game/golf/lan_golfe.tscn"],
+	"volei": ["volleyball_lan", "res://game/volleyball/lan_session.tscn"],
 }
 
 var api := SceneMultiplayer.new()

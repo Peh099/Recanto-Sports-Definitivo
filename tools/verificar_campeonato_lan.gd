@@ -3,7 +3,8 @@ extends SceneTree
 ## processes on this computer, through the real menu (sports_launcher.gd).
 ## The host opens the championship room; the guest joins by 127.0.0.1. The
 ## host starts a 3-participant championship (2 people + 1 friend bot) with
-## futebol then golfe, launches each sport: both computers must land in the
+## every LAN sport (campeonato.gd LAN_SPORTS) and launches each one in turn:
+## both computers must land in the
 ## sport's room with the match running. The host then hands the result to
 ## campeonato.gd as the sport does at its end (golf through its own
 ## _championship_totals), without playing the match out, and the guest must
@@ -17,6 +18,12 @@ extends SceneTree
 const MENU := "res://game/ui/menu.tscn"
 const CHAMP := preload("res://game/core/campeonato.gd")
 const TIMEOUT := 120.0
+## Sport -> [scene prefix of its LAN room, the room's match field, seat key].
+const ROOMS := {
+	"volei": ["res://game/volleyball/", "court", "slot"],
+	"futebol": ["res://game/soccer/", "court", "seat"],
+	"golfe": ["res://game/golf/", "course", "seat"],
+}
 
 var _role := ""
 var _out := ""
@@ -69,37 +76,34 @@ func _host() -> void:
 	await _page(menu, Callable(), "_champ_panel")
 	await _save("anfitriao_02_painel")
 	var state: Dictionary = _config.get_meta("campeonato", {})
-	_check(state.get("sports", []) == ["futebol", "golfe"], "esportes da LAN: %s" % str(state.get("sports")))
+	_check(state.get("sports", []) == CHAMP.LAN_SPORTS, "esportes da LAN: %s" % str(state.get("sports")))
 	_check((state.get("humans", []) as Array).size() == 2 and (state.get("participants", []) as Array).size() == 3,
 		"participantes: %s" % str(state.get("participants")))
 
-	# Futebol: both computers in the room, the match running.
-	menu.call("_champ_launch")
-	var lan: Node = await _sport_running("res://game/soccer/", "court")
-	if lan != null:
-		_check((lan.get("players") as Dictionary).size() == 2, "as duas pessoas na sala do futebol")
-		await _frames(120)
-		await _save("anfitriao_03_futebol")
-	CHAMP.report_match(true, {"sport": "futebol", "mine": 2, "theirs": 1})
-	menu = await _open(MENU)
-	await _page(menu, Callable(), "_champ_panel")
-	await _save("anfitriao_04_painel_golfe")
-
-	# Golfe: the same, then the result by championship id of every seat.
-	menu.call("_champ_launch")
-	lan = await _sport_running("res://game/golf/", "course")
-	if lan != null:
-		await _frames(120)
-		await _save("anfitriao_05_golfe")
-		var course: Node = lan.get("course")
-		var strokes := [12, 14, 13, 15]
-		var totals: Dictionary = course.call("_championship_totals", func(g): return strokes[int(g.seat)])
-		print("verificar_campeonato_lan: totais do golfe %s" % totals)
-		_check(totals.keys().all(func(id): return id in state.participants), "ids do golfe: %s" % str(totals.keys()))
-		CHAMP.report_match(true, {"sport": "golfe", "totals": totals, "lower_better": true})
-	menu = await _open(MENU)
-	await _page(menu, Callable(), "_champ_panel")
-	await _save("anfitriao_06_final")
+	# Each sport: both computers in its room, the match running, then the
+	# result as the sport hands it to finish_match.
+	var shot := 3
+	for sport in state.sports:
+		var room_info: Array = ROOMS[sport]
+		menu.call("_champ_launch")
+		var lan: Node = await _sport_running(room_info[0], room_info[1])
+		if lan != null:
+			_check((lan.get("players") as Dictionary).size() == 2, "as duas pessoas na sala de %s" % sport)
+			await _frames(120)
+			await _save("anfitriao_%02d_%s" % [shot, sport])
+			shot += 1
+			if sport == "golfe":
+				var strokes := [12, 14, 13, 15]
+				var totals: Dictionary = lan.get("course").call("_championship_totals", func(g): return strokes[int(g.seat)])
+				print("verificar_campeonato_lan: totais do golfe %s" % totals)
+				_check(totals.keys().all(func(id): return id in state.participants), "ids do golfe: %s" % str(totals.keys()))
+				CHAMP.report_match(true, {"sport": "golfe", "totals": totals, "lower_better": true})
+			else:
+				CHAMP.report_match(true, {"sport": sport, "mine": 2, "theirs": 1})
+		menu = await _open(MENU)
+		await _page(menu, Callable(), "_champ_panel")
+		await _save("anfitriao_%02d_painel" % shot)
+		shot += 1
 	state = _config.get_meta("campeonato", {})
 	_check(CHAMP.is_finished(state), "campeonato encerrado no anfitrião")
 	print("verificar_campeonato_lan: tabela %s" % str(CHAMP.standings(state.participants, state.results).map(
@@ -124,28 +128,27 @@ func _guest() -> void:
 	await _frames(30)
 	await _save("convidado_02_painel")
 
-	var lan: Node = await _sport_running("res://game/soccer/", "court")
-	if lan != null:
-		var me := String(root.get_node("CampeonatoLan").me)
-		var mine: Array = (lan.get("players") as Dictionary).values().filter(func(p): return int(p.seat) == int(lan.get("local_seat")))
-		_check(not mine.is_empty() and String(mine[0].name) == me, "o convidado joga na própria vaga (%s)" % me)
-		await _frames(120)
-		await _save("convidado_03_futebol")
-	await _until(func(): return int(_config.get_meta("campeonato", {}).get("current", 0)) == 1, "o resultado do futebol não chegou")
-	menu = await _open(MENU)
-	await _page(menu, Callable(), "_champ_panel")
-	await _save("convidado_04_painel_golfe")
-
-	lan = await _sport_running("res://game/golf/", "course")
-	if lan != null:
-		await _frames(120)
-		await _save("convidado_05_golfe")
-	await _until(func(): return CHAMP.is_finished(_config.get_meta("campeonato", {"current": 0, "sports": [1]})), "o resultado do golfe não chegou")
-	menu = await _open(MENU)
-	await _page(menu, Callable(), "_champ_panel")
-	await _save("convidado_06_final")
+	var sports: Array = _config.get_meta("campeonato").sports
+	var shot := 3
+	for i in sports.size():
+		var room_info: Array = ROOMS[sports[i]]
+		var lan: Node = await _sport_running(room_info[0], room_info[1])
+		if lan != null:
+			# Futebol and golfe call the seat "seat", vôlei "slot".
+			var key: String = room_info[2]
+			var me := String(root.get_node("CampeonatoLan").me)
+			var mine: Array = (lan.get("players") as Dictionary).values().filter(func(p): return int(p[key]) == int(lan.get("local_" + key)))
+			_check(not mine.is_empty() and String(mine[0].name) == me, "o convidado joga na própria vaga em %s (%s)" % [sports[i], me])
+			await _frames(120)
+			await _save("convidado_%02d_%s" % [shot, sports[i]])
+			shot += 1
+		await _until(func(): return int(_config.get_meta("campeonato", {}).get("current", 0)) == i + 1, "o resultado de %s não chegou" % sports[i])
+		menu = await _open(MENU)
+		await _page(menu, Callable(), "_champ_panel")
+		await _save("convidado_%02d_painel" % shot)
+		shot += 1
 	var state: Dictionary = _config.get_meta("campeonato", {})
-	_check(state.results.size() == 2, "o convidado tem os dois resultados")
+	_check(CHAMP.is_finished(state) and state.results.size() == sports.size(), "o convidado tem todos os resultados")
 
 
 # ---------------------------------------------------------------- helpers ---
