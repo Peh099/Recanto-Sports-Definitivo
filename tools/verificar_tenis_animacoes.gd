@@ -186,7 +186,7 @@ func _run() -> void:
 	_check(court.tennis_visuals.size() == 4, "doubles visual roster")
 	await _verify_forehand_contact()
 	_verify_defense_input()
-	_verify_serve_hold()
+	await _verify_serve_hold()
 	if _sequence:
 		await _capture_forehand_sequence()
 	print("TENNIS_ANIMATION_VERIFY ", JSON.stringify({"checks": checks, "failures": failures, "poses": CASES.size(), "players": 4}))
@@ -251,6 +251,9 @@ func _verify_serve_hold() -> void:
 		_check(court._toss_position(1.0 / 120.0).distance_to(held) < 0.10, "first released ball frame is continuous")
 		var peak: Vector3 = court.athletes[actor].position + Vector3(court.TOSS_LATERAL * court._side(actor), court.TOSS_HEIGHT + 0.5 * court.TOSS_SPEED * court.TOSS_PEAK, -court._side(actor) * 0.3)
 		_check(court._toss_position(court.TOSS_PEAK).distance_to(peak) < 0.0001, "held-ball release preserves serve apex and ideal timing")
+		_check(peak.y >= 1.40 and peak.y <= 1.65, "toss apex fits the athlete and racket")
+		_check(court._toss_position(1.16 + court.SERVE_CONTACT).y > court.R,
+			"last accepted serve remains above the court")
 		court.toss = 0.20
 		court.ball.position = court._toss_position(court.toss)
 		var released: Vector3 = court.ball.position
@@ -261,6 +264,18 @@ func _verify_serve_hold() -> void:
 		court.serve_toss_valid = false
 		court._apply_lan_snapshot(snapshot)
 		_check(court.serve_toss_valid and court.serve_toss_origin.is_equal_approx(origin), "LAN preserves hand release origin")
+		if _capture and actor == 0:
+			var player: Node3D = court.athletes[actor]
+			var center: Vector3 = player.global_position + Vector3.UP * 1.0
+			_camera.look_at_from_position(center + player.global_basis * Vector3(2.8, 0.55, 0.55), center)
+			for instant: float in [0.0, 0.30, court.TOSS_PEAK]:
+				court.toss = instant
+				court.ball.position = court._toss_position(instant)
+				court._update_racket(actor, 1.0 / 120.0)
+				await process_frame
+				await RenderingServer.frame_post_draw
+				_check(root.get_texture().get_image().save_png(_output.path_join("saque-lancamento-%03d.png" % roundi(instant * 100))) == OK,
+					"saved serve trajectory")
 
 
 func _verify_forehand_contact() -> void:

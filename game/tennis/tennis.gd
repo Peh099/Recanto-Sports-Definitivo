@@ -36,11 +36,11 @@ const ZONE_COST := 33.0
 const ZONE_AREA_RADIUS := 0.8
 const ZONE_BLOCK_WINDOW := 0.16
 const ZONE_BLOCK_REACH := 2.2
-const TOSS_HEIGHT := 1.55
+const TOSS_HEIGHT := 0.80
 ## Toss slightly to the right of the server (right-handed racket), the same
 ## for both teams: positive world X is the right hand for team 0 (facing -Z).
 const TOSS_LATERAL := 0.06
-const TOSS_SPEED := 5.2
+const TOSS_SPEED := 2.4
 const TOSS_GRAVITY := TOSS_SPEED / TOSS_PEAK
 @export_category("Movimentação")
 @export_range(1.0, 12.0) var movement_speed: float = 6.3
