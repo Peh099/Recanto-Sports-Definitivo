@@ -24,23 +24,23 @@ var generation := 0
 var player_names: Dictionary = {}
 const BOT_NAMES = preload("res://game/basketball/basketball.gd").BOT_NAMES
 var sync_left := 0.0
-## True while a match is on the court (tools/verificar_campeonato_lan.gd).
+## True while a match is on the court (tools/verificar_olimpiada_lan.gd).
 var started := false
-## Championship match (game/net/campeonato_lan.gd, design/campeonato.md):
-## {name: this computer's championship id; host also seats: {id: slot} of
+## Olympiad match (game/net/olimpiada_lan.gd, design/olimpiada.md):
+## {name: this computer's olympiad id; host also seats: {id: slot} of
 ## the people, expected: ids of the guests to wait for}. A guest's slot is
 ## given when its name arrives ("identity"); the host starts when everyone is
-## in (or after CHAMP_WAIT seconds: the missing slots are played by bots). Who
+## in (or after OLIMP_WAIT seconds: the missing slots are played by bots). Who
 ## comes back during the match goes straight onto the court.
-var champ: Dictionary = {}
-var _champ_waiting: Dictionary = {}
-var _champ_wait := 0.0
-const CHAMP_WAIT := 45.0
+var olimp: Dictionary = {}
+var _olimp_waiting: Dictionary = {}
+var _olimp_wait := 0.0
+const OLIMP_WAIT := 45.0
 
 func _ready() -> void:
 	settings = GameConfig.get_meta("basketball_settings", {})
 	hosting = settings.get("network", "") == "host"
-	champ = settings.get("campeonato", {})
+	olimp = settings.get("olimpiada", {})
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	lobby_screen = Control.new()
@@ -75,14 +75,14 @@ func _ready() -> void:
 	for title in ["1 × 1", "2 × 2", "3 × 3"]:
 		format_picker.add_item(title)
 	format_picker.select(clampi(int(settings.get("size", 2)), 1, 3) - 1)
-	format_picker.visible = hosting and champ.is_empty()
+	format_picker.visible = hosting and olimp.is_empty()
 	format_picker.item_selected.connect(_change_format)
 	content.add_child(format_picker)
 	duration_picker = OptionButton.new()
 	for title in ["11 pontos", "3 minutos", "5 minutos", "10 minutos"]:
 		duration_picker.add_item(title)
 	duration_picker.select(maxi(0, [0, 180, 300, 600].find(int(settings.get("duration", 0)))))
-	duration_picker.visible = hosting and champ.is_empty()
+	duration_picker.visible = hosting and olimp.is_empty()
 	duration_picker.item_selected.connect(func(index: int): settings["duration"] = [0, 180, 300, 600][index])
 	content.add_child(duration_picker)
 	result_label = Label.new()
@@ -108,14 +108,14 @@ func _ready() -> void:
 	status.text = "Conectando ao basquete LAN…  •  Esc para voltar"
 	var result: Error
 	if hosting:
-		player_names[0] = String(champ.get("name", Net.local_display_name()))
+		player_names[0] = String(olimp.get("name", Net.local_display_name()))
 		result = peer.create_server(PORT, 5)
 		peer.peer_connected.connect(_assign_peer)
 		peer.peer_disconnected.connect(_drop_peer)
 		if result == OK:
 			_update_lobby()
-			if not champ.is_empty():
-				_champ_opened.call_deferred()
+			if not olimp.is_empty():
+				_olimp_opened.call_deferred()
 	else:
 		result = peer.create_client(String(settings.get("address", "")), PORT)
 		peer.peer_connected.connect(_announce_identity)
@@ -123,28 +123,28 @@ func _ready() -> void:
 		lobby.start_btn.hide()
 		status.text = "Falha na conexão LAN (%d). Esc para voltar." % result
 
-## Championship host: the room is open, so the championship sends the others
+## Olympiad host: the room is open, so the olympiad sends the others
 ## here; with nobody to wait for, the match starts now.
-func _champ_opened() -> void:
-	var room := get_tree().root.get_node_or_null("CampeonatoLan")
+func _olimp_opened() -> void:
+	var room := get_tree().root.get_node_or_null("OlimpiadaLan")
 	if room != null:
 		room.call("sport_room_open", "basquete")
-	_champ_try_start()
+	_olimp_try_start()
 
-## Championship host: starts once every expected guest is in.
-func _champ_try_start() -> void:
-	if not hosting or champ.is_empty() or court != null or _court_loading or started:
+## Olympiad host: starts once every expected guest is in.
+func _olimp_try_start() -> void:
+	if not hosting or olimp.is_empty() or court != null or _court_loading or started:
 		return
 	var inside: Array = player_names.values().map(func(n): return String(n))
-	for id in champ.get("expected", []):
+	for id in olimp.get("expected", []):
 		if String(id) not in inside:
 			return
 	_host_start()
 
-## Championship host: the slot the draw gave [param name], for peer [param id].
-func _champ_seat(id: int, name: String) -> void:
-	_champ_waiting.erase(id)
-	var slot := int(champ.seats.get(name, -1))
+## Olympiad host: the slot the draw gave [param name], for peer [param id].
+func _olimp_seat(id: int, name: String) -> void:
+	_olimp_waiting.erase(id)
+	var slot := int(olimp.seats.get(name, -1))
 	if slot <= 0 or player_names.has(slot):
 		_send(id, {"k": "full"}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
 		return
@@ -152,7 +152,7 @@ func _champ_seat(id: int, name: String) -> void:
 	player_names[slot] = name
 	if court == null:
 		_update_lobby()
-		_champ_try_start()
+		_olimp_try_start()
 	else:
 		_send_start(id, slot)
 		_sync_names()
@@ -235,9 +235,9 @@ func _rebuild_roster() -> void:
 	for id in ARENAS:
 		if Stage.info(id).venue == settings.get("scene", ""):
 			stage_id = id
-	# Championship: the draw made the teams; the match starts by itself.
-	var open := champ.is_empty()
-	lobby.apply({"title": "Basquete LAN" if open else "Basquete · Campeonato", "stage_ids": ARENAS, "stage": stage_id,
+	# Olympiad: the draw made the teams; the match starts by itself.
+	var open := olimp.is_empty()
+	lobby.apply({"title": "Basquete LAN" if open else "Basquete · Olimpíada", "stage_ids": ARENAS, "stage": stage_id,
 		"size": size, "home": entries[0], "away": entries[1],
 		"my_side": 1 if _slot_team(local_slot) == 0 else -1, "side_editable": open,
 		"editable": hosting and open, "can_start": hosting and open,
@@ -379,9 +379,9 @@ func _send_start(id: int, slot: int) -> void:
 	_send(id, {"k": "start", "config": config, "slot": slot, "round": generation, "names": player_names}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
 
 func _assign_peer(id: int) -> void:
-	if not champ.is_empty():
-		# Championship: the slot comes with the name (see "identity").
-		_champ_waiting[id] = true
+	if not olimp.is_empty():
+		# Olympiad: the slot comes with the name (see "identity").
+		_olimp_waiting[id] = true
 		return
 	var size: int = settings.get("size", 2)
 	var chosen := -1
@@ -415,7 +415,7 @@ func _assign_peer(id: int) -> void:
 		_sync_names()
 
 func _drop_peer(id: int) -> void:
-	_champ_waiting.erase(id)
+	_olimp_waiting.erase(id)
 	if seats.has(id):
 		inputs.erase(seats[id])
 		if court != null and court._riding_vine(seats[id]):
@@ -430,7 +430,7 @@ func _drop_peer(id: int) -> void:
 
 func _announce_identity(id: int) -> void:
 	if id == 1:
-		_send(1, {"k": "identity", "name": String(champ.get("name", Net.local_display_name())), "look": COURT_SCRIPT.profile_look()}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+		_send(1, {"k": "identity", "name": String(olimp.get("name", Net.local_display_name())), "look": COURT_SCRIPT.profile_look()}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
 
 func _sync_names() -> void:
 	if court != null:
@@ -454,9 +454,9 @@ func _process(dt: float) -> void:
 	if court == null and Input.is_action_just_pressed("ui_cancel"):
 		GameConfig.goto_scene("res://game/ui/menu.tscn")
 		return
-	if hosting and not champ.is_empty() and court == null and not _court_loading and generation == 0:
-		_champ_wait += dt
-		if _champ_wait > CHAMP_WAIT:
+	if hosting and not olimp.is_empty() and court == null and not _court_loading and generation == 0:
+		_olimp_wait += dt
+		if _olimp_wait > OLIMP_WAIT:
 			_host_start()
 	if peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
 		if not hosting and court != null:
@@ -480,11 +480,11 @@ func _process(dt: float) -> void:
 				if hosting and seats.has(sender):
 					_move_guest(int(data.get("team", 0)), sender)
 			"identity":
-				if hosting and _champ_waiting.has(sender):
+				if hosting and _olimp_waiting.has(sender):
 					var look: Variant = data.get("look")
 					if look is Dictionary and look.get("cfg") is Dictionary:
 						peer_looks[sender] = look
-					_champ_seat(sender, String(data.get("name", "")).strip_edges().left(24))
+					_olimp_seat(sender, String(data.get("name", "")).strip_edges().left(24))
 				elif hosting and seats.has(sender):
 					var slot: int = seats[sender]
 					var look: Variant = data.get("look")

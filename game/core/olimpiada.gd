@@ -1,16 +1,16 @@
 extends RefCounted
-## Championship mode (design/campeonato.md): a sequence of sports chosen by
+## Olympiad mode (design/olimpiada.md): a sequence of sports chosen by
 ## the host, each match ranking the participants and paying points by place
 ## into one overall table.
 ##
 ## The rules are pure static functions that take the tuning dictionary and the
-## state as arguments, so tests run without files. A championship's state is a
-## plain Dictionary (see create()), kept in GameConfig meta "campeonato"
+## state as arguments, so tests run without files. A olympiad's state is a
+## plain Dictionary (see create()), kept in GameConfig meta "olimpiada"
 ## between scenes and written to SAVE_PATH so an unfinished one can resume.
-## Tuning: res://game/data/campeonato.json.
+## Tuning: res://game/data/olimpiada.json.
 
-const TUNING_PATH := "res://game/data/campeonato.json"
-const SAVE_PATH := "user://campeonato.json"
+const TUNING_PATH := "res://game/data/olimpiada.json"
+const SAVE_PATH := "user://olimpiada.json"
 ## Participant id of the local player; bots use their friend name.
 const YOU := "Você"
 ## Seat of a filler bot: plays to complete a team, never ranked.
@@ -24,7 +24,7 @@ const MIN_TEAM := {"basquete": 1, "tenis": 1, "sinuca": 1, "futebol": 2, "volei"
 
 static var _tuning: Dictionary = {}
 
-## Tuning values from campeonato.json (cached).
+## Tuning values from olimpiada.json (cached).
 static func tuning() -> Dictionary:
 	if _tuning.is_empty():
 		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(TUNING_PATH))
@@ -42,7 +42,7 @@ static func is_team_sport(sport: String) -> bool:
 static func team_size(sport: String, count: int) -> int:
 	return maxi(int(MIN_TEAM.get(sport, 1)), ceili(count / 2.0))
 
-## True when [param participants] and [param sports] make a valid championship.
+## True when [param participants] and [param sports] make a valid olympiad.
 static func can_start(t: Dictionary, participants: Array, sports: Array) -> bool:
 	var count := participants.size()
 	return count >= int(t.get("participantes_min", 2)) and count <= int(t.get("participantes_max", 4)) \
@@ -158,7 +158,7 @@ static func points_text(points: float) -> String:
 
 # --- State ------------------------------------------------------------------
 
-## A new championship. [param participants] are ids (YOU and bot names
+## A new olympiad. [param participants] are ids (YOU and bot names
 ## locally; on LAN the people's names, then bots), [param sports] in play
 ## order. [param me] is the id of the computer that records the matches (the
 ## host) and [param humans] the ids played by people (LAN; [YOU] locally).
@@ -168,10 +168,10 @@ static func create(participants: Array, sports: Array, bot_level: int, seed: int
 		"bot_level": bot_level, "seed": seed, "current": 0, "results": [], "settings": {}, "playing": "",
 		"me": me, "humans": humans.duplicate() if not humans.is_empty() else [me], "lan": not humans.is_empty()}
 
-## Sports a LAN championship can play so far (design/campeonato.md, fase 2).
+## Sports a LAN olympiad can play so far (design/olimpiada.md, fase 2).
 const LAN_SPORTS := ["basquete", "tenis", "volei", "futebol", "sinuca", "golfe"]
 
-## The sports of [param sports] a championship can play [param on_lan].
+## The sports of [param sports] a olympiad can play [param on_lan].
 static func playable(sports: Array, on_lan: bool) -> Array:
 	return sports.filter(func(s): return not on_lan or s in LAN_SPORTS)
 
@@ -223,7 +223,7 @@ static func soccer_seats(played: Dictionary, humans: Array) -> Dictionary:
 				out[String(order[slot])] = team * size + slot
 	return out
 
-## The sport to play next, or "" when the championship is over.
+## The sport to play next, or "" when the olympiad is over.
 static func next_sport(state: Dictionary) -> String:
 	var at := int(state.current)
 	return String(state.sports[at]) if at < state.sports.size() else ""
@@ -231,7 +231,7 @@ static func next_sport(state: Dictionary) -> String:
 static func is_finished(state: Dictionary) -> bool:
 	return int(state.current) >= state.sports.size()
 
-## The lineup of the next sport (fixed by the championship's seed and the
+## The lineup of the next sport (fixed by the olympiad's seed and the
 ## sport's position, so resuming draws the same teams).
 static func next_lineup(state: Dictionary) -> Dictionary:
 	var sport := next_sport(state)
@@ -252,7 +252,7 @@ static func seats(played: Dictionary, me := YOU) -> Dictionary:
 ## The outcome of a finished match as score_match takes it, from what the
 ## sport hands progresso_atleta.finish_match ([param won] and [param info]:
 ## "sport", "mine"/"theirs" from the local player's side, or "totals" by
-## participant for golf). {} unless the championship is playing that sport.
+## participant for golf). {} unless the olympiad is playing that sport.
 static func match_outcome(state: Dictionary, won: bool, info: Dictionary) -> Dictionary:
 	var sport := String(info.get("sport", ""))
 	if sport.is_empty() or sport != String(state.get("playing", "")) or sport != next_sport(state):
@@ -269,24 +269,24 @@ static func match_outcome(state: Dictionary, won: bool, info: Dictionary) -> Dic
 	return {"score": score}
 
 ## Called by progresso_atleta.finish_match when any match ends: if it is the
-## championship's match (GameConfig meta "campeonato" playing that sport),
+## olympiad's match (GameConfig meta "olimpiada" playing that sport),
 ## records it, saves and returns the result row; otherwise {}.
 static func report_match(won: bool, info: Dictionary) -> Dictionary:
 	var tree := Engine.get_main_loop() as SceneTree
 	if tree == null or not tree.root.has_node("GameConfig"):
 		return {}
 	var config := tree.root.get_node("GameConfig")
-	if not config.has_meta("campeonato"):
+	if not config.has_meta("olimpiada"):
 		return {}
-	var state: Dictionary = config.get_meta("campeonato")
+	var state: Dictionary = config.get_meta("olimpiada")
 	var outcome := match_outcome(state, won, info)
 	if outcome.is_empty():
 		return {}
 	var result := record(tuning(), state, outcome)
 	state.playing = ""
 	save(state)
-	# LAN: the host sends the new table to everyone (game/net/campeonato_lan.gd).
-	var room := tree.root.get_node_or_null("CampeonatoLan")
+	# LAN: the host sends the new table to everyone (game/net/olimpiada_lan.gd).
+	var room := tree.root.get_node_or_null("OlimpiadaLan")
 	if room != null:
 		room.call("push_state")
 	return result
@@ -305,8 +305,8 @@ static func record(t: Dictionary, state: Dictionary, outcome: Dictionary) -> Dic
 
 # --- Save file --------------------------------------------------------------
 
-## Writes [param state] so the championship can resume after a restart. A
-## LAN championship lives in its room only (its people are not saved).
+## Writes [param state] so the olympiad can resume after a restart. A
+## LAN olympiad lives in its room only (its people are not saved).
 static func save(state: Dictionary) -> void:
 	if bool(state.get("lan", false)):
 		return
@@ -314,7 +314,7 @@ static func save(state: Dictionary) -> void:
 	if file != null:
 		file.store_string(JSON.stringify(state, "\t"))
 
-## The saved championship, or {} when there is none.
+## The saved olympiad, or {} when there is none.
 static func load_saved() -> Dictionary:
 	if not FileAccess.file_exists(SAVE_PATH):
 		return {}

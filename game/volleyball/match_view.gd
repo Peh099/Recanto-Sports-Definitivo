@@ -269,8 +269,8 @@ func _build_hud() -> void:
 	_hints.offset_top = -26
 	_end = _panel(ui, "", [["Voltar ao menu", func(): GameConfig.goto_scene("res://game/ui/menu.tscn")]])
 	_end_title = _end.get_child(0).get_child(0) as Label
-	# A championship match is played once; its panel picks the next sport.
-	if match_node.lan != null and match_node.lan.is_host() and not GameConfig.has_meta("campeonato_em_partida"):
+	# A olympiad match is played once; its panel picks the next sport.
+	if match_node.lan != null and match_node.lan.is_host() and not GameConfig.has_meta("olimpiada_em_partida"):
 		var restart := Button.new()
 		restart.text = "Nova partida LAN"
 		VISUAL.button(restart)

@@ -155,8 +155,8 @@ static func finish_match(won: bool, info := {}) -> Dictionary:
 	if tree != null and tree.root.has_node("MusicManager"):
 		var music := tree.root.get_node("MusicManager")
 		music.call("stinger", "vitoria" if won else "derrota")
-	# Championship mode (design/campeonato.md) scores its matches from here.
-	load("res://game/core/campeonato.gd").report_match(won, info)
+	# Olympiad mode (design/olimpiada.md) scores its matches from here.
+	load("res://game/core/olimpiada.gd").report_match(won, info)
 	if DisplayServer.get_name() == "headless":
 		return {}
 	var reward := award_match(won, info)

@@ -784,9 +784,9 @@ func _finish() -> void:
 			if g != you:
 				best = maxi(best, g.total_points())
 		if Engine.get_main_loop().root.has_node("GameConfig"):
-			# Championship (design/campeonato.md): points first, fewer strokes break a tie.
+			# Olympiad (design/olimpiada.md): points first, fewer strokes break a tie.
 			reward = PROGRESS.finish_match(won_race, {"sport": "golfe", "mine": you.total_points(), "theirs": best, "unit": "pontos",
-				"totals": _championship_totals(func(g): return g.total_points() * 1000 - g.total()), "lower_better": false})
+				"totals": _olympiad_totals(func(g): return g.total_points() * 1000 - g.total()), "lower_better": false})
 		_show_result(won_race, reward)
 		return
 	var best_rival := 999
@@ -796,19 +796,19 @@ func _finish() -> void:
 	var won := you.total() < best_rival
 	if Engine.get_main_loop().root.has_node("GameConfig"):
 		reward = PROGRESS.finish_match(won, {"sport": "golfe", "mine": you.total(), "theirs": best_rival, "unit": "tacadas",
-			"totals": _championship_totals(func(g): return g.total()), "lower_better": true})
+			"totals": _olympiad_totals(func(g): return g.total()), "lower_better": true})
 	_show_result(won, reward)
 
-## Each golfer's [param value] by championship id (campeonato.gd): locally the
-## local golfer is "Você" and the friend bots their name; in a LAN championship
-## the room knows the id of every seat (lan_golfe.gd champ_id_of), so a bot
+## Each golfer's [param value] by olympiad id (olimpiada.gd): locally the
+## local golfer is "Você" and the friend bots their name; in a LAN olympiad
+## the room knows the id of every seat (lan_golfe.gd olimp_id_of), so a bot
 ## playing for someone who dropped still scores for them.
-func _championship_totals(value: Callable) -> Dictionary:
+func _olympiad_totals(value: Callable) -> Dictionary:
 	var you := own_golfer()
 	var totals := {}
 	for i in golfers.size():
 		var g := golfers[i]
-		var id := String(lan.call("champ_id_of", i)) if lan != null and lan.has_method("champ_id_of") else ""
+		var id := String(lan.call("olimp_id_of", i)) if lan != null and lan.has_method("olimp_id_of") else ""
 		if id.is_empty():
 			id = "Você" if g == you else String(g.name)
 		totals[id] = value.call(g)
@@ -2115,8 +2115,8 @@ func _show_result(won: bool, reward: Dictionary) -> void:
 	else:
 		again.text = "Aguardando o anfitrião"
 		again.disabled = true
-	# A championship round is played once; its panel picks the next sport.
-	again.visible = not GameConfig.has_meta("campeonato_em_partida")
+	# A olympiad round is played once; its panel picks the next sport.
+	again.visible = not GameConfig.has_meta("olimpiada_em_partida")
 	box.add_child(again)
 	var back := Button.new()
 	back.text = "Voltar ao menu"

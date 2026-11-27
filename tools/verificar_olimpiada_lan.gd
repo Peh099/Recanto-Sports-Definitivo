@@ -1,22 +1,22 @@
 extends SceneTree
-## QA of the LAN championship (design/campeonato.md, fase 2): two Godot
+## QA of the LAN olympiad (design/olimpiada.md, fase 2): two Godot
 ## processes on this computer, through the real menu (sports_launcher.gd).
-## The host opens the championship room; the guest joins by 127.0.0.1. The
-## host starts a 3-participant championship (2 people + 1 friend bot) with
-## every LAN sport (campeonato.gd LAN_SPORTS) and launches each one in turn:
+## The host opens the olympiad room; the guest joins by 127.0.0.1. The
+## host starts a 3-participant olympiad (2 people + 1 friend bot) with
+## every LAN sport (olimpiada.gd LAN_SPORTS) and launches each one in turn:
 ## both computers must land in the
 ## sport's room with the match running. The host then hands the result to
-## campeonato.gd as the sport does at its end (golf through its own
-## _championship_totals), without playing the match out, and the guest must
+## olimpiada.gd as the sport does at its end (golf through its own
+## _olympiad_totals), without playing the match out, and the guest must
 ## receive the new table. Pictures of each step go to the output folder.
 ##
-##   tools/rodar_oculto.sh tools/verificar_campeonato_lan.gd <pasta> --papel=anfitriao
-##   tools/rodar_oculto.sh tools/verificar_campeonato_lan.gd <pasta> --papel=convidado
+##   tools/rodar_oculto.sh tools/verificar_olimpiada_lan.gd <pasta> --papel=anfitriao
+##   tools/rodar_oculto.sh tools/verificar_olimpiada_lan.gd <pasta> --papel=convidado
 ##
-## Prints VERIFICAR_CAMPEONATO_LAN_OK or _FALHOU (exit code 0 / 1).
+## Prints VERIFICAR_OLIMPIADA_LAN_OK or _FALHOU (exit code 0 / 1).
 
 const MENU := "res://game/ui/menu.tscn"
-const CHAMP := preload("res://game/core/campeonato.gd")
+const OLIMP := preload("res://game/core/olimpiada.gd")
 const TIMEOUT := 120.0
 ## Sport -> [scene prefix, the room's match field, seat key, room node path
 ## under the scene ("" when the scene is the room)].
@@ -41,7 +41,7 @@ func _initialize() -> void:
 		elif not arg.begins_with("--"):
 			_out = arg
 	if _out.is_empty():
-		_out = "user://verificar_campeonato_lan"
+		_out = "user://verificar_olimpiada_lan"
 	DirAccess.make_dir_recursive_absolute(_out)
 	load("res://tools/janela_oculta.gd").hide_window()
 	_config = root.get_node("GameConfig")
@@ -54,8 +54,8 @@ func _run() -> void:
 		await _guest()
 	else:
 		_errors.append("papel desconhecido: %s" % _role)
-	print("VERIFICAR_CAMPEONATO_LAN_%s (%s) %s" % ["OK" if _errors.is_empty() else "FALHOU", _role, "; ".join(_errors)])
-	var room := root.get_node_or_null("CampeonatoLan")
+	print("VERIFICAR_OLIMPIADA_LAN_%s (%s) %s" % ["OK" if _errors.is_empty() else "FALHOU", _role, "; ".join(_errors)])
+	var room := root.get_node_or_null("OlimpiadaLan")
 	if room != null:
 		room.queue_free()
 	await _frames(10)
@@ -65,22 +65,22 @@ func _run() -> void:
 # ------------------------------------------------------------------- host ---
 func _host() -> void:
 	var menu := await _open(MENU)
-	await _page(menu, func(): menu.call("_open_championship"), "_champ_setup")
-	menu.call("_champ_toggle_host")
-	menu.get("_champ_count").call("select", 1)
-	menu.call("_champ_rebuild_bots")
-	var joined: bool = await _until(func(): return root.get_node_or_null("CampeonatoLan") != null \
-		and (root.get_node("CampeonatoLan").call("connected_names") as Array).size() == 2, "o convidado não entrou na sala")
+	await _page(menu, func(): menu.call("_open_olympiad"), "_olimp_setup")
+	menu.call("_olimp_toggle_host")
+	menu.get("_olimp_count").call("select", 1)
+	menu.call("_olimp_rebuild_bots")
+	var joined: bool = await _until(func(): return root.get_node_or_null("OlimpiadaLan") != null \
+		and (root.get_node("OlimpiadaLan").call("connected_names") as Array).size() == 2, "o convidado não entrou na sala")
 	if not joined:
 		return
-	menu.call("_champ_fit_lan")
+	menu.call("_olimp_fit_lan")
 	await _frames(20)
 	await _save("anfitriao_01_sala")
-	menu.call("_champ_begin")
-	await _page(menu, Callable(), "_champ_panel")
+	menu.call("_olimp_begin")
+	await _page(menu, Callable(), "_olimp_panel")
 	await _save("anfitriao_02_painel")
-	var state: Dictionary = _config.get_meta("campeonato", {})
-	_check(state.get("sports", []) == CHAMP.LAN_SPORTS, "esportes da LAN: %s" % str(state.get("sports")))
+	var state: Dictionary = _config.get_meta("olimpiada", {})
+	_check(state.get("sports", []) == OLIMP.LAN_SPORTS, "esportes da LAN: %s" % str(state.get("sports")))
 	_check((state.get("humans", []) as Array).size() == 2 and (state.get("participants", []) as Array).size() == 3,
 		"participantes: %s" % str(state.get("participants")))
 
@@ -89,7 +89,7 @@ func _host() -> void:
 	var shot := 3
 	for sport in state.sports:
 		var room_info: Array = ROOMS[sport]
-		menu.call("_champ_launch")
+		menu.call("_olimp_launch")
 		var lan: Node = await _sport_running(room_info)
 		if lan != null:
 			_check(_people(lan).size() == 2, "as duas pessoas na sala de %s: %s" % [sport, str(_people(lan))])
@@ -98,20 +98,20 @@ func _host() -> void:
 			shot += 1
 			if sport == "golfe":
 				var strokes := [12, 14, 13, 15]
-				var totals: Dictionary = lan.get("course").call("_championship_totals", func(g): return strokes[int(g.seat)])
-				print("verificar_campeonato_lan: totais do golfe %s" % totals)
+				var totals: Dictionary = lan.get("course").call("_olympiad_totals", func(g): return strokes[int(g.seat)])
+				print("verificar_olimpiada_lan: totais do golfe %s" % totals)
 				_check(totals.keys().all(func(id): return id in state.participants), "ids do golfe: %s" % str(totals.keys()))
-				CHAMP.report_match(true, {"sport": "golfe", "totals": totals, "lower_better": true})
+				OLIMP.report_match(true, {"sport": "golfe", "totals": totals, "lower_better": true})
 			else:
-				CHAMP.report_match(true, {"sport": sport, "mine": 2, "theirs": 1})
+				OLIMP.report_match(true, {"sport": sport, "mine": 2, "theirs": 1})
 		menu = await _open(MENU)
-		await _page(menu, Callable(), "_champ_panel")
+		await _page(menu, Callable(), "_olimp_panel")
 		await _save("anfitriao_%02d_painel" % shot)
 		shot += 1
-	state = _config.get_meta("campeonato", {})
-	_check(CHAMP.is_finished(state), "campeonato encerrado no anfitrião")
-	print("verificar_campeonato_lan: tabela %s" % str(CHAMP.standings(state.participants, state.results).map(
-		func(r): return "%dº %s %s" % [int(r.position), r.id, CHAMP.points_text(r.points)])))
+	state = _config.get_meta("olimpiada", {})
+	_check(OLIMP.is_finished(state), "olimpíada encerrada no anfitrião")
+	print("verificar_olimpiada_lan: tabela %s" % str(OLIMP.standings(state.participants, state.results).map(
+		func(r): return "%dº %s %s" % [int(r.position), r.id, OLIMP.points_text(r.points)])))
 	# Give the guest time to see the final table before the room closes.
 	await _wait_seconds(8.0)
 
@@ -119,45 +119,45 @@ func _host() -> void:
 # ------------------------------------------------------------------ guest ---
 func _guest() -> void:
 	var menu := await _open(MENU)
-	await _page(menu, func(): menu.call("_open_championship"), "_champ_setup")
+	await _page(menu, func(): menu.call("_open_olympiad"), "_olimp_setup")
 	# The host's room may take a moment to open.
 	await _wait_seconds(4.0)
-	(menu.get("_champ_ip") as LineEdit).text = "127.0.0.1"
-	menu.call("_champ_join")
-	await _until(func(): return root.get_node_or_null("CampeonatoLan") != null and bool(root.get_node("CampeonatoLan").connected),
+	(menu.get("_olimp_ip") as LineEdit).text = "127.0.0.1"
+	menu.call("_olimp_join")
+	await _until(func(): return root.get_node_or_null("OlimpiadaLan") != null and bool(root.get_node("OlimpiadaLan").connected),
 		"o convidado não conectou")
-	await _page(menu, Callable(), "_champ_panel")
+	await _page(menu, Callable(), "_olimp_panel")
 	await _save("convidado_01_espera")
-	await _until(func(): return _config.has_meta("campeonato"), "a tabela do anfitrião não chegou")
+	await _until(func(): return _config.has_meta("olimpiada"), "a tabela do anfitrião não chegou")
 	await _frames(30)
 	await _save("convidado_02_painel")
 
-	var sports: Array = _config.get_meta("campeonato").sports
+	var sports: Array = _config.get_meta("olimpiada").sports
 	var shot := 3
 	for i in sports.size():
 		var room_info: Array = ROOMS[sports[i]]
 		var lan: Node = await _sport_running(room_info)
 		if lan != null:
-			var me := String(root.get_node("CampeonatoLan").me)
+			var me := String(root.get_node("OlimpiadaLan").me)
 			var playing := _my_room_name(lan, room_info[2])
 			_check(playing == me, "o convidado joga na própria vaga em %s (%s, veio %s)" % [sports[i], me, playing])
 			await _frames(120)
 			await _save("convidado_%02d_%s" % [shot, sports[i]])
 			shot += 1
-		await _until(func(): return int(_config.get_meta("campeonato", {}).get("current", 0)) == i + 1, "o resultado de %s não chegou" % sports[i])
+		await _until(func(): return int(_config.get_meta("olimpiada", {}).get("current", 0)) == i + 1, "o resultado de %s não chegou" % sports[i])
 		menu = await _open(MENU)
-		await _page(menu, Callable(), "_champ_panel")
+		await _page(menu, Callable(), "_olimp_panel")
 		await _save("convidado_%02d_painel" % shot)
 		shot += 1
-	var state: Dictionary = _config.get_meta("campeonato", {})
-	_check(CHAMP.is_finished(state) and state.results.size() == sports.size(), "o convidado tem todos os resultados")
+	var state: Dictionary = _config.get_meta("olimpiada", {})
+	_check(OLIMP.is_finished(state) and state.results.size() == sports.size(), "o convidado tem todos os resultados")
 
 
 # ---------------------------------------------------------------- helpers ---
 func _check(ok: bool, what: String) -> void:
 	if not ok:
 		_errors.append(what)
-		push_error("verificar_campeonato_lan: " + what)
+		push_error("verificar_olimpiada_lan: " + what)
 
 ## Waits for the sport's LAN room under [param prefix] with its match running
 ## ([param field] the match node, started true). Returns the room or null.
@@ -215,14 +215,14 @@ func _open(path: String) -> Node:
 	_config.goto_scene(path)
 	var scene := await _settle(path.get_base_dir())
 	# A script that fails to compile leaves a bare Control: say so, and stop.
-	if path == MENU and (scene == null or not scene.has_method("_open_championship")):
+	if path == MENU and (scene == null or not scene.has_method("_open_olympiad")):
 		_check(false, "o menu não carregou o script (erro de compilação?)")
 		_finish()
 	return scene
 
 ## Ends the run now (after a failure that makes the rest meaningless).
 func _finish() -> void:
-	print("VERIFICAR_CAMPEONATO_LAN_FALHOU (%s) %s" % [_role, "; ".join(_errors)])
+	print("VERIFICAR_OLIMPIADA_LAN_FALHOU (%s) %s" % [_role, "; ".join(_errors)])
 	quit(1)
 
 func _settle(prefix: String) -> Node:
@@ -257,4 +257,4 @@ func _save(name: String) -> void:
 	await RenderingServer.frame_post_draw
 	var path := _out.path_join("%s.png" % name)
 	root.get_texture().get_image().save_png(path)
-	print("verificar_campeonato_lan: %s" % path)
+	print("verificar_olimpiada_lan: %s" % path)

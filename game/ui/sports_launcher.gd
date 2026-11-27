@@ -76,9 +76,11 @@ func _ready() -> void:
 	_wardrobe_page = _page_margin()
 	_pages.append(_wardrobe_page)
 	_sport_choose = _page(false)
+	_play_choose = _page(false)
 	_build_opening()
 	_build_main_menu()
 	_build_sport_cards()
+	_build_play_choose()
 	_build_tennis_pages()
 	_basketball_page = _page()
 	_build_basketball_page()
@@ -89,11 +91,11 @@ func _ready() -> void:
 	_build_volleyball_modes()
 	_build_soccer_pages()
 	_build_golf_pages()
-	_build_championship_pages()
+	_build_olympiad_pages()
 	move_child(_header, get_child_count() - 1)
 	_show(_main_menu if Engine.has_meta("recanto_entered") else _home)
-	if GameConfig.has_meta("campeonato_em_partida"):
-		_champ_return()
+	if GameConfig.has_meta("olimpiada_em_partida"):
+		_olimp_return()
 	elif GameConfig.has_meta("basketball_return"):
 		_restore_basketball()
 	elif GameConfig.has_meta("futebol_return"):
@@ -216,7 +218,7 @@ func _build_main_menu() -> void:
 	_action_icon(play, "right", true, 46)
 	play.custom_minimum_size = Vector2(430, 104)
 	play.size_flags_horizontal = SIZE_SHRINK_BEGIN
-	play.pressed.connect(func(): _show(_sport_choose))
+	play.pressed.connect(func(): _show(_play_choose))
 	column.add_child(play)
 	_pulse(play)
 	var grid := GridContainer.new()
@@ -402,17 +404,84 @@ func _build_sport_cards() -> void:
 		VISUAL.MINT, func(): _wipe_to("res://game/billiards/menu.tscn"))
 	_sport_card(cards, "GOLFE", GOLF_ART if GOLF_ART != null else BASKET_ART,
 		GOLF_GREEN, func(): _show(_golf_modes))
-	# Championship mode (design/campeonato.md): several sports, one table.
-	var championship := Button.new()
-	championship.text = "CAMPEONATO"
-	championship.tooltip_text = "Escolha os esportes e os adversários; cada partida soma pontos numa tabela geral."
-	FX.sport_button(championship, VISUAL.YELLOW, 34)
-	_action_icon(championship, "trophy", true, 30)
-	championship.custom_minimum_size = Vector2(420, 72)
-	championship.size_flags_horizontal = SIZE_SHRINK_CENTER
-	championship.pressed.connect(_open_championship)
-	content.add_child(championship)
 	_sport_choose.set_meta("focus", first)
+
+const OW := preload("res://game/ui/recanto/olimpiada_widgets.gd")
+## What JOGAR opens: an Olympiad (several sports, one medal table) or a
+## single sport (the sport cards).
+var _play_choose: Control
+
+## Art of each sport, by olimpiada.gd id (cards of the Olympiad panel).
+func _sport_art(sport: String) -> Texture2D:
+	match sport:
+		"tenis": return TENNIS_ART
+		"volei": return VOLLEYBALL_ART
+		"futebol": return SOCCER_ART if SOCCER_ART != null else BASKET_ART
+		"sinuca": return load("res://game/ui/recanto/sinuca.svg")
+		"golfe": return GOLF_ART if GOLF_ART != null else BASKET_ART
+	return BASKET_ART
+
+func _build_play_choose() -> void:
+	var content := _box(_play_choose)
+	var title := VISUAL.label("COMO VOCÊ QUER JOGAR?", 58, VISUAL.CREAM, VISUAL.DISPLAY)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	content.add_child(title)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 28)
+	content.add_child(row)
+	var olympiad := _play_card(row, "OLIMPÍADA", "Vários esportes, uma tabela de medalhas.\nContra os bots ou com amigos na rede.",
+		VISUAL.YELLOW, _open_olympiad)
+	var emblem := OW.Emblem.new(132.0)
+	emblem.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	olympiad.get_meta("art").add_child(emblem)
+	var single := _play_card(row, "ESPORTE INDIVIDUAL", "Uma partida de um esporte só,\ndo seu jeito.",
+		VISUAL.MINT, func(): _show(_sport_choose))
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	grid.mouse_filter = MOUSE_FILTER_IGNORE
+	for sport in OLIMP.SPORTS:
+		var thumb := TextureRect.new()
+		thumb.texture = _sport_art(sport)
+		thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		thumb.custom_minimum_size = Vector2(86, 62)
+		thumb.mouse_filter = MOUSE_FILTER_IGNORE
+		grid.add_child(thumb)
+	single.get_meta("art").add_child(grid)
+	_play_choose.set_meta("focus", olympiad)
+
+## A big choice card of the JOGAR page: a picture area (meta "art"), the title,
+## the description; the whole card is the button.
+func _play_card(row: Container, title: String, description: String, accent: Color, callback: Callable) -> Button:
+	var button := Button.new()
+	VISUAL.button(button, "secondary", accent)
+	button.custom_minimum_size = Vector2(400, 330)
+	button.pressed.connect(callback)
+	row.add_child(button)
+	var column := VBoxContainer.new()
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_theme_constant_override("separation", 10)
+	column.mouse_filter = MOUSE_FILTER_IGNORE
+	button.add_child(column)
+	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var art := CenterContainer.new()
+	art.custom_minimum_size.y = 150
+	art.mouse_filter = MOUSE_FILTER_IGNORE
+	column.add_child(art)
+	button.set_meta("art", art)
+	var name := VISUAL.label(title, 40, accent, VISUAL.DISPLAY)
+	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name.mouse_filter = MOUSE_FILTER_IGNORE
+	column.add_child(name)
+	var text := VISUAL.label(description, 17, VISUAL.MUTED)
+	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	text.mouse_filter = MOUSE_FILTER_IGNORE
+	column.add_child(text)
+	return button
 
 func _sport_card(row: Container, title: String, art: Texture2D, accent: Color,
 		callback: Callable) -> Button:
@@ -478,8 +547,9 @@ func _show(page: Control) -> void:
 func _is_parent_page(from: Control, to: Control) -> bool:
 	match from:
 		_main_menu: return to == _home
-		_sport_choose, _system, _controls, _wardrobe_page: return to == _main_menu
-		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes, _golf_modes, _champ_setup, _champ_panel: return to == _sport_choose
+		_play_choose, _system, _controls, _wardrobe_page: return to == _main_menu
+		_sport_choose, _olimp_setup, _olimp_panel: return to == _play_choose
+		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes, _golf_modes: return to == _sport_choose
 		_golf_setup, _golf_join: return to == _golf_modes
 		_basketball_page, _basketball_join: return to == _basketball_modes
 		_soccer_setup, _soccer_join: return to == _soccer_modes
@@ -540,8 +610,9 @@ func _focus_page(page: Control) -> void:
 func _navigate_back() -> void:
 	match _visible_page:
 		_main_menu: _show(_home)
-		_sport_choose, _system, _controls, _wardrobe_page: _show(_main_menu)
-		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes, _golf_modes, _champ_setup, _champ_panel: _show(_sport_choose)
+		_play_choose, _system, _controls, _wardrobe_page: _show(_main_menu)
+		_sport_choose, _olimp_setup, _olimp_panel: _show(_play_choose)
+		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes, _golf_modes: _show(_sport_choose)
 		_golf_setup, _golf_join: _show(_golf_modes)
 		_basketball_page, _basketball_join: _show(_basketball_modes)
 		_soccer_setup, _soccer_join: _show(_soccer_modes)
@@ -1281,215 +1352,214 @@ func _golf_restore(previous: Dictionary) -> void:
 	_golf_rebuild_rivals()
 
 
-# --------------------------------------------------------------- campeonato ---
-# Championship mode (design/campeonato.md): the setup page picks the friend
+# --------------------------------------------------------------- olimpíada ---
+# Olympiad mode (design/olimpiada.md): the setup page picks the friend
 # bots and the sports; the panel shows the standings, the next sport's teams
 # and its own settings, and launches it. The state lives in GameConfig meta
-# "campeonato" (campeonato.gd); "campeonato_em_partida" marks a match started
+# "olimpiada" (olimpiada.gd); "olimpiada_em_partida" marks a match started
 # from the panel, so coming back to the menu reopens it.
-const CHAMP := preload("res://game/core/campeonato.gd")
-var _champ_setup: Control
-var _champ_panel: Control
-var _champ_count: CHOICES.Options
-var _champ_bots: HBoxContainer
-var _champ_bot_pickers: Array[OptionButton] = []
-var _champ_sport_buttons := {}
+const OLIMP := preload("res://game/core/olimpiada.gd")
+var _olimp_setup: Control
+var _olimp_panel: Control
+var _olimp_count: CHOICES.Options
+var _olimp_bots: HBoxContainer
+var _olimp_bot_pickers: Array[OptionButton] = []
+var _olimp_sport_buttons := {}
 ## Sports ticked on the setup page, in play order.
-var _champ_order: Array = []
-var _champ_start: Button
-var _champ_resume: VBoxContainer
-var _champ_quit_armed := false
+var _olimp_order: Array = []
+var _olimp_start: Button
+var _olimp_resume: VBoxContainer
+var _olimp_quit_armed := false
 
-func _build_championship_pages() -> void:
-	_champ_setup = _page()
-	var page := _box(_champ_setup)
+func _build_olympiad_pages() -> void:
+	_olimp_setup = _page()
+	var page := _box(_olimp_setup)
 	page.custom_minimum_size.x = 680
 	page.add_theme_constant_override("separation", 10)
-	page.add_child(VISUAL.label("CAMPEONATO", 50, VISUAL.CREAM, VISUAL.DISPLAY))
-	page.add_child(VISUAL.label("Vários esportes, uma tabela: cada partida dá pontos pela colocação", 18, VISUAL.MUTED, VISUAL.NUMBERS))
-	_champ_resume = VBoxContainer.new()
-	_champ_resume.add_theme_constant_override("separation", 6)
-	page.add_child(_champ_resume)
-	_champ_count = CHOICES.add_to(page, "Participantes (você + bots)", ["2", "3", "4"], "multiplayer")
-	_champ_count.select(2)
-	_champ_count.item_selected.connect(func(_index: int): _champ_rebuild_bots())
+	page.add_child(OW.header("Vários esportes · pontos e medalhas pela colocação em cada um"))
+	_olimp_resume = VBoxContainer.new()
+	_olimp_resume.add_theme_constant_override("separation", 6)
+	page.add_child(_olimp_resume)
+	_olimp_count = CHOICES.add_to(page, "Participantes (você + bots)", ["2", "3", "4"], "multiplayer")
+	_olimp_count.select(2)
+	_olimp_count.item_selected.connect(func(_index: int): _olimp_rebuild_bots())
 	page.add_child(VISUAL.label("ADVERSÁRIOS", 17, VISUAL.MUTED, VISUAL.NUMBERS))
-	_champ_bots = HBoxContainer.new()
-	_champ_bots.add_theme_constant_override("separation", 8)
-	page.add_child(_champ_bots)
-	_champ_rebuild_bots()
+	_olimp_bots = HBoxContainer.new()
+	_olimp_bots.add_theme_constant_override("separation", 8)
+	page.add_child(_olimp_bots)
+	_olimp_rebuild_bots()
 	page.add_child(VISUAL.label("ESPORTES  ·  NA ORDEM EM QUE VOCÊ MARCAR", 17, VISUAL.MUTED, VISUAL.NUMBERS))
 	var grid := GridContainer.new()
 	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	page.add_child(grid)
-	for sport in CHAMP.SPORTS:
+	for sport in OLIMP.SPORTS:
 		var button := Button.new()
 		button.toggle_mode = true
 		button.custom_minimum_size = Vector2(200, 46)
-		button.toggled.connect(func(on: bool): _champ_toggle_sport(sport, on))
+		button.toggled.connect(func(on: bool): _olimp_toggle_sport(sport, on))
 		grid.add_child(button)
-		_champ_sport_buttons[sport] = button
-	_champ_start = _menu_btn("Iniciar campeonato", "primary", _champ_begin)
-	_action_icon(_champ_start, "right", true, 22)
-	page.add_child(_champ_start)
-	# LAN (fase 2): host a championship room, or join one by IP.
+		_olimp_sport_buttons[sport] = button
+	_olimp_start = _menu_btn("Iniciar olimpíada", "primary", _olimp_begin)
+	_action_icon(_olimp_start, "right", true, 22)
+	page.add_child(_olimp_start)
+	# LAN (fase 2): host a olympiad room, or join one by IP.
 	page.add_child(VISUAL.label("COM AMIGOS NA REDE LOCAL", 17, VISUAL.MUTED, VISUAL.NUMBERS))
 	var lan_row := HBoxContainer.new()
 	lan_row.add_theme_constant_override("separation", 8)
 	page.add_child(lan_row)
-	_champ_host_button = _menu_btn("Hospedar sala", "secondary", _champ_toggle_host)
-	_action_icon(_champ_host_button, "multiplayer", false, 20)
-	lan_row.add_child(_champ_host_button)
-	_champ_ip = LineEdit.new()
-	_champ_ip.placeholder_text = "IP do anfitrião"
-	_champ_ip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_champ_ip.text_submitted.connect(func(_text: String): _champ_join())
-	lan_row.add_child(_champ_ip)
-	var join := _menu_btn("Entrar na sala", "secondary", _champ_join)
+	_olimp_host_button = _menu_btn("Hospedar sala", "secondary", _olimp_toggle_host)
+	_action_icon(_olimp_host_button, "multiplayer", false, 20)
+	lan_row.add_child(_olimp_host_button)
+	_olimp_ip = LineEdit.new()
+	_olimp_ip.placeholder_text = "IP do anfitrião"
+	_olimp_ip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_olimp_ip.text_submitted.connect(func(_text: String): _olimp_join())
+	lan_row.add_child(_olimp_ip)
+	var join := _menu_btn("Entrar na sala", "secondary", _olimp_join)
 	_action_icon(join, "right", false, 20)
 	lan_row.add_child(join)
-	_champ_lan_status = VISUAL.label("", 16, VISUAL.MINT)
-	_champ_lan_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	page.add_child(_champ_lan_status)
-	for sport in CHAMP.SPORTS:
-		_champ_sport_buttons[sport].button_pressed = true
-	_champ_fit_sports()
-	_champ_setup.set_meta("focus", _champ_start)
-	_champ_panel = _page()
+	_olimp_lan_status = VISUAL.label("", 16, VISUAL.MINT)
+	_olimp_lan_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	page.add_child(_olimp_lan_status)
+	for sport in OLIMP.SPORTS:
+		_olimp_sport_buttons[sport].button_pressed = true
+	_olimp_fit_sports()
+	_olimp_setup.set_meta("focus", _olimp_start)
+	_olimp_panel = _page()
 	var room := LAN_ROOM.room()
 	if room != null:
-		_champ_watch(room)
+		_olimp_watch(room)
 
-const LAN_ROOM := preload("res://game/net/campeonato_lan.gd")
-var _champ_host_button: Button
-var _champ_ip: LineEdit
-var _champ_lan_status: Label
+const LAN_ROOM := preload("res://game/net/olimpiada_lan.gd")
+var _olimp_host_button: Button
+var _olimp_ip: LineEdit
+var _olimp_lan_status: Label
 
-## The championship room (game/net/campeonato_lan.gd), or null.
-func _champ_room() -> Node:
+## The olympiad room (game/net/olimpiada_lan.gd), or null.
+func _olimp_room() -> Node:
 	return LAN_ROOM.room()
 
-## True on a guest of a LAN championship (it only watches the panel).
-func _champ_guest() -> bool:
-	var room := _champ_room()
+## True on a guest of a LAN olympiad (it only watches the panel).
+func _olimp_guest() -> bool:
+	var room := _olimp_room()
 	return room != null and not bool(room.hosting)
 
-## This computer's championship id: its name in the LAN room, else "Você".
-func _champ_me(state: Dictionary) -> String:
-	var room := _champ_room()
-	return String(room.me) if room != null else String(state.get("me", CHAMP.YOU))
+## This computer's olympiad id: its name in the LAN room, else "Você".
+func _olimp_me(state: Dictionary) -> String:
+	var room := _olimp_room()
+	return String(room.me) if room != null else String(state.get("me", OLIMP.YOU))
 
-## Opens the running championship, or the setup page when there is none.
-func _open_championship() -> void:
-	var state: Dictionary = GameConfig.get_meta("campeonato", {})
-	if not state.is_empty() or _champ_guest():
-		_champ_refresh_panel()
-		_show(_champ_panel)
+## Opens the running olympiad, or the setup page when there is none.
+func _open_olympiad() -> void:
+	var state: Dictionary = GameConfig.get_meta("olimpiada", {})
+	if not state.is_empty() or _olimp_guest():
+		_olimp_refresh_panel()
+		_show(_olimp_panel)
 		return
-	_champ_fit_resume()
-	_champ_fit_lan()
-	_show(_champ_setup)
+	_olimp_fit_resume()
+	_olimp_fit_lan()
+	_show(_olimp_setup)
 
-func _champ_toggle_host() -> void:
-	if _champ_room() != null:
+func _olimp_toggle_host() -> void:
+	if _olimp_room() != null:
 		LAN_ROOM.close_room()
-		_champ_fit_lan.call_deferred()
+		_olimp_fit_lan.call_deferred()
 		return
-	_champ_watch(LAN_ROOM.open(true))
-	_champ_fit_lan.call_deferred()
+	_olimp_watch(LAN_ROOM.open(true))
+	_olimp_fit_lan.call_deferred()
 
-func _champ_join() -> void:
-	var address := _champ_ip.text.strip_edges()
+func _olimp_join() -> void:
+	var address := _olimp_ip.text.strip_edges()
 	if address.is_empty():
-		_champ_ip.grab_focus()
+		_olimp_ip.grab_focus()
 		return
-	_champ_watch(LAN_ROOM.open(false, address))
-	_champ_lan_status.text = "Conectando a %s…" % address
-	_champ_refresh_panel()
-	_show(_champ_panel)
+	_olimp_watch(LAN_ROOM.open(false, address))
+	_olimp_lan_status.text = "Conectando a %s…" % address
+	_olimp_refresh_panel()
+	_show(_olimp_panel)
 
-## Follows the room: refreshes the visible championship page when people or
+## Follows the room: refreshes the visible olympiad page when people or
 ## the table change, and goes back to the setup page if the room closes.
-func _champ_watch(room: Node) -> void:
+func _olimp_watch(room: Node) -> void:
 	# Methods, not lambdas: the connections go away with this menu.
-	room.connect("changed", _champ_room_changed)
-	room.connect("closed", _champ_room_closed)
+	room.connect("changed", _olimp_room_changed)
+	room.connect("closed", _olimp_room_closed)
 
 ## Both pages are rebuilt, shown or not: a change can arrive in the middle of
 ## a page transition, when neither is the visible page yet.
-func _champ_room_changed() -> void:
-	_champ_fit_lan()
-	_champ_refresh_panel()
-	if _visible_page == _champ_panel:
-		_focus_page(_champ_panel)
+func _olimp_room_changed() -> void:
+	_olimp_fit_lan()
+	_olimp_refresh_panel()
+	if _visible_page == _olimp_panel:
+		_focus_page(_olimp_panel)
 
-func _champ_room_closed(reason: String) -> void:
-	_champ_fit_lan.call_deferred()
-	_champ_lan_status.text = reason
-	if _visible_page == _champ_panel:
-		_show(_champ_setup)
+func _olimp_room_closed(reason: String) -> void:
+	_olimp_fit_lan.call_deferred()
+	_olimp_lan_status.text = reason
+	if _visible_page == _olimp_panel:
+		_show(_olimp_setup)
 
-## The LAN line of the setup page and the sports a LAN championship can play.
-func _champ_fit_lan() -> void:
-	if GameConfig.has_meta("campeonato_aviso"):
-		_champ_lan_status.text = String(GameConfig.get_meta("campeonato_aviso"))
-		GameConfig.remove_meta("campeonato_aviso")
-	var room := _champ_room()
+## The LAN line of the setup page and the sports a LAN olympiad can play.
+func _olimp_fit_lan() -> void:
+	if GameConfig.has_meta("olimpiada_aviso"):
+		_olimp_lan_status.text = String(GameConfig.get_meta("olimpiada_aviso"))
+		GameConfig.remove_meta("olimpiada_aviso")
+	var room := _olimp_room()
 	var hosting := room != null and bool(room.hosting)
-	_champ_host_button.text = "Fechar sala" if hosting else "Hospedar sala"
+	_olimp_host_button.text = "Fechar sala" if hosting else "Hospedar sala"
 	if hosting:
-		_champ_lan_status.text = "Sala aberta (porta UDP %d). Conectados: %s." % [LAN_ROOM.PORT, ", ".join(room.call("connected_names"))]
-		if CHAMP.LAN_SPORTS.size() < CHAMP.SPORTS.size():
-			_champ_lan_status.text += "\nNa rede, por enquanto: %s." % ", ".join(CHAMP.LAN_SPORTS.map(func(s): return CHAMP.SPORT_NAMES[s]))
-	for sport in CHAMP.SPORTS:
-		var button: Button = _champ_sport_buttons[sport]
-		var allowed: bool = not hosting or sport in CHAMP.LAN_SPORTS
+		_olimp_lan_status.text = "Sala aberta (porta UDP %d). Conectados: %s." % [LAN_ROOM.PORT, ", ".join(room.call("connected_names"))]
+		if OLIMP.LAN_SPORTS.size() < OLIMP.SPORTS.size():
+			_olimp_lan_status.text += "\nNa rede, por enquanto: %s." % ", ".join(OLIMP.LAN_SPORTS.map(func(s): return OLIMP.SPORT_NAMES[s]))
+	for sport in OLIMP.SPORTS:
+		var button: Button = _olimp_sport_buttons[sport]
+		var allowed: bool = not hosting or sport in OLIMP.LAN_SPORTS
 		if not allowed and button.button_pressed:
 			button.button_pressed = false
 		button.disabled = not allowed
 
 ## Back from a match started on the panel (finished or abandoned).
-func _champ_return() -> void:
-	GameConfig.remove_meta("campeonato_em_partida")
+func _olimp_return() -> void:
+	GameConfig.remove_meta("olimpiada_em_partida")
 	for key in ["basketball_return", "futebol_return", "golfe_return", "tennis_return", "sinuca_return"]:
 		if GameConfig.has_meta(key):
 			GameConfig.remove_meta(key)
-	var state: Dictionary = GameConfig.get_meta("campeonato", {})
+	var state: Dictionary = GameConfig.get_meta("olimpiada", {})
 	if state.is_empty():
 		return
 	state.playing = ""
-	CHAMP.save(state)
-	_champ_refresh_panel()
-	_show(_champ_panel)
+	OLIMP.save(state)
+	_olimp_refresh_panel()
+	_show(_olimp_panel)
 
-## "Retomar" for a saved championship that is not over.
-func _champ_fit_resume() -> void:
-	for child in _champ_resume.get_children():
+## "Retomar" for a saved olympiad that is not over.
+func _olimp_fit_resume() -> void:
+	for child in _olimp_resume.get_children():
 		child.queue_free()
-	var saved := CHAMP.load_saved()
-	if saved.is_empty() or CHAMP.is_finished(saved):
+	var saved := OLIMP.load_saved()
+	if saved.is_empty() or OLIMP.is_finished(saved):
 		return
-	var line := "Campeonato salvo  ·  esporte %d de %d  ·  próximo: %s" % [int(saved.current) + 1,
-		saved.sports.size(), CHAMP.SPORT_NAMES.get(CHAMP.next_sport(saved), "")]
-	_champ_resume.add_child(VISUAL.label(line, 18, VISUAL.YELLOW))
-	var resume := _menu_btn("Retomar campeonato", "secondary", func():
+	var line := "Olimpíada salva  ·  esporte %d de %d  ·  próximo: %s" % [int(saved.current) + 1,
+		saved.sports.size(), OLIMP.SPORT_NAMES.get(OLIMP.next_sport(saved), "")]
+	_olimp_resume.add_child(VISUAL.label(line, 18, VISUAL.YELLOW))
+	var resume := _menu_btn("Retomar olimpíada", "secondary", func():
 		saved.playing = ""
-		GameConfig.set_meta("campeonato", saved)
-		_champ_refresh_panel()
-		_show(_champ_panel))
+		GameConfig.set_meta("olimpiada", saved)
+		_olimp_refresh_panel()
+		_show(_olimp_panel))
 	_action_icon(resume, "right", false, 20)
-	_champ_resume.add_child(resume)
+	_olimp_resume.add_child(resume)
 
-func _champ_rebuild_bots() -> void:
-	var previous: Array = _champ_bot_pickers.map(func(p: OptionButton): return p.get_item_text(p.selected))
-	for child in _champ_bots.get_children():
-		_champ_bots.remove_child(child)
+func _olimp_rebuild_bots() -> void:
+	var previous: Array = _olimp_bot_pickers.map(func(p: OptionButton): return p.get_item_text(p.selected))
+	for child in _olimp_bots.get_children():
+		_olimp_bots.remove_child(child)
 		child.queue_free()
-	_champ_bot_pickers.clear()
+	_olimp_bot_pickers.clear()
 	var friends: Array = FRIENDS.STYLES.keys()
-	for k in _champ_count.selected + 1:
+	for k in _olimp_count.selected + 1:
 		var picker := OptionButton.new()
 		picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		picker.add_item(VOLLEYBALL.RANDOM)
@@ -1499,64 +1569,64 @@ func _champ_rebuild_bots() -> void:
 			picker.set_item_tooltip(picker.item_count - 1, "%s: %s" % [bot, ATTR.style_name(FRIENDS.STYLES[bot])])
 		picker.select(friends.find(previous[k]) + 1 if k < previous.size() else 0)
 		picker.tooltip_text = "Adversário %d" % (k + 1)
-		_champ_bots.add_child(picker)
-		_champ_bot_pickers.append(picker)
+		_olimp_bots.add_child(picker)
+		_olimp_bot_pickers.append(picker)
 
-func _champ_toggle_sport(sport: String, on: bool) -> void:
-	_champ_order.erase(sport)
+func _olimp_toggle_sport(sport: String, on: bool) -> void:
+	_olimp_order.erase(sport)
 	if on:
-		_champ_order.append(sport)
-	_champ_fit_sports()
+		_olimp_order.append(sport)
+	_olimp_fit_sports()
 
 ## Each sport button shows its place in the order; Iniciar needs one sport.
-func _champ_fit_sports() -> void:
-	for sport in CHAMP.SPORTS:
-		var button: Button = _champ_sport_buttons[sport]
-		var at := _champ_order.find(sport)
-		button.text = ("%dº  " % (at + 1) if at >= 0 else "") + String(CHAMP.SPORT_NAMES[sport]).to_upper()
+func _olimp_fit_sports() -> void:
+	for sport in OLIMP.SPORTS:
+		var button: Button = _olimp_sport_buttons[sport]
+		var at := _olimp_order.find(sport)
+		button.text = ("%dº  " % (at + 1) if at >= 0 else "") + String(OLIMP.SPORT_NAMES[sport]).to_upper()
 		VISUAL.button(button, "primary" if at >= 0 else "secondary", VISUAL.YELLOW, false)
-	if _champ_start != null:
-		_champ_start.disabled = _champ_order.is_empty()
+	if _olimp_start != null:
+		_olimp_start.disabled = _olimp_order.is_empty()
 
 ## The friend bots chosen ("Aleatório" draws one not picked; a repeated pick
 ## draws another), the player first.
-func _champ_participants() -> Array:
+func _olimp_participants() -> Array:
 	var picked: Array = []
-	for picker in _champ_bot_pickers:
+	for picker in _olimp_bot_pickers:
 		var name := picker.get_item_text(picker.selected)
 		picked.append(name if FRIENDS.is_friend(name) and name not in picked else VOLLEYBALL.RANDOM)
-	var free: Array = CHAMP.shuffled(FRIENDS.STYLES.keys().filter(func(n): return n not in picked), randi())
+	var free: Array = OLIMP.shuffled(FRIENDS.STYLES.keys().filter(func(n): return n not in picked), randi())
 	for i in picked.size():
 		if picked[i] == VOLLEYBALL.RANDOM:
 			picked[i] = free.pop_back()
-	return [CHAMP.YOU] + picked
+	return [OLIMP.YOU] + picked
 
-func _champ_begin() -> void:
-	var participants := _champ_participants()
-	var room := _champ_room()
+func _olimp_begin() -> void:
+	var participants := _olimp_participants()
+	var room := _olimp_room()
 	var state: Dictionary
 	if room != null and bool(room.hosting):
 		# LAN: the people in the room, then friend bots up to the chosen count.
 		var humans: Array = room.call("connected_names")
 		var count := mini(maxi(participants.size(), humans.size()), LAN_ROOM.MAX_PEOPLE)
 		participants = humans + participants.slice(1, 1 + count - humans.size())
-		var sports := CHAMP.playable(_champ_order, true)
-		if not CHAMP.can_start(CHAMP.tuning(), participants, sports):
+		var sports := OLIMP.playable(_olimp_order, true)
+		if not OLIMP.can_start(OLIMP.tuning(), participants, sports):
 			return
-		state = CHAMP.create(participants, sports, 1, randi() % 1000000000, String(room.me), humans)
+		state = OLIMP.create(participants, sports, 1, randi() % 1000000000, String(room.me), humans)
 	else:
-		if not CHAMP.can_start(CHAMP.tuning(), participants, _champ_order):
+		if not OLIMP.can_start(OLIMP.tuning(), participants, _olimp_order):
 			return
-		state = CHAMP.create(participants, _champ_order, 1, randi() % 1000000000)
-	GameConfig.set_meta("campeonato", state)
-	CHAMP.save(state)
+		state = OLIMP.create(participants, _olimp_order, 1, randi() % 1000000000)
+	GameConfig.set_meta("olimpiada", state)
+	OLIMP.save(state)
 	if room != null:
 		room.call("push_state")
-	_champ_refresh_panel()
-	_show(_champ_panel)
+	_olimp_refresh_panel()
+	_show(_olimp_panel)
 
 ## Settings of each sport on the panel: [key, title, labels].
-func _champ_specs(sport: String) -> Array:
+func _olimp_specs(sport: String) -> Array:
 	match sport:
 		"basquete":
 			return [["quadra", "Quadra", ["Urbana", "Selva", "Órbita"]], ["fim", "Fim da partida", ["11 pts", "3 min", "5 min", "10 min"]]]
@@ -1576,104 +1646,119 @@ func _champ_specs(sport: String) -> Array:
 	return []
 
 ## A sport setting chosen on the panel (defaults as the sport's own page).
-func _champ_pick(state: Dictionary, sport: String, key: String) -> int:
+func _olimp_pick(state: Dictionary, sport: String, key: String) -> int:
 	var defaults := {"volei:pontos": 1, "futebol:gols": 1}
 	return int(state.settings.get(sport, {}).get(key, defaults.get(sport + ":" + key, 0)))
 
-func _champ_name(id: String) -> String:
-	return "Bot extra" if id == CHAMP.FILL else id
+func _olimp_name(id: String) -> String:
+	return "Bot extra" if id == OLIMP.FILL else id
 
-## Rebuilds the panel from the championship in GameConfig meta "campeonato".
-func _champ_refresh_panel() -> void:
-	var box := _box(_champ_panel)
+## Rebuilds the panel from the olympiad in GameConfig meta "olimpiada".
+func _olimp_refresh_panel() -> void:
+	var box := _box(_olimp_panel)
 	for child in box.get_children():
 		box.remove_child(child)
 		child.queue_free()
-	_champ_quit_armed = false
-	var state: Dictionary = GameConfig.get_meta("campeonato", {})
-	var room := _champ_room()
-	var guest := _champ_guest()
+	_olimp_quit_armed = false
+	var state: Dictionary = GameConfig.get_meta("olimpiada", {})
+	var room := _olimp_room()
+	var guest := _olimp_guest()
 	box.custom_minimum_size.x = 760
 	box.add_theme_constant_override("separation", 10)
 	if state.is_empty():
 		if guest:
-			_champ_guest_waiting(box, room)
+			_olimp_guest_waiting(box, room)
 		return
-	var finished := CHAMP.is_finished(state)
-	box.add_child(VISUAL.label("CAMPEONATO", 46, VISUAL.CREAM, VISUAL.DISPLAY))
-	box.add_child(VISUAL.label("ENCERRADO" if finished else "ESPORTE %d DE %d" % [int(state.current) + 1, state.sports.size()],
-		17, VISUAL.MUTED, VISUAL.NUMBERS))
+	var finished := OLIMP.is_finished(state)
+	box.add_child(OW.header("ENCERRADA" if finished else "ESPORTE %d DE %d" % [int(state.current) + 1, state.sports.size()]))
 	if room != null:
-		box.add_child(VISUAL.label(_champ_people_line(state, room), 16, VISUAL.MINT))
-	var table := CHAMP.standings(state.participants, state.results)
+		box.add_child(VISUAL.label(_olimp_people_line(state, room), 16, VISUAL.MINT))
+	var table := OLIMP.standings(state.participants, state.results)
+	# Side by side, so the panel fits a 720p window: during the Olympiad the
+	# table and the sport cards; at the end the podium and the table.
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 18)
+	top.alignment = BoxContainer.ALIGNMENT_CENTER
 	if finished:
+		box.custom_minimum_size.x = 960
 		var champion: String = table[0].id
 		var alone: bool = table.size() < 2 or int(table[1].position) > 1
-		box.add_child(VISUAL.label("CAMPEÃO: %s" % champion.to_upper() if alone else "EMPATE NO TOPO", 40, VISUAL.YELLOW, VISUAL.DISPLAY))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 28)
-	box.add_child(row)
-	row.add_child(_champ_table(state, table))
-	row.add_child(_champ_sport_list(state))
-	if finished:
+		var title := VISUAL.label("CAMPEÃO: %s" % champion.to_upper() if alone else "EMPATE NO TOPO", 34, OW.GOLD, VISUAL.DISPLAY)
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(title)
+		box.add_child(top)
+		top.add_child(OW.podium(table, func(id): return _olimp_shown_name(state, String(id)), OLIMP.points_text))
+		top.add_child(_olimp_table(state, table))
+		box.add_child(_olimp_sport_cards(state, state.sports.size()))
 		var done := HBoxContainer.new()
+		done.alignment = BoxContainer.ALIGNMENT_CENTER
 		box.add_child(done)
-		var again := _menu_btn("Novo campeonato", "primary", func():
-			_champ_close()
-			_champ_fit_resume()
-			_champ_fit_lan()
-			_show(_champ_setup))
+		var again := _menu_btn("Nova olimpíada", "primary", func():
+			_olimp_close()
+			_olimp_fit_resume()
+			_olimp_fit_lan()
+			_show(_olimp_setup))
 		again.visible = not guest
 		done.add_child(again)
 		var leave := _menu_btn("Sair" if guest else "Voltar ao menu", "secondary", func():
-			_champ_close()
+			_olimp_close()
 			_show(_main_menu))
 		done.add_child(leave)
-		_champ_panel.set_meta("focus", leave if guest else again)
+		_olimp_panel.set_meta("focus", leave if guest else again)
 		return
-	var sport := CHAMP.next_sport(state)
-	box.add_child(VISUAL.label("PRÓXIMO  ·  %s" % String(CHAMP.SPORT_NAMES[sport]).to_upper(), 30, VISUAL.YELLOW, VISUAL.DISPLAY))
-	var played := CHAMP.next_lineup(state)
+	box.custom_minimum_size.x = 820
+	box.add_child(top)
+	top.add_child(_olimp_table(state, table))
+	top.add_child(_olimp_sport_cards(state, 3))
+	var sport := OLIMP.next_sport(state)
+	var next := HBoxContainer.new()
+	next.add_theme_constant_override("separation", 16)
+	box.add_child(next)
+	next.add_child(VISUAL.label("PRÓXIMO  ·  %s" % String(OLIMP.SPORT_NAMES[sport]).to_upper(), 28, VISUAL.YELLOW, VISUAL.DISPLAY))
+	var played := OLIMP.next_lineup(state)
+	var lineup: Label
 	if played.has("teams"):
-		var names: Array = played.teams.map(func(team: Array): return ", ".join(team.map(func(id): return _champ_name(String(id)))))
-		box.add_child(VISUAL.label("Casa: %s   ×   Visitante: %s" % names, 19, VISUAL.CREAM))
+		var names: Array = played.teams.map(func(team: Array): return ", ".join(team.map(func(id): return _olimp_name(String(id)))))
+		lineup = VISUAL.label("Casa: %s   ×   Visitante: %s" % names, 18, VISUAL.CREAM)
 	else:
-		box.add_child(VISUAL.label("Golfistas: %s" % ", ".join(played.golfers), 19, VISUAL.CREAM))
+		lineup = VISUAL.label("Golfistas: %s" % ", ".join(played.golfers), 18, VISUAL.CREAM)
+	lineup.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	next.add_child(lineup)
 	if sport == "sinuca":
 		box.add_child(VISUAL.label("Regras de bar, como na partida normal de sinuca", 16, VISUAL.MUTED))
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 28 if guest else 4)
 	box.add_child(grid)
-	for spec in _champ_specs(sport):
+	for spec in _olimp_specs(sport):
 		var key: String = spec[0]
 		if guest:
 			# Guests read the host's choices; only the host changes them.
 			var labels: Array = spec[2]
-			var chosen := clampi(_champ_pick(state, sport, key), 0, labels.size() - 1)
+			var chosen := clampi(_olimp_pick(state, sport, key), 0, labels.size() - 1)
 			grid.add_child(VISUAL.label("%s:  %s" % [String(spec[1]), String(labels[chosen])], 18, VISUAL.CREAM))
 			continue
 		var options := CHOICES.add_to(grid, spec[1], spec[2], "")
-		options.select(_champ_pick(state, sport, key))
+		options.select(_olimp_pick(state, sport, key))
 		options.item_selected.connect(func(index: int):
 			if not state.settings.has(sport):
 				state.settings[sport] = {}
 			state.settings[sport][key] = index
-			CHAMP.save(state)
+			OLIMP.save(state)
 			if room != null:
 				room.call("push_state"))
 	if guest:
 		box.add_child(VISUAL.label("O anfitrião escolhe as regras e inicia cada esporte; seu jogo entra sozinho na partida.", 16, VISUAL.MUTED))
-		var leave := _menu_btn("Sair do campeonato", "secondary", func():
-			_champ_close()
+		var leave := _menu_btn("Sair da olimpíada", "secondary", func():
+			_olimp_close()
 			_show(_main_menu))
 		box.add_child(leave)
-		_champ_panel.set_meta("focus", leave)
+		_olimp_panel.set_meta("focus", leave)
 		return
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 10)
 	box.add_child(actions)
-	var play := _menu_btn("Jogar  ·  %s" % CHAMP.SPORT_NAMES[sport], "primary", _champ_launch)
+	var play := _menu_btn("Jogar  ·  %s" % OLIMP.SPORT_NAMES[sport], "primary", _olimp_launch)
 	_action_icon(play, "right", true, 22)
 	play.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	actions.add_child(play)
@@ -1681,59 +1766,73 @@ func _champ_refresh_panel() -> void:
 	quit.text = "Abandonar"
 	VISUAL.button(quit, "secondary")
 	quit.pressed.connect(func():
-		if not _champ_quit_armed:
-			_champ_quit_armed = true
+		if not _olimp_quit_armed:
+			_olimp_quit_armed = true
 			quit.text = "Confirmar abandono"
 			return
-		_champ_close()
+		_olimp_close()
 		_show(_main_menu))
 	actions.add_child(quit)
-	_champ_panel.set_meta("focus", play)
+	_olimp_panel.set_meta("focus", play)
 
-## Overall standings: position, athlete, points, points of the last sport, 1st places.
-func _champ_table(state: Dictionary, table: Array) -> Control:
+## An athlete as the tables show it: its id, with "· você" on LAN for this computer.
+func _olimp_shown_name(state: Dictionary, id: String) -> String:
+	return id + (" · você" if _olimp_room() != null and id == _olimp_me(state) else "")
+
+## Overall standings: position, athlete, points, points of the last sport and
+## the medals (gold, silver, bronze: 1st, 2nd and 3rd places of each sport).
+func _olimp_table(state: Dictionary, table: Array) -> Control:
+	var frame := PanelContainer.new()
+	frame.add_theme_stylebox_override("panel", VISUAL.surface(VISUAL.NIGHT.lightened(0.04), 14, 12))
 	var grid := GridContainer.new()
 	grid.columns = 5
 	grid.add_theme_constant_override("h_separation", 18)
 	grid.add_theme_constant_override("v_separation", 6)
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for title in ["#", "ATLETA", "PTS", "ÚLTIMO", "1ºs"]:
-		grid.add_child(VISUAL.label(title, 15, VISUAL.MUTED, VISUAL.NUMBERS))
+	frame.add_child(grid)
+	for title in ["#", "ATLETA", "PTS", "ÚLTIMO", "MEDALHAS"]:
+		grid.add_child(VISUAL.label(title, 14, VISUAL.MUTED, VISUAL.NUMBERS))
 	var last: Dictionary = state.results[-1].ranks if not state.results.is_empty() else {}
-	var me := _champ_me(state)
-	var lan := _champ_room() != null
+	var me := _olimp_me(state)
 	for entry in table:
 		var tint := VISUAL.YELLOW if entry.id == me else VISUAL.CREAM
-		grid.add_child(VISUAL.label("–" if state.results.is_empty() else "%dº" % int(entry.position), 22, tint, VISUAL.DISPLAY))
-		grid.add_child(VISUAL.label(entry.id + (" · você" if lan and entry.id == me else ""), 22, tint, VISUAL.DISPLAY))
-		grid.add_child(VISUAL.label(CHAMP.points_text(entry.points), 22, tint, VISUAL.NUMBERS))
+		var place := int(entry.position)
+		var place_tint: Color = OW.MEDALS[place - 1] if not state.results.is_empty() and place <= 3 else tint
+		grid.add_child(VISUAL.label("–" if state.results.is_empty() else "%dº" % place, 24, place_tint, VISUAL.DISPLAY))
+		var name := VISUAL.label(_olimp_shown_name(state, entry.id), 24, tint, VISUAL.DISPLAY)
+		name.custom_minimum_size.x = 150
+		grid.add_child(name)
+		grid.add_child(VISUAL.label(OLIMP.points_text(entry.points), 24, tint, VISUAL.NUMBERS))
 		var gained: Variant = last.get(entry.id)
-		grid.add_child(VISUAL.label("+" + CHAMP.points_text(float(gained.points)) if gained is Dictionary else "", 18, VISUAL.MINT, VISUAL.NUMBERS))
-		grid.add_child(VISUAL.label(str(int(entry.places[0])), 18, VISUAL.MUTED, VISUAL.NUMBERS))
-	return grid
+		grid.add_child(VISUAL.label("+" + OLIMP.points_text(float(gained.points)) if gained is Dictionary else "", 18, VISUAL.MINT, VISUAL.NUMBERS))
+		grid.add_child(OW.medal_row(entry.places))
+	return frame
 
-## The sports in order: played (with your points), next, still to come.
-func _champ_sport_list(state: Dictionary) -> Control:
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 4)
-	column.add_child(VISUAL.label("ESPORTES", 15, VISUAL.MUTED, VISUAL.NUMBERS))
-	var me := _champ_me(state)
+## The sports in order as cards with their art: played (with your points),
+## next (highlighted) and still to come (dimmed).
+func _olimp_sport_cards(state: Dictionary, columns: int) -> Control:
+	var row := GridContainer.new()
+	row.columns = maxi(1, columns)
+	row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_theme_constant_override("h_separation", 8)
+	row.add_theme_constant_override("v_separation", 8)
+	var me := _olimp_me(state)
 	for i in state.sports.size():
-		var name: String = CHAMP.SPORT_NAMES.get(String(state.sports[i]), "")
-		var line := "·  " + name
-		var tint := VISUAL.MUTED
+		var sport := String(state.sports[i])
+		var accent: Color = OW.STRIPES[maxi(0, OLIMP.SPORTS.find(sport))]
+		var status := "later"
+		var detail := ""
 		if i < state.results.size():
+			status = "done"
 			var mine: Variant = state.results[i].ranks.get(me)
-			line = "✓  %s  (+%s)" % [name, CHAMP.points_text(float(mine.points)) if mine is Dictionary else "0"]
-			tint = VISUAL.MINT
+			detail = "+" + (OLIMP.points_text(float(mine.points)) if mine is Dictionary else "0")
 		elif i == int(state.current):
-			line = "▶  " + name
-			tint = VISUAL.YELLOW
-		column.add_child(VISUAL.label(line, 19, tint))
-	return column
+			status = "next"
+		row.add_child(OW.sport_card(String(OLIMP.SPORT_NAMES.get(sport, sport)), _sport_art(sport), accent, status, detail))
+	return row
 
 ## Who is in the room, and the people whose seat a bot plays while they are out.
-func _champ_people_line(state: Dictionary, room: Node) -> String:
+func _olimp_people_line(state: Dictionary, room: Node) -> String:
 	var inside: Array = room.call("connected_names")
 	var out: Array = state.get("humans", []).filter(func(id): return id not in inside)
 	var line := "Na sala: %s" % ", ".join(inside)
@@ -1741,71 +1840,71 @@ func _champ_people_line(state: Dictionary, room: Node) -> String:
 		line += "   ·   Fora (um bot joga por eles): %s" % ", ".join(out)
 	return line
 
-## A guest before the host starts the championship.
-func _champ_guest_waiting(box: VBoxContainer, room: Node) -> void:
-	box.add_child(VISUAL.label("CAMPEONATO", 46, VISUAL.CREAM, VISUAL.DISPLAY))
+## A guest before the host starts the olympiad.
+func _olimp_guest_waiting(box: VBoxContainer, room: Node) -> void:
+	box.add_child(OW.header("SALA NA REDE LOCAL"))
 	var joined := bool(room.connected)
 	box.add_child(VISUAL.label("Conectado à sala" if joined else "Conectando à sala de %s…" % String(room.address), 22, VISUAL.YELLOW, VISUAL.DISPLAY))
 	if joined:
 		box.add_child(VISUAL.label("Você entrou como %s. Na sala: %s." % [String(room.me), ", ".join(room.call("connected_names"))], 18, VISUAL.CREAM))
-		box.add_child(VISUAL.label("Aguardando o anfitrião escolher os esportes e iniciar o campeonato.", 16, VISUAL.MUTED))
+		box.add_child(VISUAL.label("Aguardando o anfitrião escolher os esportes e iniciar a olimpíada.", 16, VISUAL.MUTED))
 	var leave := _menu_btn("Sair da sala", "secondary", func():
-		_champ_close()
-		_show(_sport_choose))
+		_olimp_close()
+		_show(_play_choose))
 	box.add_child(leave)
-	_champ_panel.set_meta("focus", leave)
+	_olimp_panel.set_meta("focus", leave)
 
-## Ends the running championship (or, on a guest, leaves it) and forgets its
+## Ends the running olympiad (or, on a guest, leaves it) and forgets its
 ## save; a LAN room closes with it.
-func _champ_close() -> void:
-	var lan := _champ_room() != null
+func _olimp_close() -> void:
+	var lan := _olimp_room() != null
 	LAN_ROOM.close_room()
-	if GameConfig.has_meta("campeonato"):
-		GameConfig.remove_meta("campeonato")
+	if GameConfig.has_meta("olimpiada"):
+		GameConfig.remove_meta("olimpiada")
 	if not lan:
-		CHAMP.clear_saved()
+		OLIMP.clear_saved()
 
 ## Starts the next sport with its lineup and the panel's settings.
-func _champ_launch() -> void:
-	var state: Dictionary = GameConfig.get_meta("campeonato", {})
-	var sport := CHAMP.next_sport(state)
+func _olimp_launch() -> void:
+	var state: Dictionary = GameConfig.get_meta("olimpiada", {})
+	var sport := OLIMP.next_sport(state)
 	if sport.is_empty():
 		return
-	var played := CHAMP.next_lineup(state)
-	var pick := func(key: String) -> int: return _champ_pick(state, sport, key)
+	var played := OLIMP.next_lineup(state)
+	var pick := func(key: String) -> int: return _olimp_pick(state, sport, key)
 	state.playing = sport
-	CHAMP.save(state)
-	GameConfig.set_meta("campeonato_em_partida", true)
-	var room := _champ_room()
+	OLIMP.save(state)
+	GameConfig.set_meta("olimpiada_em_partida", true)
+	var room := _olimp_room()
 	if room != null:
 		match sport:
-			"futebol": _champ_soccer_lan(state, room, played, pick)
-			"golfe": _champ_golf_lan(state, room, played, pick)
-			"volei": _champ_volleyball_lan(state, room, played, pick)
-			"tenis": _champ_tennis_lan(state, room, played, pick)
-			"basquete": _champ_basketball_lan(state, room, played, pick)
-			"sinuca": _champ_billiards_lan(state, room, played)
+			"futebol": _olimp_soccer_lan(state, room, played, pick)
+			"golfe": _olimp_golf_lan(state, room, played, pick)
+			"volei": _olimp_volleyball_lan(state, room, played, pick)
+			"tenis": _olimp_tennis_lan(state, room, played, pick)
+			"basquete": _olimp_basketball_lan(state, room, played, pick)
+			"sinuca": _olimp_billiards_lan(state, room, played)
 		return
 	match sport:
-		"basquete": _champ_basketball(played, pick)
-		"tenis": _champ_tennis(played, pick)
-		"volei": _champ_volleyball(played, pick)
-		"futebol": _champ_soccer(played, pick)
-		"sinuca": _champ_billiards(played)
-		"golfe": _champ_golf(played, pick)
+		"basquete": _olimp_basketball(played, pick)
+		"tenis": _olimp_tennis(played, pick)
+		"volei": _olimp_volleyball(played, pick)
+		"futebol": _olimp_soccer(played, pick)
+		"sinuca": _olimp_billiards(played)
+		"golfe": _olimp_golf(played, pick)
 
 ## basketball_settings with slot 0 the player (as _basketball_launch).
-func _champ_basketball(played: Dictionary, pick: Callable) -> void:
+func _olimp_basketball(played: Dictionary, pick: Callable) -> void:
 	var size: int = played.teams[0].size()
 	var bots: Array[String] = []
 	var teams: Array[int] = []
 	for team in 2:
 		for id in played.teams[team]:
-			bots.append(String(BASKETBALL_BOTS[0]) if id == CHAMP.FILL else String(id))
+			bots.append(String(BASKETBALL_BOTS[0]) if id == OLIMP.FILL else String(id))
 			teams.append(team)
-	var you := bots.find(CHAMP.YOU)
+	var you := bots.find(OLIMP.YOU)
 	bots[you] = bots[0]
-	bots[0] = CHAMP.YOU
+	bots[0] = OLIMP.YOU
 	var you_team := teams[you]
 	teams[you] = teams[0]
 	teams[0] = you_team
@@ -1815,35 +1914,35 @@ func _champ_basketball(played: Dictionary, pick: Callable) -> void:
 	_wipe_to(scene)
 
 ## tennis_entry: slot i plays for team i % 2, the player in slot 0 or 1.
-func _champ_tennis(played: Dictionary, pick: Callable) -> void:
-	var seats := CHAMP.seats(played)
+func _olimp_tennis(played: Dictionary, pick: Callable) -> void:
+	var seats := OLIMP.seats(played)
 	var you_team: int = seats.you_team
 	var count: int = played.teams[0].size() * 2
-	var names := {you_team: CHAMP.YOU, 1 - you_team: seats.rivals[0]}
+	var names := {you_team: OLIMP.YOU, 1 - you_team: seats.rivals[0]}
 	if count == 4:
 		names[you_team + 2] = seats.mates[0]
 		names[3 - you_team] = seats.rivals[1]
 	var bots: Array[Dictionary] = []
 	for slot in 4:
 		var look: Dictionary = GameConfig.bot_character(slot % 2, slot).to_dict()
-		var id := String(names.get(slot, CHAMP.FILL))
-		look["name"] = "" if id in [CHAMP.FILL, CHAMP.YOU] else id
+		var id := String(names.get(slot, OLIMP.FILL))
+		look["name"] = "" if id in [OLIMP.FILL, OLIMP.YOU] else id
 		bots.append(look)
 	_launch_tennis({"kind": "local", "team": you_team, "count": count, "length": pick.call("duracao"),
 		"simple": pick.call("regras"), "difficulty": 1, "local_two": false, "fill_bots": false, "bots": bots})
 
-func _champ_volleyball(played: Dictionary, pick: Callable) -> void:
-	var seats := CHAMP.seats(played)
-	var bot := func(id): return VOLLEYBALL.RANDOM if id == CHAMP.FILL else String(id)
+func _olimp_volleyball(played: Dictionary, pick: Callable) -> void:
+	var seats := OLIMP.seats(played)
+	var bot := func(id): return VOLLEYBALL.RANDOM if id == OLIMP.FILL else String(id)
 	GameConfig.set_meta("recanto_volleyball", {"map": pick.call("quadra"), "team_size": played.teams[0].size(),
 		"points": [7, 15, 25][pick.call("pontos")], "allies": seats.mates.map(bot), "rivals": seats.rivals.map(bot)})
 	GameConfig.goto_scene("res://game/volleyball/volleyball.tscn")
 
 ## futebol_settings: the player in the forward's seat, slot 0 the keeper.
-func _champ_soccer(played: Dictionary, pick: Callable) -> void:
-	var seats := CHAMP.seats(played)
+func _olimp_soccer(played: Dictionary, pick: Callable) -> void:
+	var seats := OLIMP.seats(played)
 	var size: int = played.teams[0].size()
-	var bot := func(id): return SOCCER.RANDOM if id == CHAMP.FILL else String(id)
+	var bot := func(id): return SOCCER.RANDOM if id == OLIMP.FILL else String(id)
 	var roster: Array = [[], []]
 	var mates: Array = seats.mates.map(bot)
 	for slot in size:
@@ -1855,30 +1954,30 @@ func _champ_soccer(played: Dictionary, pick: Callable) -> void:
 	_wipe_to("res://game/soccer/soccer.tscn")
 
 ## sinuca_settings: slot i plays for team i % 2 and the player is slot 0.
-func _champ_billiards(played: Dictionary) -> void:
-	var seats := CHAMP.seats(played)
+func _olimp_billiards(played: Dictionary) -> void:
+	var seats := OLIMP.seats(played)
 	var spare: Array = VOLLEYBALL.BOTS.keys().filter(func(n): return n not in played.teams[0] and n not in played.teams[1])
-	var bot := func(id): return spare.pop_front() if id == CHAMP.FILL else String(id)
-	var roster: Array = [CHAMP.YOU, bot.call(seats.rivals[0])]
+	var bot := func(id): return spare.pop_front() if id == OLIMP.FILL else String(id)
+	var roster: Array = [OLIMP.YOU, bot.call(seats.rivals[0])]
 	if played.teams[0].size() == 2:
 		roster.append(bot.call(seats.mates[0]))
 		roster.append(bot.call(seats.rivals[1]))
 	GameConfig.set_meta("sinuca_settings", {"size": played.teams[0].size(), "hotseat": false, "network": "", "address": "", "roster": roster})
 	GameConfig.goto_scene("res://game/billiards/billiards.tscn")
 
-## The championship part of a sport room's LAN options (host): this
+## The olympiad part of a sport room's LAN options (host): this
 ## computer's id, the people's seats and the guests to wait for (those in the
-## championship room now; a missing person's seat is played by a bot).
-func _champ_room_options(state: Dictionary, room: Node, seats: Dictionary) -> Dictionary:
+## olympiad room now; a missing person's seat is played by a bot).
+func _olimp_room_options(state: Dictionary, room: Node, seats: Dictionary) -> Dictionary:
 	var inside: Array = room.call("connected_names")
 	var expected: Array = state.humans.filter(func(id): return id != room.me and id in inside)
 	return {"name": String(room.me), "seats": seats, "expected": expected}
 
-## Soccer room as host: people never in goal (campeonato.gd soccer_seats);
-## the friend bots of the championship in their seats, the rest drawn.
-func _champ_soccer_lan(state: Dictionary, room: Node, played: Dictionary, pick: Callable) -> void:
+## Soccer room as host: people never in goal (olimpiada.gd soccer_seats);
+## the friend bots of the olympiad in their seats, the rest drawn.
+func _olimp_soccer_lan(state: Dictionary, room: Node, played: Dictionary, pick: Callable) -> void:
 	var humans: Array = state.humans
-	var seats := CHAMP.soccer_seats(played, humans)
+	var seats := OLIMP.soccer_seats(played, humans)
 	var size: int = played.teams[0].size()
 	var roster: Array = [[], []]
 	for team in 2:
@@ -1894,12 +1993,12 @@ func _champ_soccer_lan(state: Dictionary, room: Node, played: Dictionary, pick: 
 	var people := {}
 	for id in humans:
 		people[id] = seats[id]
-	GameConfig.set_meta("futebol_lan", {"network": "host", "campeonato": _champ_room_options(state, room, people)})
+	GameConfig.set_meta("futebol_lan", {"network": "host", "olimpiada": _olimp_room_options(state, room, people)})
 	_wipe_to("res://game/soccer/lan_futebol.tscn")
 
 ## Golf room as host: the host in seat 0, then the draw's order; people's
 ## seats are open for them, the friend bots play their own.
-func _champ_golf_lan(state: Dictionary, room: Node, played: Dictionary, pick: Callable) -> void:
+func _olimp_golf_lan(state: Dictionary, room: Node, played: Dictionary, pick: Callable) -> void:
 	var humans: Array = state.humans
 	var order: Array = [room.me] + played.golfers.filter(func(id): return id != room.me)
 	var rivals: Array = order.slice(1).map(func(id): return GOLF.RANDOM if id in humans else id)
@@ -1908,18 +2007,18 @@ func _champ_golf_lan(state: Dictionary, room: Node, played: Dictionary, pick: Ca
 	var seats := {}
 	for i in order.size():
 		seats[order[i]] = i
-	GameConfig.set_meta("golfe_lan", {"network": "host", "campeonato": _champ_room_options(state, room, seats)})
+	GameConfig.set_meta("golfe_lan", {"network": "host", "olimpiada": _olimp_room_options(state, room, seats)})
 	_wipe_to("res://game/golf/lan_golfe.tscn")
 
 ## Billiards room as host (billiards.gd): slot i plays for team i % 2 with
-## the host in slot 0 (its team is the table's team 0, as _champ_billiards);
+## the host in slot 0 (its team is the table's team 0, as _olimp_billiards);
 ## a person's slot carries their name, so the CPU plays it under that name
 ## until they come in.
-func _champ_billiards_lan(state: Dictionary, room: Node, played: Dictionary) -> void:
+func _olimp_billiards_lan(state: Dictionary, room: Node, played: Dictionary) -> void:
 	var humans: Array = state.humans
-	var seats := CHAMP.seats(played, String(room.me))
+	var seats := OLIMP.seats(played, String(room.me))
 	var spare: Array = VOLLEYBALL.BOTS.keys().filter(func(n): return n not in played.teams[0] and n not in played.teams[1])
-	var title := func(id): return spare.pop_front() if id == CHAMP.FILL else String(id)
+	var title := func(id): return spare.pop_front() if id == OLIMP.FILL else String(id)
 	var roster: Array = [String(room.me), title.call(seats.rivals[0])]
 	if played.teams[0].size() == 2:
 		roster.append(title.call(seats.mates[0]))
@@ -1929,13 +2028,13 @@ func _champ_billiards_lan(state: Dictionary, room: Node, played: Dictionary) -> 
 		if roster[slot] in humans:
 			people[roster[slot]] = slot
 	GameConfig.set_meta("sinuca_settings", {"size": played.teams[0].size(), "hotseat": false, "network": "host",
-		"address": "", "roster": roster, "campeonato": _champ_room_options(state, room, people)})
+		"address": "", "roster": roster, "olimpiada": _olimp_room_options(state, room, people)})
 	GameConfig.goto_scene("res://game/billiards/billiards.tscn")
 
 ## Basketball room as host (basketball_session.gd): the host in slot 0 (as
-## _champ_basketball), the friend bots of the championship by name, people's
+## _olimp_basketball), the friend bots of the olympiad by name, people's
 ## slots "Automático" until they come in.
-func _champ_basketball_lan(state: Dictionary, room: Node, played: Dictionary, pick: Callable) -> void:
+func _olimp_basketball_lan(state: Dictionary, room: Node, played: Dictionary, pick: Callable) -> void:
 	var humans: Array = state.humans
 	var size: int = played.teams[0].size()
 	var ids: Array = []
@@ -1954,21 +2053,21 @@ func _champ_basketball_lan(state: Dictionary, room: Node, played: Dictionary, pi
 	var people := {}
 	for slot in ids.size():
 		var id: String = ids[slot]
-		bots.append(String(BASKETBALL_BOTS[0]) if id == CHAMP.FILL or id in humans else id)
+		bots.append(String(BASKETBALL_BOTS[0]) if id == OLIMP.FILL or id in humans else id)
 		if id in humans:
 			people[id] = slot
 	var scene: String = Stage.info(BASKETBALL_ARENAS[pick.call("quadra")]).venue
 	GameConfig.set_meta("basketball_settings", {"teams": teams, "duration": [0, 180, 300, 600][pick.call("fim")],
 		"scene": scene, "size": size, "bots": bots, "home": size, "away": size, "network": "host", "address": "",
-		"practice": false, "campeonato": _champ_room_options(state, room, people)})
+		"practice": false, "olimpiada": _olimp_room_options(state, room, people)})
 	_wipe_to("res://game/basketball/basketball_session.tscn")
 
 ## Tennis room as host (it lives in tennis.tscn, lan_session.gd): slot i plays
 ## for team i % 2, the host in slot 0 or 1; every slot's preview look carries
-## its championship bot's name, and people's slots are open for them.
-func _champ_tennis_lan(state: Dictionary, room: Node, played: Dictionary, pick: Callable) -> void:
+## its olympiad bot's name, and people's slots are open for them.
+func _olimp_tennis_lan(state: Dictionary, room: Node, played: Dictionary, pick: Callable) -> void:
 	var humans: Array = state.humans
-	var seats := CHAMP.seats(played, String(room.me))
+	var seats := OLIMP.seats(played, String(room.me))
 	var you_team: int = seats.you_team
 	var count: int = played.teams[0].size() * 2
 	var ids := {you_team: String(room.me), 1 - you_team: String(seats.rivals[0])}
@@ -1979,23 +2078,23 @@ func _champ_tennis_lan(state: Dictionary, room: Node, played: Dictionary, pick: 
 	var people := {}
 	for slot in 4:
 		var look: Dictionary = GameConfig.bot_character(slot % 2, slot).to_dict()
-		var id := String(ids.get(slot, CHAMP.FILL))
-		look["name"] = "" if id == CHAMP.FILL or id in humans else id
+		var id := String(ids.get(slot, OLIMP.FILL))
+		look["name"] = "" if id == OLIMP.FILL or id in humans else id
 		bots.append(look)
 		if id in humans:
 			people[id] = slot
 	_launch_tennis({"kind": "host", "team": you_team, "count": count, "length": pick.call("duracao"),
 		"simple": pick.call("regras"), "difficulty": 1, "local_two": false, "fill_bots": true, "bots": bots,
-		"campeonato": _champ_room_options(state, room, people)})
+		"olimpiada": _olimp_room_options(state, room, people)})
 
 ## Volleyball room as host: the host's team is CASA with the host in slot 0,
 ## its teammates the "allies" and the other team the "rivals" (match.gd
 ## _build_seats); people's slots are open for them, friend bots play their own.
-func _champ_volleyball_lan(state: Dictionary, room: Node, played: Dictionary, pick: Callable) -> void:
+func _olimp_volleyball_lan(state: Dictionary, room: Node, played: Dictionary, pick: Callable) -> void:
 	var humans: Array = state.humans
-	var seats := CHAMP.seats(played, String(room.me))
+	var seats := OLIMP.seats(played, String(room.me))
 	var size: int = played.teams[0].size()
-	var bot := func(id): return VOLLEYBALL.RANDOM if id == CHAMP.FILL or id in humans else String(id)
+	var bot := func(id): return VOLLEYBALL.RANDOM if id == OLIMP.FILL or id in humans else String(id)
 	GameConfig.set_meta("recanto_volleyball", {"map": pick.call("quadra"), "team_size": size,
 		"points": [7, 15, 25][pick.call("pontos")], "allies": seats.mates.map(bot), "rivals": seats.rivals.map(bot)})
 	var slots := {String(room.me): 0}
@@ -2006,11 +2105,11 @@ func _champ_volleyball_lan(state: Dictionary, room: Node, played: Dictionary, pi
 	var people := {}
 	for id in humans:
 		people[id] = slots[id]
-	GameConfig.set_meta("volleyball_lan", {"network": "host", "campeonato": _champ_room_options(state, room, people)})
+	GameConfig.set_meta("volleyball_lan", {"network": "host", "olimpiada": _olimp_room_options(state, room, people)})
 	_wipe_to("res://game/volleyball/lan_session.tscn")
 
-func _champ_golf(played: Dictionary, pick: Callable) -> void:
-	var rivals: Array = played.golfers.filter(func(id): return id != CHAMP.YOU)
+func _olimp_golf(played: Dictionary, pick: Callable) -> void:
+	var rivals: Array = played.golfers.filter(func(id): return id != OLIMP.YOU)
 	GameConfig.set_meta("golfe_settings", GOLF.normalize({"rivals": rivals, "holes": GOLF.ROUNDS[pick.call("buracos")],
 		"course": pick.call("campo"), "chaos": pick.call("modo") == 1, "race": pick.call("formato") == 1}))
 	_wipe_to("res://game/golf/golfe.tscn")

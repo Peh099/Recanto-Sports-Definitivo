@@ -1,5 +1,5 @@
 {
-	"_comentario": "Valores do Modo Campeonato. Lidos por game/core/campeonato.gd. Fórmulas em design/campeonato.md.",
+	"_comentario": "Valores do Modo Olimpíada. Lidos por game/core/olimpiada.gd. Fórmulas em design/olimpiada.md.",
 	"pontos_colocacao": [10, 6, 4, 2],
 	"participantes_min": 2,
 	"participantes_max": 4

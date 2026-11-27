@@ -82,22 +82,22 @@ var collision_audio: AudioStreamPlayer
 var last_event := 0
 var last_shot_events: Array[Dictionary] = []
 var paused := false
-## Championship match (game/net/campeonato_lan.gd, design/campeonato.md):
-## {name: this computer's championship id; host also seats: {id: slot} of
+## Olympiad match (game/net/olimpiada_lan.gd, design/olimpiada.md):
+## {name: this computer's olympiad id; host also seats: {id: slot} of
 ## the people, expected: ids of the guests to wait for}. The break waits for
-## everyone (or CHAMP_WAIT seconds); a guest takes its slot by name; a missing
+## everyone (or OLIMP_WAIT seconds); a guest takes its slot by name; a missing
 ## person's slot is played by the CPU under their name.
-var champ: Dictionary = {}
-var _champ_wait := 0.0
-const CHAMP_WAIT := 45.0
-## True once the match is on (tools/verificar_campeonato_lan.gd).
+var olimp: Dictionary = {}
+var _olimp_wait := 0.0
+const OLIMP_WAIT := 45.0
+## True once the match is on (tools/verificar_olimpiada_lan.gd).
 var started: bool:
 	get: return state != "waiting" and local_slot >= 0
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	settings = GameConfig.get_meta("sinuca_settings",{}).duplicate(true)
-	champ = settings.get("campeonato",{})
+	olimp = settings.get("olimpiada",{})
 	network = String(settings.get("network",""))
 	host = network != "join"
 	local_slot = 0 if host else -1
@@ -169,8 +169,8 @@ func _build_actors(count: int) -> void:
 		var actor := MOTION.new()
 		actor.build(self,look,i)
 		actors.append(actor)
-		# Championship: everyone sees the same names (the host's id, not "Você").
-		names.append(title if not own or not champ.is_empty() else "Você")
+		# Olympiad: everyone sees the same names (the host's id, not "Você").
+		names.append(title if not own or not olimp.is_empty() else "Você")
 		looks.append(look)
 		chalk.append(0.55)
 		var tag := Label3D.new()
@@ -330,9 +330,9 @@ func _physics_process(dt: float) -> void:
 		"aim":
 			if not _human(rules.turn): _cpu(dt)
 		"waiting":
-			if not champ.is_empty() and network == "host":
-				_champ_wait += dt
-				if _champ_wait > CHAMP_WAIT: _champ_start()
+			if not olimp.is_empty() and network == "host":
+				_olimp_wait += dt
+				if _olimp_wait > OLIMP_WAIT: _olimp_start()
 		"break_choice":
 			if not _human(rules.turn): _accept_command(rules.turn,{"action":"break_repeat"})
 	if not network.is_empty():
@@ -661,31 +661,31 @@ func _build_network() -> void:
 		state = "waiting"
 		return
 	api.multiplayer_peer = peer
-	if host and not champ.is_empty():
+	if host and not olimp.is_empty():
 		state = "waiting"
-		rules.message = "Campeonato • aguardando os jogadores entrarem; quem não chegar joga com a CPU"
-		_champ_opened.call_deferred()
-	api.connected_to_server.connect(func(): _join.rpc_id(1,LOOK.local_look(),String(champ.get("name",""))))
+		rules.message = "Olimpíada • aguardando os jogadores entrarem; quem não chegar joga com a CPU"
+		_olimp_opened.call_deferred()
+	api.connected_to_server.connect(func(): _join.rpc_id(1,LOOK.local_look(),String(olimp.get("name",""))))
 	api.connection_failed.connect(func(): rules.message = "Conexão falhou • confira IP, porta e firewall"; state = "waiting")
 	api.server_disconnected.connect(func(): rules.message = "O anfitrião desconectou"; state = "waiting"; local_slot = -1)
 	api.peer_disconnected.connect(func(id): peers.erase(id); last_requests.erase(id))
 
-## Championship host: the room is open, so the championship sends the others
+## Olympiad host: the room is open, so the olympiad sends the others
 ## here; with nobody to wait for, the break is now.
-func _champ_opened() -> void:
-	var room := get_tree().root.get_node_or_null("CampeonatoLan")
+func _olimp_opened() -> void:
+	var room := get_tree().root.get_node_or_null("OlimpiadaLan")
 	if room != null:
 		room.call("sport_room_open","sinuca")
-	_champ_try_start()
+	_olimp_try_start()
 
-## Championship host: the break once every expected guest is in.
-func _champ_try_start() -> void:
-	if not host or champ.is_empty() or state != "waiting": return
-	for id in champ.get("expected",[]):
-		if int(champ.seats.get(id,-1)) not in peers.values(): return
-	_champ_start()
+## Olympiad host: the break once every expected guest is in.
+func _olimp_try_start() -> void:
+	if not host or olimp.is_empty() or state != "waiting": return
+	for id in olimp.get("expected",[]):
+		if int(olimp.seats.get(id,-1)) not in peers.values(): return
+	_olimp_start()
 
-func _champ_start() -> void:
+func _olimp_start() -> void:
 	state = "aim"
 	ai_wait = 1.6
 	rules.message = ""
@@ -695,9 +695,9 @@ func _join(look: Dictionary, wanted := "") -> void:
 	if not host: return
 	var sender := api.get_remote_sender_id()
 	if peers.has(sender): return
-	if not champ.is_empty():
-		# Championship: the slot the draw gave this person (also mid-match).
-		var fixed := int(champ.seats.get(wanted,-1))
+	if not olimp.is_empty():
+		# Olympiad: the slot the draw gave this person (also mid-match).
+		var fixed := int(olimp.seats.get(wanted,-1))
 		if fixed <= 0 or fixed >= actors.size() or fixed in peers.values(): return
 		peers[sender] = fixed
 		looks[fixed] = LOOK.clean(look)
@@ -706,7 +706,7 @@ func _join(look: Dictionary, wanted := "") -> void:
 		_assign.rpc_id(sender,fixed,actors.size())
 		_roster.rpc(names,looks)
 		_snap.rpc_id(sender,_snapshot())
-		_champ_try_start()
+		_olimp_try_start()
 		return
 	for slot in range(1,actors.size()):
 		if slot not in peers.values():
