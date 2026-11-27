@@ -156,6 +156,183 @@ static func count_up(label: Label, from: int, to: int, time: float, format := "%
 	tween.tween_method(func(v: float): label.text = format % roundi(v), float(from), float(to), time)\
 		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
+## A tilt (degrees) for [param button] on hover/focus, on top of juice()'s
+## pop: big cards lean a little toward the player.
+static func tilt(button: BaseButton, degrees := 1.6) -> void:
+	var lean := func(on: bool):
+		if not button.is_inside_tree():
+			return
+		var tween := button.create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tween.tween_property(button, "rotation_degrees", -degrees if on else 0.0, 0.2)
+	button.mouse_entered.connect(func(): lean.call(true))
+	button.focus_entered.connect(func(): lean.call(true))
+	button.mouse_exited.connect(func():
+		if not button.has_focus():
+			lean.call(false))
+	button.focus_exited.connect(func():
+		if not button.is_hovered():
+			lean.call(false))
+
+## The art of a card breathes while idle (a slow zoom, each card on its own
+## beat) and zooms in while [param button] is hovered or focused.
+## [param art] must not be laid out by a container while it moves.
+static func living_art(button: BaseButton, art: Control, hover_zoom := 1.1) -> void:
+	var center := func(): art.pivot_offset = art.size * 0.5
+	art.resized.connect(center)
+	center.call()
+	var beat := randf_range(2.6, 3.6)
+	var idle := func():
+		if not art.is_inside_tree():
+			return
+		var old: Variant = art.get_meta("idle_tween") if art.has_meta("idle_tween") else null
+		if old is Tween:
+			(old as Tween).kill()
+		var tween := art.create_tween().set_loops().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		tween.tween_property(art, "scale", Vector2.ONE * 1.035, beat)
+		tween.tween_property(art, "scale", Vector2.ONE, beat)
+		art.set_meta("idle_tween", tween)
+	var zoom := func(on: bool):
+		if not art.is_inside_tree():
+			return
+		var old: Variant = art.get_meta("idle_tween") if art.has_meta("idle_tween") else null
+		if old is Tween:
+			(old as Tween).kill()
+		var tween := art.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tween.tween_property(art, "scale", Vector2.ONE * (hover_zoom if on else 1.0), 0.28)
+		if not on:
+			tween.tween_callback(idle)
+	art.ready.connect(func(): (func(): idle.call()).call_deferred(), CONNECT_ONE_SHOT)
+	if art.is_inside_tree():
+		idle.call_deferred()
+	button.mouse_entered.connect(func(): zoom.call(true))
+	button.focus_entered.connect(func(): zoom.call(true))
+	button.mouse_exited.connect(func():
+		if not button.has_focus():
+			zoom.call(false))
+	button.focus_exited.connect(func():
+		if not button.is_hovered():
+			zoom.call(false))
+
+## Items of a page come in one after the other: each fades in and slides up a
+## little. [param content] is the page's content box; rows and grids of
+## several items (cards, tiles) bring their items in one by one.
+static func stagger_in(content: Control, delay := 0.0) -> void:
+	var items: Array[Control] = []
+	_entry_items(content, items, 0)
+	for item in items:
+		item.modulate.a = 0.0
+	if not content.is_inside_tree():
+		return
+	# One frame for the containers to lay the page out first.
+	await content.get_tree().process_frame
+	for i in items.size():
+		var item := items[i]
+		if not is_instance_valid(item) or not item.is_inside_tree():
+			continue
+		var end := item.position
+		item.position = end + Vector2(0, 18)
+		var tween := item.create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		var at := delay + i * 0.045
+		tween.tween_property(item, "position", end, 0.34).set_delay(at)
+		tween.tween_property(item, "modulate:a", 1.0, 0.26).set_delay(at)
+
+static func _entry_items(node: Control, out: Array[Control], depth: int) -> void:
+	for child in node.get_children():
+		if not child is Control or not (child as Control).visible or out.size() >= 24:
+			continue
+		var control := child as Control
+		var row := control is BoxContainer or control is GridContainer
+		var visible_children := control.get_children().filter(func(c): return c is Control and c.visible).size()
+		if row and depth < 2 and visible_children >= 2:
+			_entry_items(control, out, depth + 1)
+		else:
+			out.append(control)
+
+
+## The menu's background art, alive: a slow zoom and drift that never shows the
+## edges (Ken Burns), and a crossfade when [member texture] changes.
+class LiveBackdrop extends Control:
+	var texture: Texture2D:
+		set(value):
+			_swap(value)
+		get:
+			return _now.texture
+	var _now := TextureRect.new()
+	var _old := TextureRect.new()
+	var _time := randf() * 100.0
+	var _fade: Tween
+
+	func _init() -> void:
+		mouse_filter = MOUSE_FILTER_IGNORE
+		clip_contents = true
+		for layer in [_now, _old]:
+			layer.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			layer.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			layer.mouse_filter = MOUSE_FILTER_IGNORE
+			add_child(layer)
+		_old.modulate.a = 0.0
+
+	func _swap(value: Texture2D) -> void:
+		if value == _now.texture:
+			return
+		_old.texture = _now.texture
+		_old.modulate.a = 1.0 if _old.texture != null else 0.0
+		_now.texture = value
+		if _fade != null:
+			_fade.kill()
+		if is_inside_tree():
+			_fade = create_tween()
+			_fade.tween_property(_old, "modulate:a", 0.0, 0.6).set_trans(Tween.TRANS_SINE)
+
+	func _process(delta: float) -> void:
+		_time += delta
+		var zoom := 1.07 + 0.035 * sin(_time * 0.11)
+		var drift := Vector2(sin(_time * 0.07), cos(_time * 0.053)) * size * 0.012
+		for layer in [_now, _old]:
+			layer.size = size * zoom
+			layer.position = (size - layer.size) * 0.5 + drift
+
+
+## Specks of light drifting up in front of the background, like dust in the
+## late sun over the court. Behind the pages; never takes the mouse.
+class Motes extends Control:
+	const COUNT := 46
+	var _motes: Array = []
+
+	func _init() -> void:
+		mouse_filter = MOUSE_FILTER_IGNORE
+
+	func _ready() -> void:
+		for i in COUNT:
+			_motes.append(_spawn(true))
+
+	func _spawn(anywhere: bool) -> Dictionary:
+		var box := size if size != Vector2.ZERO else Vector2(1280, 720)
+		return {"x": randf() * box.x, "y": randf() * box.y if anywhere else box.y + 10.0,
+			"speed": randf_range(7.0, 22.0), "radius": randf_range(1.0, 2.8), "phase": randf() * TAU,
+			"sway": randf_range(6.0, 18.0), "alpha": randf_range(0.10, 0.32),
+			"warm": randf() < 0.55}
+
+	func _process(delta: float) -> void:
+		for i in _motes.size():
+			var mote: Dictionary = _motes[i]
+			mote.y -= mote.speed * delta
+			mote.phase += delta * 0.6
+			if mote.y < -10.0:
+				_motes[i] = _spawn(false)
+		queue_redraw()
+
+	func _draw() -> void:
+		for mote in _motes:
+			var at := Vector2(mote.x + sin(mote.phase) * mote.sway, mote.y)
+			var tint: Color = VISUAL.YELLOW if mote.warm else VISUAL.CREAM
+			# Fades in near the bottom and out near the top.
+			var height := clampf(mote.y / maxf(size.y, 1.0), 0.0, 1.0)
+			var alpha: float = mote.alpha * smoothstep(0.0, 0.25, height) * smoothstep(1.0, 0.8, height)
+			draw_circle(at, mote.radius * 2.6, Color(tint, alpha * 0.25))
+			draw_circle(at, mote.radius, Color(tint, alpha))
+
+
 ## Progress 0 → 1 fades to navy, then 1 → 2 reveals the next screen.
 class Curtain extends Control:
 	var progress := 0.0:

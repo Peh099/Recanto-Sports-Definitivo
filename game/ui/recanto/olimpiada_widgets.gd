@@ -16,16 +16,25 @@ const STRIPES := [VISUAL.CORAL, VISUAL.MINT, VISUAL.LAVENDER, VISUAL.YELLOW, Col
 
 ## The Olympiad emblem: a torch with its flame over the six-color band.
 class Emblem extends Control:
+	## The flame flickers: its height and lean follow a few mixed waves.
+	var _time := randf() * 10.0
+
 	func _init(edge := 64.0) -> void:
 		custom_minimum_size = Vector2(edge, edge)
 		mouse_filter = MOUSE_FILTER_IGNORE
 
+	func _process(delta: float) -> void:
+		_time += delta
+		queue_redraw()
+
 	func _draw() -> void:
 		var s := minf(size.x, size.y)
 		var c := Vector2(size.x * 0.5, 0.0)
+		var flicker := 1.0 + 0.07 * sin(_time * 9.0) + 0.04 * sin(_time * 23.0)
+		var lean := sin(_time * 3.1) * s * 0.025
 		# Flame: an outer and an inner teardrop.
-		_flame(c + Vector2(0, s * 0.36), s * 0.24, s * 0.34, VISUAL.CORAL)
-		_flame(c + Vector2(0, s * 0.38), s * 0.13, s * 0.22, VISUAL.YELLOW)
+		_flame(c + Vector2(lean, s * 0.36), s * 0.24, s * 0.34 * flicker, VISUAL.CORAL)
+		_flame(c + Vector2(lean * 1.6, s * 0.38), s * 0.13, s * 0.22 * (2.0 - flicker), VISUAL.YELLOW)
 		# Cup and handle.
 		var cup := PackedVector2Array([c + Vector2(-s * 0.2, s * 0.40), c + Vector2(s * 0.2, s * 0.40),
 			c + Vector2(s * 0.12, s * 0.52), c + Vector2(-s * 0.12, s * 0.52)])
@@ -61,6 +70,18 @@ class Medal extends Control:
 		count = amount
 		custom_minimum_size = Vector2(edge, edge)
 		mouse_filter = MOUSE_FILTER_IGNORE
+
+	func set_count(amount: int) -> void:
+		count = amount
+		queue_redraw()
+
+	## The medal jumps: it grows and settles back (a new medal was won).
+	func pop(delay := 0.0) -> void:
+		pivot_offset = size * 0.5
+		var tween := create_tween()
+		tween.tween_interval(delay)
+		tween.tween_property(self, "scale", Vector2.ONE, 0.45).from(Vector2.ONE * 1.8)\
+			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 	func _draw() -> void:
 		var r := minf(size.x, size.y) * 0.5
@@ -119,13 +140,19 @@ static func medal_row(places: Array) -> HBoxContainer:
 
 ## The final podium: 2nd, 1st and 3rd standing on blocks of their height.
 ## [param rows] are olimpiada.gd standings (shared positions share a block
-## color), [param name_of] turns an id into the name shown.
-static func podium(rows: Array, name_of: Callable, points_text: Callable) -> HBoxContainer:
+## color), [param name_of] turns an id into the name shown. With
+## [param animate], the blocks rise one by one (3rd, 2nd, 1st) once the podium
+## is in the tree, then each athlete shows up and the medal drops into place;
+## the 1st place column is the stage's meta "champion" (for the confetti).
+static func podium(rows: Array, name_of: Callable, points_text: Callable, animate := false) -> HBoxContainer:
 	var stage := HBoxContainer.new()
 	stage.alignment = BoxContainer.ALIGNMENT_CENTER
 	stage.add_theme_constant_override("separation", 10)
+	# A fixed height: a growing block never moves the other columns.
+	stage.custom_minimum_size.y = 250
 	var order := [1, 0, 2]
 	var heights := {0: 120.0, 1: 86.0, 2: 62.0}
+	var parts: Array = []
 	for at in order:
 		if at >= rows.size():
 			continue
@@ -157,7 +184,39 @@ static func podium(rows: Array, name_of: Callable, points_text: Callable) -> HBo
 		number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		number.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		block.add_child(number)
+		if at == 0:
+			stage.set_meta("champion", column)
+		if animate:
+			# Flat block, nobody on it yet (a hidden label adds no height).
+			block.custom_minimum_size.y = 6.0
+			number.visible = false
+			for part in [medal, name, points]:
+				part.modulate.a = 0.0
+			parts.append({"at": at, "block": block, "height": heights[at], "number": number,
+				"medal": medal, "words": [name, points]})
+	if animate:
+		stage.ready.connect(func(): _raise_podium(parts), CONNECT_ONE_SHOT)
 	return stage
+
+## The podium's entrance (see podium()): about 3 s in all.
+static func _raise_podium(parts: Array) -> void:
+	for part in parts:
+		# Starts late enough for the loading cover and the page curtain to clear.
+		var start: float = {2: 1.0, 1: 1.55, 0: 2.1}[part.at]
+		var block: Control = part.block
+		var medal: Control = part.medal
+		var tween := block.create_tween()
+		tween.tween_interval(start)
+		tween.tween_property(block, "custom_minimum_size:y", float(part.height), 0.45)\
+			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tween.tween_callback(func():
+			part.number.visible = true
+			medal.pivot_offset = medal.size * 0.5)
+		for word in part.words:
+			tween.parallel().tween_property(word, "modulate:a", 1.0, 0.25)
+		tween.parallel().tween_property(medal, "modulate:a", 1.0, 0.2)
+		tween.parallel().tween_property(medal, "scale", Vector2.ONE, 0.4).from(Vector2.ONE * 1.9)\
+			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 ## A sport's card on the panel. [param status]: "done" (with [param detail],
 ## e.g. your points), "next" (highlighted) or "later" (dimmed).

@@ -46,7 +46,8 @@ var _soccer_network := ""
 var _soccer_title: Label
 var _soccer_play: Button
 var _visible_page: Control
-var _backdrop: TextureRect
+## Background art with a slow zoom and drift, crossfading between pages (menu_fx.gd).
+var _backdrop: FX.LiveBackdrop
 var _shade: TextureRect
 var _system: Control
 var _controls: Control
@@ -149,13 +150,13 @@ func _build_background() -> void:
 	var base := ColorRect.new()
 	base.color = VISUAL.NIGHT
 	_background_layer(base)
-	_backdrop = TextureRect.new()
-	_backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_backdrop = FX.LiveBackdrop.new()
 	_background_layer(_backdrop)
 	_shade = TextureRect.new()
 	_shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_background_layer(_shade)
+	# Specks of light drifting up in front of the art, behind the pages.
+	_background_layer(FX.Motes.new())
 
 func _background_layer(control: Control) -> void:
 	add_child(control)
@@ -435,6 +436,8 @@ func _build_play_choose() -> void:
 	var emblem := OW.Emblem.new(132.0)
 	emblem.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	olympiad.get_meta("art").add_child(emblem)
+	FX.living_art(olympiad, emblem, 1.12)
+	FX.tilt(olympiad)
 	var single := _play_card(row, "ESPORTE INDIVIDUAL", "Uma partida de um esporte só,\ndo seu jeito.",
 		VISUAL.MINT, func(): _show(_sport_choose))
 	var grid := GridContainer.new()
@@ -452,6 +455,8 @@ func _build_play_choose() -> void:
 		thumb.mouse_filter = MOUSE_FILTER_IGNORE
 		grid.add_child(thumb)
 	single.get_meta("art").add_child(grid)
+	FX.living_art(single, grid, 1.06)
+	FX.tilt(single)
 	_play_choose.set_meta("focus", olympiad)
 
 ## A big choice card of the JOGAR page: a picture area (meta "art"), the title,
@@ -491,17 +496,25 @@ func _sport_card(row: Container, title: String, art: Texture2D, accent: Color,
 	button.custom_minimum_size = Vector2(SPORT_CARD_WIDTH, 245)
 	button.pressed.connect(callback)
 	row.add_child(button)
+	# The art breathes and zooms on hover inside a frame that clips it.
+	var frame := Control.new()
+	frame.clip_contents = true
+	frame.mouse_filter = MOUSE_FILTER_IGNORE
+	button.add_child(frame)
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	frame.offset_left = 12
+	frame.offset_top = 12
+	frame.offset_right = -12
+	frame.offset_bottom = -64
 	var image := TextureRect.new()
 	image.texture = art
 	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	image.mouse_filter = MOUSE_FILTER_IGNORE
-	button.add_child(image)
+	frame.add_child(image)
 	image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	image.offset_left = 12
-	image.offset_top = 12
-	image.offset_right = -12
-	image.offset_bottom = -64
+	FX.living_art(button, image)
+	FX.tilt(button)
 	var label := VISUAL.label(title, 34, accent, VISUAL.DISPLAY)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -574,14 +587,19 @@ func _apply_page(page: Control, focus := true) -> void:
 		if page == _main_menu:
 			_daily.refresh()
 	_pick_page_music(page)
-	_backdrop.texture = _basketball_map_art if page == _basketball_page else (TENNIS_ART if tennis else BASKET_ART)
+	# One texture change per page: the backdrop crossfades from the old art.
+	var art: Texture2D = _basketball_map_art if page == _basketball_page else (TENNIS_ART if tennis else BASKET_ART)
 	if volleyball:
-		_backdrop.texture = VOLLEYBALL_ART
+		art = VOLLEYBALL_ART
 	if page in [_soccer_modes, _soccer_setup, _soccer_join] and SOCCER_ART != null:
-		_backdrop.texture = SOCCER_ART
+		art = SOCCER_ART
 	if page in [_golf_modes, _golf_setup, _golf_join] and GOLF_ART != null:
-		_backdrop.texture = GOLF_ART
+		art = GOLF_ART
+	_backdrop.texture = art
 	_backdrop.modulate = Color.WHITE if page == _home else Color("#69718c")
+	# The page's items come in one after the other.
+	if page.has_meta("content"):
+		FX.stagger_in(_box(page))
 	_shade.texture = _gradient(PackedColorArray([
 		Color("#14172b"), Color("#14172bd9"), Color("#14172b45"), Color("#14172b10"),
 	]) if page == _home else PackedColorArray([
@@ -1687,8 +1705,15 @@ func _olimp_refresh_panel() -> void:
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(title)
 		box.add_child(top)
-		top.add_child(OW.podium(table, func(id): return _olimp_shown_name(state, String(id)), OLIMP.points_text))
+		# The podium rises (and the champion gets confetti) the first time only.
+		var key := "%d:%d" % [int(state.seed), state.results.size()]
+		var celebrate: bool = GameConfig.get_meta("olimpiada_podio", "") != key
+		GameConfig.set_meta("olimpiada_podio", key)
+		var stage := OW.podium(table, func(id): return _olimp_shown_name(state, String(id)), OLIMP.points_text, celebrate)
+		top.add_child(stage)
 		top.add_child(_olimp_table(state, table))
+		if celebrate:
+			_olimp_confetti.call_deferred(stage.get_meta("champion"))
 		box.add_child(_olimp_sport_cards(state, state.sports.size()))
 		var done := HBoxContainer.new()
 		done.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1793,6 +1818,7 @@ func _olimp_table(state: Dictionary, table: Array) -> Control:
 		grid.add_child(VISUAL.label(title, 14, VISUAL.MUTED, VISUAL.NUMBERS))
 	var last: Dictionary = state.results[-1].ranks if not state.results.is_empty() else {}
 	var me := _olimp_me(state)
+	var rows := {}
 	for entry in table:
 		var tint := VISUAL.YELLOW if entry.id == me else VISUAL.CREAM
 		var place := int(entry.position)
@@ -1801,11 +1827,66 @@ func _olimp_table(state: Dictionary, table: Array) -> Control:
 		var name := VISUAL.label(_olimp_shown_name(state, entry.id), 24, tint, VISUAL.DISPLAY)
 		name.custom_minimum_size.x = 150
 		grid.add_child(name)
-		grid.add_child(VISUAL.label(OLIMP.points_text(entry.points), 24, tint, VISUAL.NUMBERS))
+		var points := VISUAL.label(OLIMP.points_text(entry.points), 24, tint, VISUAL.NUMBERS)
+		# Fixed width: counting up never moves the medals beside it.
+		points.custom_minimum_size.x = 54
+		grid.add_child(points)
 		var gained: Variant = last.get(entry.id)
 		grid.add_child(VISUAL.label("+" + OLIMP.points_text(float(gained.points)) if gained is Dictionary else "", 18, VISUAL.MINT, VISUAL.NUMBERS))
-		grid.add_child(OW.medal_row(entry.places))
+		var medals := OW.medal_row(entry.places)
+		grid.add_child(medals)
+		rows[entry.id] = {"points": points, "medals": medals.get_children(), "total": float(entry.points)}
+	# Deferred: the table has to be in the tree for its tweens.
+	_olimp_celebrate_result.call_deferred(state, rows)
 	return frame
+
+## Confetti over the champion's block once the podium has risen (OW.podium).
+func _olimp_confetti(column: Control) -> void:
+	await get_tree().create_timer(2.8).timeout
+	if not is_instance_valid(column) or not column.is_visible_in_tree():
+		return
+	FX.confetti(self, column.global_position - global_position + Vector2(column.size.x * 0.5, column.size.y * 0.35), 120, 720.0)
+	FX.play(self, FX.SFX_SUCCESS, -6.0)
+
+## After a sport's result (once per result, also across scene changes: GameConfig
+## meta "olimpiada_visto"), each athlete's points count up from the old total
+## and the medal they just won jumps in. [param rows]: {id: {points, medals, total}}.
+func _olimp_celebrate_result(state: Dictionary, rows: Dictionary) -> void:
+	var seen: Dictionary = GameConfig.get_meta("olimpiada_visto", {})
+	var count: int = state.results.size()
+	var fresh: bool = int(seen.get("seed", -1)) == int(state.seed) and count > int(seen.get("results", count))
+	var before: Dictionary = seen.get("points", {})
+	var totals := {}
+	for id in rows:
+		totals[id] = rows[id].total
+	GameConfig.set_meta("olimpiada_visto", {"seed": int(state.seed), "results": count, "points": totals})
+	if not fresh:
+		return
+	var last: Dictionary = state.results[-1].ranks
+	var index := 0
+	for id in rows:
+		var row: Dictionary = rows[id]
+		# Long enough for the loading cover and the page curtain to clear.
+		var delay := 0.9 + index * 0.12
+		index += 1
+		var label: Label = row.points
+		var old := float(before.get(id, row.total))
+		label.text = OLIMP.points_text(old)
+		var tween := label.create_tween()
+		tween.tween_interval(delay)
+		tween.tween_method(func(v: float): label.text = OLIMP.points_text(snappedf(v, 0.1)), old, float(row.total), 0.7)\
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tween.tween_callback(func(): label.text = OLIMP.points_text(row.total))
+		var mine: Variant = last.get(id)
+		if mine is Dictionary and int(mine.place) <= 3:
+			var medal: OW.Medal = row.medals[int(mine.place) - 1]
+			var won := medal.count
+			medal.set_count(won - 1)
+			var bump := label.create_tween()
+			bump.tween_interval(delay + 0.35)
+			bump.tween_callback(func():
+				medal.set_count(won)
+				medal.pop())
 
 ## The sports in order as cards with their art: played (with your points),
 ## next (highlighted) and still to come (dimmed).

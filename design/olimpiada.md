@@ -81,6 +81,14 @@ ao fim de cada partida.
   2v2 os vencedores levam ouro e os perdedores bronze. A tabela mostra a contagem
   das três medalhas, apagada quando é zero.
 - Tudo cabe numa janela de 720p sem rolar.
+- **Movimento:** a chama do emblema tremula. Depois de cada esporte, os pontos
+  da tabela sobem contando a partir do total anterior, e a medalha recém-ganha
+  dá um pulo. Isso acontece uma vez por resultado: GameConfig meta
+  `olimpiada_visto` lembra o que já foi mostrado, mesmo trocando de cena. Na tela
+  final, os blocos do pódio sobem em ordem (3º, 2º, 1º), as medalhas caem no
+  lugar e sai confete para o campeão, também uma vez só (meta `olimpiada_podio`).
+  O movimento geral dos menus (fundo, partículas, entrada das páginas, cartões)
+  fica em `game/ui/recanto/menu_fx.gd`.
 
 Uma olimpíada interrompida fica salva e pode ser retomada. XP e créditos
 continuam por partida; campeão não ganha bônus na fase 1.
