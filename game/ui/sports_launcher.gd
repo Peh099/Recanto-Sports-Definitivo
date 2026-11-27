@@ -1334,21 +1334,120 @@ func _build_championship_pages() -> void:
 	_champ_start = _menu_btn("Iniciar campeonato", "primary", _champ_begin)
 	_action_icon(_champ_start, "right", true, 22)
 	page.add_child(_champ_start)
+	# LAN (fase 2): host a championship room, or join one by IP.
+	page.add_child(VISUAL.label("COM AMIGOS NA REDE LOCAL", 17, VISUAL.MUTED, VISUAL.NUMBERS))
+	var lan_row := HBoxContainer.new()
+	lan_row.add_theme_constant_override("separation", 8)
+	page.add_child(lan_row)
+	_champ_host_button = _menu_btn("Hospedar sala", "secondary", _champ_toggle_host)
+	_action_icon(_champ_host_button, "multiplayer", false, 20)
+	lan_row.add_child(_champ_host_button)
+	_champ_ip = LineEdit.new()
+	_champ_ip.placeholder_text = "IP do anfitrião"
+	_champ_ip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_champ_ip.text_submitted.connect(func(_text: String): _champ_join())
+	lan_row.add_child(_champ_ip)
+	var join := _menu_btn("Entrar na sala", "secondary", _champ_join)
+	_action_icon(join, "right", false, 20)
+	lan_row.add_child(join)
+	_champ_lan_status = VISUAL.label("", 16, VISUAL.MINT)
+	_champ_lan_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	page.add_child(_champ_lan_status)
 	for sport in CHAMP.SPORTS:
 		_champ_sport_buttons[sport].button_pressed = true
 	_champ_fit_sports()
 	_champ_setup.set_meta("focus", _champ_start)
 	_champ_panel = _page()
+	var room := LAN_ROOM.room()
+	if room != null:
+		_champ_watch(room)
+
+const LAN_ROOM := preload("res://game/net/campeonato_lan.gd")
+var _champ_host_button: Button
+var _champ_ip: LineEdit
+var _champ_lan_status: Label
+
+## The championship room (game/net/campeonato_lan.gd), or null.
+func _champ_room() -> Node:
+	return LAN_ROOM.room()
+
+## True on a guest of a LAN championship (it only watches the panel).
+func _champ_guest() -> bool:
+	var room := _champ_room()
+	return room != null and not bool(room.hosting)
+
+## This computer's championship id: its name in the LAN room, else "Você".
+func _champ_me(state: Dictionary) -> String:
+	var room := _champ_room()
+	return String(room.me) if room != null else String(state.get("me", CHAMP.YOU))
 
 ## Opens the running championship, or the setup page when there is none.
 func _open_championship() -> void:
 	var state: Dictionary = GameConfig.get_meta("campeonato", {})
-	if not state.is_empty():
+	if not state.is_empty() or _champ_guest():
 		_champ_refresh_panel()
 		_show(_champ_panel)
 		return
 	_champ_fit_resume()
+	_champ_fit_lan()
 	_show(_champ_setup)
+
+func _champ_toggle_host() -> void:
+	if _champ_room() != null:
+		LAN_ROOM.close_room()
+		_champ_fit_lan.call_deferred()
+		return
+	_champ_watch(LAN_ROOM.open(true))
+	_champ_fit_lan.call_deferred()
+
+func _champ_join() -> void:
+	var address := _champ_ip.text.strip_edges()
+	if address.is_empty():
+		_champ_ip.grab_focus()
+		return
+	_champ_watch(LAN_ROOM.open(false, address))
+	_champ_lan_status.text = "Conectando a %s…" % address
+	_champ_refresh_panel()
+	_show(_champ_panel)
+
+## Follows the room: refreshes the visible championship page when people or
+## the table change, and goes back to the setup page if the room closes.
+func _champ_watch(room: Node) -> void:
+	# Methods, not lambdas: the connections go away with this menu.
+	room.connect("changed", _champ_room_changed)
+	room.connect("closed", _champ_room_closed)
+
+## Both pages are rebuilt, shown or not: a change can arrive in the middle of
+## a page transition, when neither is the visible page yet.
+func _champ_room_changed() -> void:
+	_champ_fit_lan()
+	_champ_refresh_panel()
+	if _visible_page == _champ_panel:
+		_focus_page(_champ_panel)
+
+func _champ_room_closed(reason: String) -> void:
+	_champ_fit_lan.call_deferred()
+	_champ_lan_status.text = reason
+	if _visible_page == _champ_panel:
+		_show(_champ_setup)
+
+## The LAN line of the setup page and the sports a LAN championship can play.
+func _champ_fit_lan() -> void:
+	if GameConfig.has_meta("campeonato_aviso"):
+		_champ_lan_status.text = String(GameConfig.get_meta("campeonato_aviso"))
+		GameConfig.remove_meta("campeonato_aviso")
+	var room := _champ_room()
+	var hosting := room != null and bool(room.hosting)
+	_champ_host_button.text = "Fechar sala" if hosting else "Hospedar sala"
+	if hosting:
+		_champ_lan_status.text = "Sala aberta (porta UDP %d). Conectados: %s.\nNa rede, por enquanto: %s." % [LAN_ROOM.PORT,
+			", ".join(room.call("connected_names")), ", ".join(CHAMP.LAN_SPORTS.map(func(s): return CHAMP.SPORT_NAMES[s]))]
+	for sport in CHAMP.SPORTS:
+		var button: Button = _champ_sport_buttons[sport]
+		var allowed: bool = not hosting or sport in CHAMP.LAN_SPORTS
+		if not allowed and button.button_pressed:
+			button.button_pressed = false
+		button.disabled = not allowed
 
 ## Back from a match started on the panel (finished or abandoned).
 func _champ_return() -> void:
@@ -1433,11 +1532,25 @@ func _champ_participants() -> Array:
 
 func _champ_begin() -> void:
 	var participants := _champ_participants()
-	if not CHAMP.can_start(CHAMP.tuning(), participants, _champ_order):
-		return
-	var state := CHAMP.create(participants, _champ_order, 1, randi() % 1000000000)
+	var room := _champ_room()
+	var state: Dictionary
+	if room != null and bool(room.hosting):
+		# LAN: the people in the room, then friend bots up to the chosen count.
+		var humans: Array = room.call("connected_names")
+		var count := mini(maxi(participants.size(), humans.size()), LAN_ROOM.MAX_PEOPLE)
+		participants = humans + participants.slice(1, 1 + count - humans.size())
+		var sports := CHAMP.playable(_champ_order, true)
+		if not CHAMP.can_start(CHAMP.tuning(), participants, sports):
+			return
+		state = CHAMP.create(participants, sports, 1, randi() % 1000000000, String(room.me), humans)
+	else:
+		if not CHAMP.can_start(CHAMP.tuning(), participants, _champ_order):
+			return
+		state = CHAMP.create(participants, _champ_order, 1, randi() % 1000000000)
 	GameConfig.set_meta("campeonato", state)
 	CHAMP.save(state)
+	if room != null:
+		room.call("push_state")
 	_champ_refresh_panel()
 	_show(_champ_panel)
 
@@ -1477,14 +1590,20 @@ func _champ_refresh_panel() -> void:
 		child.queue_free()
 	_champ_quit_armed = false
 	var state: Dictionary = GameConfig.get_meta("campeonato", {})
-	if state.is_empty():
-		return
+	var room := _champ_room()
+	var guest := _champ_guest()
 	box.custom_minimum_size.x = 760
 	box.add_theme_constant_override("separation", 10)
+	if state.is_empty():
+		if guest:
+			_champ_guest_waiting(box, room)
+		return
 	var finished := CHAMP.is_finished(state)
 	box.add_child(VISUAL.label("CAMPEONATO", 46, VISUAL.CREAM, VISUAL.DISPLAY))
 	box.add_child(VISUAL.label("ENCERRADO" if finished else "ESPORTE %d DE %d" % [int(state.current) + 1, state.sports.size()],
 		17, VISUAL.MUTED, VISUAL.NUMBERS))
+	if room != null:
+		box.add_child(VISUAL.label(_champ_people_line(state, room), 16, VISUAL.MINT))
 	var table := CHAMP.standings(state.participants, state.results)
 	if finished:
 		var champion: String = table[0].id
@@ -1501,12 +1620,15 @@ func _champ_refresh_panel() -> void:
 		var again := _menu_btn("Novo campeonato", "primary", func():
 			_champ_close()
 			_champ_fit_resume()
+			_champ_fit_lan()
 			_show(_champ_setup))
+		again.visible = not guest
 		done.add_child(again)
-		done.add_child(_menu_btn("Voltar ao menu", "secondary", func():
+		var leave := _menu_btn("Sair" if guest else "Voltar ao menu", "secondary", func():
 			_champ_close()
-			_show(_main_menu)))
-		_champ_panel.set_meta("focus", again)
+			_show(_main_menu))
+		done.add_child(leave)
+		_champ_panel.set_meta("focus", leave if guest else again)
 		return
 	var sport := CHAMP.next_sport(state)
 	box.add_child(VISUAL.label("PRÓXIMO  ·  %s" % String(CHAMP.SPORT_NAMES[sport]).to_upper(), 30, VISUAL.YELLOW, VISUAL.DISPLAY))
@@ -1520,16 +1642,33 @@ func _champ_refresh_panel() -> void:
 		box.add_child(VISUAL.label("Regras de bar, como na partida normal de sinuca", 16, VISUAL.MUTED))
 	var grid := GridContainer.new()
 	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 28 if guest else 4)
 	box.add_child(grid)
 	for spec in _champ_specs(sport):
 		var key: String = spec[0]
+		if guest:
+			# Guests read the host's choices; only the host changes them.
+			var labels: Array = spec[2]
+			var chosen := clampi(_champ_pick(state, sport, key), 0, labels.size() - 1)
+			grid.add_child(VISUAL.label("%s:  %s" % [String(spec[1]), String(labels[chosen])], 18, VISUAL.CREAM))
+			continue
 		var options := CHOICES.add_to(grid, spec[1], spec[2], "")
 		options.select(_champ_pick(state, sport, key))
 		options.item_selected.connect(func(index: int):
 			if not state.settings.has(sport):
 				state.settings[sport] = {}
 			state.settings[sport][key] = index
-			CHAMP.save(state))
+			CHAMP.save(state)
+			if room != null:
+				room.call("push_state"))
+	if guest:
+		box.add_child(VISUAL.label("O anfitrião escolhe as regras e inicia cada esporte; seu jogo entra sozinho na partida.", 16, VISUAL.MUTED))
+		var leave := _menu_btn("Sair do campeonato", "secondary", func():
+			_champ_close()
+			_show(_main_menu))
+		box.add_child(leave)
+		_champ_panel.set_meta("focus", leave)
+		return
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 10)
 	box.add_child(actions)
@@ -1560,10 +1699,12 @@ func _champ_table(state: Dictionary, table: Array) -> Control:
 	for title in ["#", "ATLETA", "PTS", "ÚLTIMO", "1ºs"]:
 		grid.add_child(VISUAL.label(title, 15, VISUAL.MUTED, VISUAL.NUMBERS))
 	var last: Dictionary = state.results[-1].ranks if not state.results.is_empty() else {}
+	var me := _champ_me(state)
+	var lan := _champ_room() != null
 	for entry in table:
-		var tint := VISUAL.YELLOW if entry.id == CHAMP.YOU else VISUAL.CREAM
+		var tint := VISUAL.YELLOW if entry.id == me else VISUAL.CREAM
 		grid.add_child(VISUAL.label("–" if state.results.is_empty() else "%dº" % int(entry.position), 22, tint, VISUAL.DISPLAY))
-		grid.add_child(VISUAL.label(entry.id, 22, tint, VISUAL.DISPLAY))
+		grid.add_child(VISUAL.label(entry.id + (" · você" if lan and entry.id == me else ""), 22, tint, VISUAL.DISPLAY))
 		grid.add_child(VISUAL.label(CHAMP.points_text(entry.points), 22, tint, VISUAL.NUMBERS))
 		var gained: Variant = last.get(entry.id)
 		grid.add_child(VISUAL.label("+" + CHAMP.points_text(float(gained.points)) if gained is Dictionary else "", 18, VISUAL.MINT, VISUAL.NUMBERS))
@@ -1575,12 +1716,13 @@ func _champ_sport_list(state: Dictionary) -> Control:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 4)
 	column.add_child(VISUAL.label("ESPORTES", 15, VISUAL.MUTED, VISUAL.NUMBERS))
+	var me := _champ_me(state)
 	for i in state.sports.size():
 		var name: String = CHAMP.SPORT_NAMES.get(String(state.sports[i]), "")
 		var line := "·  " + name
 		var tint := VISUAL.MUTED
 		if i < state.results.size():
-			var mine: Variant = state.results[i].ranks.get(CHAMP.YOU)
+			var mine: Variant = state.results[i].ranks.get(me)
 			line = "✓  %s  (+%s)" % [name, CHAMP.points_text(float(mine.points)) if mine is Dictionary else "0"]
 			tint = VISUAL.MINT
 		elif i == int(state.current):
@@ -1589,11 +1731,38 @@ func _champ_sport_list(state: Dictionary) -> Control:
 		column.add_child(VISUAL.label(line, 19, tint))
 	return column
 
-## Ends the running championship and forgets its save.
+## Who is in the room, and the people whose seat a bot plays while they are out.
+func _champ_people_line(state: Dictionary, room: Node) -> String:
+	var inside: Array = room.call("connected_names")
+	var out: Array = state.get("humans", []).filter(func(id): return id not in inside)
+	var line := "Na sala: %s" % ", ".join(inside)
+	if not out.is_empty():
+		line += "   ·   Fora (um bot joga por eles): %s" % ", ".join(out)
+	return line
+
+## A guest before the host starts the championship.
+func _champ_guest_waiting(box: VBoxContainer, room: Node) -> void:
+	box.add_child(VISUAL.label("CAMPEONATO", 46, VISUAL.CREAM, VISUAL.DISPLAY))
+	var joined := bool(room.connected)
+	box.add_child(VISUAL.label("Conectado à sala" if joined else "Conectando à sala de %s…" % String(room.address), 22, VISUAL.YELLOW, VISUAL.DISPLAY))
+	if joined:
+		box.add_child(VISUAL.label("Você entrou como %s. Na sala: %s." % [String(room.me), ", ".join(room.call("connected_names"))], 18, VISUAL.CREAM))
+		box.add_child(VISUAL.label("Aguardando o anfitrião escolher os esportes e iniciar o campeonato.", 16, VISUAL.MUTED))
+	var leave := _menu_btn("Sair da sala", "secondary", func():
+		_champ_close()
+		_show(_sport_choose))
+	box.add_child(leave)
+	_champ_panel.set_meta("focus", leave)
+
+## Ends the running championship (or, on a guest, leaves it) and forgets its
+## save; a LAN room closes with it.
 func _champ_close() -> void:
+	var lan := _champ_room() != null
+	LAN_ROOM.close_room()
 	if GameConfig.has_meta("campeonato"):
 		GameConfig.remove_meta("campeonato")
-	CHAMP.clear_saved()
+	if not lan:
+		CHAMP.clear_saved()
 
 ## Starts the next sport with its lineup and the panel's settings.
 func _champ_launch() -> void:
@@ -1606,6 +1775,12 @@ func _champ_launch() -> void:
 	state.playing = sport
 	CHAMP.save(state)
 	GameConfig.set_meta("campeonato_em_partida", true)
+	var room := _champ_room()
+	if room != null:
+		match sport:
+			"futebol": _champ_soccer_lan(state, room, played, pick)
+			"golfe": _champ_golf_lan(state, room, played, pick)
+		return
 	match sport:
 		"basquete": _champ_basketball(played, pick)
 		"tenis": _champ_tennis(played, pick)
@@ -1685,6 +1860,51 @@ func _champ_billiards(played: Dictionary) -> void:
 		roster.append(bot.call(seats.rivals[1]))
 	GameConfig.set_meta("sinuca_settings", {"size": played.teams[0].size(), "hotseat": false, "network": "", "address": "", "roster": roster})
 	GameConfig.goto_scene("res://game/billiards/billiards.tscn")
+
+## The championship part of a sport room's LAN options (host): this
+## computer's id, the people's seats and the guests to wait for (those in the
+## championship room now; a missing person's seat is played by a bot).
+func _champ_room_options(state: Dictionary, room: Node, seats: Dictionary) -> Dictionary:
+	var inside: Array = room.call("connected_names")
+	var expected: Array = state.humans.filter(func(id): return id != room.me and id in inside)
+	return {"name": String(room.me), "seats": seats, "expected": expected}
+
+## Soccer room as host: people never in goal (campeonato.gd soccer_seats);
+## the friend bots of the championship in their seats, the rest drawn.
+func _champ_soccer_lan(state: Dictionary, room: Node, played: Dictionary, pick: Callable) -> void:
+	var humans: Array = state.humans
+	var seats := CHAMP.soccer_seats(played, humans)
+	var size: int = played.teams[0].size()
+	var roster: Array = [[], []]
+	for team in 2:
+		for slot in size:
+			roster[team].append(SOCCER.RANDOM)
+	for id in seats:
+		var seat: int = seats[id]
+		roster[seat / size][seat % size] = SOCCER.YOU if id == room.me else (SOCCER.RANDOM if id in humans else id)
+	var mine: int = seats[room.me]
+	GameConfig.set_meta("futebol_settings", SOCCER.normalize({"size": size, "side": mine / size,
+		"mode": "gols" if pick.call("fim") == 1 else "tempo", "duration": SOCCER.DURATIONS[pick.call("tempo")],
+		"goals": SOCCER.GOAL_TARGETS[pick.call("gols")], "roster": roster}))
+	var people := {}
+	for id in humans:
+		people[id] = seats[id]
+	GameConfig.set_meta("futebol_lan", {"network": "host", "campeonato": _champ_room_options(state, room, people)})
+	_wipe_to("res://game/soccer/lan_futebol.tscn")
+
+## Golf room as host: the host in seat 0, then the draw's order; people's
+## seats are open for them, the friend bots play their own.
+func _champ_golf_lan(state: Dictionary, room: Node, played: Dictionary, pick: Callable) -> void:
+	var humans: Array = state.humans
+	var order: Array = [room.me] + played.golfers.filter(func(id): return id != room.me)
+	var rivals: Array = order.slice(1).map(func(id): return GOLF.RANDOM if id in humans else id)
+	GameConfig.set_meta("golfe_settings", GOLF.normalize({"rivals": rivals, "holes": GOLF.ROUNDS[pick.call("buracos")],
+		"course": pick.call("campo"), "chaos": pick.call("modo") == 1, "race": pick.call("formato") == 1}))
+	var seats := {}
+	for i in order.size():
+		seats[order[i]] = i
+	GameConfig.set_meta("golfe_lan", {"network": "host", "campeonato": _champ_room_options(state, room, seats)})
+	_wipe_to("res://game/golf/lan_golfe.tscn")
 
 func _champ_golf(played: Dictionary, pick: Callable) -> void:
 	var rivals: Array = played.golfers.filter(func(id): return id != CHAMP.YOU)

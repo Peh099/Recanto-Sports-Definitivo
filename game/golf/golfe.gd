@@ -799,13 +799,19 @@ func _finish() -> void:
 			"totals": _championship_totals(func(g): return g.total()), "lower_better": true})
 	_show_result(won, reward)
 
-## Each golfer's [param value] by championship id (campeonato.gd): the local
-## golfer is "Você", the friend bots their name.
+## Each golfer's [param value] by championship id (campeonato.gd): locally the
+## local golfer is "Você" and the friend bots their name; in a LAN championship
+## the room knows the id of every seat (lan_golfe.gd champ_id_of), so a bot
+## playing for someone who dropped still scores for them.
 func _championship_totals(value: Callable) -> Dictionary:
 	var you := own_golfer()
 	var totals := {}
-	for g in golfers:
-		totals["Você" if g == you else String(g.name)] = value.call(g)
+	for i in golfers.size():
+		var g := golfers[i]
+		var id := String(lan.call("champ_id_of", i)) if lan != null and lan.has_method("champ_id_of") else ""
+		if id.is_empty():
+			id = "Você" if g == you else String(g.name)
+		totals[id] = value.call(g)
 	return totals
 
 

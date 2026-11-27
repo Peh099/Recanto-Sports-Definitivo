@@ -151,6 +151,57 @@ func test_match_outcome_passes_golf_totals() -> void:
 	var outcome := CHAMP.match_outcome(state, true, {"sport": "golfe", "totals": {"Você": 9, "Luis": 11}, "lower_better": true})
 	_expect(outcome, {"totals": {"Você": 9, "Luis": 11}, "lower_better": true}, "totais do golfe")
 
+func test_unique_name_adds_a_number_and_avoids_bots_and_you() -> void:
+	_expect(CHAMP.unique_name("Ana", []), "Ana", "livre")
+	_expect(CHAMP.unique_name("Ana", ["Ana"]), "Ana 2", "repetido")
+	_expect(CHAMP.unique_name("Ana", ["Ana", "Ana 2"]), "Ana 3", "repetido duas vezes")
+	_expect(CHAMP.unique_name("Pedro", []), "Pedro 2", "nome de bot amigo")
+	_expect(CHAMP.unique_name("Você", []), "Você 2", "nome reservado")
+	_expect(CHAMP.unique_name("  ", []), "Jogador", "vazio")
+
+func test_playable_keeps_only_lan_sports_on_lan() -> void:
+	_expect(CHAMP.playable(["basquete", "futebol", "golfe"], true), ["futebol", "golfe"], "na LAN")
+	_expect(CHAMP.playable(["basquete", "futebol"], false), ["basquete", "futebol"], "local")
+
+func test_soccer_lan_lineup_grows_a_team_with_two_people() -> void:
+	# Arrange: two people on the same 2-a-side team leave nobody for the goal.
+	var played := {"teams": [["Ana", "Bia"], ["Luis", "Hian"]]}
+	# Act
+	var padded := CHAMP.soccer_lan_lineup(played, ["Ana", "Bia"])
+	# Assert
+	_expect(padded.teams, [["Ana", "Bia", CHAMP.FILL], ["Luis", "Hian", CHAMP.FILL]], "times")
+
+func test_soccer_lan_lineup_keeps_size_when_a_bot_can_keep_goal() -> void:
+	var played := {"teams": [["Ana", "Luis"], ["Bia", "Hian"]]}
+	_expect(CHAMP.soccer_lan_lineup(played, ["Ana", "Bia"]).teams, played.teams, "times")
+
+func test_soccer_seats_never_put_a_person_in_goal() -> void:
+	var played := {"teams": [["Ana", "Bia", CHAMP.FILL], ["Luis", "Hian", CHAMP.FILL]]}
+	var seats := CHAMP.soccer_seats(played, ["Ana", "Bia"])
+	for id in ["Ana", "Bia", "Luis", "Hian"]:
+		_expect(seats.has(id), true, "vaga de %s" % id)
+	_expect(int(seats.Ana) % 3 != 0 and int(seats.Bia) % 3 != 0, true, "pessoas fora do gol")
+	_expect(seats.values().map(func(s): return int(s) / 3), [0, 0, 1, 1], "times das vagas")
+
+func test_soccer_seats_put_a_bot_participant_in_goal_when_there_is_no_filler() -> void:
+	var seats := CHAMP.soccer_seats({"teams": [["Ana", "Luis"], ["Bia", "Hian"]]}, ["Ana", "Bia"])
+	_expect(seats, {"Luis": 0, "Ana": 1, "Hian": 2, "Bia": 3}, "vagas")
+
+func test_lan_match_outcome_uses_the_host_side() -> void:
+	# Arrange: a LAN championship recorded on Ana's computer.
+	var state := CHAMP.create(["Ana", "Bia", "Luis", "Hian"], ["futebol"], 1, SEED, "Ana", ["Ana", "Bia"])
+	state.playing = "futebol"
+	var ana_team: int = CHAMP.seats(CHAMP.next_lineup(state), "Ana").you_team
+	# Act
+	var outcome := CHAMP.match_outcome(state, true, {"sport": "futebol", "mine": 2, "theirs": 1})
+	# Assert
+	_expect(outcome.score[ana_team], 2.0, "placar do time da Ana")
+
+func test_lan_state_is_never_saved_to_disk_flagged() -> void:
+	var state := CHAMP.create(["Ana", "Luis"], ["golfe"], 1, SEED, "Ana", ["Ana"])
+	_expect(state.lan, true, "campeonato LAN")
+	_expect(CHAMP.create(TWO, ["golfe"], 1, SEED).lan, false, "campeonato local")
+
 func test_points_text_uses_comma_for_fractions() -> void:
 	_expect(CHAMP.points_text(8.0), "8", "inteiro")
 	_expect(CHAMP.points_text(20.0 / 3.0), "6,7", "fração")

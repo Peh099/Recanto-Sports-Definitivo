@@ -49,6 +49,14 @@ var start_button: Button
 var ready_button: Button
 ## Integration harness (tools/verificar_futebol_lan.gd): replaces the keys.
 var test_input: Dictionary = {}
+## Championship match (game/net/campeonato_lan.gd, design/campeonato.md):
+## {name: this computer's championship id; host also seats: {id: seat} of
+## the people, expected: ids of the guests to wait for}. Seats are fixed, nobody
+## marks Pronto, and the host starts when everyone is in (or after
+## CHAMP_WAIT seconds: the missing seats are played by bots).
+var champ: Dictionary = {}
+var _champ_wait := 0.0
+const CHAMP_WAIT := 45.0
 
 func _ready() -> void:
 	get_tree().set_multiplayer(api, get_path())
@@ -60,13 +68,14 @@ func _ready() -> void:
 	GameConfig.remove_meta("futebol_lan")
 	settings = RULES.normalize(GameConfig.get_meta("futebol_settings", {}))
 	hosting = options.get("network", "host") == "host"
+	champ = options.get("campeonato", {})
 	_build_ui()
 	var error: Error
 	var port := clampi(int(options.get("port", PORT)), 1024, 65535)
 	if hosting:
 		error = peer.create_server(port, RULES.open_seats(int(settings.size)).size() - 1, 3)
-		var seat := _seat_of_you()
-		players[1] = {"seat": seat, "name": VERSUS.player_name(), "look": LOOK.local_look(), "ready": true}
+		var seat := int(champ.seats[champ.name]) if not champ.is_empty() else _seat_of_you()
+		players[1] = {"seat": seat, "name": _my_name(), "look": LOOK.local_look(), "ready": true}
 		local_seat = seat
 	else:
 		error = peer.create_client(String(options.get("address", "127.0.0.1")), port, 3)
@@ -76,6 +85,30 @@ func _ready() -> void:
 	api.multiplayer_peer = peer
 	connected = hosting
 	_refresh_lobby()
+	if hosting and not champ.is_empty():
+		_champ_opened.call_deferred()
+
+## The name this computer plays under: its championship id, or the profile's.
+func _my_name() -> String:
+	return String(champ.get("name", VERSUS.player_name()))
+
+## Championship host: the room is open, so the championship sends the others
+## here; with nobody to wait for, the match starts now.
+func _champ_opened() -> void:
+	var room := get_tree().root.get_node_or_null("CampeonatoLan")
+	if room != null:
+		room.call("sport_room_open", "futebol")
+	_champ_try_start()
+
+## Championship host: starts once every expected guest is in.
+func _champ_try_start() -> void:
+	if not hosting or champ.is_empty() or court != null:
+		return
+	var inside: Array = players.values().map(func(p): return String(p.name))
+	for id in champ.get("expected", []):
+		if String(id) not in inside:
+			return
+	_host_start()
 
 func is_host() -> bool:
 	return hosting
@@ -119,9 +152,9 @@ func _build_ui() -> void:
 	roster = VBoxContainer.new()
 	box.add_child(roster)
 	ready_button = _button(box, "Pronto", _toggle_ready)
-	ready_button.visible = not hosting
+	ready_button.visible = not hosting and champ.is_empty()
 	start_button = _button(box, "Iniciar partida", _host_start)
-	start_button.visible = hosting
+	start_button.visible = hosting and champ.is_empty()
 	_leave_button = _button(box, "Voltar ao menu", func(): GameConfig.goto_scene("res://game/ui/menu.tscn"))
 
 ## B on the gamepad in the lobby: the focus goes to "Voltar ao menu" (A
@@ -158,6 +191,8 @@ func _refresh_lobby() -> void:
 		else "Escolha uma vaga e marque Pronto. Aguardando o anfitrião."]
 	if not connected:
 		status.text = "Conectando ao futebol LAN…"
+	elif not champ.is_empty():
+		status.text = "Campeonato · %d × %d · %s\nAguardando os jogadores entrarem; quem não chegar joga com um bot." % [size, size, RULES.goal_line(settings)]
 	var all_ready := true
 	for player in players.values():
 		all_ready = all_ready and bool(player.ready)
@@ -179,7 +214,7 @@ func _refresh_lobby() -> void:
 
 func _connected() -> void:
 	connected = true
-	_register.rpc_id(1, PROTOCOL, VERSUS.player_name(), LOOK.local_look())
+	_register.rpc_id(1, PROTOCOL, _my_name(), LOOK.local_look())
 
 @rpc("any_peer", "call_remote", "reliable", 0)
 func _register(protocol: int, player_name: String, appearance: Dictionary) -> void:
@@ -191,6 +226,16 @@ func _register(protocol: int, player_name: String, appearance: Dictionary) -> vo
 		_rejected.rpc_id(id, "Sala cheia, em partida ou com versão incompatível.")
 		return
 	var used: Array = players.values().map(func(p): return int(p.seat))
+	if not champ.is_empty():
+		# Championship: the seat the draw gave this person, already ready.
+		var fixed := int(champ.seats.get(player_name, -1))
+		if fixed < 0 or fixed in used:
+			_rejected.rpc_id(id, "Você não tem vaga nesta partida do campeonato.")
+			return
+		players[id] = {"seat": fixed, "name": player_name, "look": LOOK.clean(appearance), "ready": true}
+		_broadcast_lobby()
+		_champ_try_start()
+		return
 	# The first guest goes to the other team's forward.
 	var size := int(settings.size)
 	var host_team := RULES.seat_team(int(players[1].seat), size)
@@ -220,6 +265,8 @@ func _lobby(config: Dictionary, roster_data: Dictionary) -> void:
 	_refresh_lobby()
 
 func _choose_seat(seat: int) -> void:
+	if not champ.is_empty():
+		return
 	if hosting:
 		_change_seat(1, seat)
 	else:
@@ -357,6 +404,10 @@ func _process(delta: float) -> void:
 			_failed("Tempo de conexão esgotado. Confira o IP e a rede/VPN.")
 		return
 	if court == null:
+		if hosting and not champ.is_empty():
+			_champ_wait += delta
+			if _champ_wait > CHAMP_WAIT:
+				_host_start()
 		return
 	if not started:
 		loading_left += delta

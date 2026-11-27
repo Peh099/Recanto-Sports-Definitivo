@@ -1,0 +1,220 @@
+extends SceneTree
+## QA of the LAN championship (design/campeonato.md, fase 2): two Godot
+## processes on this computer, through the real menu (sports_launcher.gd).
+## The host opens the championship room; the guest joins by 127.0.0.1. The
+## host starts a 3-participant championship (2 people + 1 friend bot) with
+## futebol then golfe, launches each sport: both computers must land in the
+## sport's room with the match running. The host then hands the result to
+## campeonato.gd as the sport does at its end (golf through its own
+## _championship_totals), without playing the match out, and the guest must
+## receive the new table. Pictures of each step go to the output folder.
+##
+##   tools/rodar_oculto.sh tools/verificar_campeonato_lan.gd <pasta> --papel=anfitriao
+##   tools/rodar_oculto.sh tools/verificar_campeonato_lan.gd <pasta> --papel=convidado
+##
+## Prints VERIFICAR_CAMPEONATO_LAN_OK or _FALHOU (exit code 0 / 1).
+
+const MENU := "res://game/ui/menu.tscn"
+const CHAMP := preload("res://game/core/campeonato.gd")
+const TIMEOUT := 120.0
+
+var _role := ""
+var _out := ""
+var _config: Node
+var _errors: Array = []
+
+func _initialize() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--papel="):
+			_role = arg.trim_prefix("--papel=")
+		elif not arg.begins_with("--"):
+			_out = arg
+	if _out.is_empty():
+		_out = "user://verificar_campeonato_lan"
+	DirAccess.make_dir_recursive_absolute(_out)
+	load("res://tools/janela_oculta.gd").hide_window()
+	_config = root.get_node("GameConfig")
+	_run.call_deferred()
+
+func _run() -> void:
+	if _role == "anfitriao":
+		await _host()
+	elif _role == "convidado":
+		await _guest()
+	else:
+		_errors.append("papel desconhecido: %s" % _role)
+	print("VERIFICAR_CAMPEONATO_LAN_%s (%s) %s" % ["OK" if _errors.is_empty() else "FALHOU", _role, "; ".join(_errors)])
+	var room := root.get_node_or_null("CampeonatoLan")
+	if room != null:
+		room.queue_free()
+	await _frames(10)
+	quit(0 if _errors.is_empty() else 1)
+
+
+# ------------------------------------------------------------------- host ---
+func _host() -> void:
+	var menu := await _open(MENU)
+	await _page(menu, func(): menu.call("_open_championship"), "_champ_setup")
+	menu.call("_champ_toggle_host")
+	menu.get("_champ_count").call("select", 1)
+	menu.call("_champ_rebuild_bots")
+	var joined: bool = await _until(func(): return root.get_node_or_null("CampeonatoLan") != null \
+		and (root.get_node("CampeonatoLan").call("connected_names") as Array).size() == 2, "o convidado não entrou na sala")
+	if not joined:
+		return
+	menu.call("_champ_fit_lan")
+	await _frames(20)
+	await _save("anfitriao_01_sala")
+	menu.call("_champ_begin")
+	await _page(menu, Callable(), "_champ_panel")
+	await _save("anfitriao_02_painel")
+	var state: Dictionary = _config.get_meta("campeonato", {})
+	_check(state.get("sports", []) == ["futebol", "golfe"], "esportes da LAN: %s" % str(state.get("sports")))
+	_check((state.get("humans", []) as Array).size() == 2 and (state.get("participants", []) as Array).size() == 3,
+		"participantes: %s" % str(state.get("participants")))
+
+	# Futebol: both computers in the room, the match running.
+	menu.call("_champ_launch")
+	var lan: Node = await _sport_running("res://game/soccer/", "court")
+	if lan != null:
+		_check((lan.get("players") as Dictionary).size() == 2, "as duas pessoas na sala do futebol")
+		await _frames(120)
+		await _save("anfitriao_03_futebol")
+	CHAMP.report_match(true, {"sport": "futebol", "mine": 2, "theirs": 1})
+	menu = await _open(MENU)
+	await _page(menu, Callable(), "_champ_panel")
+	await _save("anfitriao_04_painel_golfe")
+
+	# Golfe: the same, then the result by championship id of every seat.
+	menu.call("_champ_launch")
+	lan = await _sport_running("res://game/golf/", "course")
+	if lan != null:
+		await _frames(120)
+		await _save("anfitriao_05_golfe")
+		var course: Node = lan.get("course")
+		var strokes := [12, 14, 13, 15]
+		var totals: Dictionary = course.call("_championship_totals", func(g): return strokes[int(g.seat)])
+		print("verificar_campeonato_lan: totais do golfe %s" % totals)
+		_check(totals.keys().all(func(id): return id in state.participants), "ids do golfe: %s" % str(totals.keys()))
+		CHAMP.report_match(true, {"sport": "golfe", "totals": totals, "lower_better": true})
+	menu = await _open(MENU)
+	await _page(menu, Callable(), "_champ_panel")
+	await _save("anfitriao_06_final")
+	state = _config.get_meta("campeonato", {})
+	_check(CHAMP.is_finished(state), "campeonato encerrado no anfitrião")
+	print("verificar_campeonato_lan: tabela %s" % str(CHAMP.standings(state.participants, state.results).map(
+		func(r): return "%dº %s %s" % [int(r.position), r.id, CHAMP.points_text(r.points)])))
+	# Give the guest time to see the final table before the room closes.
+	await _wait_seconds(8.0)
+
+
+# ------------------------------------------------------------------ guest ---
+func _guest() -> void:
+	var menu := await _open(MENU)
+	await _page(menu, func(): menu.call("_open_championship"), "_champ_setup")
+	# The host's room may take a moment to open.
+	await _wait_seconds(4.0)
+	(menu.get("_champ_ip") as LineEdit).text = "127.0.0.1"
+	menu.call("_champ_join")
+	await _until(func(): return root.get_node_or_null("CampeonatoLan") != null and bool(root.get_node("CampeonatoLan").connected),
+		"o convidado não conectou")
+	await _page(menu, Callable(), "_champ_panel")
+	await _save("convidado_01_espera")
+	await _until(func(): return _config.has_meta("campeonato"), "a tabela do anfitrião não chegou")
+	await _frames(30)
+	await _save("convidado_02_painel")
+
+	var lan: Node = await _sport_running("res://game/soccer/", "court")
+	if lan != null:
+		var me := String(root.get_node("CampeonatoLan").me)
+		var mine: Array = (lan.get("players") as Dictionary).values().filter(func(p): return int(p.seat) == int(lan.get("local_seat")))
+		_check(not mine.is_empty() and String(mine[0].name) == me, "o convidado joga na própria vaga (%s)" % me)
+		await _frames(120)
+		await _save("convidado_03_futebol")
+	await _until(func(): return int(_config.get_meta("campeonato", {}).get("current", 0)) == 1, "o resultado do futebol não chegou")
+	menu = await _open(MENU)
+	await _page(menu, Callable(), "_champ_panel")
+	await _save("convidado_04_painel_golfe")
+
+	lan = await _sport_running("res://game/golf/", "course")
+	if lan != null:
+		await _frames(120)
+		await _save("convidado_05_golfe")
+	await _until(func(): return CHAMP.is_finished(_config.get_meta("campeonato", {"current": 0, "sports": [1]})), "o resultado do golfe não chegou")
+	menu = await _open(MENU)
+	await _page(menu, Callable(), "_champ_panel")
+	await _save("convidado_06_final")
+	var state: Dictionary = _config.get_meta("campeonato", {})
+	_check(state.results.size() == 2, "o convidado tem os dois resultados")
+
+
+# ---------------------------------------------------------------- helpers ---
+func _check(ok: bool, what: String) -> void:
+	if not ok:
+		_errors.append(what)
+		push_error("verificar_campeonato_lan: " + what)
+
+## Waits for the sport's LAN room under [param prefix] with its match running
+## ([param field] the match node, started true). Returns the room or null.
+func _sport_running(prefix: String, field: String) -> Node:
+	var ok: bool = await _until(func(): return current_scene != null and current_scene.scene_file_path.begins_with(prefix) \
+		and current_scene.get(field) != null and bool(current_scene.get("started")), "a partida de %s não começou" % prefix)
+	return current_scene if ok else null
+
+## Waits until [param condition] is true (or TIMEOUT). Returns whether it was.
+func _until(condition: Callable, failure: String) -> bool:
+	var deadline := Time.get_ticks_msec() + int(TIMEOUT * 1000.0)
+	while Time.get_ticks_msec() < deadline:
+		if condition.call():
+			return true
+		await process_frame
+	_check(false, failure)
+	return false
+
+func _open(path: String) -> Node:
+	_config.goto_scene(path)
+	var scene := await _settle(path.get_base_dir())
+	# A script that fails to compile leaves a bare Control: say so, and stop.
+	if path == MENU and (scene == null or not scene.has_method("_open_championship")):
+		_check(false, "o menu não carregou o script (erro de compilação?)")
+		_finish()
+	return scene
+
+## Ends the run now (after a failure that makes the rest meaningless).
+func _finish() -> void:
+	print("VERIFICAR_CAMPEONATO_LAN_FALHOU (%s) %s" % [_role, "; ".join(_errors)])
+	quit(1)
+
+func _settle(prefix: String) -> Node:
+	await _until(func(): return current_scene != null and current_scene.scene_file_path.begins_with(prefix) \
+		and String(_config.get("_scene_pending")).is_empty() and not _cover_up(), "a cena %s não abriu" % prefix)
+	await _frames(30)
+	return current_scene
+
+func _cover_up() -> bool:
+	for child in root.get_children():
+		var script: Script = child.get_script()
+		if child != current_scene and script != null and script.resource_path.ends_with("/sports_showcase.gd"):
+			return true
+	return false
+
+func _page(menu: Node, action: Callable, page: String) -> void:
+	if action.is_valid():
+		action.call()
+	await _until(func():
+		var blocker: Control = menu.get("_page_blocker")
+		return menu.get("_visible_page") == menu.get(page) and (blocker == null or not blocker.visible), "a página %s não abriu" % page)
+	await _frames(20)
+
+func _frames(count: int) -> void:
+	for i in count:
+		await process_frame
+
+func _wait_seconds(seconds: float) -> void:
+	await create_timer(seconds, true, false, true).timeout
+
+func _save(name: String) -> void:
+	await RenderingServer.frame_post_draw
+	var path := _out.path_join("%s.png" % name)
+	root.get_texture().get_image().save_png(path)
+	print("verificar_campeonato_lan: %s" % path)

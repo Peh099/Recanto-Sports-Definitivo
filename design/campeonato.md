@@ -12,6 +12,30 @@ ao fim de cada partida.
   escolhe o próximo esporte, os convidados entram na sala LAN daquele esporte
   automaticamente e o resultado volta para o campeonato.
 
+## Fase 2 — LAN (fatia 1: futebol e golfe)
+- **Sala do campeonato** (`game/net/campeonato_lan.gd`, UDP 7831): fica sob a raiz,
+  então sobrevive às trocas de cena. O anfitrião clica em "Hospedar sala", e os
+  amigos entram pelo IP (até 4 pessoas). Os bots amigos completam o número de
+  participantes escolhido.
+- **Identidade:** cada pessoa entra com o nome do perfil, que fica único
+  ("Pedro 2"). Nomes de bots amigos e "Você" são reservados. Em cada computador,
+  a própria linha aparece com "· você".
+- **Esportes na LAN** (`LAN_SPORTS`): por enquanto, futebol e golfe. Os outros
+  ficam desativados na configuração.
+- **Partida:** o anfitrião abre a sala LAN do esporte com as vagas fixas do
+  sorteio. Com a sala aberta, o campeonato manda os outros entrarem nela. Ninguém
+  marca Pronto, e a partida começa quando todos entram, ou depois de 45 s.
+- **Quem está fora** joga com um bot na vaga dele, e os pontos continuam sendo dele.
+  Se voltar pela sala do campeonato com o mesmo nome, ele retoma a vaga.
+- **Futebol na LAN:** o goleiro é sempre bot. Um time com h pessoas tem pelo
+  menos h + 1 vagas, e o goleiro extra é enchimento, que não pontua
+  (`soccer_lan_lineup`, `soccer_seats`).
+- **Resultado:** só o anfitrião registra (`report_match`) e manda a tabela nova
+  para todos. Os convidados veem o painel sem controles: as regras de cada
+  esporte aparecem em texto. Um campeonato LAN não é salvo em disco.
+- **Verificação:** `tools/verificar_campeonato_lan.gd` roda anfitrião e convidado
+  no mesmo computador.
+
 ## Fluxo
 1. Escolha o esporte → botão **Campeonato** → **Configurar**: participantes (você +
    1 a 3 bots, escolhidos ou sorteados) e esportes (quais dos 6, na ordem em que

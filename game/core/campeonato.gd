@@ -158,11 +158,70 @@ static func points_text(points: float) -> String:
 
 # --- State ------------------------------------------------------------------
 
-## A new championship. [param participants] are ids (YOU and bot names),
-## [param sports] in play order.
-static func create(participants: Array, sports: Array, bot_level: int, seed: int) -> Dictionary:
+## A new championship. [param participants] are ids (YOU and bot names
+## locally; on LAN the people's names, then bots), [param sports] in play
+## order. [param me] is the id of the computer that records the matches (the
+## host) and [param humans] the ids played by people (LAN; [YOU] locally).
+static func create(participants: Array, sports: Array, bot_level: int, seed: int,
+		me := YOU, humans: Array = []) -> Dictionary:
 	return {"participants": participants.duplicate(), "sports": sports.duplicate(),
-		"bot_level": bot_level, "seed": seed, "current": 0, "results": [], "settings": {}, "playing": ""}
+		"bot_level": bot_level, "seed": seed, "current": 0, "results": [], "settings": {}, "playing": "",
+		"me": me, "humans": humans.duplicate() if not humans.is_empty() else [me], "lan": not humans.is_empty()}
+
+## Sports a LAN championship can play so far (design/campeonato.md, fase 2).
+const LAN_SPORTS := ["futebol", "golfe"]
+
+## The sports of [param sports] a championship can play [param on_lan].
+static func playable(sports: Array, on_lan: bool) -> Array:
+	return sports.filter(func(s): return not on_lan or s in LAN_SPORTS)
+
+## [param id] made unique among [param taken]: "Pedro", "Pedro 2", "Pedro 3"…
+static func unique_name(id: String, taken: Array) -> String:
+	var base := id.strip_edges().left(20)
+	if base.is_empty() or base == FILL:
+		base = "Jogador"
+	var name := base
+	var n := 2
+	while name in taken or name == YOU or BOTS_RESERVED.has(name):
+		name = "%s %d" % [base, n]
+		n += 1
+	return name
+
+## Friend bot names are participant ids too, so people cannot take them.
+const BOTS_RESERVED := preload("res://game/core/bots_amigos.gd").STYLES
+
+## Soccer on LAN keeps people out of goal (the keeper, slot 0, is always a
+## bot, game/soccer/LAN.md): each team grows with FILL seats until it has a
+## non-human for the goal. Returns [param played] padded.
+static func soccer_lan_lineup(played: Dictionary, humans: Array) -> Dictionary:
+	var teams: Array = played.teams.map(func(team: Array): return team.duplicate())
+	var size: int = teams[0].size()
+	for team: Array in teams:
+		size = maxi(size, team.filter(func(id): return id in humans).size() + 1)
+	for team: Array in teams:
+		while team.size() < size:
+			team.append(FILL)
+	return {"teams": teams}
+
+## Soccer seats of a lineup (athlete index = team * size + slot) with slot 0,
+## the keeper, never a person: {id: seat} for every participant.
+static func soccer_seats(played: Dictionary, humans: Array) -> Dictionary:
+	var out := {}
+	var size: int = played.teams[0].size()
+	for team in 2:
+		var members: Array = played.teams[team].duplicate()
+		var keeper := -1
+		for i in members.size():
+			if members[i] not in humans and (keeper < 0 or members[i] == FILL):
+				keeper = i
+		var order: Array = [members[keeper]] + members.filter(func(id): return id != members[keeper]) if keeper >= 0 else members
+		# A FILL keeper is dropped from the filter above with every FILL; put the others back.
+		while order.size() < size:
+			order.append(FILL)
+		for slot in size:
+			if String(order[slot]) != FILL:
+				out[String(order[slot])] = team * size + slot
+	return out
 
 ## The sport to play next, or "" when the championship is over.
 static func next_sport(state: Dictionary) -> String:
@@ -178,13 +237,16 @@ static func next_lineup(state: Dictionary) -> Dictionary:
 	var sport := next_sport(state)
 	if sport.is_empty():
 		return {}
-	return lineup(sport, state.participants, hash([int(state.seed), int(state.current), sport]))
+	var played := lineup(sport, state.participants, hash([int(state.seed), int(state.current), sport]))
+	if bool(state.get("lan", false)) and sport == "futebol":
+		played = soccer_lan_lineup(played, state.get("humans", []))
+	return played
 
-## Where the local player sits in a team lineup: {"you_team", "mates" (the
-## rest of YOU's team), "rivals" (the other team)}. FILL seats are kept.
-static func seats(played: Dictionary) -> Dictionary:
-	var you_team := 0 if YOU in played.teams[0] else 1
-	var mates: Array = played.teams[you_team].filter(func(id): return id != YOU)
+## Where [param me] (the local player) sits in a team lineup: {"you_team",
+## "mates" (the rest of that team), "rivals" (the other team)}. FILL seats are kept.
+static func seats(played: Dictionary, me := YOU) -> Dictionary:
+	var you_team := 0 if me in played.teams[0] else 1
+	var mates: Array = played.teams[you_team].filter(func(id): return id != me)
 	return {"you_team": you_team, "mates": mates, "rivals": played.teams[1 - you_team].duplicate()}
 
 ## The outcome of a finished match as score_match takes it, from what the
@@ -200,7 +262,7 @@ static func match_outcome(state: Dictionary, won: bool, info: Dictionary) -> Dic
 	var played := next_lineup(state)
 	if not played.has("teams"):
 		return {}
-	var you_team: int = seats(played).you_team
+	var you_team: int = seats(played, String(state.get("me", YOU))).you_team
 	var score := [0.0, 0.0]
 	score[you_team] = float(info.get("mine", 1 if won else 0))
 	score[1 - you_team] = float(info.get("theirs", 0 if won else 1))
@@ -223,6 +285,10 @@ static func report_match(won: bool, info: Dictionary) -> Dictionary:
 	var result := record(tuning(), state, outcome)
 	state.playing = ""
 	save(state)
+	# LAN: the host sends the new table to everyone (game/net/campeonato_lan.gd).
+	var room := tree.root.get_node_or_null("CampeonatoLan")
+	if room != null:
+		room.call("push_state")
 	return result
 
 ## Records the next sport's match ([param outcome] as score_match takes it)
@@ -239,8 +305,11 @@ static func record(t: Dictionary, state: Dictionary, outcome: Dictionary) -> Dic
 
 # --- Save file --------------------------------------------------------------
 
-## Writes [param state] so the championship can resume after a restart.
+## Writes [param state] so the championship can resume after a restart. A
+## LAN championship lives in its room only (its people are not saved).
 static func save(state: Dictionary) -> void:
+	if bool(state.get("lan", false)):
+		return
 	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if file != null:
 		file.store_string(JSON.stringify(state, "\t"))
