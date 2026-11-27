@@ -21,6 +21,7 @@ const TIMEOUT := 120.0
 ## Sport -> [scene prefix, the room's match field, seat key, room node path
 ## under the scene ("" when the scene is the room)].
 const ROOMS := {
+	"basquete": ["res://game/basketball/", "court", "slot", ""],
 	"tenis": ["res://game/tennis/", "court", "slot", "TennisLAN"],
 	"volei": ["res://game/volleyball/", "court", "slot", ""],
 	"futebol": ["res://game/soccer/", "court", "seat", ""],
@@ -173,14 +174,18 @@ func _sport_running(room_info: Array) -> Node:
 	return room.call() if ok else null
 
 ## The people's names in a sport room: "players" {peer: {name, …}} in most,
-## "names" {peer: name} in tennis.
+## "names" {peer: name} in tennis, "player_names" {slot: name} in basketball.
 func _people(lan: Node) -> Array:
+	if lan.get("player_names") is Dictionary:
+		return (lan.get("player_names") as Dictionary).values().map(func(n): return String(n))
 	if lan.get("players") is Dictionary:
 		return (lan.get("players") as Dictionary).values().map(func(p): return String(p.name))
 	return (lan.get("names") as Dictionary).values().map(func(n): return String(n))
 
 ## The name this computer plays under in the room.
 func _my_room_name(lan: Node, key: String) -> String:
+	if lan.get("player_names") is Dictionary:
+		return String((lan.get("player_names") as Dictionary).get(int(lan.get("local_slot")), ""))
 	if lan.get("players") is Dictionary:
 		var mine: Array = (lan.get("players") as Dictionary).values().filter(func(p): return int(p[key]) == int(lan.get("local_" + key)))
 		return String(mine[0].name) if not mine.is_empty() else ""

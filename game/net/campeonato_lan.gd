@@ -29,7 +29,12 @@ const SPORT_ROOMS := {
 	"volei": ["volleyball_lan", "res://game/volleyball/lan_session.tscn"],
 	# Tennis: its room lives in the match scene, entered from "tennis_entry".
 	"tenis": ["tennis_entry", "res://game/tennis/tennis.tscn"],
+	# Basketball: host and guests both read "basketball_settings".
+	"basquete": ["basketball_settings", "res://game/basketball/basketball_session.tscn"],
 }
+## Sports whose room takes people during the match: someone coming back to the
+## championship while one is on goes straight into it.
+const MIDGAME_JOIN := ["basquete"]
 const TENNIS_PORT := 7827
 
 var api := SceneMultiplayer.new()
@@ -142,6 +147,9 @@ func _hello(protocol: int, wanted: String) -> void:
 	people[id] = name
 	_welcome.rpc_id(id, name)
 	_share_people()
+	var playing := String(state.get("playing", ""))
+	if playing in MIDGAME_JOIN:
+		_go_sport.rpc_id(id, playing)
 
 func _peer_left(id: int) -> void:
 	if hosting and people.has(id):

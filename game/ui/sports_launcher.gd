@@ -1782,6 +1782,7 @@ func _champ_launch() -> void:
 			"golfe": _champ_golf_lan(state, room, played, pick)
 			"volei": _champ_volleyball_lan(state, room, played, pick)
 			"tenis": _champ_tennis_lan(state, room, played, pick)
+			"basquete": _champ_basketball_lan(state, room, played, pick)
 		return
 	match sport:
 		"basquete": _champ_basketball(played, pick)
@@ -1907,6 +1908,37 @@ func _champ_golf_lan(state: Dictionary, room: Node, played: Dictionary, pick: Ca
 		seats[order[i]] = i
 	GameConfig.set_meta("golfe_lan", {"network": "host", "campeonato": _champ_room_options(state, room, seats)})
 	_wipe_to("res://game/golf/lan_golfe.tscn")
+
+## Basketball room as host (basketball_session.gd): the host in slot 0 (as
+## _champ_basketball), the friend bots of the championship by name, people's
+## slots "Automático" until they come in.
+func _champ_basketball_lan(state: Dictionary, room: Node, played: Dictionary, pick: Callable) -> void:
+	var humans: Array = state.humans
+	var size: int = played.teams[0].size()
+	var ids: Array = []
+	var teams: Array[int] = []
+	for team in 2:
+		for id in played.teams[team]:
+			ids.append(String(id))
+			teams.append(team)
+	var you := ids.find(String(room.me))
+	ids[you] = ids[0]
+	ids[0] = String(room.me)
+	var you_team := teams[you]
+	teams[you] = teams[0]
+	teams[0] = you_team
+	var bots: Array[String] = []
+	var people := {}
+	for slot in ids.size():
+		var id: String = ids[slot]
+		bots.append(String(BASKETBALL_BOTS[0]) if id == CHAMP.FILL or id in humans else id)
+		if id in humans:
+			people[id] = slot
+	var scene: String = Stage.info(BASKETBALL_ARENAS[pick.call("quadra")]).venue
+	GameConfig.set_meta("basketball_settings", {"teams": teams, "duration": [0, 180, 300, 600][pick.call("fim")],
+		"scene": scene, "size": size, "bots": bots, "home": size, "away": size, "network": "host", "address": "",
+		"practice": false, "campeonato": _champ_room_options(state, room, people)})
+	_wipe_to("res://game/basketball/basketball_session.tscn")
 
 ## Tennis room as host (it lives in tennis.tscn, lan_session.gd): slot i plays
 ## for team i % 2, the host in slot 0 or 1; every slot's preview look carries
