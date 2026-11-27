@@ -33,6 +33,99 @@ func _shot(name: String) -> void:
 	if DisplayServer.get_name() != "headless":
 		root.get_texture().get_image().save_png(_out.path_join(name + ".png"))
 
+func _inspect_impact(game: Node) -> void:
+	game.set_physics_process(false)
+	var golfer = game.golfers[game.current]
+	var path: Array = game.hole_data.path
+	var steepest := 0.0
+	var spot := Vector3.ZERO
+	for index in range(1, path.size()):
+		for step in range(1, 20):
+			var sample := (path[index - 1] as Vector2).lerp(path[index], step / 20.0)
+			var surface: Dictionary = game.ground_still.call(sample.x, sample.y)
+			if surface.lie != "fairway":
+				continue
+			var height: float = surface.h
+			var rise := absf(float(game.ground_still.call(sample.x + 0.5, sample.y).h) - height)
+			if rise > steepest:
+				steepest = rise
+				spot = Vector3(sample.x, height, sample.y)
+	var lie := "fairway"
+	var club_id := "driver"
+	var args := OS.get_cmdline_user_args()
+	if "--putt" in args:
+		var pin: Vector3 = game.COURSE.pin(game.hole_data)
+		spot = pin - Vector3.RIGHT * 2.0
+		lie = "green"
+		club_id = game.RULES.PUTTER
+	elif "--bunker" in args:
+		var bunker: Array = game.hole_data.bunkers[0]
+		var middle: Vector2 = bunker[0]
+		spot = Vector3(middle.x - float(bunker[1]) * 0.65, 0.0, middle.y)
+		lie = "bunker"
+		club_id = "wedge"
+	elif steepest <= 0.001:
+		quit(1)
+		return
+	var ground: Dictionary = game.ground_still.call(spot.x, spot.z)
+	if ground.lie != lie:
+		print("GOLFE_IMPACTO terreno esperado %s, encontrado %s" % [lie, ground.lie])
+		quit(1)
+		return
+	spot.y = float(ground.h)
+	var clubs: Array = game.RULES.clubs()
+	for index in clubs.size():
+		if String(clubs[index].id) == club_id:
+			golfer.club = index
+			break
+	var rise := absf(float(game.ground_still.call(spot.x + 0.5, spot.z).h) - spot.y)
+	golfer.ball.pos = spot
+	golfer.ball.lie = lie
+	game.aim = Vector3.RIGHT
+	game._place_golfers()
+	game._start_swing(golfer, game.RULES.swing(0.7, 0.0, 1.0), Vector2.ZERO)
+	var stroke_clip: String = golfer.anim
+	var center: Vector3 = game._visible_ball_center(spot, lie)
+	var target: Vector3 = golfer.swing_target
+	var head_mesh: MeshInstance3D = golfer.club_mesh.get_child(1)
+	var bounds := head_mesh.get_aabb()
+	var min_corner := INF
+	var min_shaft := INF
+	var min_time := 0.0
+	var impact_seen := false
+	var gap := INF
+	var clearance := INF
+	for frame in 300:
+		game._physics_process(1.0 / 120.0)
+		for corner in 8:
+			var vertex := head_mesh.to_global(bounds.get_endpoint(corner))
+			var height := vertex.y - float(game._club_floor(vertex))
+			if height < min_corner:
+				min_corner = height
+				min_time = golfer.anim_t
+		var grip: Vector3 = golfer.club_mesh.global_position
+		for sample in range(1, 16):
+			var point := grip.lerp(head_mesh.global_position, sample / 16.0)
+			min_shaft = minf(min_shaft, point.y - float(game._club_floor(point)) - 0.012)
+		if game.state == "voo" and not impact_seen:
+			impact_seen = true
+			var head := head_mesh.global_position
+			gap = head.distance_to(center) - float(game.BALL_SHOWN)
+			clearance = head.y - float(game._club_floor(head))
+			game.camera.look_at_from_position(center + Vector3(-1.05, 0.62, 1.20), center + Vector3.UP * 0.25)
+			await RenderingServer.frame_post_draw
+			_shot("golfe_impacto_" + (lie if lie != "fairway" else "inclinado"))
+		if impact_seen and golfer.anim == "golfe_postura":
+			break
+	var ok: bool = impact_seen and target.is_equal_approx(golfer.swing_target)
+	ok = ok and is_finite(gap) and min_corner >= -0.001
+	ok = ok and golfer.anim == "golfe_postura" and min_shaft >= -0.001
+	print("GOLFE_IMPACTO %s %s %s · desnível %.3f m em 0,5 m · cabeça à bola %.3f m · cabeça ao chão %.3f m" %
+		[ok, lie, stroke_clip, rise, gap, clearance])
+	print("GOLFE_BORDA %s · folga mínima %.3f m em %.3f s" % [lie, min_corner, min_time])
+	print("GOLFE_HASTE %s · folga mínima amostrada %.3f m" % [lie, min_shaft])
+	quit(0 if ok else 1)
+
 func _run() -> void:
 	var full := "--completa" in OS.get_cmdline_user_args()
 	var course := 2 if "--centro" in OS.get_cmdline_user_args() else (1 if "--orla" in OS.get_cmdline_user_args() else 0)
@@ -44,6 +137,11 @@ func _run() -> void:
 	await _wait(1.5)
 	_shot("golfe_apresentacao")
 	var game := current_scene
+	if "--impacto" in OS.get_cmdline_user_args():
+		while game.presenting:
+			await _wait(0.2)
+		await _inspect_impact(game)
+		return
 	await _wait(6.0)
 	_shot("golfe_buraco1_tee")
 	# Golfe Caos: the hole's card, big as it is dealt, then tucked in the

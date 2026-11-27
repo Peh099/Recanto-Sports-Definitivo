@@ -46,6 +46,52 @@ func _scenario(name: String, position: Vector3, velocity: Vector3, limit: float)
 	_check(_in_play(), "%s: bola em jogo após %.1f s (x=%.2f z=%.2f, dono=%d, estado=%s)" % [name, waited, p.x, p.z, court.owner_index, court.state])
 	await _wait(0.2)
 
+func _check_kick_contact(shot: bool) -> void:
+	var player = court.athletes[court.human_index]
+	for athlete in court.athletes:
+		athlete.pending.clear()
+		athlete.tackle_t = 0.0
+		athlete.stun = 0.0
+		athlete.velocity = Vector3.ZERO
+		athlete.intent = Vector3.ZERO
+		if athlete != player:
+			athlete.node.position = Vector3(4.0, 0.0, float(athlete.index) - 4.0)
+	court.owner_index = player.index
+	player.node.position = Vector3.ZERO
+	var direction := Vector3.RIGHT
+	court.ball.position = direction * 0.42 + Vector3.UP * court.BALL_R
+	court._kick(player, direction * 12.0, shot)
+	var expected := 0.42 if shot else 0.45
+	var dt := 1.0 / float(Engine.physics_ticks_per_second)
+	var impact := Vector3.ZERO
+	for frame in 120:
+		impact = court.ball.position
+		court._step_athletes(dt, true)
+		court._step_ball(dt)
+		court._animate_all(dt)
+		if court.owner_index != player.index:
+			break
+	var phase := 1.0 - float(player.anim_t) / float(player.anim_len)
+	_check(court.owner_index == -1 and phase >= expected - 0.00001
+		and phase <= expected + dt / float(player.anim_len), "%s libera na fase %.3f (alvo %.2f)" % [player.anim, phase, expected])
+	var skeleton: Skeleton3D = player.motion.experimental_skeleton
+	for side in [".R", ".L"]:
+		var foot := skeleton.find_bone("Foot" + side)
+		var toe := skeleton.find_bone("Toes" + side)
+		if foot < 0 or toe < 0:
+			continue
+		var ankle := skeleton.to_global(skeleton.get_bone_global_pose(foot).origin)
+		var toes := skeleton.to_global(skeleton.get_bone_global_pose(toe).origin)
+		var foot_at := Geometry3D.get_closest_point_to_segment(impact, ankle, toes)
+		var error := impact - foot_at
+		if side == ".L":
+			# The kick channel maps to Foot.L in the imported rig. This
+			# measures the bone segment, allowing for the shoe surrounding it.
+			_check(absf(error.length() - court.BALL_R) < 0.09,
+				"%s chega à bola com o pé da batida" % player.anim)
+		print("%s %s: distância do eixo do pé à superfície da bola %.3f m · erro frente %.3f, altura %.3f, lado %.3f" %
+			[player.anim, side, error.length() - court.BALL_R, error.dot(direction), error.y, error.dot(direction.cross(Vector3.UP))])
+
 func _run() -> void:
 	root.get_node("GameConfig").set_meta("futebol_settings", {"duration": 600})
 	change_scene_to_file("res://game/soccer/soccer.tscn")
@@ -71,6 +117,61 @@ func _run() -> void:
 	await _scenario("bola parada na linha do gol", Vector3(L + 0.05, court.BALL_R, 0.8), Vector3.ZERO, 6.0)
 	await _scenario("bola parada no canto", Vector3(L - 0.25, court.BALL_R, court.HALF_WIDTH - 0.25), Vector3.ZERO, 8.0)
 	await _scenario("bola parada atrás da rede", Vector3(L + 1.2, court.BALL_R, court.GOAL_HALF + 0.8), Vector3.ZERO, 6.0)
+	court.set_physics_process(false)
+	_check_kick_contact(false)
+	_check_kick_contact(true)
+	for keeper in court.athletes:
+		if not keeper.keeper:
+			continue
+		var field_side: float = court._side(keeper.team)
+		keeper.node.position = Vector3(-(court.HALF_LENGTH - 1.0) * field_side, 0.0, 0.0)
+		keeper.facing = Vector3.RIGHT * field_side
+		keeper.node.rotation.y = atan2(keeper.facing.x, keeper.facing.z)
+		court.owner_index = -1
+		keeper.anim_t = 0.0
+		keeper.stun = 0.0
+		court.ball.position = keeper.node.position + keeper.facing * 1.15 + Vector3.UP * 1.40
+		court.ball_velocity = keeper.facing * 8.0
+		court._animate_all(0.0)
+		var departing_hand: Vector3 = keeper.motion.palm_surface(1.0)[0]
+		court.ball_velocity = -court.ball_velocity
+		court._animate_all(0.0)
+		var receiving_hand: Vector3 = keeper.motion.palm_surface(1.0)[0]
+		_check(receiving_hand.distance_to(court.ball.position) + 0.02 < departing_hand.distance_to(court.ball.position),
+			"goleiro %d prepara a mão para bola alta em aproximação" % keeper.index)
+		for sample in [[0.35, "fut_encaixe_baixo"], [1.50, "fut_encaixe_alto"]]:
+			court.owner_index = -1
+			court.last_touch_team = 1 - keeper.team
+			keeper.stun = 0.0
+			court.ball.position = keeper.node.position + keeper.facing * 0.25 + Vector3.UP * float(sample[0])
+			court.ball_velocity = -keeper.facing * 8.0
+			court._keeper(keeper, 1.0 / 60.0)
+			_check(court.owner_index == keeper.index and keeper.anim == sample[1],
+				"goleiro %d encaixa bola a %.2f m com %s" % [keeper.index, sample[0], sample[1]])
+		keeper.pending.clear()
+		court.owner_index = keeper.index
+		court.ball.position = keeper.node.position + keeper.facing * 0.35 + Vector3.UP * 0.95
+		court._animate_all(1.0 / 60.0)
+		for side in [-1.0, 1.0]:
+			var palm: Vector3 = keeper.motion.palm_surface(side)[0]
+			var gap := absf(palm.distance_to(court.ball.position) - court.BALL_R)
+			_check(gap < 0.06, "goleiro %d: luva %.0f a %.3f m da bola segura" % [keeper.index, side, gap])
+		court.owner_index = -1
+		var impact: Vector3 = keeper.node.position + keeper.facing * 0.48 + Vector3.UP * 1.20
+		court.ball.position = impact
+		court.ball_velocity = -keeper.facing * 18.0
+		court._keeper_parry(keeper)
+		var snapshot: Dictionary = court.NET_STATE.pack(court)
+		keeper.parry_point = Vector3.INF
+		_check(court.NET_STATE.apply(court, snapshot) and keeper.parry_point.is_equal_approx(impact),
+			"goleiro %d: ponto do espalmo atravessa o estado LAN" % keeper.index)
+		court.ball.position += keeper.facing * 0.35
+		court._animate_all(0.0)
+		var nearer := INF
+		for side in [-1.0, 1.0]:
+			var palm: Vector3 = keeper.motion.palm_surface(side)[0]
+			nearer = minf(nearer, absf(palm.distance_to(impact) - court.BALL_R))
+		print("goleiro %d: folga da luva no ponto do espalmo %.3f m" % [keeper.index, nearer])
 	load("res://tools/save_seguro.gd").restore(BACKUP)
 	print("VERIFICA_BOLA_%s" % ("FALHOU" if _failed else "OK"))
 	quit(1 if _failed else 0)

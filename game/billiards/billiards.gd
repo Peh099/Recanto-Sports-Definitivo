@@ -298,7 +298,7 @@ func _physics_process(dt: float) -> void:
 				state = "aim"
 				ai_wait = 1.5
 		"stroke":
-			if state_time >= 0.22:
+			if stroke_time >= MOTION.STROKE_CONTACT:
 				var impact := physics.shoot(shot_direction,shot_power,shot_spin,chalk[rules.turn])
 				if impact.is_empty():
 					state = "aim"
@@ -496,7 +496,7 @@ func _process(dt: float) -> void:
 		var active := i == rules.turn and state in ["aim","positioning","stroke","chalking","rolling"]
 		var preparing := active and (state in ["positioning","stroke"] or (state == "rolling" and stroke_time < 0.85))
 		var goal: float = active_goal if preparing else actors[i].track
-		actors[i].update(dt,goal,white if preparing else Vector3(0,TABLE.H,0),preparing,white,d,stroke_time if active and stroke_time >= 0 and stroke_time < 0.8 else 0,state_time if active and state == "chalking" else 0)
+		actors[i].update(dt,goal,white if preparing else Vector3(0,TABLE.H,0),preparing,white,d,stroke_time if active else -1.0,state_time if active and state == "chalking" else 0)
 		actors[i].cue.show()
 		actors[i].root.visible = not (camera_mode == 0 and i == rules.turn)
 		if camera_mode == 0 and i == rules.turn:
@@ -534,11 +534,7 @@ func _update_view(dt: float, white: Vector3, direction: Vector3) -> void:
 	camera.look_at_from_position(camera_now,focus,Vector3.UP if camera_mode == 0 else Vector3.LEFT)
 	get_node("PocketLabels").visible = camera_mode == 1
 	view_cue.visible = camera_mode == 0 and state in ["aim","positioning","stroke","chalking","rolling"] and (state != "rolling" or stroke_time < 0.85) and not rules.ball_in_hand
-	var retract := 0.04
-	if stroke_time > 0 and stroke_time < 0.8:
-		if stroke_time < 0.22: retract = lerpf(0.2,0,smoothstep(0.0,0.22,stroke_time))
-		elif stroke_time < 0.36: retract = lerpf(0,-0.08,smoothstep(0.22,0.36,stroke_time))
-		else: retract = lerpf(-0.08,0.04,smoothstep(0.36,0.8,stroke_time))
+	var retract := MOTION.cue_retraction(stroke_time, 0.04)
 	view_cue.position = white-direction*(PHYSICS.R+retract)+Vector3.UP*0.003
 	view_cue.basis = Basis.looking_at(direction,Vector3.UP,true)
 	view_chalk.visible = camera_mode == 0 and state == "chalking"

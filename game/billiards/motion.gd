@@ -71,6 +71,17 @@ static func nearest(p: Vector3) -> float:
 		distance += a.distance_to(b)
 	return result
 
+const STROKE_CONTACT := 0.22
+
+static func cue_retraction(stroke: float, resting: float) -> float:
+	if stroke < 0.0 or stroke >= 0.8:
+		return resting
+	if stroke < STROKE_CONTACT:
+		return lerpf(0.20, 0.0, smoothstep(0.0, STROKE_CONTACT, stroke))
+	if stroke < 0.36:
+		return lerpf(0.0, -0.08, smoothstep(STROKE_CONTACT, 0.36, stroke))
+	return lerpf(-0.08, resting, smoothstep(0.36, 0.8, stroke))
+
 func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector3, direction: Vector3, stroke: float, chalking: float) -> void:
 	time += dt
 	chalk_weight = move_toward(chalk_weight,1.0 if chalking > 0 else 0.0,dt*5)
@@ -109,11 +120,7 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 	_carry()
 	var back := -direction
 	var right := direction.cross(Vector3.UP)
-	var retract := 0.035+sin(time*2.6)*0.015
-	if stroke > 0:
-		if stroke < 0.22: retract = lerpf(0.20,0,smoothstep(0.0,0.22,stroke))
-		elif stroke < 0.36: retract = lerpf(0,-0.08,smoothstep(0.22,0.36,stroke))
-		else: retract = lerpf(-0.08,0.035,smoothstep(0.36,0.8,stroke))
+	var retract := cue_retraction(stroke, 0.04)
 	var tip := white+back*(TABLE.P.R+retract)+Vector3.UP*0.003
 	if stance > 0.05:
 		var shoulder := animator.experimental_shoulder(1)
@@ -124,7 +131,9 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 		cue.position = carry_tip.lerp(tip,weight)
 		cue.quaternion = carry.slerp(Basis.looking_at(direction,Vector3.UP,true).get_rotation_quaternion(),weight)
 		var grip := cue.position-cue.basis.z*lerpf(CARRY_TIP,grip_length,weight)
-		var bridge := cue.position-cue.basis.z*0.22+right*0.012-Vector3.UP*0.015
+		# The cue slides through the bridge. The supporting hand stays
+		# relative to the white ball, independent of the cue's retraction.
+		var bridge := white + back * (TABLE.P.R + 0.26) + right * 0.012 - Vector3.UP * 0.012
 		bridge = (animator.palm_surface(-1)[0] as Vector3).lerp(bridge,weight)
 		_reach(1,grip,root.position+right*0.5+Vector3.UP*0.9,Vector3.DOWN,-right,Vector2(1.1,1.05))
 		_reach(-1,bridge,root.position-right*0.5+Vector3.UP*0.8,direction,Vector3.DOWN,Vector2(0.18,0.35))

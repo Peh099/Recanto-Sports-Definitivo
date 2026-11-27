@@ -185,6 +185,7 @@ func _run() -> void:
 	court._reset_point()
 	_check(court.tennis_visuals.size() == 4, "doubles visual roster")
 	await _verify_forehand_contact()
+	await _verify_smash()
 	_verify_defense_input()
 	await _verify_serve_hold()
 	if _sequence:
@@ -249,7 +250,7 @@ func _verify_serve_hold() -> void:
 		_check(court.state == "toss" and court.ball.position.distance_to(held) < 0.0001, "toss begins without teleporting the held ball")
 		_check(court._toss_position(0.0).distance_to(held) < 0.0001, "toss trajectory starts at the actual hand")
 		_check(court._toss_position(1.0 / 120.0).distance_to(held) < 0.10, "first released ball frame is continuous")
-		var peak: Vector3 = court.athletes[actor].position + Vector3(court.TOSS_LATERAL * court._side(actor), court.TOSS_HEIGHT + 0.5 * court.TOSS_SPEED * court.TOSS_PEAK, -court._side(actor) * 0.3)
+		var peak: Vector3 = court.athletes[actor].position + Vector3(court.TOSS_LATERAL * court._side(actor), court.serve_toss_height + 0.5 * court.TOSS_SPEED * court.TOSS_PEAK, -court._side(actor) * 0.3)
 		_check(court._toss_position(court.TOSS_PEAK).distance_to(peak) < 0.0001, "held-ball release preserves serve apex and ideal timing")
 		_check(peak.y >= 1.40 and peak.y <= 1.65, "toss apex fits the athlete and racket")
 		_check(court._toss_position(1.16 + court.SERVE_CONTACT).y > court.R,
@@ -261,15 +262,62 @@ func _verify_serve_hold() -> void:
 		_check(court.ball.position.is_equal_approx(released), "released ball no longer follows hand")
 		var snapshot: Dictionary = court._lan_snapshot()
 		var origin: Vector3 = court.serve_toss_origin
+		var toss_height: float = court.serve_toss_height
 		court.serve_toss_valid = false
 		court._apply_lan_snapshot(snapshot)
 		_check(court.serve_toss_valid and court.serve_toss_origin.is_equal_approx(origin), "LAN preserves hand release origin")
+		_check(is_equal_approx(court.serve_toss_height, toss_height), "LAN preserves calibrated toss height")
+		# Trace the authored service motion at physics cadence, including the
+		# instant when the match releases the ball. This uses the real rig and
+		# racket rather than comparing against the authored hand target.
+		court.serve_pending = false
+		var last_head := Vector3.INF
+		var max_head_step := 0.0
+		var max_head_frame := -1
+		for frame in range(89):
+			court.toss = court.TOSS_PEAK + court.SERVE_CONTACT if frame == 85 else frame / 120.0
+			if frame == 72:
+				court.serve_pending = true
+				court.serve_hit_at = court.toss + court.SERVE_CONTACT
+			court.ball.position = court._toss_position(court.toss)
+			court._update_racket(actor, 1.0 / 120.0)
+			var head: Vector3 = court.rackets[actor].to_global(court.rackets[actor].get_meta("head_center", Vector3.ZERO))
+			if last_head.is_finite():
+				var head_step := head.distance_to(last_head)
+				if head_step > max_head_step:
+					max_head_step = head_step
+					max_head_frame = frame
+			last_head = head
+			if frame in [76, 78, 80, 82] and _capture and actor == 0:
+				var view_center: Vector3 = court.athletes[actor].global_position + Vector3.UP * 1.0
+				_camera.look_at_from_position(view_center + court.athletes[actor].global_basis * Vector3(2.8, 0.55, 0.55), view_center)
+				await process_frame
+				await RenderingServer.frame_post_draw
+				_check(root.get_texture().get_image().save_png(_output.path_join("saque-sequencia-%03d.png" % frame)) == OK,
+					"saved serve swing frame")
+			if frame in [84, 85]:
+				var gap := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], court.ball.position, true)
+				if frame == 85:
+					_check(gap < INF and absf(gap - court.R) < 0.012, "serve contacts strings at the physics event on both court sides")
+				print("SERVE_STRING_GAP actor=", actor, " frame=", frame, " gap=", gap, " radius=", court.R)
+			if frame == 85 and _capture and actor == 0:
+				var player: Node3D = court.athletes[actor]
+				var center: Vector3 = player.global_position + Vector3.UP * 1.0
+				_camera.look_at_from_position(center + player.global_basis * Vector3(2.8, 0.55, 0.55), center)
+				await process_frame
+				await RenderingServer.frame_post_draw
+				_check(root.get_texture().get_image().save_png(_output.path_join("saque-impacto-real.png")) == OK,
+					"saved continuous serve impact")
+		_check(max_head_step < 0.08, "serve racket head has no abrupt position jump")
+		print("SERVE_HEAD_STEP actor=", actor, " frame=", max_head_frame, " max=", max_head_step)
 		if _capture and actor == 0:
 			var player: Node3D = court.athletes[actor]
 			var center: Vector3 = player.global_position + Vector3.UP * 1.0
 			_camera.look_at_from_position(center + player.global_basis * Vector3(2.8, 0.55, 0.55), center)
-			for instant: float in [0.0, 0.30, court.TOSS_PEAK]:
+			for instant: float in [0.0, 0.30, court.TOSS_PEAK, court.TOSS_PEAK + court.SERVE_CONTACT]:
 				court.toss = instant
+				court.serve_pending = instant > court.TOSS_PEAK
+				court.serve_hit_at = court.TOSS_PEAK + court.SERVE_CONTACT
 				court.ball.position = court._toss_position(instant)
 				court._update_racket(actor, 1.0 / 120.0)
 				await process_frame
@@ -326,6 +374,61 @@ func _verify_forehand_contact() -> void:
 						await process_frame
 						await RenderingServer.frame_post_draw
 						_check(root.get_texture().get_image().save_png(_output.path_join("impacto-%s-%s-%s.png" % ["forehand" if side > 0 else "backhand", sample, view])) == OK, "saved real forehand contact")
+
+func _verify_smash() -> void:
+	const DT := 1.0 / 120.0
+	var low_cases := 0
+	var high_cases := 0
+	for actor in [0, 1]:
+		court._reset_point()
+		court.state = "rally"
+		court.crossed = true
+		court.last_hit = 1 - court._team(actor)
+		court.chance_owner = court._team(actor)
+		var player: Node3D = court.athletes[actor]
+		court.chance_position = player.position
+		var contact := player.to_global(Vector3(0.32, 1.68, 0.30))
+		court.ball.global_position = contact
+		court.velocity = Vector3(0, -2, court._side(actor) * 10.0)
+		for frame in 24:
+			court._update_racket(actor, DT)
+		var early_gap := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact)
+		_check(early_gap < 0.36, "smash preparation raises the racket before the player charges")
+		court.charging[actor] = true
+		court.held[actor] = true
+		court.shot_kind[actor] = 2
+		for frame in 12:
+			court._update_racket(actor, DT)
+		var full_preparation := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact)
+		print("SMASH_PREPARATION actor=", actor, " before_input=", early_gap, " full=", full_preparation)
+		var serial: int = court.smoke_hits
+		court._try_hit(actor)
+		_check(court.smoke_hits == serial + 1 and court.serve_pose[actor] > 0.37
+			and court.velocity.z * court._side(actor) < 0.0, "high chance ball triggers a smash")
+		court._update_racket(actor, DT)
+		var gap := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact, true)
+		var nearest := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact)
+		var racket: Node3D = court.rackets[actor]
+		var strings_center: Vector3 = racket.get_meta("head_center")
+		var outline: Vector2 = racket.get_meta("head_radius") - Vector2.ONE * 0.012
+		var local_offset := racket.to_local(contact) - strings_center
+		var radial := Vector2(local_offset.x / outline.x, local_offset.y / outline.y).length()
+		if radial <= 1.0:
+			low_cases += 1
+		else:
+			high_cases += 1
+		print("SMASH_STRING_GAP actor=", actor, " gap=", gap, " nearest=", nearest, " radius=", court.R,
+			" offset=", local_offset * racket.global_basis.get_scale(), " ellipse_ratio=", radial)
+		if _capture:
+			var center := player.global_position + Vector3.UP * 1.0
+			for view in ["frente", "lado"]:
+				var direction := Vector3(0.0, 0.15, 3.2) if view == "frente" else Vector3(3.2, 0.15, 0.0)
+				_camera.look_at_from_position(center + player.global_basis * direction, center)
+				await process_frame
+				await RenderingServer.frame_post_draw
+				_check(root.get_texture().get_image().save_png(_output.path_join("smash-impacto-%d-%s.png" % [actor, view])) == OK,
+					"saved smash contact frame")
+	print("SMASH_CONTACT_COVERAGE inside=", low_cases, " outside=", high_cases)
 
 func _capture_forehand_sequence() -> void:
 	const DT := 1.0 / 120.0

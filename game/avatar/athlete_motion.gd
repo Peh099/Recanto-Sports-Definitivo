@@ -301,7 +301,13 @@ func bind(height: float) -> void:
 func clip_length(clip: String) -> float:
 	return float(_clips[clip].length) if _clips.has(clip) else 0.0
 
-func animate(clip: String, delta: float, pace := 1.0, repeat := false, phase := -1.0, grounded := false, cycle := Vector2(-1.0, 0.0), contact_gait := false, stride_direction := Vector2(0.0, 1.0)) -> void:
+## Play a grounded action from the sport's clock. Blend into the clip at
+## the start, then sample its authored phase directly at and after contact.
+func animate_action(clip: String, delta: float, phase: float, contact: float) -> void:
+	var lock := smoothstep(0.0, contact, phase) if contact > 0.0 else 0.0
+	animate(clip, delta, 1.0, false, phase, true, Vector2(-1.0, 0.0), false, Vector2(0.0, 1.0), lock)
+
+func animate(clip: String, delta: float, pace := 1.0, repeat := false, phase := -1.0, grounded := false, cycle := Vector2(-1.0, 0.0), contact_gait := false, stride_direction := Vector2(0.0, 1.0), phase_lock := 0.0) -> void:
 	_basketball_stance_weight = 0.0
 	_life_time += delta
 	alive = 0.0
@@ -312,6 +318,7 @@ func animate(clip: String, delta: float, pace := 1.0, repeat := false, phase := 
 	# The court's stride sets the legs and the bounce itself (gait_weight is set
 	# before animate()): easing would only blunt the steps.
 	_ease = lerpf(_ease, 1.0, clampf(gait_weight, 0.0, 1.0))
+	_ease = lerpf(_ease, 1.0, phase_lock)
 	hand_wrap = {1.0: Vector2.ZERO, -1.0: Vector2.ZERO}
 	if experimental_skeleton != null:
 		_apply_hand_wrap(1.0)
@@ -332,6 +339,7 @@ func animate(clip: String, delta: float, pace := 1.0, repeat := false, phase := 
 	var first := floori(frame) * POINTS
 	var last := mini(first + POINTS, frames.size() - POINTS)
 	var blend := 1.0 - exp(-18.0 * delta) if delta > 0.0 else 1.0
+	blend = lerpf(blend, 1.0, phase_lock)
 	if _pose.is_empty():
 		_pose = _rest.duplicate()
 		blend = 1.0

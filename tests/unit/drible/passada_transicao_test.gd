@@ -17,6 +17,17 @@ const ANKLE := 0.116
 const RIGHT := Vector3(1, 0, 0)
 const DT := 1.0 / 120.0
 
+func test_defensive_slide_releases_the_idle_gait_after_fading() -> void:
+	var gait := GAIT.new()
+	var body := Vector3.ZERO
+	for velocity in [Vector3.FORWARD * 3.0, Vector3.RIGHT * 2.0, Vector3.FORWARD * 3.0]:
+		gait.defensive = velocity.x > 0.0
+		for frame in 60:
+			gait.advance(TUNING, DT, velocity.length())
+			body += velocity * DT
+			gait.feet(TUNING, body, RIGHT, velocity, ANKLE)
+		assert_float(gait.slide_weight).is_equal(1.0 if gait.defensive else 0.0)
+
 func test_released_foot_starts_its_swing_from_under_the_hip() -> void:
 	# Arrange: the feet plant while running at one end, then the athlete
 	# stands (feet released) and later starts again 6 m away mid-swing.

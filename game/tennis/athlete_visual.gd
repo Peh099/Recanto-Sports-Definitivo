@@ -36,11 +36,13 @@ const SERVE := [
 ]
 const OVERHEAD := [
 	[0.0, Vector3(0.36, 1.00, -0.12), Vector3(0.15, 0.75, -0.65), Vector3.RIGHT],
-	[0.35, Vector3(0.34, 1.16, 0.12), Vector3(0.25, 0.95, 0.15), Vector3.BACK],
+	[0.35, Vector3(0.21, 1.16, 0.12), Vector3(0.25, 0.95, 0.15), Vector3.BACK],
 	[0.65, Vector3(0.30, 0.84, 0.35), Vector3(0.60, 0.10, 0.80), Vector3.LEFT],
 	[1.0, Vector3(0.25, 0.66, 0.22), Vector3(0.65, 0.10, 0.70), Vector3.LEFT],
 ]
 const STROKE_DURATION := 0.42
+const SMASH_CONTACT := [Vector3(0.25, 1.29, 0.18), Vector3(0.14, 0.98, 0.12), Vector3.BACK]
+const SMASH_LOAD_TWIST := 0.58
 const FOREHAND_CONTACT_PHASE := 0.18
 
 var body := TENNIS_BODY.new()
@@ -60,6 +62,7 @@ var _skeleton_id := 0
 var _model_scale := Vector3.ZERO
 var _elbow_hint := Vector3(0.65, -0.65, -0.15)
 var _overhead_pose := false
+var _smash_hand_offset := Vector3.ZERO
 var _ready_clock := 0.0
 var _ready_weight := 0.0
 var _roll_direction := Vector3.RIGHT
@@ -148,7 +151,8 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 	var charging: bool = state.charging and active
 	var special: bool = state.special and active
 	var preview: Dictionary = state.get("forehand_preview", {})
-	_overhead_pose = serving or overhead > 0.0
+	var smash_preview := bool(state.get("smash_preview", false)) and active and not special and not trick
+	_overhead_pose = serving or overhead > 0.0 or smash_preview
 	var to_ball := actor.to_local(ball)
 	if swing > _last_swing + 0.01:
 		_forehand_contact.clear()
@@ -178,7 +182,10 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 	if serving:
 		twist = lerpf(0.10, 0.78, smoothstep(0.0, 0.6, float(state.toss)))
 	elif overhead > 0.0:
-		twist = lerpf(0.78, -0.55, smoothstep(0.0, 1.0, 1.0 - clampf(overhead / 0.38, 0.0, 1.0)))
+		var load_twist := 0.78 if bool(state.get("service_follow_through", false)) else SMASH_LOAD_TWIST
+		twist = lerpf(load_twist, -0.55, smoothstep(0.0, 1.0, 1.0 - clampf(overhead / 0.38, 0.0, 1.0)))
+	elif smash_preview:
+		twist = SMASH_LOAD_TWIST
 	elif special:
 		twist = -0.16
 	_last_twist = twist
@@ -200,7 +207,12 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 	body_state.trick = trick
 	body_state.roll_tuck = tuck
 	body_state.charging = charging or (preparing and preparation < 0.60)
-	body_state.serve_stance = holding_ball or serving or overhead > 0.0
+	body_state.serve_stance = holding_ball or serving or (overhead > 0.0 and bool(state.get("service_follow_through", false)))
+	body_state.smash_extension = 1.0 if smash_preview else (
+		smoothstep(0.16, 0.38, overhead) if not body_state.serve_stance else 0.0)
+	if float(body_state.smash_extension) > 0.0:
+		var arm_length := motion.experimental_arm_length(1.0)
+		body_state.smash_chest_roll = lerpf(0.10, 0.16, smoothstep(0.305, 0.34, arm_length))
 	body_state.stroke_phase = _stroke_time / STROKE_DURATION if stroking else -1.0
 	body_state.stroke_side = _side
 	body.pose(skeleton, rig, velocity, body_state, twist, ball, delta, reset)
@@ -215,13 +227,26 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 	if holding_ball:
 		free_goal = Vector3(-0.28, 0.72, 0.19)
 	elif serving:
-		key = sample(SERVE, clampf(float(state.toss) / 0.6, 0.0, 1.0))
-		free_goal = Vector3(-0.14, lerpf(0.72, 1.14, clampf(float(state.toss) / 0.6, 0.0, 1.0)), 0.25)
+		var toss_time := float(state.toss)
+		key = sample(SERVE, clampf(toss_time / 0.6, 0.0, 1.0))
+		# The tossing hand rises with the release, then folds back toward the
+		# chest while the ball descends. Keep its target continuous at impact.
+		var release := smoothstep(0.0, 0.28, toss_time)
+		var recovery := smoothstep(0.38, 0.72, toss_time)
+		free_goal = Vector3(-0.28, 0.72, 0.19).lerp(Vector3(-0.20, 1.12, 0.27), release)
+		free_goal = free_goal.lerp(Vector3(-0.28, 0.72, 0.18), recovery)
 		if state.serve_pending:
 			key = sample(OVERHEAD, 0.35 * (1.0 - clampf((float(state.hit_at) - float(state.toss)) / 0.105, 0.0, 1.0)))
 	elif overhead > 0.0:
-		key = sample(OVERHEAD, lerpf(0.35, 1.0, 1.0 - clampf(overhead / 0.38, 0.0, 1.0)))
-		free_goal = Vector3(-0.28, 0.72, 0.18)
+		var follow_phase := 1.0 - clampf(overhead / 0.38, 0.0, 1.0)
+		var recovery := smoothstep(0.72, 1.0, follow_phase)
+		key = _blend_key(sample(OVERHEAD, lerpf(0.35, 1.0, follow_phase)), READY, recovery)
+		if not bool(state.get("service_follow_through", false)):
+			key = _blend_key(SMASH_CONTACT, key, smoothstep(0.0, 0.45, follow_phase))
+		free_goal = Vector3(-0.28, 0.72, 0.18).lerp(free_goal, recovery)
+	elif smash_preview:
+		key = SMASH_CONTACT
+		free_goal = Vector3(-0.28, 0.80, 0.22)
 	elif special:
 		key = [Vector3(0.40, 0.78, 0.23), Vector3(0.70, 0.45, 0.50), Vector3.BACK]
 		free_goal = Vector3(-0.28, 0.82, 0.20)
@@ -273,11 +298,11 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 	motion.wrist_limit = WRIST_LIMIT
 	motion.forearm_roll = true
 	motion.continuous_forearm_twist = true
-	motion.forearm_twist_step = INF if reset else deg_to_rad(540.0 if stroking or serving or overhead > 0.0 else 180.0) * delta
+	motion.forearm_twist_step = INF if reset else deg_to_rad(540.0 if stroking or _overhead_pose else 180.0) * delta
 	motion.stretch_limit = 1.0
 	# Overhead strokes need the elbow raised outside the head. The generic
 	# downward elbow hint made the wrist supply the entire racket lift.
-	_elbow_hint = Vector3(0.80, 0.55, -0.35) if serving or overhead > 0.0 else Vector3(0.65, -0.65, -0.15)
+	_elbow_hint = Vector3(0.80, 0.55, -0.35) if _overhead_pose else Vector3(0.65, -0.65, -0.15)
 	# Global-pose IK introduces tiny round-off translations. Restore the
 	# authored joint offsets every update so repeated solves cannot creep.
 	for suffix in [".R", ".L"]:
@@ -285,13 +310,46 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 	motion.set_hand_wrap(1.0, GRIP_WRAP)
 	_pose_hand(rig, motion, 1.0, _palm, _handle, _strings)
 	_grip(racket, motion)
+	if serving and bool(state.serve_pending):
+		# Ease the face of the strings toward the ball's fixed impact point.
+		# This is a small depth correction to the held hand, never a detached
+		# movement of the racket or a change to the ball's physics path.
+		var contact: Vector3 = state.get("serve_contact", Vector3.ZERO)
+		var head_center: Vector3 = racket.get_meta("head_center", RACKET.HEAD)
+		var local_contact := racket.to_local(contact) - head_center
+		var needed := clampf((local_contact.z + float(state.serve_radius) / RACKET_SCALE) * RACKET_SCALE, -0.04, 0.04)
+		var progress := smoothstep(float(state.hit_at) - 0.105, float(state.hit_at), float(state.toss))
+		var size := motion.experimental_arm_length(1.0) / 0.32
+		_palm += rig.global_basis.orthonormalized().inverse() * racket.global_basis.z.normalized() * (needed * progress / size)
+		_pose_hand(rig, motion, 1.0, _palm, _handle, _strings)
+		_grip(racket, motion)
+	elif smash_preview:
+		var strings_center := racket.to_global(racket.get_meta("head_center", RACKET.HEAD))
+		var face := racket.global_basis.z.normalized()
+		if face.dot(rig.global_basis.z) < 0.0:
+			face = -face
+		var error := ball - face * float(state.serve_radius) - strings_center
+		var arm_scale := motion.experimental_arm_length(1.0) / 0.32
+		var offset := rig.global_basis.orthonormalized().inverse() * error.limit_length(0.16) / arm_scale
+		_smash_hand_offset = _smash_hand_offset.move_toward(offset, 2.5 * delta)
+		_pose_hand(rig, motion, 1.0, _palm + _smash_hand_offset, _handle, _strings)
+		_grip(racket, motion)
+	elif overhead > 0.0 and not bool(state.get("service_follow_through", false)):
+		# Keep the aimed hand through the impact and release the correction
+		# progressively as the racket drops into the follow-through.
+		var follow := 1.0 - clampf(overhead / 0.38, 0.0, 1.0)
+		var offset := _smash_hand_offset * (1.0 - smoothstep(0.0, 0.45, follow))
+		_pose_hand(rig, motion, 1.0, _palm + offset, _handle, _strings)
+		_grip(racket, motion)
+	else:
+		_smash_hand_offset = Vector3.ZERO
 	_clear_head(rig, motion, racket)
 	_smooth_arm(motion, 1.0, delta, reset)
 	_grip(racket, motion)
 	# One-handed backhand: lead with the hitting shoulder while the free arm
 	# balances. The short model's arms cannot overlap on a two-handed grip
 	# without forcing a hand through the torso or interpenetrating fingers.
-	var support := not (holding_ball or serving or overhead > 0.0 or special or trick or charging or preparing or stroking) and speed < 2.0
+	var support := not (holding_ball or _overhead_pose or special or trick or charging or preparing or stroking) and speed < 2.0
 	# After a serve or stroke, wait until the handle returns within reach.
 	# Chasing an overhead racket with the off hand folds the elbow and pulls
 	# the hand across the chest during recovery.

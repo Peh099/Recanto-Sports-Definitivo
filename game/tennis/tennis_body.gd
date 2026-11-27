@@ -116,7 +116,14 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	var serve_load := clampf(float(state.toss) / 0.6, 0.0, 1.0) if bool(state.serving) else 0.0
 	var overhead := 1.0 - clampf(float(state.overhead) / 0.38, 0.0, 1.0)
 	if bool(state.serving):
-		depth = 0.025 + sin(serve_load * PI) * 0.035
+		# Load through the toss, then extend only as the ball descends toward
+		# contact. The previous sine straightened the legs at the toss apex.
+		var serve_extend := smoothstep(0.48, 0.78, float(state.toss))
+		depth = lerpf(0.025 + 0.035 * smoothstep(0.0, 0.42, serve_load), 0.012, serve_extend)
+	# Reach with the legs as well as the racket arm. Fade the extension
+	# while moving so it cannot override the running support cycle.
+	var smash_extension := float(state.get("smash_extension", 0.0)) * (1.0 - moving_weight)
+	depth = lerpf(depth, 0.008, smash_extension)
 	depth *= anatomy
 	if not grounded:
 		depth = 0.0
@@ -130,7 +137,16 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	var transfer := sin((phase - (walk_contact * 0.5 - 0.25) * walk_weight) * TAU)
 	var shift := (transfer * lerpf(0.018, float(tuning.walk_weight_shift), walk_weight) * moving_weight
 		+ sin(_clock * 1.8) * 0.005 * (1.0 - moving_weight)) * anatomy
-	var displacement := basis * Vector3(shift, -_hip_drop + breath + bounce, 0)
+	var stroke_forward := 0.0
+	if grounded and stroke_phase >= 0.0:
+		# Let the planted stance receive the weight after contact, then
+		# return the pelvis to center before handing control back to gait.
+		var transfer_weight := smoothstep(0.29, 0.56, stroke_phase)
+		transfer_weight *= 1.0 - smoothstep(0.65, 1.0, stroke_phase)
+		transfer_weight *= anatomy * (1.0 - moving_weight)
+		shift -= stroke_side * 0.035 * transfer_weight
+		stroke_forward = 0.025 * transfer_weight
+	var displacement := basis * Vector3(shift, -_hip_drop + breath + bounce, stroke_forward)
 	skeleton.set_bone_pose_position(hip, rest.origin + skeleton.global_basis.inverse() * displacement)
 	var drive := _direction * moving_weight
 	var hips_yaw := twist * 0.28 + sin(phase * TAU) * lerpf(0.07, 0.14, run) * moving_weight
@@ -142,7 +158,11 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	if bool(state.serving):
 		lean = Basis(Vector3.RIGHT, -0.16 * serve_load)
 	elif float(state.overhead) > 0.0:
-		lean = Basis(Vector3.RIGHT, lerpf(-0.08, 0.18, overhead))
+		# Carry the forward lean through the swing and recover to the
+		# movement posture before the overhead timer expires.
+		var follow_through := lerpf(-0.16, 0.18, smoothstep(0.0, 0.52, overhead))
+		var recovery := smoothstep(0.55, 1.0, overhead)
+		lean = Basis(Vector3.RIGHT, follow_through).slerp(lean, recovery)
 	if bool(state.trick):
 		lean = Basis(Vector3.RIGHT, 0.55 * tuck)
 	_rotate(skeleton, hip, (Basis(Vector3.RIGHT, 0.75 * tuck) * Basis(Vector3.UP, hips_yaw)).get_rotation_quaternion(), delta, reset, 420.0)
@@ -150,10 +170,18 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	var chest_yaw := twist * 0.36 - sin(phase * TAU) * lerpf(0.10, 0.20, run) * moving_weight
 	if stroke_phase >= 0.0:
 		chest_yaw += stroke_side * lerpf(-0.08, 0.18, stroke_drive)
-	_rotate(skeleton, _bones.Chest, (Basis(Vector3.RIGHT, 0.35 * tuck) * Basis(Vector3.UP, chest_yaw)).get_rotation_quaternion(), delta, reset, 540.0)
+	var shoulder_lift := Basis(Vector3.BACK, float(state.get("smash_chest_roll", 0.16)) * smash_extension)
+	var chest_pose := shoulder_lift * Basis(Vector3.RIGHT, 0.35 * tuck) * Basis(Vector3.UP, chest_yaw)
+	_rotate(skeleton, _bones.Chest, chest_pose.get_rotation_quaternion(), delta, reset, 540.0)
 	var to_ball := actor.to_local(ball)
 	var gaze := clampf(atan2(to_ball.x, maxf(0.3, to_ball.z)), -0.40, 0.40) if to_ball.z > 0.0 else 0.0
-	_rotate(skeleton, _bones.Head, (Basis(Vector3.RIGHT, 0.70 * tuck) * Basis(Vector3.UP, (gaze - twist * 0.7) * (1.0 - tuck))).get_rotation_quaternion(), delta, reset, 280.0)
+	# Lift the gaze just after release, then settle it before the swing.
+	var gaze_pitch := 0.70 * tuck
+	if bool(state.serving):
+		var toss_time := float(state.toss)
+		var look_up := smoothstep(0.04, 0.20, toss_time) * (1.0 - smoothstep(0.25, 0.42, toss_time))
+		gaze_pitch -= 0.12 * look_up
+	_rotate(skeleton, _bones.Head, (Basis(Vector3.RIGHT, gaze_pitch) * Basis(Vector3.UP, (gaze - twist * 0.7) * (1.0 - tuck))).get_rotation_quaternion(), delta, reset, 280.0)
 	var plans: Array = []
 	for side in [1.0, -1.0]:
 		var suffix := ".R" if side > 0.0 else ".L"

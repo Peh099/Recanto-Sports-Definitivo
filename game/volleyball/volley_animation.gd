@@ -319,7 +319,7 @@ func _reach_arms(s, motion, node: Node3D, clip: String, ball: Vector3, ball_velo
 		motion.stretch_limit = REACH_STRETCH
 		var contact_at: Vector3 = contact.at
 		if int(contact.kind) == KIND.SPIKE or int(contact.kind) == KIND.DUMP:
-			contact_at += attack_direction(basis) * 0.22 * smoothstep(0.03, CONTACT_HOLD, since)
+			contact_at += attack_direction(basis) * ATTACK_PALM_TRAVEL * smoothstep(0.03, CONTACT_HOLD, since)
 		_hands_at(motion, basis, contact_at, int(contact.kind))
 		_seat_state(s.id).reaching = contact.at
 	elif since >= CONTACT_HOLD and since < 0.36 and int(contact.get("kind", -1)) in [KIND.SPIKE, KIND.DUMP]:
@@ -327,8 +327,10 @@ func _reach_arms(s, motion, node: Node3D, clip: String, ball: Vector3, ball_velo
 		var u := smoothstep(CONTACT_HOLD, 0.36, since)
 		var head := TOUCH.head_center(motion)
 		var finish := node.global_position + basis * Vector3(-0.20, 0.72, 0.45)
-		var start: Vector3 = contact.at - attack_direction(basis) * (BALL_RADIUS + TOUCH.SKIN)
-		_pose_palm(motion, basis, 1.0, start.lerp(finish, u), attack_direction(basis), basis.z)
+		var way := attack_direction(basis)
+		var start: Vector3 = contact.at + way * (ATTACK_PALM_TRAVEL - BALL_RADIUS - TOUCH.SKIN)
+		motion.stretch_limit = lerpf(REACH_STRETCH, POSE_STRETCH, u)
+		_pose_palm(motion, basis, HIT_SIDE, start.lerp(finish, u), way, basis.z)
 		_pose_palm(motion, basis, -1.0, head + basis * Vector3(-0.28, -0.5, 0.30), basis.z, Vector3.DOWN)
 	else:
 		if clip == "serve" and since > CONTACT_HOLD:
@@ -435,10 +437,20 @@ func _hands_at(motion, basis: Basis, at: Vector3, kind: int) -> void:
 		KIND.BUMP, KIND.CAROM:
 			var chest := head + Vector3.DOWN * 0.45
 			var way := (at - chest).normalized()
+			var skeleton: Skeleton3D = motion.experimental_skeleton
 			for side in [-1.0, 1.0]:
-				# Wrists a little past the ball's near side: the forearms meet it.
-				var wrist := at - way * (BALL_RADIUS * 0.5) + Vector3.DOWN * BALL_RADIUS + basis * Vector3(side * 0.05, 0.0, 0.0)
-				motion.reach_experimental_arm(side, wrist, basis * Vector3(side, -0.3, -0.2), way, basis * Vector3(-side, 0.4, 0.0))
+				var suffix := ".R" if side > 0.0 else ".L"
+				var elbow_bone := skeleton.find_bone("Forearm" + suffix)
+				var hand_bone := skeleton.find_bone("Hand" + suffix)
+				var platform: Vector3 = at - Vector3.UP * (BALL_RADIUS + 0.025) + basis.x * side * 0.05
+				var wrist := platform + way * 0.08
+				for attempt in 3:
+					motion.reach_experimental_arm(side, wrist, basis * Vector3(side, -0.3, -0.2), way, basis * Vector3(-side, 0.4, 0.0))
+					if elbow_bone < 0 or hand_bone < 0:
+						break
+					var elbow := skeleton.to_global(skeleton.get_bone_global_pose(elbow_bone).origin)
+					var hand := skeleton.to_global(skeleton.get_bone_global_pose(hand_bone).origin)
+					wrist += (platform - elbow.lerp(hand, 0.68)).limit_length(0.06)
 		_:
 			# Set, block: both hands on the ball's near side, a hand's width apart.
 			var way := (at - head).normalized()
@@ -453,6 +465,8 @@ func _ready_platform(motion, basis: Basis, feet: Vector3) -> void:
 	for side in [-1.0, 1.0]:
 		var palm := feet + basis * Vector3(side * 0.13, 0.80, 0.40)
 		_pose_palm(motion, basis, side, palm, (Vector3.UP + basis.z).normalized(), basis.z)
+
+const ATTACK_PALM_TRAVEL := 0.22
 
 ## Downward attack direction also used when placing the ball against the palm.
 static func attack_direction(basis: Basis) -> Vector3:

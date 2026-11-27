@@ -93,6 +93,10 @@ func _host(session: Node) -> void:
 	var guest_athlete: int = int(court.controllers.get(guest_seat, guest_seat))
 	var moved: float = start_x - court.athletes[guest_seat].node.position.x
 	print("FUTEBOL LAN convidado andou %.1f m para o gol da casa; controla %d; passes %d" % [moved, guest_athlete, court.stats.passes])
+	# Exercise an authoritative kick even when the guest never gains possession.
+	var passer = court.athletes[court.local_seat]
+	court.owner_index = passer.index
+	court._kick(passer, Vector3.RIGHT * 12.0 + Vector3.UP * 1.2, false)
 	var waited_leave := 0.0
 	while court.controllers.has(guest_seat) and waited_leave < 20.0:
 		await _wait(0.25)
@@ -127,20 +131,33 @@ func _guest(session: Node) -> void:
 	# Run toward the home goal (-x), sprinting, pressing pass now and then.
 	var t := 0.0
 	var clock_start := -1.0
+	var saw_pass := false
 	while t < 4.0:
 		session.test_input = {"x": -1.0, "z": 0.0, "sprint": true, "pass": int(t * 2.0) % 2 == 1}
 		await _wait(0.1)
 		t += 0.1
+		saw_pass = saw_pass or _sees_pass(court)
 		if clock_start < 0.0 and session.snapshots_received > 0:
 			clock_start = float(court.match_seconds)
+	for frame in 60:
+		if saw_pass:
+			break
+		await physics_frame
+		saw_pass = _sees_pass(court)
 	await _shot("lan_jogo_convidado")
 	var snapshots: int = session.snapshots_received
 	var clock_ran: bool = clock_start > 0.0 and float(court.match_seconds) < clock_start
 	print("FUTEBOL LAN convidado: %d estados recebidos, relógio %.1f → %.1f, placar %s, você é %d (%s)" % [
 		snapshots, clock_start, court.match_seconds, court.score, court.local_seat, court.athletes[court.local_seat].name])
 	session.test_input = {}
-	var ok: bool = snapshots > 40 and clock_ran and court.athletes[court.local_seat].own
-	_end(ok, "%d estados · relógio andou %s" % [snapshots, clock_ran])
+	var ok: bool = snapshots > 40 and clock_ran and court.athletes[court.local_seat].own and saw_pass
+	_end(ok, "%d estados · relógio andou %s · pose de passe recebida %s" % [snapshots, clock_ran, saw_pass])
+
+func _sees_pass(court: Node) -> bool:
+	for athlete in court.athletes:
+		if athlete.anim == "fut_passe" and athlete.anim_t > 0.0:
+			return true
+	return false
 
 func _finalize() -> void:
 	load("res://tools/save_seguro.gd").restore(BACKUP % _role)

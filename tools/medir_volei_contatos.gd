@@ -23,6 +23,12 @@ var _gaps := {}
 var _arm := [INF, ""]
 var _shots := 0
 var _debug := 0
+var _attack_seat := -1
+var _attack_started := -1.0
+var _recovery_frames := [0.12, 0.16, 0.20, 0.30]
+var _recovery_camera: Camera3D
+var _serve_samples := 0
+var _serve_peak_gap := 0.0
 
 func _initialize() -> void:
 	load("res://tools/janela_oculta.gd").hide_window()
@@ -36,6 +42,9 @@ func _initialize() -> void:
 		config.set_meta("recanto_volleyball", {"map": 2, "team_size": 3, "points": 25})
 	_match = load(SCENE).instantiate()
 	root.add_child(_match)
+	_recovery_camera = Camera3D.new()
+	_recovery_camera.fov = 38.0
+	root.add_child(_recovery_camera)
 
 func _process(delta: float) -> bool:
 	if _match == null or not _match.is_node_ready():
@@ -43,6 +52,13 @@ func _process(delta: float) -> bool:
 	_time += delta
 	if _match.replay.playing:
 		_match._end_replay()
+	if _match.phase == _match.Phase.SERVE_PREP:
+		var server = _match.seat_by_id(_match.referee.server_of(_match.referee.serving_team))
+		if server != null and server.motion != null and server.motion.experimental_skeleton != null:
+			var palm: Vector3 = server.motion.palm_surface(-ANIMATOR.HIT_SIDE)[0]
+			var gap := absf(palm.distance_to(_match.ball.position) - _match.ball.radius())
+			_serve_samples += 1
+			_serve_peak_gap = maxf(_serve_peak_gap, gap)
 	for s in _match.seats:
 		if s.motion == null or s.motion.experimental_skeleton == null:
 			continue
@@ -59,18 +75,30 @@ func _process(delta: float) -> bool:
 		if who.motion != null:
 			for side in [-1.0, 1.0]:
 				length = maxf(length, who.motion.arm_stretch(side) * who.motion.arm_length_scale())
-		list.append([float(snap.gap), float(snap.raw), length])
+		list.append([float(snap.gap), float(snap.raw), length, float(snap.physical_gap),
+			float(snap.travel_since_impact), float(snap.get("rendered_offset", snap.raw))])
 		if int(snap.kind) == 2 and _debug < 6:
+			if _attack_seat < 0:
+				_attack_seat = who.id
+				_attack_started = _time
 			_debug += 1
 			var at: Vector3 = who.contact.at
-			print("ataque: bola ao peito %.2f m (alcance %.2f), altura da bola sobre os pés %.2f, no ar %s, mãos à bola %.2f m, %s" % [
+			print("ataque: bola ao peito %.2f m (alcance %.2f), altura da bola sobre os pés %.2f, no ar %s, folga física %.2f m, %s" % [
 				at.distance_to(who.body.chest()), 1.15 * who.body.reach_scale + 0.85, at.y - who.body.position.y,
-				who.body.airborne, float(snap.raw), who.name])
+				who.body.airborne, float(snap.physical_gap), who.name])
 		_gaps[name] = list
 		if _shots < 8:
 			_shots += 1
 			root.get_texture().get_image().save_png(_out.path_join("toque-%02d-%s.png" % [_shots, name]))
+	if _attack_seat >= 0 and not _recovery_frames.is_empty() and _time - _attack_started >= _recovery_frames[0]:
+		var at: float = _recovery_frames.pop_front()
+		var attacker = _match.seat_by_id(_attack_seat)
+		var target: Vector3 = attacker.body.position + Vector3.UP * 0.88
+		_recovery_camera.look_at_from_position(target + Vector3(2.5, 0.4, _match.side(attacker.team) * -1.6), target)
+		_recovery_camera.make_current()
+		RenderingServer.frame_post_draw.connect(_capture_recovery.bind(at, _time - _attack_started), CONNECT_ONE_SHOT)
 	if _time > _seconds:
+		print("saque em preparação: %d amostras, maior folga à palma %.3f m" % [_serve_samples, _serve_peak_gap])
 		for name in _gaps:
 			var list: Array = _gaps[name]
 			var total := 0.0
@@ -78,14 +106,27 @@ func _process(delta: float) -> bool:
 			var raw := 0.0
 			var arm := 0.0
 			var arm_top := 0.0
+			var physical := 0.0
+			var travel := 0.0
+			var rendered_peak := 0.0
 			for g in list:
 				total += g[0]
 				top = maxf(top, g[0])
 				raw += g[1]
 				arm += g[2]
 				arm_top = maxf(arm_top, g[2])
-			print("%-13s %3d toques · bola desenhada à palma: média %.3f m, maior %.3f m · mãos à bola real: média %.2f m · braço %.2f× (maior %.2f×)" % [name, list.size(), total / list.size(), top, raw / list.size(), arm / list.size(), arm_top])
+				physical += g[3]
+				travel += g[4]
+				rendered_peak = maxf(rendered_peak, g[5])
+			print("%-13s %3d toques · folga desenhada média %.3f m (máx %.3f) · folga física média %.3f m · deslocamento visual médio %.3f m · braço %.2f× (máx %.2f×)" % [name, list.size(), total / list.size(), top, physical / list.size(), raw / list.size(), arm / list.size(), arm_top])
+			print("%s · avanço físico antes de desenhar: média %.3f m · deslocamento final na tela: máx %.3f m" % [name, travel / list.size(), rendered_peak])
 		print("braço x corpo, pior folga %+.3f m (%s)" % [_arm[0], _arm[1]])
 		quit(0)
 		return true
 	return false
+
+func _capture_recovery(at: float, elapsed: float) -> void:
+	var file := _out.path_join("ataque-recuperacao-%03d.png" % roundi(at * 1000.0))
+	if root.get_texture().get_image().save_png(file) == OK:
+		print("ataque: recuperação capturada em %.3f s" % elapsed)
+	_match.camera.make_current()

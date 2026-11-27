@@ -332,7 +332,11 @@ func refresh() -> void:
 	for s in m.seats:
 		if s.motion != null and s.motion.experimental_skeleton != null and s.node.visible:
 			drawn = ANIMATOR.TOUCH.clear_ball(s.motion, drawn, m.ball.radius(), s.body.facing)
-	ball_offset = drawn - m.ball.position
+	# Body clearance only applies to the current frame. Feeding this
+	# displacement back into ball_offset makes the ball keep drifting
+	# after it has already left the body.
+	if not last_snap.is_empty():
+		last_snap["rendered_offset"] = drawn.distance_to(m.ball.position)
 	m.ball_node.position = drawn
 	if not m.ball.frozen:
 		m.ball_node.rotate_x(dt * 9.0)
@@ -406,25 +410,46 @@ func _snap_ball_to_hands(s) -> void:
 	_animator._hands_at(s.motion, s.node.global_basis.orthonormalized(), safe_contact, int(contact.kind))
 	ANIMATOR.TOUCH.keep_arms_out(s.motion, s.node.global_basis.orthonormalized())
 	var sides: Array = ANIMATOR.touch_sides(int(contact.kind))
-	var palms: Vector3 = ANIMATOR.TOUCH.palms(s.motion, sides)
+	var impact: Vector3 = contact.at
 	var out: Vector3 = safe_contact - ANIMATOR.TOUCH.head_center(s.motion)
 	if int(contact.kind) == KIND.SPIKE or int(contact.kind) == KIND.DUMP:
 		out = ANIMATOR.attack_direction(s.node.global_basis.orthonormalized())
 	if out.length() < 0.01:
 		out = Vector3.UP
-	var on_hands: Vector3 = ANIMATOR.TOUCH.ball_on_palms(s.motion, sides, out, match_node.ball.radius(), match_node.ball.position)
+	var on_hands: Vector3 = ANIMATOR.TOUCH.ball_on_palms(s.motion, sides, out, match_node.ball.radius(), impact)
+	var forearm_contact := int(contact.kind) in [KIND.BUMP, KIND.CAROM]
+	var forearms: Array = arms_of(s) if forearm_contact else []
+	if forearms.size() == 2:
+		var left: Vector3 = (forearms[0].elbow as Vector3).lerp(forearms[0].wrist, 0.68)
+		var right: Vector3 = (forearms[1].elbow as Vector3).lerp(forearms[1].wrist, 0.68)
+		on_hands = left.lerp(right, 0.5) + Vector3.UP * (match_node.ball.radius() + 0.025)
 	on_hands = ANIMATOR.TOUCH.clear_ball(s.motion, on_hands, match_node.ball.radius(), s.body.facing)
-	ball_offset = on_hands - match_node.ball.position
-	# For tools/medir_volei_contatos.gd: how far the hands were from the real
-	# ball, and the drawn ball's gap to the palms, at this touch.
+	# Apply the alignment relative to the impact position. The render
+	# frame may arrive after the ball has already flown past that point.
+	ball_offset = (on_hands - impact).limit_length(match_node.ball.radius())
+	on_hands = impact + ball_offset
+	# Record both the display offset and the actual ball surface gap.
 	var gap := 0.0
+	var physical_gap := INF
 	for side in sides:
-		gap = maxf(gap, absf(on_hands.distance_to(s.motion.palm_surface(side)[0]) - match_node.ball.radius()))
+		var palm: Vector3 = s.motion.palm_surface(side)[0]
+		gap = maxf(gap, absf(on_hands.distance_to(palm) - match_node.ball.radius()))
+		physical_gap = minf(physical_gap, absf((contact.at as Vector3).distance_to(palm) - match_node.ball.radius()))
 	if sides.size() == 2:
 		# Held by one palm when the hands are apart: the nearer one counts.
 		gap = minf(absf(on_hands.distance_to(s.motion.palm_surface(-1.0)[0]) - match_node.ball.radius()),
 			absf(on_hands.distance_to(s.motion.palm_surface(1.0)[0]) - match_node.ball.radius())) if gap > 0.05 else gap
-	last_snap = {"seat": s.id, "kind": int(contact.kind), "raw": ball_offset.length(), "gap": gap, "clock": float(contact.clock)}
+	if not forearms.is_empty():
+		gap = INF
+		physical_gap = INF
+		for arm in forearms:
+			var axis := Geometry3D.get_closest_point_to_segment(contact.at, arm.elbow, arm.wrist)
+			physical_gap = minf(physical_gap, absf(axis.distance_to(contact.at) - match_node.ball.radius() - 0.025))
+			var drawn_axis := Geometry3D.get_closest_point_to_segment(on_hands, arm.elbow, arm.wrist)
+			gap = minf(gap, absf(drawn_axis.distance_to(on_hands) - match_node.ball.radius() - 0.025))
+	last_snap = {"seat": s.id, "kind": int(contact.kind), "raw": ball_offset.length(),
+		"physical_gap": physical_gap, "gap": gap, "clock": float(contact.clock),
+		"travel_since_impact": impact.distance_to(match_node.ball.position)}
 
 ## The seat's arms as posed now (world): per side {side, wrist, elbow,
 ## fingers, palm}; the replay poses them again (_replay_arms).

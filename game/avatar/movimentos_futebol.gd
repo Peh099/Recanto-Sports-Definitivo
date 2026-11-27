@@ -16,6 +16,8 @@ extends RefCounted
 ##
 ## The right foot kicks and the right hand throws (the game's athletes are
 ## right-handed); the "_l" dive is the mirror of "_r".
+## The imported rig uses the opposite suffix convention from these clip
+## channels: the kicking leg (points 12–15) is played by Foot.L.
 
 const FPS := 30.0
 
@@ -71,7 +73,7 @@ static func _shot() -> Array:
 			"la": [_d(0.92, 0.1, 0.35), _d(0.7, 0.35, 0.6)], "ra": [_d(-0.55, -0.45, -0.7), _d(-0.4, -0.6, -0.6)]},
 		{"t": 0.42, "spine": _d(0, 1, -0.12), "root": Vector3(0, -0.08, 0),
 			"ll": [_d(0.06, -1, 0.06), _d(0, -1, -0.1), _d(0, -0.45, 0.9)],
-			"rl": [_d(-0.04, -0.72, 0.7), _d(-0.04, -0.82, 0.57), _d(0, -0.25, 0.97)],
+			"rl": [_d(-0.14, -0.72, 0.7), _d(-0.10, -0.82, 0.57), _d(0, -0.25, 0.97)],
 			"la": [_d(0.95, 0.2, -0.05), _d(0.9, 0.35, 0.2)], "ra": [_d(-0.55, -0.35, 0.65), _d(-0.3, -0.3, 0.9)]},
 		{"t": 0.6, "spine": _d(0, 1, -0.4), "root": Vector3(0, -0.02, 0), "air": 0.08,
 			"ll": [_d(0.05, -1, -0.08), _d(0, -1, -0.2), _d(0, -0.7, 0.7)],
@@ -169,13 +171,14 @@ static func _dive_right() -> Array:
 			"la": [_d(-0.6, -0.2, 0.75), _d(0.3, 0.1, 0.95)], "ra": [_d(-0.8, -0.3, 0.5), _d(0.1, -0.1, 1)]},
 	]
 
-static func _catch() -> Array:
+static func _catch(height := 0.0) -> Array:
 	var bent := [_d(0.2, -0.9, 0.35), _d(0.1, -0.95, -0.3), _d(0.05, -0.5, 0.86)]
 	var hug_l := [_d(0.35, -0.35, 0.87), _d(-0.55, 0.25, 0.8)]
+	var reach_l := [_d(0.3, -0.1 + height * 0.65, 0.95), _d(0.1, 0.2 + height * 0.55, 1)]
 	return [
-		{"t": 0.0, "spine": _d(0, 1, 0.15), "root": Vector3(0, -0.1, 0), "ll": bent, "rl": _mirror({"ll": bent}).rl,
-			"la": [_d(0.3, -0.1, 0.95), _d(0.1, 0.2, 1)], "ra": [_d(-0.3, -0.1, 0.95), _d(-0.1, 0.2, 1)]},
-		{"t": 0.3, "spine": _d(0, 1, 0.42), "root": Vector3(0, -0.2, 0), "ll": bent, "rl": _mirror({"ll": bent}).rl,
+		{"t": 0.0, "spine": _d(0, 1, 0.15 - height * 0.18), "root": Vector3(0, -0.1 + height * 0.07, 0), "ll": bent, "rl": _mirror({"ll": bent}).rl,
+			"la": reach_l, "ra": _mirror({"la": reach_l}).ra},
+		{"t": 0.3, "spine": _d(0, 1, 0.42 - height * 0.17), "root": Vector3(0, -0.2 + height * 0.11, 0), "ll": bent, "rl": _mirror({"ll": bent}).rl,
 			"la": hug_l, "ra": _mirror({"la": hug_l}).ra},
 		{"t": 1.0, "spine": _d(0, 1, 0.2), "root": Vector3(0, -0.06, 0),
 			"la": [_d(0.4, -0.5, 0.75), _d(-0.6, 0.15, 0.75)], "ra": [_d(-0.4, -0.5, 0.75), _d(0.6, 0.15, 0.75)]},
@@ -243,6 +246,8 @@ static func clips(rest: PackedVector3Array) -> Dictionary:
 		"fut_defesa_r": [0.82, dive],
 		"fut_defesa_l": [0.82, dive.map(func(key: Dictionary) -> Dictionary: return _mirror(key))],
 		"fut_encaixe": [0.5, _catch()],
+		"fut_encaixe_baixo": [0.5, _catch(-1.0)],
+		"fut_encaixe_alto": [0.5, _catch(1.0)],
 		"fut_lancamento": [0.7, _throw()],
 		"fut_comemora_aviao": [1.6, _airplane()],
 		"fut_comemora_soco": [0.8, _fist_pump()],
@@ -250,11 +255,12 @@ static func clips(rest: PackedVector3Array) -> Dictionary:
 	}
 	for name in authored:
 		var entry: Array = authored[name]
-		_built[name] = build(rest, float(entry[0]), entry[1])
+		var plant_until := 0.52 if name == "fut_chute" else (0.58 if name == "fut_passe" else 0.0)
+		_built[name] = build(rest, float(entry[0]), entry[1], plant_until)
 	return _built
 
 ## Frames of one clip from its key poses.
-static func build(rest: PackedVector3Array, length: float, keys: Array) -> Dictionary:
+static func build(rest: PackedVector3Array, length: float, keys: Array, plant_until := 0.0) -> Dictionary:
 	var stand := _stand()
 	var full: Array[Dictionary] = []
 	for key: Dictionary in keys:
@@ -265,10 +271,22 @@ static func build(rest: PackedVector3Array, length: float, keys: Array) -> Dicti
 	var count := maxi(2, ceili(length * FPS) + 1)
 	var frames := PackedVector3Array()
 	var air := PackedFloat32Array()
+	const SUPPORT_ANKLE := 10
+	var planted_at := Vector3.ZERO
+	if plant_until > 0.0:
+		planted_at = _joints(rest, _sample(full, 0.30))[SUPPORT_ANKLE]
 	for frame in count:
 		var t := float(frame) / float(count - 1)
 		var pose := _sample(full, t)
-		frames.append_array(_joints(rest, pose))
+		var joints := _joints(rest, pose)
+		if plant_until > 0.0:
+			# Transfer the body over the stationary support ankle, then
+			# release it as the kicking leg follows through.
+			var weight := smoothstep(0.0, 0.30, t) * (1.0 - smoothstep(plant_until, 0.70, t))
+			var correction := (planted_at - joints[SUPPORT_ANKLE]) * weight
+			for joint in joints.size():
+				joints[joint] += correction
+		frames.append_array(joints)
 		air.append(float(pose.air))
 	return {"length": length, "frames": frames, "air": air}
 

@@ -112,6 +112,7 @@ class Athlete:
 	var mood := 0
 	## Kick waiting for the foot to meet the ball: {velocity, left, shot}.
 	var pending := {}
+	var parry_point := Vector3.INF
 
 var athletes: Array[Athlete] = []
 var ball: MeshInstance3D
@@ -938,7 +939,7 @@ func _keeper(a: Athlete, dt: float) -> void:
 		return
 	a.hold = 0.0
 	if loose_mine and _flat(pos).distance_to(_flat(ball.position)) < 0.9 * a.attr.mult("alcance", "bloqueio"):
-		_grab(a)
+		_keeper_catch(a)
 		return
 	# Save: the ball reaches the keeper's body (reach and Muralha widen it),
 	# with the hands only inside the area.
@@ -948,27 +949,29 @@ func _keeper(a: Athlete, dt: float) -> void:
 	# any pace, so a pass back is never an own goal.
 	if owner_index < 0 and in_area and last_touch_team == a.team and last_kicker != a.index and a.stun <= 0.0 \
 			and a.kick_cool <= 0.0 and ball.position.distance_to(chest) < reach and ball.position.y < GOAL_HEIGHT + 0.2:
-		_grab(a)
-		_play(a, "fut_encaixe", 0.5)
+		_keeper_catch(a)
 		return
 	if owner_index < 0 and in_area and ball.position.distance_to(chest) < reach and ball.position.y < GOAL_HEIGHT + 0.2 and a.stun <= 0.0 and last_touch_team != a.team:
 		var speed := ball_velocity.length()
 		if speed < 13.0 or _rng.randf() < 0.45 * a.attr.mult("tecnica", "recepcao"):
-			_grab(a)
-			_play(a, "fut_encaixe", 0.5)
+			_keeper_catch(a)
 			stats.defesas += 1
 			_show_message("DEFESA!", 0.8, VISUAL.MINT)
 		else:
-			ball_velocity = Vector3(-ball_velocity.x * 0.4, 2.5, ball_velocity.z * 0.6 + _rng.randf_range(-3, 3))
-			last_touch_team = a.team
-			a.kick_cool = 0.4
-			var right := a.facing.cross(Vector3.UP)
-			var dive_side := signf((ball.position - pos).dot(right))
-			a.velocity = right * dive_side * 5.5
-			_play(a, "fut_defesa_r" if dive_side > 0.0 else "fut_defesa_l", 0.82)
+			_keeper_parry(a)
 			stats.defesas += 1
 			_sound(SOUND_BOUNCE, -4.0, 0.8)
 			_show_message("ESPALMOU!", 0.8, VISUAL.MINT)
+
+func _keeper_parry(a: Athlete) -> void:
+	ball_velocity = Vector3(-ball_velocity.x * 0.4, 2.5, ball_velocity.z * 0.6 + _rng.randf_range(-3, 3))
+	last_touch_team = a.team
+	a.kick_cool = 0.4
+	var right := a.facing.cross(Vector3.UP)
+	var dive_side := signf((ball.position - a.node.position).dot(right))
+	a.velocity = right * dive_side * 5.5
+	_play(a, "fut_defesa_r" if dive_side > 0.0 else "fut_defesa_l", 0.82)
+	a.parry_point = ball.position
 
 ## [param p] moved back inside the penalty area of [param team] (keepers
 ## never leave it).
@@ -1012,6 +1015,16 @@ func _in_area(p: Vector3, team: int) -> bool:
 ## [param team] (nobody may take it from him).
 func _rival_keeper_holds(team: int) -> bool:
 	return owner_index >= 0 and athletes[owner_index].keeper and athletes[owner_index].team != team
+
+func _keeper_catch(a: Athlete) -> void:
+	var height := ball.position.y - a.node.position.y
+	var clip := "fut_encaixe"
+	if height < 0.60:
+		clip = "fut_encaixe_baixo"
+	elif height > 1.25:
+		clip = "fut_encaixe_alto"
+	_grab(a)
+	_play(a, clip, 0.5)
 
 func _grab(a: Athlete) -> void:
 	owner_index = a.index
@@ -1083,7 +1096,7 @@ func _kick(a: Athlete, velocity: Vector3, shot: bool) -> void:
 	var clip: String = KICK_CLIPS[kind][0]
 	var seconds: float = KICK_CLIPS[kind][1]
 	var contact: float = float(MOVES.CONTACT.get(clip, 0.4)) * seconds
-	a.pending = {"velocity": velocity, "left": contact if owner_index == a.index else 0.0, "shot": shot}
+	a.pending = {"velocity": velocity, "contact_left": seconds - contact if owner_index == a.index else seconds, "shot": shot}
 	_play(a, clip, seconds)
 	a.facing = _flat(velocity).normalized() if _flat(velocity).length() > 0.1 else a.facing
 
@@ -1169,8 +1182,8 @@ func _step_athletes(dt: float, live: bool) -> void:
 		a.stun = maxf(0.0, a.stun - dt)
 		a.anim_t = maxf(0.0, a.anim_t - dt)
 		if not a.pending.is_empty():
-			a.pending.left = float(a.pending.left) - dt
-			if float(a.pending.left) <= 0.0:
+			# Release on the same animation clock sampled by _animate_all.
+			if a.anim_t <= float(a.pending.contact_left):
 				_release(a)
 		var pos := a.node.position
 		if a.tackle_t > 0.0:
@@ -1465,6 +1478,7 @@ func _on_attribute_trigger(kind: String, a: Athlete) -> void:
 
 # --------------------------------------------------------------- animation ---
 func _play(a: Athlete, clip: String, seconds: float) -> void:
+	a.parry_point = Vector3.INF
 	a.anim = clip
 	a.anim_t = seconds
 	a.anim_len = seconds
@@ -1474,7 +1488,8 @@ func _animate_all(dt: float) -> void:
 		if a.motion == null:
 			continue
 		if a.anim_t > 0.0:
-			a.motion.animate(a.anim, dt, 1.0, false, clampf(1.0 - a.anim_t / maxf(a.anim_len, 0.01), 0.0, 1.0), true)
+			var phase := clampf(1.0 - a.anim_t / maxf(a.anim_len, 0.01), 0.0, 1.0)
+			a.motion.animate_action(a.anim, dt, phase, float(MOVES.CONTACT.get(a.anim, -1.0)))
 		elif a.celebration_left > 0.0:
 			a.motion.animate(a.celebrate_clip, dt, 1.0, true, -1.0, true)
 		else:
@@ -1490,9 +1505,52 @@ func _animate_all(dt: float) -> void:
 			elif owner_index >= 0 and athletes[owner_index].team != a.team and speed < 3.0 \
 					and _flat(a.node.position).distance_to(_flat(ball.position)) < 3.0:
 				a.motion.apply_basketball_stance(0.6, 0.0, 1.0)
+		if a.keeper and a.motion.experimental_skeleton != null:
+			if owner_index == a.index and a.pending.is_empty():
+				_pose_keeper_hands(a, 1.0)
+			elif a.anim_t > 0.0 and a.anim.begins_with("fut_defesa") and a.parry_point.is_finite():
+				var weight := 1.0 - smoothstep(0.02, 0.16, a.anim_len - a.anim_t)
+				if weight > 0.0:
+					_pose_keeper_parry(a, weight)
+			elif owner_index < 0 and a.stun <= 0.0 and not (a.anim_t > 0.0 and a.anim.begins_with("fut_defesa")) and _in_area(ball.position, a.team):
+				var incoming := ball.position - (a.node.position + Vector3.UP * 0.9)
+				if ball_velocity.dot(incoming) < 0.0 and incoming.dot(a.facing) > 0.0:
+					var reach: float = 1.15 * a.attr.mult("alcance", "bloqueio")
+					var weight := 1.0 - smoothstep(reach, reach + 0.55, incoming.length())
+					if weight > 0.0:
+						_pose_keeper_hands(a, weight)
 	var me := athletes[human_index]
 	_marker.position = Vector3(me.node.position.x, 0.03, me.node.position.z)
 	_marker.rotation.y += dt * 2.0
+
+func _pose_keeper_hands(a: Athlete, weight: float) -> void:
+	var right := a.facing.cross(Vector3.UP).normalized()
+	var forward := a.facing.normalized()
+	for side in [-1.0, 1.0]:
+		# Close the gloves from each side and slightly from below, leaving
+		# space in the middle for the ball rather than overlapping palms.
+		var normal: Vector3 = (forward * 0.52 - right * side * 0.78 + Vector3.UP * 0.24).normalized()
+		var target := ball.position - normal * BALL_R
+		var palm: Vector3 = a.motion.palm_surface(side)[0]
+		target = palm.lerp(target, weight)
+		var fingers := Vector3.UP.slide(normal).normalized()
+		var wrist: Vector3 = target - a.motion.palm_offset(side, fingers, normal)
+		a.motion.reach_experimental_arm(side, wrist, right * side + Vector3.DOWN, fingers, normal)
+
+func _pose_keeper_parry(a: Athlete, weight: float) -> void:
+	var right_shoulder: Vector3 = a.motion.experimental_shoulder(1.0)
+	var left_shoulder: Vector3 = a.motion.experimental_shoulder(-1.0)
+	var side := 1.0 if right_shoulder.distance_squared_to(a.parry_point) < left_shoulder.distance_squared_to(a.parry_point) else -1.0
+	var shoulder := right_shoulder if side > 0.0 else left_shoulder
+	var normal := shoulder.direction_to(a.parry_point)
+	var fingers := Vector3.UP.slide(normal).normalized()
+	if fingers.is_zero_approx():
+		fingers = a.facing
+	var palm: Vector3 = a.motion.palm_surface(side)[0]
+	var target := palm.lerp(a.parry_point - normal * BALL_R, weight)
+	var wrist: Vector3 = target - a.motion.palm_offset(side, fingers, normal)
+	var pole := (shoulder - a.node.position).slide(Vector3.UP).normalized() + Vector3.DOWN
+	a.motion.reach_experimental_arm(side, wrist, pole, fingers, normal)
 
 
 # -------------------------------------------------------------- camera/HUD ---

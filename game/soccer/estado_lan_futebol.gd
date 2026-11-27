@@ -27,15 +27,19 @@ static func _number(value: Variant) -> float:
 ## state and who controls whom.
 static func pack(court: Node) -> Dictionary:
 	var bodies: Array = []
+	var parries := {}
 	for a in court.athletes:
 		var p: Vector3 = a.node.position
 		var mood := 1 if a.attr.on_fire() else (2 if a.attr.comeback() else 0)
 		bodies.append([p.x, p.z, a.velocity.x, a.velocity.z, a.facing.x, a.facing.z,
 			a.anim, a.anim_t, a.anim_len, a.celebration_left, a.celebrate_clip, a.stamina, mood])
+		if a.anim_t > 0.0 and a.parry_point.is_finite():
+			parries[a.index] = a.parry_point
 	var b: Vector3 = court.ball.position
 	var v: Vector3 = court.ball_velocity
 	return {
 		"a": bodies,
+		"parry": parries,
 		"b": [b.x, b.y, b.z, v.x, v.y, v.z],
 		"s": [int(court.score[0]), int(court.score[1])],
 		"t": float(court.match_seconds),
@@ -53,6 +57,7 @@ static func apply(court: Node, data: Dictionary) -> bool:
 	var ball: Variant = data.get("b", [])
 	if not bodies is Array or (bodies as Array).size() != court.athletes.size() or not ball is Array or (ball as Array).size() != 6:
 		return false
+	var parries: Variant = data.get("parry", {})
 	for i in court.athletes.size():
 		var row: Variant = bodies[i]
 		if not row is Array or (row as Array).size() != 13:
@@ -66,6 +71,8 @@ static func apply(court: Node, data: Dictionary) -> bool:
 		a.anim = String(row[6])
 		a.anim_t = float(row[7])
 		a.anim_len = float(row[8])
+		var parry: Variant = parries.get(i) if parries is Dictionary else null
+		a.parry_point = parry if parry is Vector3 and parry.is_finite() else Vector3.INF
 		a.celebration_left = float(row[9])
 		a.celebrate_clip = String(row[10])
 		a.stamina = float(row[11])

@@ -135,6 +135,7 @@ class Golfer:
 	var scores: Array = []
 	var holed := false
 	var safe := Vector3.ZERO      ## where the ball goes back after a penalty
+	var swing_target := Vector3.INF ## visual club head target for the current stroke
 	var club := 0
 	var anim := "golfe_postura"
 	var anim_t := 0.0
@@ -631,6 +632,7 @@ func _start_hole(index: int) -> void:
 		g.ball.mods = _shot_mods(g) if chaos else {}
 		g.ball.sticky = false
 		g.safe = spot
+		g.swing_target = Vector3.INF
 		g.fuse = 0
 		g.bombed = false
 		g.armed = false
@@ -1136,6 +1138,7 @@ func _start_swing(g: Golfer, result: Dictionary, chosen_spin: Vector2) -> void:
 	var putting := String(RULES.club(g.club).id) == RULES.PUTTER
 	g.anim = "golfe_putt" if putting else "golfe_swing"
 	g.anim_t = 0.0
+	g.swing_target = _club_ball_target(g.ball.pos, g.ball.lie, aim, 0.035)
 	var length := 0.9 if putting else 1.15
 	_contact_left = float(MOVES.CONTACT.get(g.anim, 0.5)) * length
 	state = "tacada"
@@ -1442,7 +1445,10 @@ func _animate(dt: float) -> void:
 			g.anim = "golfe_postura"
 		var looping: bool = g.anim in ["golfe_postura", "golfe_comemora"]
 		var phase := -1.0 if looping else clampf(g.anim_t / length, 0.0, 1.0)
-		g.motion.animate(g.anim, dt, 1.0, looping, phase, true)
+		if looping:
+			g.motion.animate(g.anim, dt, 1.0, true, -1.0, true)
+		else:
+			g.motion.animate_action(g.anim, dt, phase, float(MOVES.CONTACT.get(g.anim, -1.0)))
 		_pose_club(g)
 		g.ball_mesh.position = _visible_ball_center(g.ball.pos, g.ball.lie, g.ball.moving())
 		g.ball_mesh.visible = not g.holed
@@ -1456,6 +1462,10 @@ func _animate(dt: float) -> void:
 
 ## Keep the render sphere tangent to the drawn surface. The simulation
 ## stores the contact point at ground level, not the centre of the sphere.
+func _club_ball_target(at: Vector3, lie: String, direction: Vector3, trailing: float) -> Vector3:
+	var flat := Vector3(direction.x, 0.0, direction.z).normalized()
+	return _visible_ball_center(at, lie) - flat * (BALL_SHOWN + trailing)
+
 func _visible_ball_center(at: Vector3, lie: String, moving := false) -> Vector3:
 	var center := at + Vector3.UP * BALL_SHOWN
 	if lie == "agua" and not moving:
@@ -1503,8 +1513,9 @@ func _pose_club(g: Golfer) -> void:
 		flat_aim.y = 0.0
 		flat_aim = flat_aim.normalized()
 		var ball_point := g.safe if g.ball.moving() else g.ball.pos
-		var target := _visible_ball_center(ball_point, g.ball.lie)
-		target -= flat_aim * (BALL_SHOWN + (0.06 if addressing else 0.035))
+		var target := _club_ball_target(ball_point, g.ball.lie, flat_aim, 0.06 if addressing else 0.035)
+		if not addressing and g.swing_target.is_finite():
+			target = g.swing_target
 		head = target if addressing else head.lerp(target, contact_weight)
 	if ground_still.is_valid():
 		# Check the head footprint: an uphill edge can be above its centre.
@@ -2518,6 +2529,7 @@ func _race_swing(g: Golfer, result: Dictionary) -> void:
 	var putting := String(RULES.club(g.club).id) == RULES.PUTTER
 	g.anim = "golfe_putt" if putting else "golfe_swing"
 	g.anim_t = 0.0
+	g.swing_target = _club_ball_target(g.ball.pos, g.ball.lie, g.race_aim, 0.035)
 	g.race_contact = float(MOVES.CONTACT.get(g.anim, 0.5)) * (0.9 if putting else 1.15)
 	g.race_phase = "tacada"
 	if g.own:

@@ -26,6 +26,7 @@ const MODES := [
 	# Guarding the ball (Q) moves at the guard's 2.65 m/s: a defensive slide.
 	["deslize-com-bola", [KEY_D, KEY_Q], true, 200],
 	["deslize-esquerda-com-bola", [KEY_A, KEY_Q], true, 200],
+	["corrida-defesa-corrida", [KEY_W, KEY_CTRL], true, 200],
 	# Back: a backpedal guarding the ball (Q, 2.65 m/s), turn and run at 3.8.
 	["recuo-com-bola", [KEY_S, KEY_Q], true, 200],
 	["recuo-correndo", [KEY_S], false, 200],
@@ -59,6 +60,8 @@ var _down := {}
 var _plant := {}
 var _skates: Array[float] = []
 var _airborne := 0
+var _transition_support := {}
+var _only_mode := ""
 var _counted := 0
 var _hip_low := INF
 var _hip_high := -INF
@@ -86,6 +89,7 @@ func _initialize() -> void:
 	load("res://tools/janela_oculta.gd").hide_window()
 	var args := OS.get_cmdline_user_args()
 	_out = args[0] if args.size() > 0 else "user://medir_locomocao"
+	_only_mode = args[1] if args.size() > 1 and not args[1].begins_with("--") else ""
 	DirAccess.make_dir_recursive_absolute(_out)
 	var config := root.get_node_or_null("GameConfig")
 	if config != null:
@@ -114,6 +118,8 @@ func _physics_process(_delta: float) -> bool:
 		if _mode >= 0:
 			_finish_mode()
 		_mode += 1
+		while _mode < MODES.size() and not _only_mode.is_empty() and MODES[_mode][0] != _only_mode:
+			_mode += 1
 		_in_mode = 0
 		_reset_counts()
 		if _mode >= MODES.size():
@@ -133,6 +139,8 @@ func _physics_process(_delta: float) -> bool:
 		_court.view_yaw += CURVE_RATE / float(Engine.physics_ticks_per_second)
 	elif MODES[_mode][0] == "arranque-parada":
 		_hold(MODES[_mode][1] if (_in_mode / START_STOP) % 2 == 0 else [])
+	elif MODES[_mode][0] == "corrida-defesa-corrida":
+		_hold([KEY_D, KEY_Q] if _in_mode >= 120 and _in_mode < 144 else MODES[_mode][1])
 	var actor: Node3D = _court.roster[0]
 	# Run the length of the court: back to the far end before reaching this one.
 	if absf(actor.position.z) > 9.0 or absf(actor.position.x) > 4.0:
@@ -208,6 +216,10 @@ func _measure(actor: Node3D) -> void:
 	_spread_max = maxf(_spread_max, Vector2(ankle_l.x - ankle_r.x, ankle_l.z - ankle_r.z).length())
 	_hip_turn_max = maxf(_hip_turn_max, absf(_court.body_frames[0].rotation.y))
 	_tilt_left += rad_to_deg(asin(clampf(skeleton.global_basis.y.normalized().dot(-actor.global_basis.x.normalized()), -1.0, 1.0)))
+	if MODES[_mode][0] == "corrida-defesa-corrida":
+		var segment := "entrada" if _in_mode < 120 else ("defesa" if _in_mode < 144 else "retorno")
+		var counts: Vector2i = _transition_support.get(segment, Vector2i.ZERO)
+		_transition_support[segment] = counts + Vector2i(int(both_up), 1)
 	if both_up:
 		_airborne += 1
 	_counted += 1
@@ -246,6 +258,8 @@ func _measure(actor: Node3D) -> void:
 	_last_pos = actor.global_position
 
 func _finish_mode() -> void:
+	if MODES[_mode][0] == "corrida-defesa-corrida":
+		_report.append("corrida-defesa-corrida, quadros sem apoio/total: %s" % str(_transition_support))
 	var seconds := _counted / float(Engine.physics_ticks_per_second)
 	var cadence := _strikes / maxf(seconds, 0.001)
 	var speed := _travel / maxf(seconds, 0.001)
@@ -280,6 +294,7 @@ static func _correlation(a: Array[float], b: Array[float]) -> float:
 	return cov / maxf(sqrt(va * vb), 0.000001)
 
 func _reset_counts() -> void:
+	_transition_support.clear()
 	_spread_max = 0.0
 	_hip_turn_max = 0.0
 	_tilt_left = 0.0

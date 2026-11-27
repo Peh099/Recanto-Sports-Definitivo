@@ -165,6 +165,12 @@ func feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: Vector3, 
 		var blend := 1.0 - exp(-16.0 * _delta)
 		share = lerpf(previous_slide, share, blend)
 		backpedal_weight = lerpf(previous_back, backpedal_weight, blend)
+	# Finish the fade so the inactive gait releases its foot anchors.
+	# An exponential blend alone can leave both gait solvers active.
+	if share < 0.001:
+		share = 0.0
+	elif share > 0.999:
+		share = 1.0
 	slide_weight = share
 	_has_weights = true
 	if share <= 0.0:

@@ -37,6 +37,8 @@ const ZONE_AREA_RADIUS := 0.8
 const ZONE_BLOCK_WINDOW := 0.16
 const ZONE_BLOCK_REACH := 2.2
 const TOSS_HEIGHT := 0.80
+# Shoulder plus arm reach of the reference athlete at the release pose.
+const TOSS_REFERENCE_REACH := 1.244
 ## Toss slightly to the right of the server (right-handed racket), the same
 ## for both teams: positive world X is the right hand for team 0 (facing -Z).
 const TOSS_LATERAL := 0.06
@@ -111,6 +113,7 @@ var time := 0.0
 var toss := 0.0
 var serve_toss_origin := Vector3.ZERO
 var serve_toss_valid := false
+var serve_toss_height := TOSS_HEIGHT
 var serve_pending := false
 var serve_hit_at := 0.0
 var serve_input_at := -1.0
@@ -902,6 +905,7 @@ func _reset_point() -> void:
 	chance.hide()
 	toss = 0
 	serve_toss_valid = false
+	serve_toss_height = TOSS_HEIGHT
 	serve_pending = false
 	serve_input_at = -1.0
 	serve_grade = ""
@@ -953,16 +957,25 @@ func _ball_to_server() -> void:
 
 func _toss_position(at: float) -> Vector3:
 	var side := _side(server)
-	var canonical := athletes[server].position + Vector3(TOSS_LATERAL * side, TOSS_HEIGHT + TOSS_SPEED * at - 0.5 * TOSS_GRAVITY * at * at, -side * 0.3)
+	var height := serve_toss_height if serve_toss_valid else TOSS_HEIGHT
+	var canonical := athletes[server].position + Vector3(TOSS_LATERAL * side, height + TOSS_SPEED * at - 0.5 * TOSS_GRAVITY * at * at, -side * 0.3)
 	if serve_toss_valid and at < TOSS_PEAK:
 		# Release from the actual hand, preserving the established apex/time
 		# and the descending trajectory instead of teleporting at toss start.
 		var t := clampf(at / TOSS_PEAK, 0.0, 1.0)
-		var peak := athletes[server].position.y + TOSS_HEIGHT + 0.5 * TOSS_SPEED * TOSS_PEAK
+		var peak := athletes[server].position.y + height + 0.5 * TOSS_SPEED * TOSS_PEAK
 		canonical.x = lerpf(serve_toss_origin.x, canonical.x, smoothstep(0.0, 1.0, t))
 		canonical.z = lerpf(serve_toss_origin.z, canonical.z, smoothstep(0.0, 1.0, t))
 		canonical.y = peak - (peak - serve_toss_origin.y) * (1.0 - t) * (1.0 - t)
 	return canonical
+
+func _calibrated_serve_toss_height() -> float:
+	var animator := MOTION.from_rig(rigs[server]) as MOTION
+	if animator == null or animator.experimental_skeleton == null:
+		return TOSS_HEIGHT
+	var reach := animator.experimental_shoulder(1.0).y - athletes[server].global_position.y
+	reach += animator.experimental_arm_length(1.0)
+	return TOSS_HEIGHT + clampf(reach - TOSS_REFERENCE_REACH, -0.15, 0.15)
 
 func _serve_hold_position(actor: int) -> Vector3:
 	var look := arm_looks[actor]
@@ -1176,6 +1189,7 @@ func _press(who: int, kind: int, force_power: bool = false) -> void:
 	if state == "serve" and who == server:
 		_ball_to_server()
 		serve_toss_origin = ball.position
+		serve_toss_height = _calibrated_serve_toss_height()
 		serve_toss_valid = true
 		state = "toss"
 		toss = 0
@@ -1503,6 +1517,11 @@ func _physics_process(delta: float) -> void:
 	for actor in range(player_count): slow = slow or _slow(actor)
 	special_slow_scale = ZONE_SPEED_SCALE if slow else 1.0
 	var dt := delta * special_slow_scale
+	# Advance the tossed ball before posing the athlete. The contact frame
+	# must see the same ball position that the serve physics will release.
+	if state == "toss":
+		toss += dt
+		ball.position = _toss_position(toss)
 	for i in range(player_count):
 		if trick_left[i] <= 0 and trick_grace[i] > 0:
 			trick_grace[i] = maxf(0, trick_grace[i] - delta)
@@ -1558,8 +1577,6 @@ func _physics_process(delta: float) -> void:
 	if state == "serve":
 		_ball_to_server()
 	elif state == "toss":
-		toss += dt
-		ball.position = _toss_position(toss)
 		if serve_pending and toss >= serve_hit_at:
 			_serve(serve_kind)
 		elif toss > 1.35:
@@ -1707,7 +1724,6 @@ func _try_hit(i: int) -> void:
 	if smashing:
 		charge = 1.0
 		powered[i] = true
-		serve_pose[i] = 0.32
 	if trick_pending[i]:
 		trick_pending[i] = false
 		var trick_timing: float = time - trick_started[i]
@@ -1740,6 +1756,10 @@ func _try_hit(i: int) -> void:
 		if not counter:
 			recoil[i] = Vector2(0, _side(i) * 7.5)
 			stun[i] = 0.35
+	if smashing:
+		# Start the overhead gesture at its contact key, once the return
+		# has cleared the checks that can cancel the hit.
+		serve_pose[i] = 0.38
 	var direction := _move(i)
 	if _is_cpu(i):
 		direction = Vector2(-signf(athletes[_opponent(i)].position.x) if absf(athletes[_opponent(i)].position.x) > 1 else rng.randf_range(-0.95, 0.95), rng.randf_range(-0.5, 0.5))
@@ -2139,9 +2159,14 @@ func _update_racket(i: int, delta := 0.0) -> void:
 		"serving": state == "toss" and server == i,
 		"holding_ball": state == "serve" and server == i,
 		"toss": toss, "serve_pending": serve_pending, "hit_at": serve_hit_at,
+		"serve_contact": _toss_position(serve_hit_at) if state == "toss" and server == i and serve_pending else Vector3.ZERO,
+		"serve_radius": R,
 		"overhead": serve_pose[i], "swing": swing_time[i], "side": stroke_side[i],
+		"service_follow_through": service_flight and server == i,
 		"charging": charging[i] and held[i], "trick": trick_left[i] > 0.0,
 		"forehand_preview": anticipation,
+		"smash_preview": state == "rally" and crossed and last_hit != _team(i)
+			and (not charging[i] or shot_kind[i] == 2) and _on_chance(i),
 		"trick_phase": 1.0 - trick_left[i] / maxf(trick_duration[i], 0.001), "trick_side": trick_dir[i].x,
 		"trick_direction": Vector3(trick_dir[i].x, 0, trick_dir[i].y), "trick_duration": trick_duration[i],
 		"special": zone_owner == i and zone_phase in ["intro", "aim", "windup"],
@@ -2883,6 +2908,7 @@ func _lan_snapshot() -> Dictionary:
 	for key in LAN_VISUAL_FIELDS: data[key] = get(key)
 	data["serve_toss_origin"] = serve_toss_origin
 	data["serve_toss_valid"] = serve_toss_valid
+	data["serve_toss_height"] = serve_toss_height
 	data["positions"] = athletes.map(func(actor): return actor.position)
 	data["ball"] = ball.position
 	data["landing_position"] = landing.position
@@ -2904,6 +2930,7 @@ func _apply_lan_snapshot(data: Dictionary) -> void:
 	forehand_contact_event = contact if contact is Dictionary and contact.get("at") is Vector3 else {}
 	serve_toss_origin = data.get("serve_toss_origin", Vector3.ZERO)
 	serve_toss_valid = bool(data.get("serve_toss_valid", false))
+	serve_toss_height = float(data.get("serve_toss_height", TOSS_HEIGHT))
 	landing.position = data.landing_position
 	landing.visible = data.landing_visible
 	target_label.text = data.target_label
