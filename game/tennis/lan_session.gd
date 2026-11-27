@@ -80,6 +80,15 @@ var join_button: Button
 var start_button: Button
 var ready_button: Button
 var leave_button: Button
+## Championship match (game/net/campeonato_lan.gd, design/campeonato.md):
+## {name: this computer's championship id; host also seats: {id: slot} of
+## the people, expected: ids of the guests to wait for}. Slots are fixed,
+## nobody marks ready, the bots keep the names of the championship's friend
+## bots, and the host starts when everyone is in (or after CHAMP_WAIT seconds:
+## the missing slots are played by bots).
+var champ: Dictionary = {}
+var _champ_wait := 0.0
+const CHAMP_WAIT := 45.0
 
 func _ready() -> void:
 	get_tree().set_multiplayer(api, get_path())
@@ -220,21 +229,46 @@ func open_lobby() -> void:
 
 func enter_from_menu(options: Dictionary) -> void:
 	open_lobby()
+	champ = options.get("campeonato", {})
+	if not champ.is_empty():
+		player_name.text = String(champ.name)
 	if options.kind == "host":
 		format_choice.select(1 if int(options.count) == 4 else 0)
 		length.select(int(options.length))
 		rules.select(int(options.simple))
 		cpu.select(int(options.difficulty))
-		fill_bots.set_pressed_no_signal(bool(options.fill_bots))
+		fill_bots.set_pressed_no_signal(bool(options.fill_bots) or not champ.is_empty())
+		if not champ.is_empty():
+			replace_bot.set_pressed_no_signal(true)
 		var preview_bots: Array = options.get("bots", [])
 		for slot in range(preview_bots.size()):
 			bot_looks[slot] = preview_bots[slot]
 		host_room()
-		_choose_team(int(options.team))
+		if champ.is_empty():
+			_choose_team(int(options.team))
+		else:
+			# Championship: the host's slot from the draw; the others are told to come.
+			local_slot = int(champ.seats[champ.name])
+			seats[1] = local_slot
+			_broadcast_lobby()
+			var room := get_tree().root.get_node_or_null("CampeonatoLan")
+			if room != null:
+				room.call("sport_room_open", "tenis")
+			_champ_try_start()
 	else:
 		address.text = String(options.address)
 		port.value = int(options.port)
 		join_room()
+
+## Championship host: starts once every expected guest is in.
+func _champ_try_start() -> void:
+	if not hosting or champ.is_empty() or started:
+		return
+	var inside: Array = names.values().map(func(n): return String(n))
+	for id in champ.get("expected", []):
+		if String(id) not in inside:
+			return
+	host_start()
 
 func lobby_visible() -> bool:
 	return is_instance_valid(panel) and panel.visible
@@ -333,6 +367,20 @@ func _hello(protocol: int, nickname: String, appearance: Dictionary) -> void:
 	if seats.size() >= int(settings.count):
 		_rejected.rpc_id(sender, "Sala cheia.")
 		_disconnect_later(sender)
+		return
+	if not champ.is_empty():
+		# Championship: the slot the draw gave this person, already ready.
+		var fixed := int(champ.seats.get(_clean_name(nickname), -1))
+		if fixed < 0 or fixed in seats.values():
+			_rejected.rpc_id(sender, "Você não tem vaga nesta partida do campeonato.")
+			_disconnect_later(sender)
+			return
+		seats[sender] = fixed
+		names[sender] = _clean_name(nickname)
+		looks[sender] = appearance if var_to_bytes(appearance).size() < 12000 else {}
+		ready_peers[sender] = true
+		_broadcast_lobby()
+		_champ_try_start()
 		return
 	seats[sender] = -1
 	names[sender] = _clean_name(nickname)
@@ -563,8 +611,9 @@ func _begin_match(data: Dictionary) -> void:
 				court._set_arm_look(slot, appearance)
 	panel.hide()
 	court.menu.hide()
-	court.play_button.disabled = not hosting
-	court.play_button.text = "REINICIAR PARTIDA LAN" if hosting else "REINÍCIO PELO ANFITRIÃO"
+	# A championship match is played once; its panel picks the next sport.
+	court.play_button.disabled = not hosting or not champ.is_empty()
+	court.play_button.text = "PARTIDA DO CAMPEONATO" if not champ.is_empty() else ("REINICIAR PARTIDA LAN" if hosting else "REINÍCIO PELO ANFITRIÃO")
 	court._update_camera(0.0)
 	target_positions.clear()
 	roll_visuals.clear()
@@ -575,7 +624,12 @@ func _begin_match(data: Dictionary) -> void:
 	print("TENNIS_LAN_STARTED ", api.get_unique_id(), " slot=", local_slot, " players=", court.player_count, " match=", match_id)
 
 func _actor_name(slot: int) -> String:
-	var label := String(names.get(_peer_at(slot), "Bot" if is_bot(slot) else "Vaga livre"))
+	var bot := "Bot"
+	# A championship bot keeps its friend's name (the host's preview looks).
+	var preview: Variant = bot_looks.get(slot, {})
+	if not champ.is_empty() and preview is Dictionary and not String(preview.get("name", "")).is_empty():
+		bot = String(preview.name)
+	var label := String(names.get(_peer_at(slot), bot if is_bot(slot) else "Vaga livre"))
 	return label + (" • VOCÊ" if slot == local_slot else "")
 
 func is_bot(slot: int) -> bool:
@@ -666,6 +720,10 @@ func _process(delta: float) -> void:
 		return
 	if not started:
 		if auto_test and hosting and seats.size() > 1 and _can_start(): host_start()
+		if hosting and not champ.is_empty():
+			_champ_wait += delta
+			if _champ_wait > CHAMP_WAIT:
+				host_start()
 		return
 	if test_finishing: return
 	if auto_test:

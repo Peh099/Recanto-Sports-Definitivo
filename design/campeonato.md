@@ -12,7 +12,7 @@ ao fim de cada partida.
   escolhe o próximo esporte, os convidados entram na sala LAN daquele esporte
   automaticamente e o resultado volta para o campeonato.
 
-## Fase 2 — LAN (fatias 1 e 2: futebol, golfe e vôlei)
+## Fase 2 — LAN (futebol, golfe, vôlei e tênis)
 - **Sala do campeonato** (`game/net/campeonato_lan.gd`, UDP 7831): fica sob a raiz,
   então sobrevive às trocas de cena. O anfitrião clica em "Hospedar sala", e os
   amigos entram pelo IP (até 4 pessoas). Os bots amigos completam o número de
@@ -20,7 +20,7 @@ ao fim de cada partida.
 - **Identidade:** cada pessoa entra com o nome do perfil, que fica único
   ("Pedro 2"). Nomes de bots amigos e "Você" são reservados. Em cada computador,
   a própria linha aparece com "· você".
-- **Esportes na LAN** (`LAN_SPORTS`): por enquanto, vôlei, futebol e golfe. Os outros
+- **Esportes na LAN** (`LAN_SPORTS`): por enquanto, tênis, vôlei, futebol e golfe. Os outros
   ficam desativados na configuração.
 - **Partida:** o anfitrião abre a sala LAN do esporte com as vagas fixas do
   sorteio. Com a sala aberta, o campeonato manda os outros entrarem nela. Ninguém

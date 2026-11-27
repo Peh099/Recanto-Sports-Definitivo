@@ -27,7 +27,10 @@ const SPORT_ROOMS := {
 	"futebol": ["futebol_lan", "res://game/soccer/lan_futebol.tscn"],
 	"golfe": ["golfe_lan", "res://game/golf/lan_golfe.tscn"],
 	"volei": ["volleyball_lan", "res://game/volleyball/lan_session.tscn"],
+	# Tennis: its room lives in the match scene, entered from "tennis_entry".
+	"tenis": ["tennis_entry", "res://game/tennis/tennis.tscn"],
 }
+const TENNIS_PORT := 7827
 
 var api := SceneMultiplayer.new()
 var peer := ENetMultiplayerPeer.new()
@@ -178,8 +181,16 @@ func _go_sport(sport: String) -> void:
 	if entry.is_empty():
 		return
 	GameConfig.set_meta("campeonato_em_partida", true)
-	GameConfig.set_meta(entry[0], {"network": "join", "address": address, "campeonato": {"name": me}})
+	GameConfig.set_meta(entry[0], join_options(sport, address, me))
 	GameConfig.goto_scene(entry[1])
+
+## What a guest's sport room needs to join the host at [param host_address]
+## as [param id]: every room takes {network, address}, tennis {kind, address, port}.
+static func join_options(sport: String, host_address: String, id: String) -> Dictionary:
+	var champ := {"name": id}
+	if sport == "tenis":
+		return {"kind": "join", "address": host_address, "port": TENNIS_PORT, "campeonato": champ}
+	return {"network": "join", "address": host_address, "campeonato": champ}
 
 ## The room is gone: the championship with it, the reason left for the menu
 ## (GameConfig meta "campeonato_aviso").

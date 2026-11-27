@@ -1781,6 +1781,7 @@ func _champ_launch() -> void:
 			"futebol": _champ_soccer_lan(state, room, played, pick)
 			"golfe": _champ_golf_lan(state, room, played, pick)
 			"volei": _champ_volleyball_lan(state, room, played, pick)
+			"tenis": _champ_tennis_lan(state, room, played, pick)
 		return
 	match sport:
 		"basquete": _champ_basketball(played, pick)
@@ -1906,6 +1907,31 @@ func _champ_golf_lan(state: Dictionary, room: Node, played: Dictionary, pick: Ca
 		seats[order[i]] = i
 	GameConfig.set_meta("golfe_lan", {"network": "host", "campeonato": _champ_room_options(state, room, seats)})
 	_wipe_to("res://game/golf/lan_golfe.tscn")
+
+## Tennis room as host (it lives in tennis.tscn, lan_session.gd): slot i plays
+## for team i % 2, the host in slot 0 or 1; every slot's preview look carries
+## its championship bot's name, and people's slots are open for them.
+func _champ_tennis_lan(state: Dictionary, room: Node, played: Dictionary, pick: Callable) -> void:
+	var humans: Array = state.humans
+	var seats := CHAMP.seats(played, String(room.me))
+	var you_team: int = seats.you_team
+	var count: int = played.teams[0].size() * 2
+	var ids := {you_team: String(room.me), 1 - you_team: String(seats.rivals[0])}
+	if count == 4:
+		ids[you_team + 2] = String(seats.mates[0])
+		ids[3 - you_team] = String(seats.rivals[1])
+	var bots: Array[Dictionary] = []
+	var people := {}
+	for slot in 4:
+		var look: Dictionary = GameConfig.bot_character(slot % 2, slot).to_dict()
+		var id := String(ids.get(slot, CHAMP.FILL))
+		look["name"] = "" if id == CHAMP.FILL or id in humans else id
+		bots.append(look)
+		if id in humans:
+			people[id] = slot
+	_launch_tennis({"kind": "host", "team": you_team, "count": count, "length": pick.call("duracao"),
+		"simple": pick.call("regras"), "difficulty": 1, "local_two": false, "fill_bots": true, "bots": bots,
+		"campeonato": _champ_room_options(state, room, people)})
 
 ## Volleyball room as host: the host's team is CASA with the host in slot 0,
 ## its teammates the "allies" and the other team the "rivals" (match.gd

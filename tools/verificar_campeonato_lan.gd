@@ -18,11 +18,13 @@ extends SceneTree
 const MENU := "res://game/ui/menu.tscn"
 const CHAMP := preload("res://game/core/campeonato.gd")
 const TIMEOUT := 120.0
-## Sport -> [scene prefix of its LAN room, the room's match field, seat key].
+## Sport -> [scene prefix, the room's match field, seat key, room node path
+## under the scene ("" when the scene is the room)].
 const ROOMS := {
-	"volei": ["res://game/volleyball/", "court", "slot"],
-	"futebol": ["res://game/soccer/", "court", "seat"],
-	"golfe": ["res://game/golf/", "course", "seat"],
+	"tenis": ["res://game/tennis/", "court", "slot", "TennisLAN"],
+	"volei": ["res://game/volleyball/", "court", "slot", ""],
+	"futebol": ["res://game/soccer/", "court", "seat", ""],
+	"golfe": ["res://game/golf/", "course", "seat", ""],
 }
 
 var _role := ""
@@ -86,9 +88,9 @@ func _host() -> void:
 	for sport in state.sports:
 		var room_info: Array = ROOMS[sport]
 		menu.call("_champ_launch")
-		var lan: Node = await _sport_running(room_info[0], room_info[1])
+		var lan: Node = await _sport_running(room_info)
 		if lan != null:
-			_check((lan.get("players") as Dictionary).size() == 2, "as duas pessoas na sala de %s" % sport)
+			_check(_people(lan).size() == 2, "as duas pessoas na sala de %s: %s" % [sport, str(_people(lan))])
 			await _frames(120)
 			await _save("anfitriao_%02d_%s" % [shot, sport])
 			shot += 1
@@ -132,13 +134,11 @@ func _guest() -> void:
 	var shot := 3
 	for i in sports.size():
 		var room_info: Array = ROOMS[sports[i]]
-		var lan: Node = await _sport_running(room_info[0], room_info[1])
+		var lan: Node = await _sport_running(room_info)
 		if lan != null:
-			# Futebol and golfe call the seat "seat", vôlei "slot".
-			var key: String = room_info[2]
 			var me := String(root.get_node("CampeonatoLan").me)
-			var mine: Array = (lan.get("players") as Dictionary).values().filter(func(p): return int(p[key]) == int(lan.get("local_" + key)))
-			_check(not mine.is_empty() and String(mine[0].name) == me, "o convidado joga na própria vaga em %s (%s)" % [sports[i], me])
+			var playing := _my_room_name(lan, room_info[2])
+			_check(playing == me, "o convidado joga na própria vaga em %s (%s, veio %s)" % [sports[i], me, playing])
 			await _frames(120)
 			await _save("convidado_%02d_%s" % [shot, sports[i]])
 			shot += 1
@@ -159,10 +159,33 @@ func _check(ok: bool, what: String) -> void:
 
 ## Waits for the sport's LAN room under [param prefix] with its match running
 ## ([param field] the match node, started true). Returns the room or null.
-func _sport_running(prefix: String, field: String) -> Node:
-	var ok: bool = await _until(func(): return current_scene != null and current_scene.scene_file_path.begins_with(prefix) \
-		and current_scene.get(field) != null and bool(current_scene.get("started")), "a partida de %s não começou" % prefix)
-	return current_scene if ok else null
+func _sport_running(room_info: Array) -> Node:
+	var prefix: String = room_info[0]
+	var field: String = room_info[1]
+	var path: String = room_info[3]
+	var room := func() -> Node:
+		if current_scene == null or not current_scene.scene_file_path.begins_with(prefix):
+			return null
+		return current_scene if path.is_empty() else current_scene.get_node_or_null(path)
+	var ok: bool = await _until(func():
+		var lan: Node = room.call()
+		return lan != null and lan.get(field) != null and bool(lan.get("started")), "a partida de %s não começou" % prefix)
+	return room.call() if ok else null
+
+## The people's names in a sport room: "players" {peer: {name, …}} in most,
+## "names" {peer: name} in tennis.
+func _people(lan: Node) -> Array:
+	if lan.get("players") is Dictionary:
+		return (lan.get("players") as Dictionary).values().map(func(p): return String(p.name))
+	return (lan.get("names") as Dictionary).values().map(func(n): return String(n))
+
+## The name this computer plays under in the room.
+func _my_room_name(lan: Node, key: String) -> String:
+	if lan.get("players") is Dictionary:
+		var mine: Array = (lan.get("players") as Dictionary).values().filter(func(p): return int(p[key]) == int(lan.get("local_" + key)))
+		return String(mine[0].name) if not mine.is_empty() else ""
+	var api: SceneMultiplayer = lan.get("api")
+	return String((lan.get("names") as Dictionary).get(api.get_unique_id(), ""))
 
 ## Waits until [param condition] is true (or TIMEOUT). Returns whether it was.
 func _until(condition: Callable, failure: String) -> bool:
