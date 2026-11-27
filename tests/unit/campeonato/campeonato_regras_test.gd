@@ -159,9 +159,10 @@ func test_unique_name_adds_a_number_and_avoids_bots_and_you() -> void:
 	_expect(CHAMP.unique_name("Você", []), "Você 2", "nome reservado")
 	_expect(CHAMP.unique_name("  ", []), "Jogador", "vazio")
 
-func test_playable_keeps_only_lan_sports_on_lan() -> void:
-	_expect(CHAMP.playable(["basquete", "futebol", "golfe"], true), ["futebol", "golfe"], "na LAN")
+func test_playable_keeps_the_order_and_every_lan_sport() -> void:
+	_expect(CHAMP.playable(["golfe", "basquete", "sinuca"], true), ["golfe", "basquete", "sinuca"], "na LAN")
 	_expect(CHAMP.playable(["basquete", "futebol"], false), ["basquete", "futebol"], "local")
+	_expect(CHAMP.playable(CHAMP.SPORTS, true), CHAMP.SPORTS, "os seis esportes na LAN")
 
 func test_soccer_lan_lineup_grows_a_team_with_two_people() -> void:
 	# Arrange: two people on the same 2-a-side team leave nobody for the goal.

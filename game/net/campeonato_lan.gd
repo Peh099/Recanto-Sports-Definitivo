@@ -31,10 +31,12 @@ const SPORT_ROOMS := {
 	"tenis": ["tennis_entry", "res://game/tennis/tennis.tscn"],
 	# Basketball: host and guests both read "basketball_settings".
 	"basquete": ["basketball_settings", "res://game/basketball/basketball_session.tscn"],
+	# Billiards: its LAN lives in the match (billiards.gd), from "sinuca_settings".
+	"sinuca": ["sinuca_settings", "res://game/billiards/billiards.tscn"],
 }
 ## Sports whose room takes people during the match: someone coming back to the
 ## championship while one is on goes straight into it.
-const MIDGAME_JOIN := ["basquete"]
+const MIDGAME_JOIN := ["basquete", "sinuca"]
 const TENNIS_PORT := 7827
 
 var api := SceneMultiplayer.new()

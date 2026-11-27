@@ -1,6 +1,6 @@
 # Modo Campeonato
 
-Status: aprovado (2026-11-27) · Fase 1 em implementação · Lógica: `game/core/campeonato.gd` ·
+Status: aprovado (2026-11-27) · Fases 1 e 2 implementadas · Lógica: `game/core/campeonato.gd` ·
 Valores: `game/data/campeonato.json` · Testes: `tests/unit/campeonato/`
 
 Uma sequência de esportes escolhidos pelo host, com classificação geral somada
@@ -12,7 +12,7 @@ ao fim de cada partida.
   escolhe o próximo esporte, os convidados entram na sala LAN daquele esporte
   automaticamente e o resultado volta para o campeonato.
 
-## Fase 2 — LAN (futebol, golfe, vôlei, tênis e basquete)
+## Fase 2 — LAN (os seis esportes)
 - **Sala do campeonato** (`game/net/campeonato_lan.gd`, UDP 7831): fica sob a raiz,
   então sobrevive às trocas de cena. O anfitrião clica em "Hospedar sala", e os
   amigos entram pelo IP (até 4 pessoas). Os bots amigos completam o número de
@@ -20,14 +20,23 @@ ao fim de cada partida.
 - **Identidade:** cada pessoa entra com o nome do perfil, que fica único
   ("Pedro 2"). Nomes de bots amigos e "Você" são reservados. Em cada computador,
   a própria linha aparece com "· você".
-- **Esportes na LAN** (`LAN_SPORTS`): por enquanto, basquete, tênis, vôlei, futebol e golfe. Os outros
-  ficam desativados na configuração.
+- **Esportes na LAN** (`LAN_SPORTS`): os seis. Cada sala LAN tem um modo
+  campeonato: `lan_futebol.gd`, `lan_golfe.gd`, `volleyball/lan_session.gd`,
+  `tennis/lan_session.gd` (dentro de `tennis.tscn`), `basketball_session.gd` e
+  `billiards.gd` (a LAN da sinuca fica na própria partida).
 - **Partida:** o anfitrião abre a sala LAN do esporte com as vagas fixas do
   sorteio. Com a sala aberta, o campeonato manda os outros entrarem nela. Ninguém
   marca Pronto, e a partida começa quando todos entram, ou depois de 45 s.
 - **Quem está fora** joga com um bot na vaga dele, e os pontos continuam sendo dele.
-  Se voltar pela sala do campeonato com o mesmo nome, ele retoma a vaga. No
-  basquete, que aceita gente no meio da partida, ele entra direto na quadra.
+  Se voltar pela sala do campeonato com o mesmo nome, ele retoma a vaga. Basquete
+  e sinuca aceitam gente no meio da partida (`MIDGAME_JOIN`), então nesses ele
+  entra direto na partida em andamento.
+- **Sinuca na LAN:** o anfitrião fica na vaga 0 (o time 0 da mesa). A tacada
+  inicial espera todos entrarem, ou 45 s. A vaga de uma pessoa leva o nome dela,
+  e a CPU joga com esse nome até ela chegar.
+- **Tênis e basquete na LAN:** a vaga de cada pessoa sai do sorteio, pelo nome
+  (no basquete, a vaga é dada quando o nome chega). Os bots do campeonato
+  mantêm o nome, e o reinício da partida fica desativado.
 - **Futebol na LAN:** o goleiro é sempre bot. Um time com h pessoas tem pelo
   menos h + 1 vagas, e o goleiro extra é enchimento, que não pontua
   (`soccer_lan_lineup`, `soccer_seats`).

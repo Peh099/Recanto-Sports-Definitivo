@@ -26,6 +26,7 @@ const ROOMS := {
 	"volei": ["res://game/volleyball/", "court", "slot", ""],
 	"futebol": ["res://game/soccer/", "court", "seat", ""],
 	"golfe": ["res://game/golf/", "course", "seat", ""],
+	"sinuca": ["res://game/billiards/", "api", "slot", ""],
 }
 
 var _role := ""
@@ -180,12 +181,20 @@ func _people(lan: Node) -> Array:
 		return (lan.get("player_names") as Dictionary).values().map(func(n): return String(n))
 	if lan.get("players") is Dictionary:
 		return (lan.get("players") as Dictionary).values().map(func(p): return String(p.name))
+	if lan.get("peers") is Dictionary:
+		# Billiards: "peers" {peer: slot} on the host, "names" by slot.
+		var names: Array = lan.get("names")
+		return (lan.get("peers") as Dictionary).values().map(func(slot): return String(names[int(slot)]))
 	return (lan.get("names") as Dictionary).values().map(func(n): return String(n))
 
 ## The name this computer plays under in the room.
 func _my_room_name(lan: Node, key: String) -> String:
 	if lan.get("player_names") is Dictionary:
 		return String((lan.get("player_names") as Dictionary).get(int(lan.get("local_slot")), ""))
+	if lan.get("names") is Array:
+		var names: Array = lan.get("names")
+		var slot := int(lan.get("local_slot"))
+		return String(names[slot]) if slot >= 0 and slot < names.size() else ""
 	if lan.get("players") is Dictionary:
 		var mine: Array = (lan.get("players") as Dictionary).values().filter(func(p): return int(p[key]) == int(lan.get("local_" + key)))
 		return String(mine[0].name) if not mine.is_empty() else ""

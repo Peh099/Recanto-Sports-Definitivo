@@ -1440,8 +1440,9 @@ func _champ_fit_lan() -> void:
 	var hosting := room != null and bool(room.hosting)
 	_champ_host_button.text = "Fechar sala" if hosting else "Hospedar sala"
 	if hosting:
-		_champ_lan_status.text = "Sala aberta (porta UDP %d). Conectados: %s.\nNa rede, por enquanto: %s." % [LAN_ROOM.PORT,
-			", ".join(room.call("connected_names")), ", ".join(CHAMP.LAN_SPORTS.map(func(s): return CHAMP.SPORT_NAMES[s]))]
+		_champ_lan_status.text = "Sala aberta (porta UDP %d). Conectados: %s." % [LAN_ROOM.PORT, ", ".join(room.call("connected_names"))]
+		if CHAMP.LAN_SPORTS.size() < CHAMP.SPORTS.size():
+			_champ_lan_status.text += "\nNa rede, por enquanto: %s." % ", ".join(CHAMP.LAN_SPORTS.map(func(s): return CHAMP.SPORT_NAMES[s]))
 	for sport in CHAMP.SPORTS:
 		var button: Button = _champ_sport_buttons[sport]
 		var allowed: bool = not hosting or sport in CHAMP.LAN_SPORTS
@@ -1783,6 +1784,7 @@ func _champ_launch() -> void:
 			"volei": _champ_volleyball_lan(state, room, played, pick)
 			"tenis": _champ_tennis_lan(state, room, played, pick)
 			"basquete": _champ_basketball_lan(state, room, played, pick)
+			"sinuca": _champ_billiards_lan(state, room, played)
 		return
 	match sport:
 		"basquete": _champ_basketball(played, pick)
@@ -1908,6 +1910,27 @@ func _champ_golf_lan(state: Dictionary, room: Node, played: Dictionary, pick: Ca
 		seats[order[i]] = i
 	GameConfig.set_meta("golfe_lan", {"network": "host", "campeonato": _champ_room_options(state, room, seats)})
 	_wipe_to("res://game/golf/lan_golfe.tscn")
+
+## Billiards room as host (billiards.gd): slot i plays for team i % 2 with
+## the host in slot 0 (its team is the table's team 0, as _champ_billiards);
+## a person's slot carries their name, so the CPU plays it under that name
+## until they come in.
+func _champ_billiards_lan(state: Dictionary, room: Node, played: Dictionary) -> void:
+	var humans: Array = state.humans
+	var seats := CHAMP.seats(played, String(room.me))
+	var spare: Array = VOLLEYBALL.BOTS.keys().filter(func(n): return n not in played.teams[0] and n not in played.teams[1])
+	var title := func(id): return spare.pop_front() if id == CHAMP.FILL else String(id)
+	var roster: Array = [String(room.me), title.call(seats.rivals[0])]
+	if played.teams[0].size() == 2:
+		roster.append(title.call(seats.mates[0]))
+		roster.append(title.call(seats.rivals[1]))
+	var people := {}
+	for slot in roster.size():
+		if roster[slot] in humans:
+			people[roster[slot]] = slot
+	GameConfig.set_meta("sinuca_settings", {"size": played.teams[0].size(), "hotseat": false, "network": "host",
+		"address": "", "roster": roster, "campeonato": _champ_room_options(state, room, people)})
+	GameConfig.goto_scene("res://game/billiards/billiards.tscn")
 
 ## Basketball room as host (basketball_session.gd): the host in slot 0 (as
 ## _champ_basketball), the friend bots of the championship by name, people's
