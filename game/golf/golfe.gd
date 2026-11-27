@@ -784,7 +784,9 @@ func _finish() -> void:
 			if g != you:
 				best = maxi(best, g.total_points())
 		if Engine.get_main_loop().root.has_node("GameConfig"):
-			reward = PROGRESS.finish_match(won_race, {"sport": "golfe", "mine": you.total_points(), "theirs": best, "unit": "pontos"})
+			# Championship (design/campeonato.md): points first, fewer strokes break a tie.
+			reward = PROGRESS.finish_match(won_race, {"sport": "golfe", "mine": you.total_points(), "theirs": best, "unit": "pontos",
+				"totals": _championship_totals(func(g): return g.total_points() * 1000 - g.total()), "lower_better": false})
 		_show_result(won_race, reward)
 		return
 	var best_rival := 999
@@ -793,8 +795,18 @@ func _finish() -> void:
 			best_rival = mini(best_rival, g.total())
 	var won := you.total() < best_rival
 	if Engine.get_main_loop().root.has_node("GameConfig"):
-		reward = PROGRESS.finish_match(won, {"sport": "golfe", "mine": you.total(), "theirs": best_rival, "unit": "tacadas"})
+		reward = PROGRESS.finish_match(won, {"sport": "golfe", "mine": you.total(), "theirs": best_rival, "unit": "tacadas",
+			"totals": _championship_totals(func(g): return g.total()), "lower_better": true})
 	_show_result(won, reward)
+
+## Each golfer's [param value] by championship id (campeonato.gd): the local
+## golfer is "Você", the friend bots their name.
+func _championship_totals(value: Callable) -> Dictionary:
+	var you := own_golfer()
+	var totals := {}
+	for g in golfers:
+		totals["Você" if g == you else String(g.name)] = value.call(g)
+	return totals
 
 
 # -------------------------------------------------------------------- loop ---
@@ -2097,6 +2109,8 @@ func _show_result(won: bool, reward: Dictionary) -> void:
 	else:
 		again.text = "Aguardando o anfitrião"
 		again.disabled = true
+	# A championship round is played once; its panel picks the next sport.
+	again.visible = not GameConfig.has_meta("campeonato_em_partida")
 	box.add_child(again)
 	var back := Button.new()
 	back.text = "Voltar ao menu"

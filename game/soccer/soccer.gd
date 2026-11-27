@@ -1710,6 +1710,8 @@ func _finish() -> void:
 	else:
 		again.text = "Aguardando o anfitrião"
 		again.disabled = true
+	# A championship match is played once; its panel picks the next sport.
+	again.visible = not GameConfig.has_meta("campeonato_em_partida")
 	box.add_child(again)
 	var back := Button.new()
 	back.text = "Voltar ao menu"

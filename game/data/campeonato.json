@@ -1,0 +1,6 @@
+{
+	"_comentario": "Valores do Modo Campeonato. Lidos por game/core/campeonato.gd. Fórmulas em design/campeonato.md.",
+	"pontos_colocacao": [10, 6, 4, 2],
+	"participantes_min": 2,
+	"participantes_max": 4
+}

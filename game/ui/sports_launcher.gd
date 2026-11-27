@@ -89,9 +89,12 @@ func _ready() -> void:
 	_build_volleyball_modes()
 	_build_soccer_pages()
 	_build_golf_pages()
+	_build_championship_pages()
 	move_child(_header, get_child_count() - 1)
 	_show(_main_menu if Engine.has_meta("recanto_entered") else _home)
-	if GameConfig.has_meta("basketball_return"):
+	if GameConfig.has_meta("campeonato_em_partida"):
+		_champ_return()
+	elif GameConfig.has_meta("basketball_return"):
 		_restore_basketball()
 	elif GameConfig.has_meta("futebol_return"):
 		GameConfig.remove_meta("futebol_return")
@@ -399,6 +402,16 @@ func _build_sport_cards() -> void:
 		VISUAL.MINT, func(): _wipe_to("res://game/billiards/menu.tscn"))
 	_sport_card(cards, "GOLFE", GOLF_ART if GOLF_ART != null else BASKET_ART,
 		GOLF_GREEN, func(): _show(_golf_modes))
+	# Championship mode (design/campeonato.md): several sports, one table.
+	var championship := Button.new()
+	championship.text = "CAMPEONATO"
+	championship.tooltip_text = "Escolha os esportes e os adversários; cada partida soma pontos numa tabela geral."
+	FX.sport_button(championship, VISUAL.YELLOW, 34)
+	_action_icon(championship, "trophy", true, 30)
+	championship.custom_minimum_size = Vector2(420, 72)
+	championship.size_flags_horizontal = SIZE_SHRINK_CENTER
+	championship.pressed.connect(_open_championship)
+	content.add_child(championship)
 	_sport_choose.set_meta("focus", first)
 
 func _sport_card(row: Container, title: String, art: Texture2D, accent: Color,
@@ -466,7 +479,7 @@ func _is_parent_page(from: Control, to: Control) -> bool:
 	match from:
 		_main_menu: return to == _home
 		_sport_choose, _system, _controls, _wardrobe_page: return to == _main_menu
-		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes, _golf_modes: return to == _sport_choose
+		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes, _golf_modes, _champ_setup, _champ_panel: return to == _sport_choose
 		_golf_setup, _golf_join: return to == _golf_modes
 		_basketball_page, _basketball_join: return to == _basketball_modes
 		_soccer_setup, _soccer_join: return to == _soccer_modes
@@ -528,7 +541,7 @@ func _navigate_back() -> void:
 	match _visible_page:
 		_main_menu: _show(_home)
 		_sport_choose, _system, _controls, _wardrobe_page: _show(_main_menu)
-		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes, _golf_modes: _show(_sport_choose)
+		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes, _golf_modes, _champ_setup, _champ_panel: _show(_sport_choose)
 		_golf_setup, _golf_join: _show(_golf_modes)
 		_basketball_page, _basketball_join: _show(_basketball_modes)
 		_soccer_setup, _soccer_join: _show(_soccer_modes)
@@ -1266,3 +1279,415 @@ func _golf_restore(previous: Dictionary) -> void:
 	_golf_pickers.clear()
 	_golf_count.select(settings.rivals.size() - 1)
 	_golf_rebuild_rivals()
+
+
+# --------------------------------------------------------------- campeonato ---
+# Championship mode (design/campeonato.md): the setup page picks the friend
+# bots and the sports; the panel shows the standings, the next sport's teams
+# and its own settings, and launches it. The state lives in GameConfig meta
+# "campeonato" (campeonato.gd); "campeonato_em_partida" marks a match started
+# from the panel, so coming back to the menu reopens it.
+const CHAMP := preload("res://game/core/campeonato.gd")
+var _champ_setup: Control
+var _champ_panel: Control
+var _champ_count: CHOICES.Options
+var _champ_bots: HBoxContainer
+var _champ_bot_pickers: Array[OptionButton] = []
+var _champ_sport_buttons := {}
+## Sports ticked on the setup page, in play order.
+var _champ_order: Array = []
+var _champ_start: Button
+var _champ_resume: VBoxContainer
+var _champ_quit_armed := false
+
+func _build_championship_pages() -> void:
+	_champ_setup = _page()
+	var page := _box(_champ_setup)
+	page.custom_minimum_size.x = 680
+	page.add_theme_constant_override("separation", 10)
+	page.add_child(VISUAL.label("CAMPEONATO", 50, VISUAL.CREAM, VISUAL.DISPLAY))
+	page.add_child(VISUAL.label("Vários esportes, uma tabela: cada partida dá pontos pela colocação", 18, VISUAL.MUTED, VISUAL.NUMBERS))
+	_champ_resume = VBoxContainer.new()
+	_champ_resume.add_theme_constant_override("separation", 6)
+	page.add_child(_champ_resume)
+	_champ_count = CHOICES.add_to(page, "Participantes (você + bots)", ["2", "3", "4"], "multiplayer")
+	_champ_count.select(2)
+	_champ_count.item_selected.connect(func(_index: int): _champ_rebuild_bots())
+	page.add_child(VISUAL.label("ADVERSÁRIOS", 17, VISUAL.MUTED, VISUAL.NUMBERS))
+	_champ_bots = HBoxContainer.new()
+	_champ_bots.add_theme_constant_override("separation", 8)
+	page.add_child(_champ_bots)
+	_champ_rebuild_bots()
+	page.add_child(VISUAL.label("ESPORTES  ·  NA ORDEM EM QUE VOCÊ MARCAR", 17, VISUAL.MUTED, VISUAL.NUMBERS))
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	page.add_child(grid)
+	for sport in CHAMP.SPORTS:
+		var button := Button.new()
+		button.toggle_mode = true
+		button.custom_minimum_size = Vector2(200, 46)
+		button.toggled.connect(func(on: bool): _champ_toggle_sport(sport, on))
+		grid.add_child(button)
+		_champ_sport_buttons[sport] = button
+	_champ_start = _menu_btn("Iniciar campeonato", "primary", _champ_begin)
+	_action_icon(_champ_start, "right", true, 22)
+	page.add_child(_champ_start)
+	for sport in CHAMP.SPORTS:
+		_champ_sport_buttons[sport].button_pressed = true
+	_champ_fit_sports()
+	_champ_setup.set_meta("focus", _champ_start)
+	_champ_panel = _page()
+
+## Opens the running championship, or the setup page when there is none.
+func _open_championship() -> void:
+	var state: Dictionary = GameConfig.get_meta("campeonato", {})
+	if not state.is_empty():
+		_champ_refresh_panel()
+		_show(_champ_panel)
+		return
+	_champ_fit_resume()
+	_show(_champ_setup)
+
+## Back from a match started on the panel (finished or abandoned).
+func _champ_return() -> void:
+	GameConfig.remove_meta("campeonato_em_partida")
+	for key in ["basketball_return", "futebol_return", "golfe_return", "tennis_return", "sinuca_return"]:
+		if GameConfig.has_meta(key):
+			GameConfig.remove_meta(key)
+	var state: Dictionary = GameConfig.get_meta("campeonato", {})
+	if state.is_empty():
+		return
+	state.playing = ""
+	CHAMP.save(state)
+	_champ_refresh_panel()
+	_show(_champ_panel)
+
+## "Retomar" for a saved championship that is not over.
+func _champ_fit_resume() -> void:
+	for child in _champ_resume.get_children():
+		child.queue_free()
+	var saved := CHAMP.load_saved()
+	if saved.is_empty() or CHAMP.is_finished(saved):
+		return
+	var line := "Campeonato salvo  ·  esporte %d de %d  ·  próximo: %s" % [int(saved.current) + 1,
+		saved.sports.size(), CHAMP.SPORT_NAMES.get(CHAMP.next_sport(saved), "")]
+	_champ_resume.add_child(VISUAL.label(line, 18, VISUAL.YELLOW))
+	var resume := _menu_btn("Retomar campeonato", "secondary", func():
+		saved.playing = ""
+		GameConfig.set_meta("campeonato", saved)
+		_champ_refresh_panel()
+		_show(_champ_panel))
+	_action_icon(resume, "right", false, 20)
+	_champ_resume.add_child(resume)
+
+func _champ_rebuild_bots() -> void:
+	var previous: Array = _champ_bot_pickers.map(func(p: OptionButton): return p.get_item_text(p.selected))
+	for child in _champ_bots.get_children():
+		_champ_bots.remove_child(child)
+		child.queue_free()
+	_champ_bot_pickers.clear()
+	var friends: Array = FRIENDS.STYLES.keys()
+	for k in _champ_count.selected + 1:
+		var picker := OptionButton.new()
+		picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		picker.add_item(VOLLEYBALL.RANDOM)
+		picker.set_item_tooltip(0, "Um amigo sorteado entre os que não foram escolhidos")
+		for bot in friends:
+			picker.add_item(bot)
+			picker.set_item_tooltip(picker.item_count - 1, "%s: %s" % [bot, ATTR.style_name(FRIENDS.STYLES[bot])])
+		picker.select(friends.find(previous[k]) + 1 if k < previous.size() else 0)
+		picker.tooltip_text = "Adversário %d" % (k + 1)
+		_champ_bots.add_child(picker)
+		_champ_bot_pickers.append(picker)
+
+func _champ_toggle_sport(sport: String, on: bool) -> void:
+	_champ_order.erase(sport)
+	if on:
+		_champ_order.append(sport)
+	_champ_fit_sports()
+
+## Each sport button shows its place in the order; Iniciar needs one sport.
+func _champ_fit_sports() -> void:
+	for sport in CHAMP.SPORTS:
+		var button: Button = _champ_sport_buttons[sport]
+		var at := _champ_order.find(sport)
+		button.text = ("%dº  " % (at + 1) if at >= 0 else "") + String(CHAMP.SPORT_NAMES[sport]).to_upper()
+		VISUAL.button(button, "primary" if at >= 0 else "secondary", VISUAL.YELLOW, false)
+	if _champ_start != null:
+		_champ_start.disabled = _champ_order.is_empty()
+
+## The friend bots chosen ("Aleatório" draws one not picked; a repeated pick
+## draws another), the player first.
+func _champ_participants() -> Array:
+	var picked: Array = []
+	for picker in _champ_bot_pickers:
+		var name := picker.get_item_text(picker.selected)
+		picked.append(name if FRIENDS.is_friend(name) and name not in picked else VOLLEYBALL.RANDOM)
+	var free: Array = CHAMP.shuffled(FRIENDS.STYLES.keys().filter(func(n): return n not in picked), randi())
+	for i in picked.size():
+		if picked[i] == VOLLEYBALL.RANDOM:
+			picked[i] = free.pop_back()
+	return [CHAMP.YOU] + picked
+
+func _champ_begin() -> void:
+	var participants := _champ_participants()
+	if not CHAMP.can_start(CHAMP.tuning(), participants, _champ_order):
+		return
+	var state := CHAMP.create(participants, _champ_order, 1, randi() % 1000000000)
+	GameConfig.set_meta("campeonato", state)
+	CHAMP.save(state)
+	_champ_refresh_panel()
+	_show(_champ_panel)
+
+## Settings of each sport on the panel: [key, title, labels].
+func _champ_specs(sport: String) -> Array:
+	match sport:
+		"basquete":
+			return [["quadra", "Quadra", ["Urbana", "Selva", "Órbita"]], ["fim", "Fim da partida", ["11 pts", "3 min", "5 min", "10 min"]]]
+		"tenis":
+			return [["regras", "Regras", ["Especiais", "Simples"]], ["duracao", "Duração", ["1 set", "Melhor de 3", "Torneio"]]]
+		"volei":
+			return [["quadra", "Quadra", VOLLEYBALL.VENUES.map(func(venue: Array): return venue[0])], ["pontos", "Pontos", ["7", "15", "25"]]]
+		"futebol":
+			return [["fim", "Fim da partida", ["Por tempo", "Por gols"]], ["tempo", "Tempo de jogo", SOCCER.DURATION_LABELS],
+				["gols", "Primeiro a (por gols)", SOCCER.GOAL_LABELS]]
+		"golfe":
+			var courses: Array = []
+			for i in GOLF.COURSE.course_count():
+				courses.append(GOLF.COURSE.course_name(i))
+			return [["campo", "Campo", courses], ["modo", "Modo", ["Normal", "Caos"]],
+				["formato", "Formato", ["Tacadas", "Corrida"]], ["buracos", "Buracos", ["3 buracos", "Campo inteiro"]]]
+	return []
+
+## A sport setting chosen on the panel (defaults as the sport's own page).
+func _champ_pick(state: Dictionary, sport: String, key: String) -> int:
+	var defaults := {"volei:pontos": 1, "futebol:gols": 1}
+	return int(state.settings.get(sport, {}).get(key, defaults.get(sport + ":" + key, 0)))
+
+func _champ_name(id: String) -> String:
+	return "Bot extra" if id == CHAMP.FILL else id
+
+## Rebuilds the panel from the championship in GameConfig meta "campeonato".
+func _champ_refresh_panel() -> void:
+	var box := _box(_champ_panel)
+	for child in box.get_children():
+		box.remove_child(child)
+		child.queue_free()
+	_champ_quit_armed = false
+	var state: Dictionary = GameConfig.get_meta("campeonato", {})
+	if state.is_empty():
+		return
+	box.custom_minimum_size.x = 760
+	box.add_theme_constant_override("separation", 10)
+	var finished := CHAMP.is_finished(state)
+	box.add_child(VISUAL.label("CAMPEONATO", 46, VISUAL.CREAM, VISUAL.DISPLAY))
+	box.add_child(VISUAL.label("ENCERRADO" if finished else "ESPORTE %d DE %d" % [int(state.current) + 1, state.sports.size()],
+		17, VISUAL.MUTED, VISUAL.NUMBERS))
+	var table := CHAMP.standings(state.participants, state.results)
+	if finished:
+		var champion: String = table[0].id
+		var alone: bool = table.size() < 2 or int(table[1].position) > 1
+		box.add_child(VISUAL.label("CAMPEÃO: %s" % champion.to_upper() if alone else "EMPATE NO TOPO", 40, VISUAL.YELLOW, VISUAL.DISPLAY))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 28)
+	box.add_child(row)
+	row.add_child(_champ_table(state, table))
+	row.add_child(_champ_sport_list(state))
+	if finished:
+		var done := HBoxContainer.new()
+		box.add_child(done)
+		var again := _menu_btn("Novo campeonato", "primary", func():
+			_champ_close()
+			_champ_fit_resume()
+			_show(_champ_setup))
+		done.add_child(again)
+		done.add_child(_menu_btn("Voltar ao menu", "secondary", func():
+			_champ_close()
+			_show(_main_menu)))
+		_champ_panel.set_meta("focus", again)
+		return
+	var sport := CHAMP.next_sport(state)
+	box.add_child(VISUAL.label("PRÓXIMO  ·  %s" % String(CHAMP.SPORT_NAMES[sport]).to_upper(), 30, VISUAL.YELLOW, VISUAL.DISPLAY))
+	var played := CHAMP.next_lineup(state)
+	if played.has("teams"):
+		var names: Array = played.teams.map(func(team: Array): return ", ".join(team.map(func(id): return _champ_name(String(id)))))
+		box.add_child(VISUAL.label("Casa: %s   ×   Visitante: %s" % names, 19, VISUAL.CREAM))
+	else:
+		box.add_child(VISUAL.label("Golfistas: %s" % ", ".join(played.golfers), 19, VISUAL.CREAM))
+	if sport == "sinuca":
+		box.add_child(VISUAL.label("Regras de bar, como na partida normal de sinuca", 16, VISUAL.MUTED))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	box.add_child(grid)
+	for spec in _champ_specs(sport):
+		var key: String = spec[0]
+		var options := CHOICES.add_to(grid, spec[1], spec[2], "")
+		options.select(_champ_pick(state, sport, key))
+		options.item_selected.connect(func(index: int):
+			if not state.settings.has(sport):
+				state.settings[sport] = {}
+			state.settings[sport][key] = index
+			CHAMP.save(state))
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 10)
+	box.add_child(actions)
+	var play := _menu_btn("Jogar  ·  %s" % CHAMP.SPORT_NAMES[sport], "primary", _champ_launch)
+	_action_icon(play, "right", true, 22)
+	play.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions.add_child(play)
+	var quit := Button.new()
+	quit.text = "Abandonar"
+	VISUAL.button(quit, "secondary")
+	quit.pressed.connect(func():
+		if not _champ_quit_armed:
+			_champ_quit_armed = true
+			quit.text = "Confirmar abandono"
+			return
+		_champ_close()
+		_show(_main_menu))
+	actions.add_child(quit)
+	_champ_panel.set_meta("focus", play)
+
+## Overall standings: position, athlete, points, points of the last sport, 1st places.
+func _champ_table(state: Dictionary, table: Array) -> Control:
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", 18)
+	grid.add_theme_constant_override("v_separation", 6)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for title in ["#", "ATLETA", "PTS", "ÚLTIMO", "1ºs"]:
+		grid.add_child(VISUAL.label(title, 15, VISUAL.MUTED, VISUAL.NUMBERS))
+	var last: Dictionary = state.results[-1].ranks if not state.results.is_empty() else {}
+	for entry in table:
+		var tint := VISUAL.YELLOW if entry.id == CHAMP.YOU else VISUAL.CREAM
+		grid.add_child(VISUAL.label("–" if state.results.is_empty() else "%dº" % int(entry.position), 22, tint, VISUAL.DISPLAY))
+		grid.add_child(VISUAL.label(entry.id, 22, tint, VISUAL.DISPLAY))
+		grid.add_child(VISUAL.label(CHAMP.points_text(entry.points), 22, tint, VISUAL.NUMBERS))
+		var gained: Variant = last.get(entry.id)
+		grid.add_child(VISUAL.label("+" + CHAMP.points_text(float(gained.points)) if gained is Dictionary else "", 18, VISUAL.MINT, VISUAL.NUMBERS))
+		grid.add_child(VISUAL.label(str(int(entry.places[0])), 18, VISUAL.MUTED, VISUAL.NUMBERS))
+	return grid
+
+## The sports in order: played (with your points), next, still to come.
+func _champ_sport_list(state: Dictionary) -> Control:
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 4)
+	column.add_child(VISUAL.label("ESPORTES", 15, VISUAL.MUTED, VISUAL.NUMBERS))
+	for i in state.sports.size():
+		var name: String = CHAMP.SPORT_NAMES.get(String(state.sports[i]), "")
+		var line := "·  " + name
+		var tint := VISUAL.MUTED
+		if i < state.results.size():
+			var mine: Variant = state.results[i].ranks.get(CHAMP.YOU)
+			line = "✓  %s  (+%s)" % [name, CHAMP.points_text(float(mine.points)) if mine is Dictionary else "0"]
+			tint = VISUAL.MINT
+		elif i == int(state.current):
+			line = "▶  " + name
+			tint = VISUAL.YELLOW
+		column.add_child(VISUAL.label(line, 19, tint))
+	return column
+
+## Ends the running championship and forgets its save.
+func _champ_close() -> void:
+	if GameConfig.has_meta("campeonato"):
+		GameConfig.remove_meta("campeonato")
+	CHAMP.clear_saved()
+
+## Starts the next sport with its lineup and the panel's settings.
+func _champ_launch() -> void:
+	var state: Dictionary = GameConfig.get_meta("campeonato", {})
+	var sport := CHAMP.next_sport(state)
+	if sport.is_empty():
+		return
+	var played := CHAMP.next_lineup(state)
+	var pick := func(key: String) -> int: return _champ_pick(state, sport, key)
+	state.playing = sport
+	CHAMP.save(state)
+	GameConfig.set_meta("campeonato_em_partida", true)
+	match sport:
+		"basquete": _champ_basketball(played, pick)
+		"tenis": _champ_tennis(played, pick)
+		"volei": _champ_volleyball(played, pick)
+		"futebol": _champ_soccer(played, pick)
+		"sinuca": _champ_billiards(played)
+		"golfe": _champ_golf(played, pick)
+
+## basketball_settings with slot 0 the player (as _basketball_launch).
+func _champ_basketball(played: Dictionary, pick: Callable) -> void:
+	var size: int = played.teams[0].size()
+	var bots: Array[String] = []
+	var teams: Array[int] = []
+	for team in 2:
+		for id in played.teams[team]:
+			bots.append(String(BASKETBALL_BOTS[0]) if id == CHAMP.FILL else String(id))
+			teams.append(team)
+	var you := bots.find(CHAMP.YOU)
+	bots[you] = bots[0]
+	bots[0] = CHAMP.YOU
+	var you_team := teams[you]
+	teams[you] = teams[0]
+	teams[0] = you_team
+	var scene: String = Stage.info(BASKETBALL_ARENAS[pick.call("quadra")]).venue
+	GameConfig.set_meta("basketball_settings", {"teams": teams, "duration": [0, 180, 300, 600][pick.call("fim")],
+		"scene": scene, "size": size, "bots": bots, "home": size, "away": size, "network": "", "address": "", "practice": false})
+	_wipe_to(scene)
+
+## tennis_entry: slot i plays for team i % 2, the player in slot 0 or 1.
+func _champ_tennis(played: Dictionary, pick: Callable) -> void:
+	var seats := CHAMP.seats(played)
+	var you_team: int = seats.you_team
+	var count: int = played.teams[0].size() * 2
+	var names := {you_team: CHAMP.YOU, 1 - you_team: seats.rivals[0]}
+	if count == 4:
+		names[you_team + 2] = seats.mates[0]
+		names[3 - you_team] = seats.rivals[1]
+	var bots: Array[Dictionary] = []
+	for slot in 4:
+		var look: Dictionary = GameConfig.bot_character(slot % 2, slot).to_dict()
+		var id := String(names.get(slot, CHAMP.FILL))
+		look["name"] = "" if id in [CHAMP.FILL, CHAMP.YOU] else id
+		bots.append(look)
+	_launch_tennis({"kind": "local", "team": you_team, "count": count, "length": pick.call("duracao"),
+		"simple": pick.call("regras"), "difficulty": 1, "local_two": false, "fill_bots": false, "bots": bots})
+
+func _champ_volleyball(played: Dictionary, pick: Callable) -> void:
+	var seats := CHAMP.seats(played)
+	var bot := func(id): return VOLLEYBALL.RANDOM if id == CHAMP.FILL else String(id)
+	GameConfig.set_meta("recanto_volleyball", {"map": pick.call("quadra"), "team_size": played.teams[0].size(),
+		"points": [7, 15, 25][pick.call("pontos")], "allies": seats.mates.map(bot), "rivals": seats.rivals.map(bot)})
+	GameConfig.goto_scene("res://game/volleyball/volleyball.tscn")
+
+## futebol_settings: the player in the forward's seat, slot 0 the keeper.
+func _champ_soccer(played: Dictionary, pick: Callable) -> void:
+	var seats := CHAMP.seats(played)
+	var size: int = played.teams[0].size()
+	var bot := func(id): return SOCCER.RANDOM if id == CHAMP.FILL else String(id)
+	var roster: Array = [[], []]
+	var mates: Array = seats.mates.map(bot)
+	for slot in size:
+		roster[seats.you_team].append(SOCCER.YOU if slot == SOCCER.own_slot(size) else mates.pop_front())
+	roster[1 - seats.you_team] = seats.rivals.map(bot)
+	GameConfig.set_meta("futebol_settings", SOCCER.normalize({"size": size, "side": seats.you_team,
+		"mode": "gols" if pick.call("fim") == 1 else "tempo", "duration": SOCCER.DURATIONS[pick.call("tempo")],
+		"goals": SOCCER.GOAL_TARGETS[pick.call("gols")], "roster": roster}))
+	_wipe_to("res://game/soccer/soccer.tscn")
+
+## sinuca_settings: slot i plays for team i % 2 and the player is slot 0.
+func _champ_billiards(played: Dictionary) -> void:
+	var seats := CHAMP.seats(played)
+	var spare: Array = VOLLEYBALL.BOTS.keys().filter(func(n): return n not in played.teams[0] and n not in played.teams[1])
+	var bot := func(id): return spare.pop_front() if id == CHAMP.FILL else String(id)
+	var roster: Array = [CHAMP.YOU, bot.call(seats.rivals[0])]
+	if played.teams[0].size() == 2:
+		roster.append(bot.call(seats.mates[0]))
+		roster.append(bot.call(seats.rivals[1]))
+	GameConfig.set_meta("sinuca_settings", {"size": played.teams[0].size(), "hotseat": false, "network": "", "address": "", "roster": roster})
+	GameConfig.goto_scene("res://game/billiards/billiards.tscn")
+
+func _champ_golf(played: Dictionary, pick: Callable) -> void:
+	var rivals: Array = played.golfers.filter(func(id): return id != CHAMP.YOU)
+	GameConfig.set_meta("golfe_settings", GOLF.normalize({"rivals": rivals, "holes": GOLF.ROUNDS[pick.call("buracos")],
+		"course": pick.call("campo"), "chaos": pick.call("modo") == 1, "race": pick.call("formato") == 1}))
+	_wipe_to("res://game/golf/golfe.tscn")
