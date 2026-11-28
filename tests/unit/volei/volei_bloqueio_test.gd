@@ -220,3 +220,21 @@ func test_moving_blocker_absorbs_landing_before_resuming_stride() -> void:
 	assert_str(animator.pose(s)[0]).is_equal("land")
 	s.action_time = 0.14
 	assert_str(animator.pose(s)[0]).is_equal("jog")
+
+func test_replay_interpolates_landing_phase_without_advancing_the_transition() -> void:
+	var replay := preload("res://game/volleyball/volley_replay.gd").new()
+	var fall := {"pos": Vector3.UP, "facing": Vector3.FORWARD, "clip": "jump_fall", "phase": -1.0, "grounded": false}
+	var land := {"pos": Vector3.ZERO, "facing": Vector3.FORWARD, "clip": "land", "phase": 0.0, "grounded": true}
+	var absorb := land.duplicate()
+	absorb.phase = 0.2
+	replay.record(0.0, Vector3.ZERO, [fall])
+	replay.record(0.02, Vector3.ZERO, [land])
+	replay.record(0.04, Vector3.ZERO, [absorb])
+	assert_bool(replay.start(0.0, 0.04, 0.5)).is_true()
+	replay.advance(0.02)
+	assert_str(replay.current().seats[0].clip).is_equal("jump_fall")
+	replay.advance(0.04)
+	assert_str(replay.current().seats[0].clip).is_equal("land")
+	assert_float(replay.current().seats[0].phase).is_equal_approx(0.1, 0.001)
+	replay.advance(0.04)
+	assert_float(replay.current().seats[0].phase).is_equal_approx(0.2, 0.001)

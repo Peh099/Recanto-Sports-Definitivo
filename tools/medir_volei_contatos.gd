@@ -48,6 +48,8 @@ var _block_requested := false
 var _block_staged := false
 var _landing_seen := false
 var _landing_motion := false
+var _landing_replay := false
+var _landing_clock := INF
 var _dive_requested := false
 var _dive_lateral := false
 var _dive_ball_sent := false
@@ -67,7 +69,8 @@ func _initialize() -> void:
 		if arg.begins_with("--saque="):
 			_serve_mode = arg.trim_prefix("--saque=")
 	_replay_requested = "--replay" in args
-	_landing_motion = "--aterrissagem-em-movimento" in args
+	_landing_replay = "--replay-aterrissagem" in args
+	_landing_motion = "--aterrissagem-em-movimento" in args or _landing_replay
 	_block_requested = "--bloqueio" in args or _landing_motion
 	_dive_lateral = "--mergulho-lateral" in args
 	_dive_requested = "--mergulho" in args or _dive_lateral
@@ -92,6 +95,7 @@ func _process(delta: float) -> bool:
 		var blocker = _match.seat_by_id(_match.local_id)
 		if not blocker.body.airborne and blocker.action == "land":
 			_landing_seen = true
+			_landing_clock = _match.referee.clock
 			var pose: Array = _match.view.pose_of(blocker)
 			var velocity: Vector3 = blocker.body.velocity
 			print("VOLEI_ATERRISSAGEM %s · %.3f m/s · clipe=%s fase=%.3f" % [
@@ -124,6 +128,20 @@ func _process(delta: float) -> bool:
 			_capture_action(diver, "mergulho-%03d" % roundi(_dive_frames.pop_front() * 1000.0))
 	if _match.replay.playing and not _replay_started:
 		_match._end_replay()
+	if _landing_replay and not _replay_started and _match.referee.clock >= _landing_clock + 0.2:
+		var blocker = _match.seat_by_id(_match.local_id)
+		_match.replay.focus = blocker.body.position
+		_replay_started = _match.replay.start(_landing_clock - 0.15, _match.referee.clock, 0.45)
+		if _replay_started:
+			_match.view.replay_started()
+	if _landing_replay and _replay_started and not _replay_captured and _match.replay.playing:
+		var blocker = _match.seat_by_id(_match.local_id)
+		var frame: Dictionary = _match.replay.current()
+		var pose: Dictionary = frame.seats[_match.seats.find(blocker)]
+		if pose.clip == "land" and pose.grounded:
+			_replay_captured = true
+			print("VOLEI_REPLAY_ATERRISSAGEM fase=%.3f" % pose.phase)
+			_capture_action(blocker, "bloqueio-aterrissagem-replay")
 	if _replay_requested and not _replay_started and _match.referee.clock >= _serve_clock + 0.28:
 		_match.replay.focus = _match.seat_by_id(_serve_seat).contact.get("at", _match.ball.position)
 		_replay_started = _match.replay.start(_serve_clock - 0.40, _match.referee.clock, 0.45)
@@ -224,6 +242,8 @@ func _process(delta: float) -> bool:
 			print("%s · avanço físico antes de desenhar: média %.3f m · deslocamento final na tela: máx %.3f m" % [name, travel / list.size(), rendered_peak])
 		print("braço x corpo, pior folga %+.3f m (%s)" % [_arm[0], _arm[1]])
 		var found := _serve_mode.is_empty() or _gaps.has("saque-" + _serve_mode)
+		if _landing_replay:
+			found = found and _replay_captured
 		if _block_requested:
 			found = found and _gaps.has("bloqueio") and _landing_seen
 		if _dive_requested:
@@ -264,9 +284,9 @@ func _capture_serve(server, name: String) -> void:
 func _capture_action(server, name: String) -> void:
 	var target: Vector3 = server.body.position + Vector3.UP * 1.25
 	var offset := Vector3(4.2, 0.8, _match.side(server.team) * -3.0)
-	if name == "bloqueio-aterrissagem":
-		target = server.body.position + Vector3.UP * 0.85
-		offset = Vector3(3.0, 0.7, _match.side(server.team) * 2.1)
+	if name.begins_with("bloqueio-aterrissagem"):
+		target = server.node.position + Vector3.UP * 0.85
+		offset = Vector3(2.4, 1.15, signf(server.node.position.z) * 2.7)
 	elif name.begins_with("mergulho"):
 		target = server.body.position + Vector3.UP * 0.45
 		offset = Vector3(3.1, 0.85, _match.side(server.team) * 1.2)
