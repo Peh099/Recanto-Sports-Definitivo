@@ -99,6 +99,24 @@ func _run() -> void:
 	check(game._accept_command(0,{"action":"chalk"}),"chalk starts intentionally")
 	tick(0.6)
 	check(game.chalk[0] == old,"giz does not refill before animation completes")
+	var chalking_actor = game.actors[0]
+	var point: Vector3 = game.view_chalk.position - game.view_cue.basis.z * 0.011
+	check(point.distance_to(game.view_cue.position) < 0.001,"first-person chalk face meets the tip")
+	game.toggle_view()
+	tick(0.06)
+	point = chalking_actor.chalk_mesh.position - chalking_actor.cue.basis.z * 0.011
+	check(point.distance_to(chalking_actor.cue.position) < 0.001,"avatar chalk face meets the tip")
+	var chalk_gap: float = chalking_actor.chalk_mesh.position.distance_to(chalking_actor.animator.palm_surface(-1)[0])
+	check(chalk_gap < 0.08,"chalk remains in reach of the supporting hand (%.3f m)" % chalk_gap)
+	check((chalking_actor.cue.position - chalking_actor.cue.basis.z * 1.3).y > 0.0,"cue butt clears the floor during chalking")
+	if capture:
+		var focus: Vector3 = chalking_actor.cue.position - Vector3.UP * 0.20
+		var side: Vector3 = chalking_actor.root.global_basis.x
+		game.camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+		game.camera.look_at_from_position(focus + side * 1.8 + chalking_actor.root.global_basis.z * 0.9 + Vector3.UP * 0.28,focus)
+		await _image("02a-giz-maos")
+	game.toggle_view()
+	tick(0.02)
 	await _image("02-giz")
 	check(not game._accept_command(0,{"action":"chalk"}),"cannot restart chalk action")
 	tick(0.65)
