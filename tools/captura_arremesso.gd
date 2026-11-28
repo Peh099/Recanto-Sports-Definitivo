@@ -146,6 +146,10 @@ func _capture_release(first_person: bool) -> void:
 	var launch_frame := -1
 	var catch_frame := -1
 	var peak_reach := 0.0
+	var previous_ball := Vector3.ZERO
+	var previous_physics_ball := Vector3.ZERO
+	var visual_catch_step := 0.0
+	var physics_catch_step := 0.0
 	for frame in range(48 if _receiver else 24):
 		await physics_frame
 		if frame == 4:
@@ -165,6 +169,11 @@ func _capture_release(first_person: bool) -> void:
 			peak_reach = maxf(peak_reach, _court._receive_weight(1))
 			if catch_frame < 0 and _court.owner_index == 1:
 				catch_frame = frame
+			if catch_frame >= 0 and frame <= catch_frame + 5:
+				visual_catch_step = maxf(visual_catch_step, previous_ball.distance_to(_court.ball_visual.global_position))
+				physics_catch_step = maxf(physics_catch_step, previous_physics_ball.distance_to(_court.ball.global_position))
+			previous_ball = _court.ball_visual.global_position
+			previous_physics_ball = _court.ball.global_position
 		var palm: Vector3
 		if first_person:
 			palm = _court.view_hands[1].position
@@ -182,7 +191,8 @@ func _capture_release(first_person: bool) -> void:
 			return
 	print("Soltura no quadro %d; maior deslocamento por quadro da palma: %.3f m" % [launch_frame, max_step])
 	if _receiver:
-		print("Recepção no quadro %d; amplitude de alcance %.3f" % [catch_frame, peak_reach])
+		print("Recepção no quadro %d; alcance %.3f; deslocamento da bola visual %.3f m / físico %.3f m" %
+			[catch_frame, peak_reach, visual_catch_step, physics_catch_step])
 	quit(0 if launch_frame == 4 and (not _receiver or (catch_frame > launch_frame and peak_reach > 0.0)) else 1)
 
 func _next_phase() -> void:
