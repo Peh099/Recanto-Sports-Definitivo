@@ -25,6 +25,7 @@ extends Node3D
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
 const PROGRESS := preload("res://game/core/progresso_atleta.gd")
+const END_SCREEN := preload("res://game/ui/recanto/fim_de_partida.gd")
 const VERSUS := preload("res://game/ui/recanto/versus_intro.gd")
 const ATTR := preload("res://game/core/atributos_atleta.gd")
 const MOVES := preload("res://game/avatar/movimentos_futebol.gd")
@@ -1687,39 +1688,15 @@ func _finish() -> void:
 	var won := mine > theirs
 	if Engine.get_main_loop().root.has_node("GameConfig"):
 		match_reward = PROGRESS.finish_match(won, {"sport": "futebol", "mine": mine, "theirs": theirs, "unit": "gols"})
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
-	_result.add_child(box)
-	var title := VISUAL.label("VITÓRIA!" if won else "DERROTA", 52, VISUAL.YELLOW if won else VISUAL.CORAL, VISUAL.DISPLAY)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
-	var line := VISUAL.label("%s  %d × %d  %s" % [TEAM_NAMES[0], score[0], score[1], TEAM_NAMES[1]], 30, VISUAL.CREAM, VISUAL.NUMBERS)
-	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(line)
-	if not match_reward.is_empty():
-		var reward := VISUAL.label(PROGRESS.reward_text(match_reward), 18, VISUAL.MINT, VISUAL.NUMBERS)
-		reward.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		box.add_child(reward)
-	var again := Button.new()
-	again.text = "Jogar de novo"
-	VISUAL.button(again, "primary")
+	# The end screen every sport shares (game/ui/recanto/fim_de_partida.gd).
+	var again := Callable()
 	if lan == null:
-		again.pressed.connect(func(): get_tree().reload_current_scene())
+		again = func(): get_tree().reload_current_scene()
 	elif lan.is_host():
-		again.pressed.connect(func(): lan.restart_match())
-	else:
-		again.text = "Aguardando o anfitrião"
-		again.disabled = true
-	# A olympiad match is played once; its panel picks the next sport.
-	again.visible = not GameConfig.has_meta("olimpiada_em_partida")
-	box.add_child(again)
-	var back := Button.new()
-	back.text = "Voltar ao menu"
-	VISUAL.button(back)
-	back.pressed.connect(_back_to_menu)
-	box.add_child(back)
-	_result.show()
-	again.grab_focus.call_deferred()
+		again = func(): lan.restart_match()
+	END_SCREEN.show_end(self, {"sport": "futebol", "outcome": "win" if won else ("draw" if mine == theirs else "loss"),
+		"score": "%s  %d × %d  %s" % [TEAM_NAMES[0], score[0], score[1], TEAM_NAMES[1]], "reward": match_reward,
+		"again": again, "waiting": lan != null and not lan.is_host(), "back": _back_to_menu})
 
 
 # ---------------------------------------------------------- pause/presenting ---

@@ -103,6 +103,7 @@ var possession_marker: MeshInstance3D
 var finished: bool = false
 var result_left := 3.5
 const PROGRESS := preload("res://game/core/progresso_atleta.gd")
+const END_SCREEN := preload("res://game/ui/recanto/fim_de_partida.gd")
 const FAVELA := preload("res://game/basketball/favela_builder.gd")
 const VERSUS := preload("res://game/ui/recanto/versus_intro.gd")
 ## True while the pre-match presentation is on screen (play is on hold).
@@ -2029,14 +2030,9 @@ func _physics_process(dt: float) -> void:
 		_update_hud()
 		return
 	if finished:
+		# The end screen (fim_de_partida.gd) waits for the player's choice.
 		result_left = maxf(0.0, result_left - dt)
 		_update_hud()
-		if result_left > 0.0:
-			return
-		if session == null:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-			GameConfig.set_meta("basketball_return", "%s venceu!   %02d × %02d" % ["Casa" if score[0] > score[1] else "Visitante", score[0], score[1]])
-			GameConfig.goto_scene("res://game/ui/menu.tscn")
 		return
 	if not opening_tip and not shooting_practice:
 		clock = maxf(0.0, clock - dt)
@@ -4107,6 +4103,24 @@ func _build_match_overlays(layer: CanvasLayer) -> void:
 	result.add_child(result_score)
 	result_card.hide()
 
+## The end screen every sport shares (game/ui/recanto/fim_de_partida.gd).
+## "Jogar de novo": a fresh court here (same settings), or on LAN the host
+## takes everyone back to the room's lobby with the same teams.
+func _show_end_screen(mine: int) -> void:
+	var again := Callable()
+	var back := func():
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		if session == null:
+			GameConfig.set_meta("basketball_return", "%s venceu!   %02d × %02d" % ["Casa" if score[0] > score[1] else "Visitante", score[0], score[1]])
+		GameConfig.goto_scene("res://game/ui/menu.tscn")
+	if session == null:
+		again = func(): get_tree().reload_current_scene()
+	elif session.hosting:
+		again = func(): session.rematch()
+	END_SCREEN.show_end(self, {"sport": "basquete", "outcome": "win" if score[mine] > score[1 - mine] else "loss",
+		"score": "CASA  %02d × %02d  VISITANTE" % [score[0], score[1]], "reward": match_reward,
+		"again": again, "waiting": session != null and not session.hosting, "back": back})
+
 func _corner_meter(layer: CanvasLayer, right: float) -> RADIAL_METER:
 	var meter := RADIAL_METER.new()
 	layer.add_child(meter)
@@ -4118,12 +4132,14 @@ func _corner_meter(layer: CanvasLayer, right: float) -> RADIAL_METER:
 	return meter
 
 func _update_hud() -> void:
-	result_card.visible = finished
+	# The old result card gave way to the shared end screen.
+	result_card.visible = false
 	if finished and not match_rewarded and not shooting_practice:
 		match_rewarded = true
 		var mine := _team(local_slot)
 		match_reward = PROGRESS.finish_match(score[mine] > score[1 - mine],
 			{"sport": "basquete", "mine": score[mine], "theirs": score[1 - mine], "unit": "pontos"})
+		_show_end_screen(mine)
 	if finished:
 		var winner := "CASA" if score[0] > score[1] else "VISITANTE"
 		result_overlay.text = "%s VENCEU!" % winner

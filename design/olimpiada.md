@@ -64,8 +64,11 @@ ao fim de cada partida.
    editável: basquete (quadra, 11 pontos ou tempo), futebol (tempo/gols,
    duração, meta), vôlei (quadra, 7/15/25), tênis (regras, duração), sinuca
    (regras de bar), golfe (campo, 3/9 buracos, Caos, Corrida).
-5. Partida normal (sem "Jogar de novo" no fim). "Voltar" leva ao painel, que
-   mostra quem pontuou. Cada esporte entrega o resultado em
+5. Partida normal. No fim aparece a tela de fim de partida comum aos seis
+   esportes (`game/ui/recanto/fim_de_partida.gd`). Na olimpíada, essa tela mostra
+   a colocação, os pontos e a medalha do esporte e tem só **"Próximo esporte"**
+   (ou "Resultado final" no último), que leva ao painel da olimpíada, nunca ao
+   menu principal. Cada esporte entrega o resultado em
    `progresso_atleta.finish_match`; o golfe também manda o total de cada golfista.
 6. Depois do último esporte: "CAMPEÃO: …", o pódio (2º, 1º e 3º sobre blocos
    de alturas diferentes, com a medalha de cada um) ao lado da tabela, e os

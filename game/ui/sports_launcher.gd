@@ -1707,7 +1707,7 @@ func _olimp_refresh_panel() -> void:
 		box.add_child(top)
 		# The podium rises (and the champion gets confetti) the first time only.
 		var key := "%d:%d" % [int(state.seed), state.results.size()]
-		var celebrate: bool = GameConfig.get_meta("olimpiada_podio", "") != key
+		var celebrate: bool = GameConfig.get_meta("olimpiada_podio", "") != key and not FX.calm()
 		GameConfig.set_meta("olimpiada_podio", key)
 		var stage := OW.podium(table, func(id): return _olimp_shown_name(state, String(id)), OLIMP.points_text, celebrate)
 		top.add_child(stage)
@@ -1860,7 +1860,7 @@ func _olimp_celebrate_result(state: Dictionary, rows: Dictionary) -> void:
 	for id in rows:
 		totals[id] = rows[id].total
 	GameConfig.set_meta("olimpiada_visto", {"seed": int(state.seed), "results": count, "points": totals})
-	if not fresh:
+	if not fresh or FX.calm():
 		return
 	var last: Dictionary = state.results[-1].ranks
 	var index := 0

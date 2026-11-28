@@ -203,6 +203,7 @@ var result_setup: Array[Control] = []
 var winner_team := -1
 var finish_reason := ""
 const PROGRESS := preload("res://game/core/progresso_atleta.gd")
+const END_SCREEN := preload("res://game/ui/recanto/fim_de_partida.gd")
 const VERSUS := preload("res://game/ui/recanto/versus_intro.gd")
 const ATTR := preload("res://game/core/atributos_atleta.gd")
 ## Play styles given to CPU players by slot (people use their profile card).
@@ -708,6 +709,10 @@ func _setup_button(parent: Node, title: String, action: Callable, kind: String) 
 	return button
 
 func _start_match() -> void:
+	# A new match closes the last one's end screen (on LAN, on every computer).
+	var last_end := get_node_or_null("FimDePartida")
+	if last_end != null:
+		last_end.queue_free()
 	if lan != null and lan.active and not lan_bootstrap:
 		lan.request_restart()
 		return
@@ -1951,8 +1956,8 @@ func _finish(winner: int, reason: String) -> void:
 	winner_team = winner
 	finish_reason = reason
 	menu_title.text = "PARTIDA ENCERRADA"
-	menu.show()
-	play_button.grab_focus.call_deferred()
+	# The end screen (fim_de_partida.gd, from _update_hud) takes over; the
+	# in-match menu stays for the pause.
 	_message(reason)
 	_update_hud()
 
@@ -2030,6 +2035,7 @@ func _update_scoreboard(own_team: int, own_name: String, other_name: String) -> 
 		match_rewarded = true
 		match_reward = PROGRESS.finish_match(winner_team == own_team,
 			{"sport": "tenis", "mine": sets[own_team], "theirs": sets[1 - own_team], "unit": "sets"})
+		_show_end_screen(own_team, own_name, other_name)
 	result_panel.visible = finished
 	for widget in result_setup:
 		widget.visible = not finished
@@ -2044,6 +2050,23 @@ func _update_scoreboard(own_team: int, own_name: String, other_name: String) -> 
 			result_detail.text = final_score + "\nÚltimo set: %d × %d em games" % [games[own_team], games[1 - own_team]]
 		if not match_reward.is_empty():
 			result_detail.text += "\n" + PROGRESS.reward_text(match_reward)
+
+## The end screen every sport shares (game/ui/recanto/fim_de_partida.gd): the
+## sets, the last set's games (or the knockout) and the reward. "Jogar de
+## novo" restarts here (locally) or for everyone (LAN host).
+func _show_end_screen(own_team: int, own_name: String, other_name: String) -> void:
+	var on_lan: bool = lan != null and lan.active
+	var again := Callable()
+	if not on_lan:
+		again = _start_match
+	elif lan.hosting:
+		again = lan.request_restart
+	var detail := "Vitória por nocaute · sem raquetes" if finish_reason.begins_with("KO") \
+		else "Último set: %d × %d em games" % [games[own_team], games[1 - own_team]]
+	END_SCREEN.show_end(self, {"sport": "tenis", "outcome": "win" if winner_team == own_team else "loss",
+		"score": "%s  %d × %d  %s" % [own_name, sets[own_team], sets[1 - own_team], other_name],
+		"lines": ["sets  ·  " + detail], "reward": match_reward, "again": again,
+		"waiting": on_lan and not lan.hosting, "back": _back})
 
 func _action_label(action: int, keyboard_label: String) -> String:
 	if not use_gamepad or active_pad not in Input.get_connected_joypads():
@@ -2938,7 +2961,7 @@ func _apply_lan_snapshot(data: Dictionary) -> void:
 	menu_title.text = data.menu_title
 	chance.position = chance_position
 	chance.visible = chance_owner >= 0
-	menu.visible = pause or state == "finished"
+	menu.visible = pause
 	for i in range(player_count):
 		rackets[i].visible = i != break_slot
 	if break_serial > previous_break and break_slot >= 0:

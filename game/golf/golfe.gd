@@ -32,6 +32,7 @@ extends Node3D
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
 const PROGRESS := preload("res://game/core/progresso_atleta.gd")
+const END_SCREEN := preload("res://game/ui/recanto/fim_de_partida.gd")
 const VERSUS := preload("res://game/ui/recanto/versus_intro.gd")
 const ATTR := preload("res://game/core/atributos_atleta.gd")
 const KEYS := preload("res://game/core/teclas_esportes.gd")
@@ -2078,53 +2079,31 @@ func _show_result(won: bool, reward: Dictionary) -> void:
 	if _card_view != null:
 		_card_view.visible = false
 	_strip.hide()
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
-	_result.add_child(box)
 	var totals: Array = golfers.map(func(o): return o.total())
 	var place: Array = places(totals)
 	if race:
 		place = RACE.places(golfers.map(func(o): return o.total_points()), totals)
 	var tied := not won and int(place[golfers.find(own_golfer())]) == 1
-	var title := VISUAL.label("VITÓRIA!" if won else ("EMPATE" if tied else "DERROTA"), 52, VISUAL.YELLOW if won else VISUAL.CORAL, VISUAL.DISPLAY)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
 	var order: Array = range(golfers.size())
 	order.sort_custom(func(a, b): return int(totals[a]) < int(totals[b]))
 	if race:
 		order = RACE.ranking(golfers.map(func(o): return o.total_points()), totals)
+	var lines: Array = []
 	for i in order:
 		var g := golfers[i]
 		var text := "%dº  %s  %d tacadas (%+d)" % [int(place[i]), "VOCÊ" if g.own else g.name, g.total(), g.total() - _par_so_far(g)]
 		if race:
 			text = "%dº  %s  %d pontos · %d tacadas" % [int(place[i]), "VOCÊ" if g.own else g.name, g.total_points(), g.total()]
-		var line := VISUAL.label(text, 22 if golfers.size() > 2 else 24, VISUAL.YELLOW if g.own else VISUAL.CREAM, VISUAL.NUMBERS)
-		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		box.add_child(line)
-	if not reward.is_empty():
-		var bonus := VISUAL.label(PROGRESS.reward_text(reward), 18, VISUAL.MINT, VISUAL.NUMBERS)
-		bonus.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		box.add_child(bonus)
-	var again := Button.new()
-	again.text = "Jogar de novo"
-	VISUAL.button(again, "primary")
+		lines.append(text)
+	# The end screen every sport shares (game/ui/recanto/fim_de_partida.gd).
+	var again := Callable()
 	if lan == null:
-		again.pressed.connect(func(): get_tree().reload_current_scene())
+		again = func(): get_tree().reload_current_scene()
 	elif is_lan_host():
-		again.pressed.connect(func(): lan.call("restart_match"))
-	else:
-		again.text = "Aguardando o anfitrião"
-		again.disabled = true
-	# A olympiad round is played once; its panel picks the next sport.
-	again.visible = not GameConfig.has_meta("olimpiada_em_partida")
-	box.add_child(again)
-	var back := Button.new()
-	back.text = "Voltar ao menu"
-	VISUAL.button(back)
-	back.pressed.connect(_back_to_menu)
-	box.add_child(back)
-	_result.show()
-	again.grab_focus.call_deferred()
+		again = func(): lan.call("restart_match")
+	END_SCREEN.show_end(self, {"sport": "golfe", "outcome": "win" if won else ("draw" if tied else "loss"),
+		"score": "", "lines": lines, "reward": reward, "again": again,
+		"waiting": lan != null and not is_lan_host(), "back": _back_to_menu})
 
 func _back_to_menu() -> void:
 	GameConfig.set_meta("golfe_return", true)

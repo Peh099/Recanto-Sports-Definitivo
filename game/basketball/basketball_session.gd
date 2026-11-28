@@ -364,6 +364,16 @@ func _return_to_lobby(final_score: Array) -> void:
 	else:
 		status.text = "Sala LAN de basquete\nAguardando o anfitrião iniciar novamente…"
 
+## "Jogar de novo" on the host's end screen (fim_de_partida.gd): everyone back
+## to the room's lobby with the same teams, where the host starts again.
+func rematch() -> void:
+	if not hosting or court == null:
+		return
+	var final_score: Array = court.score.duplicate()
+	for id in seats:
+		_send(id, {"k": "end", "score": final_score, "round": generation}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+	_return_to_lobby(final_score)
+
 func _host_start() -> void:
 	if not hosting or court != null or _court_loading:
 		return
@@ -542,12 +552,6 @@ func _process(dt: float) -> void:
 	if sync_left > 0.0 or court == null:
 		return
 	sync_left = 0.033
-	if hosting and court.finished and court.result_left <= 0.0:
-		var final_score: Array = court.score.duplicate()
-		for id in seats:
-			_send(id, {"k": "end", "score": final_score, "round": generation}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
-		_return_to_lobby(final_score)
-		return
 	var data: Dictionary = court.lan_state() if hosting else court.lan_input()
 	data["round"] = generation
 	_send(0 if hosting else 1, data, MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED)

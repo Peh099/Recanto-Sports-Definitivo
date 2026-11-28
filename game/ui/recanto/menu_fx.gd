@@ -156,11 +156,19 @@ static func count_up(label: Label, from: int, to: int, time: float, format := "%
 	tween.tween_method(func(v: float): label.text = format % roundi(v), float(from), float(to), time)\
 		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
+## True when the player asked for still menus (Sistema → Vídeo → "menos
+## movimento nos menus", GameConfig.reduce_motion): no backdrop drift, no
+## specks of light, no entrances, no card motion, no celebrations.
+static func calm() -> bool:
+	var tree := Engine.get_main_loop() as SceneTree
+	var config: Node = tree.root.get_node_or_null("GameConfig") if tree != null else null
+	return config != null and bool(config.get("reduce_motion"))
+
 ## A tilt (degrees) for [param button] on hover/focus, on top of juice()'s
 ## pop: big cards lean a little toward the player.
 static func tilt(button: BaseButton, degrees := 1.6) -> void:
 	var lean := func(on: bool):
-		if not button.is_inside_tree():
+		if not button.is_inside_tree() or calm():
 			return
 		var tween := button.create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tween.tween_property(button, "rotation_degrees", -degrees if on else 0.0, 0.2)
@@ -182,7 +190,7 @@ static func living_art(button: BaseButton, art: Control, hover_zoom := 1.1) -> v
 	center.call()
 	var beat := randf_range(2.6, 3.6)
 	var idle := func():
-		if not art.is_inside_tree():
+		if not art.is_inside_tree() or calm():
 			return
 		var old: Variant = art.get_meta("idle_tween") if art.has_meta("idle_tween") else null
 		if old is Tween:
@@ -192,7 +200,7 @@ static func living_art(button: BaseButton, art: Control, hover_zoom := 1.1) -> v
 		tween.tween_property(art, "scale", Vector2.ONE, beat)
 		art.set_meta("idle_tween", tween)
 	var zoom := func(on: bool):
-		if not art.is_inside_tree():
+		if not art.is_inside_tree() or calm():
 			return
 		var old: Variant = art.get_meta("idle_tween") if art.has_meta("idle_tween") else null
 		if old is Tween:
@@ -217,6 +225,8 @@ static func living_art(button: BaseButton, art: Control, hover_zoom := 1.1) -> v
 ## little. [param content] is the page's content box; rows and grids of
 ## several items (cards, tiles) bring their items in one by one.
 static func stagger_in(content: Control, delay := 0.0) -> void:
+	if calm():
+		return
 	var items: Array[Control] = []
 	_entry_items(content, items, 0)
 	for item in items:
@@ -285,9 +295,11 @@ class LiveBackdrop extends Control:
 			_fade.tween_property(_old, "modulate:a", 0.0, 0.6).set_trans(Tween.TRANS_SINE)
 
 	func _process(delta: float) -> void:
-		_time += delta
-		var zoom := 1.07 + 0.035 * sin(_time * 0.11)
-		var drift := Vector2(sin(_time * 0.07), cos(_time * 0.053)) * size * 0.012
+		var still: bool = (Engine.get_main_loop() as SceneTree).root.get_node("GameConfig").get("reduce_motion")
+		if not still:
+			_time += delta
+		var zoom := 1.0 if still else 1.07 + 0.035 * sin(_time * 0.11)
+		var drift := Vector2.ZERO if still else Vector2(sin(_time * 0.07), cos(_time * 0.053)) * size * 0.012
 		for layer in [_now, _old]:
 			layer.size = size * zoom
 			layer.position = (size - layer.size) * 0.5 + drift
@@ -314,6 +326,10 @@ class Motes extends Control:
 			"warm": randf() < 0.55}
 
 	func _process(delta: float) -> void:
+		# Hidden while the player asked for still menus.
+		visible = not bool((Engine.get_main_loop() as SceneTree).root.get_node("GameConfig").get("reduce_motion"))
+		if not visible:
+			return
 		for i in _motes.size():
 			var mote: Dictionary = _motes[i]
 			mote.y -= mote.speed * delta

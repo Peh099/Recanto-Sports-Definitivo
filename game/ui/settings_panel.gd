@@ -63,7 +63,7 @@ const DEFAULTS: = {
 	"split_pref": 0, "shadows": 2, 
 	"reflections": true, "bloom": true, "grass": true, 
 	"hair_physics": true, "floor_sunlight": true, "court_dome": true, 
-	"camera_occlusion": true, "show_fps": false, 
+	"camera_occlusion": true, "show_fps": false, "reduce_motion": false, 
 	"fade_scoreboard": false, "chat_filter": true, "replay_capture": true, 
 	"pad_when_unfocused": false, 
 	"default_camera": 1, "touch_highlight": true, "reach_marker": true, 
@@ -87,7 +87,7 @@ const CATEGORY_KEYS: = {
 	"video": ["window_mode", "window_size", "resolution_3d", "msaa", "vsync", 
 		"max_fps", "background_fps", "split_pref", "shadows", "reflections", 
 		"bloom", "grass", "hair_physics", "floor_sunlight", "court_dome", "camera_occlusion", 
-		"show_fps"], 
+		"show_fps", "reduce_motion"], 
 	"general": ["fade_scoreboard", "chat_filter", "replay_capture", "pad_when_unfocused"], 
 	"gameplay": ["default_camera", "touch_highlight", "reach_marker", 
 		"show_control_hints", "chat_enabled", "chat_bubbles", "show_own_name", 
@@ -513,8 +513,11 @@ func _build_system_tabs(tabs: TabContainer) -> void :
 		_check(video, "camera occlusion shader", "", 
 			GameConfig.camera_occlusion, func(on: bool):
 				GameConfig.camera_occlusion = on, "camera_occlusion")
-	_check(video, "show fps counter", "", 
+	_check(video, "show fps counter", "",
 		GameConfig.show_fps, func(on: bool): GameConfig.show_fps = on, "show_fps")
+	# Accessibility: still menus (game/ui/recanto/menu_fx.gd calm()).
+	_check(video, "menos movimento nos menus", "fundo parado, sem partículas e sem animações de entrada ou de comemoração",
+		GameConfig.reduce_motion, func(on: bool): GameConfig.reduce_motion = on, "reduce_motion")
 	_reset_btn(video, "video")
 
 	var gen: = _tab(tabs, "general")
@@ -1235,7 +1238,7 @@ func _reset_category(cat: String, save: = true) -> void :
 	if recanto_settings and cat == "audio":
 		keys = []
 	elif recanto_settings and cat == "video":
-		keys = ["window_mode", "window_size", "resolution_3d", "vsync", "max_fps", "show_fps"]
+		keys = ["window_mode", "window_size", "resolution_3d", "vsync", "max_fps", "show_fps", "reduce_motion"]
 		GameConfig.fullscreen_render_height = 0
 		GameConfig.window_user_sized = true
 	for key in keys:

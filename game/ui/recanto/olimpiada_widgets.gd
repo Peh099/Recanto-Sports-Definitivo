@@ -24,6 +24,9 @@ class Emblem extends Control:
 		mouse_filter = MOUSE_FILTER_IGNORE
 
 	func _process(delta: float) -> void:
+		# A still flame when the player asked for still menus.
+		if bool((Engine.get_main_loop() as SceneTree).root.get_node("GameConfig").get("reduce_motion")):
+			return
 		_time += delta
 		queue_redraw()
 

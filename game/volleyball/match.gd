@@ -124,12 +124,15 @@ var net_height := 2.2
 ## Lan session (Phase 5) — null for local matches.
 var lan: Node = null
 var match_settings: Dictionary = {}
+## The settings this match was built from (restart_local plays them again).
+var played_settings: Dictionary = {}
 
 func _ready() -> void:
 	rng.seed = Time.get_ticks_usec()
 	var settings: Dictionary = match_settings if lan != null else (GameConfig.get_meta("recanto_volleyball", {}) if Engine.get_main_loop().root.has_node("GameConfig") else {})
 	if Engine.get_main_loop().root.has_node("GameConfig"):
 		GameConfig.remove_meta("recanto_volleyball")
+	played_settings = settings.duplicate(true)
 	map_index = clampi(int(settings.get("map", 0)), 0, TABLE.VENUES.size() - 1)
 	team_size = clampi(int(settings.get("team_size", 3)), 1, 3)
 	difficulty = String(settings.get("difficulty", "normal"))
@@ -722,13 +725,21 @@ func _on_attribute_trigger(kind: String, s: Seat) -> void:
 
 func _on_match_won(winner: int) -> void:
 	phase = Phase.FINISHED
-	view.finish(winner)
+	# The reward first: the end screen shows it (and the Olympiad's points).
+	var reward := {}
 	if Engine.get_main_loop().root.has_node("GameConfig"):
 		var progress := load("res://game/core/progresso_atleta.gd")
 		if progress != null:
 			var own: int = seat_by_id(local_id).team
-			progress.finish_match(winner == own, {"sport": "volei", "mine": int(referee.sets[own]),
+			reward = progress.finish_match(winner == own, {"sport": "volei", "mine": int(referee.sets[own]),
 				"theirs": int(referee.sets[1 - own]), "unit": "sets"})
+	view.finish(winner, reward)
+
+## "Jogar de novo" of a local match: the same settings (read once, then cleared
+## from GameConfig in _ready) and a fresh scene.
+func restart_local() -> void:
+	GameConfig.set_meta("recanto_volleyball", played_settings)
+	get_tree().reload_current_scene()
 
 func _switch_sides() -> void:
 	for s in seats:

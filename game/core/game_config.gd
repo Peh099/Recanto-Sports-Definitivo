@@ -688,7 +688,7 @@ func _save_settings() -> void :
 		}, 
 		"game": {
 			"crowd_enabled": crowd_enabled, "voice_enabled": voice_enabled, 
-			"quick_chat_voices": quick_chat_voices, 
+			"quick_chat_voices": quick_chat_voices, "reduce_motion": reduce_motion, 
 			"dark_theme": dark_theme, "tutorial_seen": tutorial_seen, 
 			"online_terms_accepted": online_terms_accepted, 
 			"online_terms_version": online_terms_version, 
@@ -818,6 +818,7 @@ func _load_settings() -> void :
 	crowd_enabled = bool(game.get("crowd_enabled", true))
 	voice_enabled = bool(game.get("voice_enabled", true))
 	quick_chat_voices = bool(game.get("quick_chat_voices", true))
+	reduce_motion = bool(game.get("reduce_motion", false))
 	dark_theme = bool(game.get("dark_theme", false))
 	UiStyle.dark = dark_theme
 	if "--dark" in LaunchGate.dev_args():
@@ -995,6 +996,10 @@ var sweat_rate: = 1.0
 
 
 var instant_replays: = true
+
+## Menus without motion: still background, no specks of light, no entrance
+## or celebration animations (ui/recanto/menu_fx.gd calm()).
+var reduce_motion: = false
 
 
 var team_collision: = true
