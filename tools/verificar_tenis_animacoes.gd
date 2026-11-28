@@ -60,6 +60,10 @@ func _run() -> void:
 		_camera.fov = 35.0
 		root.add_child(_camera)
 		_camera.current = true
+	if "--smash-only" in OS.get_cmdline_user_args():
+		await _verify_smash()
+		quit(0 if failures.is_empty() else 1)
+		return
 	# Actor root, racket grip and bone constraints are checked in each pose,
 	# including movement while charging/returning, on both sides of the net.
 	for actor in range(4):
@@ -408,6 +412,7 @@ func _verify_smash() -> void:
 		court._update_racket(actor, DT)
 		var gap := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact, true)
 		var nearest := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact)
+		_check(absf(gap - court.R) <= 0.025, "smash contacts the string bed on court side %d" % actor)
 		var racket: Node3D = court.rackets[actor]
 		var strings_center: Vector3 = racket.get_meta("head_center")
 		var outline: Vector2 = racket.get_meta("head_radius") - Vector2.ONE * 0.012
