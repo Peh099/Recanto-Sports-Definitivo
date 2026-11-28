@@ -493,6 +493,12 @@ func _replay_arms(motion, arms: Array) -> void:
 func pose_of(s) -> Array:
 	return _animator.pose(s)
 
+func landing_support_of(s, pose: Array) -> float:
+	if pose[0] != "land" or not pose[2]:
+		return 0.0
+	var velocity: Vector3 = s.body.velocity
+	return ANIMATOR.landing_support(float(pose[1]), Vector2(velocity.x, velocity.z).length())
+
 func _update_camera(dt: float) -> void:
 	var m := match_node
 	var me = m.seat_by_id(m.local_id)
@@ -603,6 +609,7 @@ func _show_replay(dt: float) -> void:
 			s.motion.lean = 0.0
 			var phase: float = pose.phase
 			s.motion.animate(pose.clip, dt * m.replay.speed(), 1.0, phase < 0.0, phase, pose.grounded)
+			ANIMATOR.plant_landing_feet(s.motion, s.node, pose.pos, face, float(pose.get("landing_support", 0.0)))
 			_replay_arms(s.motion, pose.get("arms", []))
 			ANIMATOR.TOUCH.keep_arms_out(s.motion, s.node.global_basis.orthonormalized())
 	# Interpolation between two valid contacts must also clear the posed body.

@@ -262,6 +262,8 @@ func animate(s, dt: float, ball: Vector3, clock := 0.0, ball_velocity := Vector3
 	motion.head_tilt = clampf(atan2(to_ball.y - 1.2, maxf(flat_distance, 0.5)), 0.0, HEAD_TILT_MAX) \
 		if _gaze_allowed(s, clip) else 0.0
 	motion.animate(clip, dt, pace, phase < 0.0 and not clip in ONE_SHOTS, phase, grounded, stride, moving, stride_direction)
+	if clip == "land" and grounded:
+		plant_landing_feet(motion, node, b.position, face, landing_support(phase, speed))
 	if _gaze_allowed(s, clip) and flat_distance > 0.5 and to_ball.z > -0.5:
 		motion.head_turn = clampf(atan2(to_ball.x, to_ball.z), -HEAD_TURN_MAX, HEAD_TURN_MAX)
 	if grounded and clip in ["idle", "idle_alt"]:
@@ -273,6 +275,33 @@ func animate(s, dt: float, ball: Vector3, clock := 0.0, ball_velocity := Vector3
 		st.dive_recovery = b.diving > 0.0 or (b.down > 0.0 and not b.on_back and bool(st.get("dive_recovery", false)))
 		_reach_arms(s, motion, node, clip, phase, ball, ball_velocity, clock, float(env.get("serve_toss", -1.0)))
 		_lunge(s, st, motion, dt)
+
+static func landing_support(phase: float, speed: float) -> float:
+	return (1.0 - smoothstep(0.15, 0.65, speed)) * (1.0 - smoothstep(0.62, 0.98, phase))
+
+static func plant_landing_feet(motion, node: Node3D, body: Vector3, face: Vector3, weight: float) -> void:
+	var rig: Skeleton3D = motion.experimental_skeleton
+	if rig == null or weight <= 0.0:
+		return
+	var forward := Vector3(face.x, 0.0, face.z).normalized()
+	var right := forward.cross(Vector3.UP)
+	var level := Basis(Vector3.UP, atan2(forward.x, forward.z))
+	var feet := {}
+	for side in [-1.0, 1.0]:
+		var bone := rig.find_bone("Foot.R" if side > 0.0 else "Foot.L")
+		if bone < 0:
+			continue
+		var rest := node.to_local(rig.to_global(rig.get_bone_global_rest(bone).origin))
+		var target := body + level * (rest * node.global_basis.get_scale())
+		feet[side] = {"ankle": target - right * float(side) * 0.04, "pitch": 0.0}
+	motion.gait_feet = feet
+	motion.gait_knees = forward
+	motion.gait_right = right
+	motion.gait_knees_out = 0.0
+	motion.gait_weight = weight
+	motion._apply_gait_legs()
+	motion._sync_leg_supports()
+	motion.gait_weight = 0.0
 
 ## +1 when the team's right is the avatar's local −x side (its facing's right).
 static func _team_right_sign(b, face: Vector3) -> float:

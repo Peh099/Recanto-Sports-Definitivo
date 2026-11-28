@@ -55,6 +55,7 @@ var _landing_feet := {}
 var _landing_drift := 0.0
 var _landing_height := Vector2(INF, -INF)
 var _landing_samples := 0
+var _landing_support_captured := false
 var _dive_requested := false
 var _dive_lateral := false
 var _dive_ball_sent := false
@@ -110,6 +111,9 @@ func _process(delta: float) -> bool:
 			_capture_action(blocker, "bloqueio-aterrissagem")
 	if _landing_seen and _time - _landing_capture_time <= 0.18 and not _match.replay.playing:
 		_measure_landing_feet(_match.seat_by_id(_match.local_id))
+		if not _landing_support_captured and _time - _landing_capture_time >= 0.10:
+			_landing_support_captured = true
+			_capture_action(_match.seat_by_id(_match.local_id), "bloqueio-aterrissagem-apoio")
 	if _dive_requested and not _dive_staged and not _match.presenting and _match.phase_time >= 0.12:
 		_dive_staged = true
 		_dive_start = _time

@@ -98,11 +98,14 @@ func current() -> Dictionary:
 		var sb: Dictionary = b.seats[i] if i < b.seats.size() else sa
 		var facing: Vector3 = sa.facing.lerp(sb.facing, w)
 		var phase: float = sa.phase
+		var support := float(sa.get("landing_support", 0.0))
 		if sa.clip == sb.clip and sa.grounded == sb.grounded and phase >= 0.0 and float(sb.phase) >= phase:
 			phase = lerpf(phase, float(sb.phase), w)
+			support = lerpf(support, float(sb.get("landing_support", 0.0)), w)
 		seats.append({"pos": sa.pos.lerp(sb.pos, w),
 			"facing": facing.normalized() if facing.length() > 0.01 else sa.facing,
 			"clip": sa.clip, "phase": phase, "grounded": sa.grounded,
+			"landing_support": support,
 			"arms": _interpolate_arms(sa.get("arms", []), sb.get("arms", []), w),
 			"tilt": (sa.get("tilt", Vector2.ZERO) as Vector2).lerp(sb.get("tilt", Vector2.ZERO), w),
 			"offset": (sa.get("offset", Vector3.ZERO) as Vector3).lerp(sb.get("offset", Vector3.ZERO), w)})

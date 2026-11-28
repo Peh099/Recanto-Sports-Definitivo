@@ -514,7 +514,7 @@ func _record_frame() -> void:
 	for s in seats:
 		var pose: Array = view.pose_of(s)
 		poses.append({"pos": s.body.position, "facing": s.body.facing, "clip": pose[0], "phase": pose[1], "grounded": pose[2],
-			"arms": view.arms_of(s), "tilt": Vector2(s.node.rotation.x, s.node.rotation.z), "offset": s.node.position - s.body.position})
+			"landing_support": view.landing_support_of(s, pose), "arms": view.arms_of(s), "tilt": Vector2(s.node.rotation.x, s.node.rotation.z), "offset": s.node.position - s.body.position})
 	# The ball as drawn (on the hands at a touch), so the replay shows it there.
 	replay.record(referee.clock, ball_node.position, poses,
 		{"ball_visible": ball_node.visible, "chaos": chaos.snapshot() if chaos != null else []})
