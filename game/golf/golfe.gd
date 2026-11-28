@@ -1498,6 +1498,8 @@ func _animate(dt: float) -> void:
 			g.motion.animate(g.anim, dt, 1.0, true, -1.0, true)
 		else:
 			g.motion.animate_action(g.anim, dt, phase, float(MOVES.CONTACT.get(g.anim, -1.0)))
+		if g.anim in ["golfe_postura", "golfe_swing", "golfe_putt"]:
+			_pose_feet_on_lie(g)
 		_pose_club(g)
 		g.ball_mesh.position = _visible_ball_center(g.ball.pos, g.ball.lie, g.ball.moving())
 		g.ball_mesh.visible = not g.holed
@@ -1508,6 +1510,27 @@ func _animate(dt: float) -> void:
 			var node: Node3D = box.node
 			node.rotation.y += dt * 1.6
 			node.position.y = float(box.y) + 0.8 + 0.18 * sin(COURSE.clock * 2.4 + float(box.p.x))
+
+func _pose_feet_on_lie(g: Golfer) -> void:
+	if g.motion.experimental_skeleton == null:
+		return
+	var forward := g.node.global_basis.z.normalized()
+	var feet := {}
+	for side: float in [-1.0, 1.0]:
+		if not g.motion.pose_ankles.has(side):
+			continue
+		var ankle: Vector3 = g.motion.pose_ankles[side]
+		var floor_y := _club_floor(ankle)
+		var rise := clampf(floor_y - g.node.global_position.y, -0.18, 0.18)
+		var slope := _club_floor(ankle + forward * 0.12) - floor_y
+		feet[side] = {"ankle": ankle + Vector3.UP * rise, "pitch": -clampf(atan2(slope, 0.12), -0.3, 0.3)}
+	g.motion.gait_feet = feet
+	g.motion.gait_knees = forward
+	g.motion.gait_right = forward.cross(Vector3.UP)
+	g.motion.gait_weight = 0.85
+	g.motion._apply_gait_legs()
+	g.motion._sync_leg_supports()
+	g.motion.gait_weight = 0.0
 
 ## Keep the render sphere tangent to the drawn surface. The simulation
 ## stores the contact point at ground level, not the centre of the sphere.

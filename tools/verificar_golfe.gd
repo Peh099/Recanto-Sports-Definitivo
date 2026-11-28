@@ -87,6 +87,7 @@ func _inspect_impact(game: Node) -> void:
 	var stroke_clip: String = golfer.anim
 	var center: Vector3 = game._visible_ball_center(spot, lie)
 	var target: Vector3 = golfer.swing_target
+	var target_stable := true
 	var head_mesh: MeshInstance3D = golfer.club_mesh.get_child(1)
 	var bounds := head_mesh.get_aabb()
 	var min_corner := INF
@@ -95,8 +96,25 @@ func _inspect_impact(game: Node) -> void:
 	var impact_seen := false
 	var gap := INF
 	var clearance := INF
+	var ankle_adjustment := 0.0
+	var support_captured := false
+	var finished_stroke := false
 	for frame in 300:
 		game._physics_process(1.0 / 120.0)
+		if not impact_seen:
+			target_stable = target_stable and target.is_equal_approx(golfer.swing_target)
+		var skeleton: Skeleton3D = golfer.motion.experimental_skeleton
+		for side: float in [-1.0, 1.0]:
+			var suffix := ".R" if side > 0.0 else ".L"
+			var ankle := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Foot" + suffix)).origin)
+			var authored: Vector3 = golfer.motion.pose_ankles[side]
+			ankle_adjustment = maxf(ankle_adjustment, absf(ankle.y - authored.y))
+		if not support_captured and golfer.anim_t >= 0.36:
+			support_captured = true
+			var feet: Vector3 = golfer.node.position
+			game.camera.look_at_from_position(feet + Vector3(-1.4, 0.82, 2.0), feet + Vector3.UP * 0.55)
+			await RenderingServer.frame_post_draw
+			_shot("golfe_apoio_" + lie)
 		for corner in 8:
 			var vertex := head_mesh.to_global(bounds.get_endpoint(corner))
 			var height := vertex.y - float(game._club_floor(vertex))
@@ -115,15 +133,20 @@ func _inspect_impact(game: Node) -> void:
 			game.camera.look_at_from_position(center + Vector3(-1.05, 0.62, 1.20), center + Vector3.UP * 0.25)
 			await RenderingServer.frame_post_draw
 			_shot("golfe_impacto_" + (lie if lie != "fairway" else "inclinado"))
-		if impact_seen and golfer.anim == "golfe_postura":
+		finished_stroke = golfer.anim == "golfe_postura" or (golfer.holed and golfer.anim == "golfe_comemora")
+		if impact_seen and finished_stroke:
 			break
-	var ok: bool = impact_seen and target.is_equal_approx(golfer.swing_target)
+	var ok: bool = impact_seen and target_stable
 	ok = ok and is_finite(gap) and min_corner >= -0.001
-	ok = ok and golfer.anim == "golfe_postura" and min_shaft >= -0.001
+	ok = ok and finished_stroke and min_shaft >= -0.001
 	print("GOLFE_IMPACTO %s %s %s · desnível %.3f m em 0,5 m · cabeça à bola %.3f m · cabeça ao chão %.3f m" %
 		[ok, lie, stroke_clip, rise, gap, clearance])
 	print("GOLFE_BORDA %s · folga mínima %.3f m em %.3f s" % [lie, min_corner, min_time])
 	print("GOLFE_HASTE %s · folga mínima amostrada %.3f m" % [lie, min_shaft])
+	print("GOLFE_APOIO %s · correção vertical máxima do tornozelo %.3f m" % [lie, ankle_adjustment])
+	if not ok:
+		print("GOLFE_DIAGNOSTICO impacto=%s alvo_estavel=%s anim=%s estado=%s" %
+			[impact_seen, target_stable, golfer.anim, game.state])
 	quit(0 if ok else 1)
 
 func _run() -> void:
