@@ -56,6 +56,7 @@ const APPROACH_MIN_SPEED := 2.5
 const APPROACH_TIME := 0.35
 const STOP_SPEED := 2.2
 const LAND_STILL := 2.6
+const LAND_MOVING_HOLD := 0.12
 const SPRINT_START := 0.13
 ## Head follows the ball (radians): turn and tilt limits.
 const HEAD_TURN_MAX := 0.55
@@ -152,7 +153,10 @@ static func _clip(s, motion) -> String:
 		# The spike pose stays while in the air (base spike_air_hold).
 		if s.action.begins_with("spike") and b.airborne:
 			hold = maxf(hold, s.action_time + 0.01)
-		if s.action_time < hold and not (s.action == "land" and speed > LAND_STILL):
+		if s.action == "land" and speed > LAND_STILL:
+			# Absorb the impact before handing the feet back to the court stride.
+			hold = minf(hold, LAND_MOVING_HOLD)
+		if s.action_time < hold:
 			return s.action
 	if b.airborne:
 		return "jump_rise" if b.velocity.y > 0.0 else "jump_fall"

@@ -11,6 +11,7 @@ extends SceneTree
 ## Append --saque=pe or --saque=salto after the duration to stage that serve.
 ## Add --replay to replay the recorded serve impact using the regular renderer.
 ## Add --bloqueio to stage a ball entering an active block at the net.
+## Add --aterrissagem-em-movimento for the same block with lateral velocity.
 ## Add --mergulho to capture a forward dive and the rise from the floor.
 ## Add --mergulho-lateral to stage a low ball during a lateral dive.
 
@@ -45,6 +46,8 @@ var _serve_clock := INF
 var _serve_seat := -1
 var _block_requested := false
 var _block_staged := false
+var _landing_seen := false
+var _landing_motion := false
 var _dive_requested := false
 var _dive_lateral := false
 var _dive_ball_sent := false
@@ -64,7 +67,8 @@ func _initialize() -> void:
 		if arg.begins_with("--saque="):
 			_serve_mode = arg.trim_prefix("--saque=")
 	_replay_requested = "--replay" in args
-	_block_requested = "--bloqueio" in args
+	_landing_motion = "--aterrissagem-em-movimento" in args
+	_block_requested = "--bloqueio" in args or _landing_motion
 	_dive_lateral = "--mergulho-lateral" in args
 	_dive_requested = "--mergulho" in args or _dive_lateral
 	DirAccess.make_dir_recursive_absolute(_out)
@@ -84,6 +88,16 @@ func _process(delta: float) -> bool:
 	if _block_requested and not _block_staged and not _match.presenting and _match.phase_time >= 0.12:
 		_block_staged = true
 		_stage_block()
+	if _block_staged and not _landing_seen:
+		var blocker = _match.seat_by_id(_match.local_id)
+		if not blocker.body.airborne and blocker.action == "land":
+			_landing_seen = true
+			var pose: Array = _match.view.pose_of(blocker)
+			var velocity: Vector3 = blocker.body.velocity
+			print("VOLEI_ATERRISSAGEM %s · %.3f m/s · clipe=%s fase=%.3f" % [
+				"em movimento" if _landing_motion else "parada",
+				Vector2(velocity.x, velocity.z).length(), pose[0], pose[1]])
+			_capture_action(blocker, "bloqueio-aterrissagem")
 	if _dive_requested and not _dive_staged and not _match.presenting and _match.phase_time >= 0.12:
 		_dive_staged = true
 		_dive_start = _time
@@ -211,7 +225,7 @@ func _process(delta: float) -> bool:
 		print("braço x corpo, pior folga %+.3f m (%s)" % [_arm[0], _arm[1]])
 		var found := _serve_mode.is_empty() or _gaps.has("saque-" + _serve_mode)
 		if _block_requested:
-			found = found and _gaps.has("bloqueio")
+			found = found and _gaps.has("bloqueio") and _landing_seen
 		if _dive_requested:
 			print("mergulho: altura mínima da palma %.3f m" % _dive_min_palm)
 			found = found and _dive_frames.is_empty() and is_finite(_dive_min_palm)
@@ -232,6 +246,7 @@ func _stage_block() -> void:
 	var side: float = _match.side(blocker.team)
 	blocker.body.position = Vector3(0.0, 1.0, side * 0.8)
 	blocker.body.airborne = true
+	blocker.body.velocity = Vector3(4.0, 0.0, 0.0) if _landing_motion else Vector3.ZERO
 	blocker.body.blocking = true
 	blocker.body.block_time = 0.45
 	blocker.body.block_cooldown = 0.0
@@ -249,7 +264,10 @@ func _capture_serve(server, name: String) -> void:
 func _capture_action(server, name: String) -> void:
 	var target: Vector3 = server.body.position + Vector3.UP * 1.25
 	var offset := Vector3(4.2, 0.8, _match.side(server.team) * -3.0)
-	if name.begins_with("mergulho"):
+	if name == "bloqueio-aterrissagem":
+		target = server.body.position + Vector3.UP * 0.85
+		offset = Vector3(3.0, 0.7, _match.side(server.team) * 2.1)
+	elif name.begins_with("mergulho"):
 		target = server.body.position + Vector3.UP * 0.45
 		offset = Vector3(3.1, 0.85, _match.side(server.team) * 1.2)
 	else:

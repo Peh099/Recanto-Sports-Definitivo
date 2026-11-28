@@ -209,3 +209,14 @@ func test_animator_one_shot_phase_follows_the_clip_length() -> void:
 	var pose: Array = ANIMATOR.new().pose(s)
 	assert_str(pose[0]).is_equal("spike")
 	assert_float(float(pose[1])).is_equal_approx(0.5, 0.001)
+
+func test_moving_blocker_absorbs_landing_before_resuming_stride() -> void:
+	var animator := ANIMATOR.new()
+	var s := _seat()
+	s.body.velocity = Vector3(4.0, 0.0, 0.0)
+	s.intent.move = Vector2.RIGHT
+	s.action = "land"
+	s.action_time = 0.04
+	assert_str(animator.pose(s)[0]).is_equal("land")
+	s.action_time = 0.14
+	assert_str(animator.pose(s)[0]).is_equal("jog")
