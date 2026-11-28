@@ -4,6 +4,9 @@ const LOOK := preload("res://game/avatar/avatar_look.gd")
 const MOTION := preload("res://game/avatar/athlete_motion.gd")
 const TABLE := preload("res://game/billiards/table.gd")
 const HAND := preload("res://game/tennis/hand_skin.gd")
+const GAIT := preload("res://game/basketball/gait.gd")
+const WALK_TUNING := {"passada_cadencia": [[0.0, 1.55], [0.75, 2.65]],
+	"passada_contato": [[0.0, 0.65], [0.75, 0.58]], "passada_meia_largura": 0.076}
 const CORNERS := [Vector3(-1.025,0,1.75),Vector3(1.025,0,1.75),Vector3(1.025,0,-1.75),Vector3(-1.025,0,-1.75)]
 const PERIMETER := 11.1
 var root: Node3D
@@ -18,7 +21,8 @@ var grip_metrics := {}
 var chalk_weight := 0.0
 var chalk_phase := 0.0
 var walk_weight := 0.0
-var walk_phase := 0.0
+var walk_gait := GAIT.new()
+var walk_ankle := -1.0
 var carry_grip_error := 0.0
 var carry_head_clearance := 0.0
 const CARRY_TIP := 0.55
@@ -100,24 +104,16 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 	root.position = point(track)
 	var moving := root.position.distance_to(old) > dt*0.03
 	walk_weight = move_toward(walk_weight,1.0 if moving else 0.0,dt*4)
-	walk_phase += absf(step)/0.62*TAU
 	var desired := root.position.direction_to(facing)
 	if moving: desired = old.direction_to(root.position)
 	desired.y = 0
 	if desired.length_squared() > 0.0001: root.rotation.y = lerp_angle(root.rotation.y,atan2(desired.x,desired.z),1-exp(-dt*7))
 	stance = move_toward(stance,1.0 if active and absf(difference) < 0.08 and chalking <= 0 else 0.0,dt*2.5)
 	animator.alive = 0.12
-	animator.animate("idle",dt,1.0,true)
 	var sk := animator.experimental_skeleton
+	_update_walk(sk, (root.position - old) / maxf(dt, 0.001), dt)
+	animator.animate("idle",dt,1.0,true,-1.0,true)
 	if sk != null:
-		# Quiet standing base and a small cue-carrying walk, never the court jog.
-		for side in [".R",".L"]:
-			var phase := walk_phase+(PI if side == ".L" else 0.0)
-			var thigh := -0.06-0.28*sin(phase)*walk_weight
-			var shin := 0.12+0.40*maxf(0,sin(phase))*walk_weight
-			for entry in [["Thigh",thigh],["Shin",shin],["Foot",-thigh-shin]]:
-				var bone := sk.find_bone(entry[0]+side)
-				if bone >= 0: sk.set_bone_pose_rotation(bone,Quaternion(Vector3.RIGHT,float(entry[1])))
 		for entry in [["Spine",0.36],["Chest",0.40],["Neck",-0.30]]:
 			var bone := sk.find_bone(entry[0])
 			if bone >= 0: sk.set_bone_pose_rotation(bone,sk.get_bone_pose_rotation(bone)*Quaternion(Vector3.RIGHT,float(entry[1])*stance))
@@ -161,6 +157,26 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 			chalk_mesh.position - basis.x * 0.025,w)
 		_reach(-1,left_goal,root.to_global(Vector3(-0.4,1,0)),cue_axis,basis.x,Vector2(0.65,0.8))
 	chalk_mesh.visible = chalk_weight > 0.75
+
+func _update_walk(sk: Skeleton3D, velocity: Vector3, dt: float) -> void:
+	animator.gait_weight = walk_weight if sk != null else 0.0
+	if animator.gait_weight <= 0.0:
+		walk_gait.release()
+		return
+	if walk_ankle < 0.0:
+		var rest := sk.get_bone_global_rest(sk.find_bone("Foot.R")).origin
+		walk_ankle = sk.to_global(rest).y - root.global_position.y
+	var forward := root.global_basis.z.normalized()
+	var right := forward.cross(Vector3.UP)
+	walk_gait.rest_feet = animator.pose_ankles
+	walk_gait.settle = 1.0 - smoothstep(0.02, 0.30, velocity.length())
+	walk_gait.advance(WALK_TUNING, dt, velocity.length())
+	var feet := walk_gait.feet(WALK_TUNING, root.global_position, right, velocity, walk_ankle)
+	animator.gait_bounce = float(feet.bounce)
+	feet.erase("bounce")
+	animator.gait_feet = feet
+	animator.gait_right = right
+	animator.gait_knees = forward
 
 func _carry() -> void:
 	var basis := root.global_basis.orthonormalized()
