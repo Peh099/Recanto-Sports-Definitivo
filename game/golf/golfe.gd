@@ -1202,6 +1202,7 @@ func _fly(dt: float) -> void:
 	var steps := maxi(1, int(ceil(dt / BALL.DT)))
 	var bounces_before: int = g.ball.bounces
 	var hits_before: int = g.ball.hits
+	var pin_before: int = g.ball.pin_hits
 	var pin := COURSE.pin(hole_data)
 	var run_over_before: int = g.ball.run_over
 	for i in steps:
@@ -1219,6 +1220,8 @@ func _fly(dt: float) -> void:
 		_ground_fx(g.ball.pos, String(g.ball.lie), 0.7)
 	if g.ball.hits > hits_before:
 		_sound(SOUND_BOUNCE, -6.0, 0.8)
+	if g.ball.pin_hits > pin_before:
+		_pin_hit(g.ball)
 	if chaos:
 		if g.ball.run_over > run_over_before:
 			_show_message("ATROPELOU A BOLA!", 1.4, VISUAL.CORAL)
@@ -1238,6 +1241,31 @@ func _fly(dt: float) -> void:
 		_take_boxes()
 		_capybaras()
 
+## The ball met the flagstick (bola_golfe.gd _pin): a metallic tick, the flag
+## wobbles away from the ball (more the harder the hit) and settles back, and
+## a word on screen.
+func _pin_hit(ball: BALL) -> void:
+	_sound(SOUND_BOUNCE, -4.0, 1.9)
+	_show_message("NA BANDEIRA!", 1.0, VISUAL.CREAM)
+	var flag := hole_node.get_node_or_null("Bandeira") as Node3D if hole_node != null else null
+	if flag == null:
+		return
+	var away := Vector3(ball.vel.x, 0.0, ball.vel.z)
+	var push := Vector3(flag.position.x - ball.pos.x, 0.0, flag.position.z - ball.pos.z)
+	if push.length() < 0.001:
+		push = away
+	if push.length() < 0.001:
+		return
+	# Tilt about the horizontal axis across the hit, from the cup (the flag's origin).
+	var axis := push.normalized().cross(Vector3.DOWN)
+	var lean := clampf(ball.pin_speed * 1.6, 2.0, 12.0)
+	var tween := flag.create_tween()
+	for k in 4:
+		var amount := lean * pow(-0.55, k)
+		tween.tween_property(flag, "quaternion", Quaternion(axis, deg_to_rad(amount)), 0.09 + k * 0.03)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tween.tween_property(flag, "quaternion", Quaternion.IDENTITY, 0.18).set_trans(Tween.TRANS_SINE)
+
 func _ball_stopped(g: Golfer) -> void:
 	var pin := COURSE.pin(hole_data)
 	match String(g.ball.state):
@@ -1249,6 +1277,8 @@ func _ball_stopped(g: Golfer) -> void:
 			var name := RULES.score_name(g.strokes, int(hole_data.par))
 			if on_roof:
 				name = "Buraco no telhado! · " + name
+			elif g.ball.pin_hits > 0:
+				name = "Bateu na bandeira e caiu! · " + name
 			_show_message(name.to_upper(), 2.2, VISUAL.YELLOW if g.strokes <= int(hole_data.par) else VISUAL.CREAM)
 			_sound(SOUND_CHEER, -4.0)
 			g.anim = "golfe_comemora"

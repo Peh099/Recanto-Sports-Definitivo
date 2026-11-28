@@ -55,6 +55,10 @@ Sobre fora do escopo: "ainda não".
   - Sem "fora" na borda do rough: além dele a bola joga do mato (duna na Orla, calçada na cidade) e bate e volta em cercas-vivas, árvores e prédios; fora (+1) só além do campo desenhado
   - Cada terreno se sente diferente: relevo com ondulações de metros (mais forte no rough, morrinhos no mato, bunkers fundos), cores e texturas próprias (faixas no fairway, corte cruzado no green, rastelo na areia, placas na calçada), a bola afunda mais na areia e no rough, a tacada e o quique espirram o terreno com som próprio, e o HUD mostra o terreno com força e erro
   - Na água a bola fica onde caiu: bate dali (fraca e desviada) ou volta com +1 (tecla G)
+  - O mastro da bandeira tem física (`bola_golfe.gd` `_pin`, `golfe.json` "bandeira"): é um cilindro no centro do buraco.
+    - **Rolando:** de frente e com força média, o mastro segura a bola e ela cai (até ~5,4 m/s, contra 1,9 m/s sem o mastro). Forte, ela volta para fora. De raspão, desvia e segue.
+    - **No ar:** abaixo de 6 m/s, a bola morre no mastro e desce para dentro do buraco.
+    - **Na tela:** a bandeira balança com a batida e aparece "NA BANDEIRA!" (e "Bateu na bandeira e caiu!" quando entra).
 - [x] LAN nos seis jogos
 - [x] Atleta personalizável, loja e inventário
 - [x] Progressão: XP, nível, recompensa diária
