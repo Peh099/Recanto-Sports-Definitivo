@@ -2934,6 +2934,7 @@ func _update_court_hands(dt: float) -> void:
 	court_release_left = maxf(0.0, court_release_left - dt)
 	for i in roster.size():
 		var receiving := _receive_weight(i)
+		var carry := smoothstep(0.0, RECEIVE_CARRY_TIME, receive_carry_left) if owner_index == i else 0.0
 		var shot_animator := MOTION.from_rig(rigs[i]) as MOTION
 		if shot_animator != null:
 			# Only the dribble may stretch the arms (a little); the shot reaches
@@ -3078,9 +3079,9 @@ func _update_court_hands(dt: float) -> void:
 					# The receiver can turn upcourt immediately. Keep its dribbling hand in reach.
 					drawn_center.z = minf(drawn_center.z, -0.16)
 					center = center.move_toward(drawn_center, 0.24)
-				var surface := Vector3(side * 0.10, 1.0, 0.30).normalized()
+				var surface := Vector3(side * 0.10, 1.0, 0.30).normalized().slerp(_chest_pass_surface(side), carry)
 				palm_normal = -surface
-				grip_axis = (Vector3.FORWARD - surface * Vector3.FORWARD.dot(surface)).normalized()
+				grip_axis = Vector3.FORWARD.lerp(Vector3.UP, carry).slide(surface).normalized()
 				var on_ball := center + surface * (BALL_RADIUS + PALM_GAP)
 				var touch := smoothstep(0.30, 0.42, center.y)
 				var above := body_frames[i].to_local(_dribble_palm(i, ball.position, side))
@@ -3205,7 +3206,7 @@ func _update_court_hands(dt: float) -> void:
 			var shot_follow := _shot_release(i)
 			# Keep the tracked ball grip as the starting point of the follow-through.
 			var passing := release_actor == i and court_release_kind == "pass" and court_release_left > 0.0
-			var tracking := 28.0 if shot_follow >= 0.0 or passing or receiving > 0.0 else (hand_response if grip_axis == Vector3.ZERO else 1000.0)
+			var tracking := 28.0 if shot_follow >= 0.0 or passing or receiving > 0.0 or carry > 0.0 else (hand_response if grip_axis == Vector3.ZERO else 1000.0)
 			var goal := arm.track(target, dt, tracking)
 			var arm_scale := 1.10 + float(look.height) * 0.13
 			if _raised_block(i) and side == _steal_side(i):
