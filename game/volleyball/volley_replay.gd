@@ -97,7 +97,24 @@ func current() -> Dictionary:
 		var facing: Vector3 = sa.facing.lerp(sb.facing, w)
 		seats.append({"pos": sa.pos.lerp(sb.pos, w),
 			"facing": facing.normalized() if facing.length() > 0.01 else sa.facing,
-			"clip": sa.clip, "phase": sa.phase, "grounded": sa.grounded, "arms": sa.get("arms", []),
+			"clip": sa.clip, "phase": sa.phase, "grounded": sa.grounded,
+			"arms": _interpolate_arms(sa.get("arms", []), sb.get("arms", []), w),
 			"tilt": (sa.get("tilt", Vector2.ZERO) as Vector2).lerp(sb.get("tilt", Vector2.ZERO), w),
 			"offset": (sa.get("offset", Vector3.ZERO) as Vector3).lerp(sb.get("offset", Vector3.ZERO), w)})
 	return {"t": _time, "ball": (a.ball as Vector3).lerp(b.ball, w), "seats": seats, "extra": a.get("extra", {})}
+
+func _interpolate_arms(a: Array, b: Array, weight: float) -> Array:
+	if a.size() != b.size():
+		return a
+	var arms: Array = []
+	for index in a.size():
+		var first: Dictionary = a[index]
+		var next: Dictionary = b[index]
+		if first.side != next.side:
+			return a
+		arms.append({"side": first.side,
+			"wrist": (first.wrist as Vector3).lerp(next.wrist, weight),
+			"elbow": (first.elbow as Vector3).lerp(next.elbow, weight),
+			"fingers": (first.fingers as Vector3).slerp(next.fingers, weight).normalized(),
+			"palm": (first.palm as Vector3).slerp(next.palm, weight).normalized()})
+	return arms

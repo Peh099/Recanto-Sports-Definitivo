@@ -119,6 +119,8 @@ func test_replay_plays_the_window_interpolated_in_slow_motion() -> void:
 	var replay := REPLAY.new()
 	for i in 30:
 		var pose := {"pos": Vector3(i, 0, 0), "facing": Vector3.FORWARD, "clip": "jog", "phase": -1.0, "grounded": true}
+		pose["arms"] = [{"side": 1.0, "wrist": Vector3(i, 1, 0), "elbow": Vector3(i, 0.7, 0),
+			"fingers": Vector3.UP, "palm": Vector3.FORWARD}]
 		replay.record(i * 0.1, Vector3(i, 2, 0), [pose])
 	# Act
 	var started := replay.start(1.0, 2.0, 0.5)
@@ -128,6 +130,8 @@ func test_replay_plays_the_window_interpolated_in_slow_motion() -> void:
 	assert_bool(started).is_true()
 	assert_float(frame.ball.x).is_equal_approx(10.5, 0.01)
 	assert_float(frame.seats[0].pos.x).is_equal_approx(10.5, 0.01)
+	assert_float(frame.seats[0].arms[0].wrist.x).is_equal_approx(10.5, 0.01)
+	assert_float(frame.seats[0].arms[0].elbow.x).is_equal_approx(10.5, 0.01)
 	replay.advance(5.0)
 	assert_bool(replay.playing).is_false()
 

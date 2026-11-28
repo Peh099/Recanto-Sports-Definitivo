@@ -112,7 +112,6 @@ var replay := REPLAY.new()
 var _last_spike_time := -INF
 var _last_spike_team := -1
 var _replay_window := Vector2.INF
-var _record_flip := false
 var _ball_visible_live := true
 ## The venue's "ball out" animation took the ball (it left the arena).
 var _ball_taken_out := false
@@ -457,11 +456,14 @@ func _physics_process(delta: float) -> void:
 	if lan != null and not lan.is_host():
 		view.refresh()
 		return
+	var before := referee.clock
 	_accum += delta
 	while _accum >= DT:
 		_accum -= DT
 		_tick(DT)
 	view.refresh()
+	if referee.clock > before and not replay.playing and (chaos == null or not chaos.blocks_rally()):
+		_record_frame()
 
 func _tick(dt: float) -> void:
 	if _replay_tick(dt):
@@ -489,7 +491,6 @@ func _tick(dt: float) -> void:
 				_start_rally(false)
 	if chaos != null:
 		chaos.tick(dt)
-	_record_frame()
 
 # --- Replay ------------------------------------------------------------------
 
@@ -500,12 +501,11 @@ func mark_spike(s: Seat, from: Vector3) -> void:
 	_last_spike_team = s.team
 	replay.focus = from
 
-## Records the rally at half the tick rate for the instant replay.
+## Records up to 60 rendered poses per second for the instant replay.
 func _record_frame() -> void:
 	if phase != Phase.TOSSED and phase != Phase.LIVE and phase != Phase.DEAD and phase != Phase.SET_BREAK:
 		return
-	_record_flip = not _record_flip
-	if _record_flip:
+	if not replay.frames.is_empty() and referee.clock - float(replay.frames.back().t) < 1.0 / 60.0 - 0.0001:
 		return
 	var poses: Array = []
 	for s in seats:
@@ -513,7 +513,7 @@ func _record_frame() -> void:
 		poses.append({"pos": s.body.position, "facing": s.body.facing, "clip": pose[0], "phase": pose[1], "grounded": pose[2],
 			"arms": view.arms_of(s), "tilt": Vector2(s.node.rotation.x, s.node.rotation.z), "offset": s.node.position - s.body.position})
 	# The ball as drawn (on the hands at a touch), so the replay shows it there.
-	replay.record(referee.clock, ball.position + view.ball_offset, poses,
+	replay.record(referee.clock, ball_node.position, poses,
 		{"ball_visible": ball_node.visible, "chaos": chaos.snapshot() if chaos != null else []})
 
 ## Runs the replay: starts it once the point has sunk in (replay.espera),
