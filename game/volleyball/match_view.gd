@@ -602,6 +602,7 @@ func _show_replay(dt: float) -> void:
 			var phase: float = pose.phase
 			s.motion.animate(pose.clip, dt * m.replay.speed(), 1.0, phase < 0.0, phase, pose.grounded)
 			_replay_arms(s.motion, pose.get("arms", []))
+			ANIMATOR.TOUCH.keep_arms_out(s.motion, s.node.global_basis.orthonormalized())
 	# Interpolation between two valid contacts must also clear the posed body.
 	for s in m.seats:
 		if s.motion != null and s.motion.experimental_skeleton != null and s.node.visible:

@@ -9,6 +9,7 @@ extends SceneTree
 ##
 ##   tools/rodar_oculto.sh tools/medir_volei_contatos.gd <pasta-de-saida> [segundos]
 ## Append --saque=pe or --saque=salto after the duration to stage that serve.
+## Add --replay to replay the recorded serve impact using the regular renderer.
 
 const SCENE := "res://game/volleyball/volleyball.tscn"
 const TOUCH := preload("res://game/avatar/volley_touch.gd")
@@ -34,6 +35,11 @@ var _toss_frames := [0.04, 0.14, 0.30, 0.48]
 var _serve_captured := false
 var _serve_mode := ""
 var _serve_forced := false
+var _replay_requested := false
+var _replay_started := false
+var _replay_captured := false
+var _serve_clock := INF
+var _serve_seat := -1
 
 func _initialize() -> void:
 	load("res://tools/janela_oculta.gd").hide_window()
@@ -44,6 +50,7 @@ func _initialize() -> void:
 	for arg in args:
 		if arg.begins_with("--saque="):
 			_serve_mode = arg.trim_prefix("--saque=")
+	_replay_requested = "--replay" in args
 	DirAccess.make_dir_recursive_absolute(_out)
 	var config := root.get_node_or_null("GameConfig")
 	if config != null:
@@ -58,8 +65,16 @@ func _process(delta: float) -> bool:
 	if _match == null or not _match.is_node_ready():
 		return false
 	_time += delta
-	if _match.replay.playing:
+	if _match.replay.playing and not _replay_started:
 		_match._end_replay()
+	if _replay_requested and not _replay_started and _match.referee.clock >= _serve_clock + 0.28:
+		_match.replay.focus = _match.seat_by_id(_serve_seat).contact.get("at", _match.ball.position)
+		_replay_started = _match.replay.start(_serve_clock - 0.40, _match.referee.clock, 0.45)
+		if _replay_started:
+			_match.view.replay_started()
+	if _replay_started and not _replay_captured and _match.replay.playing and _match.replay.time() >= _serve_clock:
+		_replay_captured = true
+		_capture_serve(_match.seat_by_id(_serve_seat), "replay")
 	if _match.phase == _match.Phase.SERVE_PREP:
 		var server = _match.seat_by_id(_match.referee.server_of(_match.referee.serving_team))
 		if server != null and server.motion != null and server.motion.experimental_skeleton != null:
@@ -93,6 +108,8 @@ func _process(delta: float) -> bool:
 		var who = _match.seat_by_id(int(snap.seat))
 		if name.begins_with("saque") and not _serve_captured:
 			_serve_captured = true
+			_serve_clock = float(snap.clock)
+			_serve_seat = who.id
 			_capture_serve(who, "contato")
 		var length := 0.0
 		if who.motion != null:
@@ -145,8 +162,11 @@ func _process(delta: float) -> bool:
 			print("%s · avanço físico antes de desenhar: média %.3f m · deslocamento final na tela: máx %.3f m" % [name, travel / list.size(), rendered_peak])
 		print("braço x corpo, pior folga %+.3f m (%s)" % [_arm[0], _arm[1]])
 		var found := _serve_mode.is_empty() or _gaps.has("saque-" + _serve_mode)
+		if _replay_requested:
+			print("saque em replay: quadro do impacto capturado=%s" % _replay_captured)
+			found = found and _replay_captured
 		if not found:
-			push_error("Variante de saque sem contato: " + _serve_mode)
+			push_error("Faltou a captura solicitada do saque ou do replay: " + _serve_mode)
 		quit(0 if found else 1)
 		return true
 	return false
