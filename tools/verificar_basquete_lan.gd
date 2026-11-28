@@ -1,16 +1,21 @@
 extends SceneTree
 ## Run two instances with -- anfitriao and -- convidado [pasta-de-capturas].
+## Add --passe to both instances to verify a pass to the guest.
 
 const BACKUP := "user://atleta_inventario.verificar_basquete_lan_%s.cfg"
 
 var _role: String
 var _out: String
 var _session: Node
+var _pass := false
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	_role = args[0] if not args.is_empty() else ""
-	_out = args[1] if args.size() > 1 else ""
+	_pass = "--passe" in args
+	for arg in args.slice(1):
+		if not arg.begins_with("--"):
+			_out = arg
 	if _role not in ["anfitriao", "convidado"]:
 		quit(1)
 		return
@@ -23,7 +28,8 @@ func _run() -> void:
 	var host := _role == "anfitriao"
 	root.get_node("GameConfig").set_meta("basketball_settings", {
 		"network": "host" if host else "join", "address": "127.0.0.1",
-		"size": 1, "home": 1, "away": 1, "teams": [0, 1], "duration": 180,
+		"size": 2 if _pass else 1, "home": 2 if _pass else 1,
+		"away": 0 if _pass else 1, "teams": [0, 0, 1, 1] if _pass else [0, 1], "duration": 180,
 	})
 	_session = load("res://game/basketball/basketball_session.tscn").instantiate()
 	root.add_child(_session)
@@ -44,10 +50,74 @@ func _run() -> void:
 	if court == null:
 		_finish(false, "quadra ausente")
 		return
-	if host:
+	if _pass and host:
+		await _host_pass(court)
+	elif _pass:
+		await _observe_pass(court)
+	elif host:
 		await _host_shot(court)
 	else:
 		await _observe_shot(court)
+
+func _host_pass(court: Node) -> void:
+	await create_timer(9.0).timeout
+	var receiver: int = _session.seats.values()[0]
+	var start := Vector3(0, 0, -3.0)
+	court.opening_tip = false
+	court.owner_index = 0
+	court.ball_gathered = true
+	court.stamina[0] = 1.0
+	court.pass_charge = 0.15
+	for frame in 32:
+		await physics_frame
+		court.roster[0].position = start
+		court.roster[receiver].position = start + Vector3.FORWARD * 4.0
+		for opponent in [2, 3]:
+			court.roster[opponent].position = start + Vector3.RIGHT * (opponent * 2.0)
+	court._manual_pass(0, court.pass_charge, Vector3.FORWARD)
+	var launched: bool = court.flight_kind == "pass" and court.pass_target == receiver
+	var caught := false
+	for frame in 120:
+		await physics_frame
+		if court.owner_index == receiver:
+			caught = true
+			break
+	await create_timer(0.35).timeout
+	_finish(launched and caught, "passe=%s, posse do convidado=%s" % [launched, caught])
+
+func _observe_pass(court: Node) -> void:
+	court._set_developer_third_person(true)
+	court.view_yaw = PI
+	court.camera_yaw = PI
+	var camera := Camera3D.new()
+	camera.fov = 42.0
+	root.add_child(camera)
+	camera.make_current()
+	var prepared := false
+	var targeted := false
+	var caught := false
+	var carry := false
+	var reached := false
+	var receiver: int = court.local_slot
+	for frame in 1020:
+		await physics_frame
+		if float(court.remote_controls.get(0, {}).get("pass_charge", -1.0)) >= 0.0:
+			prepared = true
+		if court.pass_target == receiver:
+			targeted = true
+			if not reached and court._receive_weight(receiver) > 0.1:
+				reached = true
+				await _capture("alcance", camera, court.roster[receiver])
+			if frame % 4 == 0:
+				_session.request_catch()
+		if targeted and court.owner_index == receiver:
+			caught = true
+			carry = court.receive_carry_left > 0.0
+			await _capture("recepcao", camera, court.roster[receiver])
+			break
+	_finish(prepared and targeted and reached and caught and carry,
+		"preparação=%s, alvo=%s, alcance=%s, recepção=%s, transição visual=%s" %
+		[prepared, targeted, reached, caught, carry])
 
 func _host_shot(court: Node) -> void:
 	# The rendered guest still plays the pre-match presentation.
