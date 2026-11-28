@@ -1,5 +1,6 @@
 extends SceneTree
 ## Launch one --host and three --join processes; reports go to the chosen path.
+## --chalk-only isolates chalking; --capture <png> saves the contact frame.
 var game: Node3D
 var is_host := false
 var report := ""
@@ -11,12 +12,17 @@ var saw_chalk := false
 var saw_shot := false
 var saw_assignment := false
 var rejected_probe := false
+var saw_tip_contact := false
+var capture_path := ""
+var chalk_only := false
 
 func _initialize() -> void:
 	load("res://tools/janela_oculta.gd").hide_window()
 	var args := OS.get_cmdline_user_args()
 	is_host = "--host" in args
+	chalk_only = "--chalk-only" in args
 	if "--report" in args: report = args[args.find("--report")+1]
+	if "--capture" in args: capture_path = args[args.find("--capture")+1]
 	_start.call_deferred()
 
 func _start() -> void:
@@ -43,7 +49,7 @@ func _process(dt: float) -> bool:
 				game._command({"action":"chalk"})
 				stage = 1
 				wait = 0
-			elif stage == 1 and wait > 1.7 and game.chalk[1] > 0.99:
+			elif not chalk_only and stage == 1 and wait > 1.7 and game.chalk[1] > 0.99:
 				game._command({"action":"place","p":Vector2(0.115,0.97)})
 				stage = 2
 				wait = 0
@@ -51,6 +57,7 @@ func _process(dt: float) -> bool:
 				game.called = 1
 				game.angle = (game.physics.balls[1].p-game.physics.balls[0].p).angle()
 				game.power = 0.3
+				game.aim_locked = true
 				game._request_shot()
 				stage = 3
 		elif game.local_slot > 1 and not rejected_probe:
@@ -58,12 +65,28 @@ func _process(dt: float) -> bool:
 			rejected_probe = true
 		if game.state == "chalking": saw_chalk = true
 		if game.state == "rolling": saw_shot = true
+	if game.state == "chalking" and game.rules.turn == 1 and game.state_time > 0.45:
+		if chalk_only and game.local_slot != 1 and game.camera_mode == 0:
+			game.toggle_view()
+		var actor = game.actors[1]
+		var own: bool = game.camera_mode == 0
+		var cue: Node3D = game.view_cue if own else actor.cue
+		var chalk: Node3D = game.view_chalk if own else actor.chalk_mesh
+		var face := chalk.global_position - cue.global_basis.z * 0.011
+		if not saw_tip_contact and chalk.visible and face.distance_to(cue.global_position) < 0.001:
+			saw_tip_contact = true
+			if not capture_path.is_empty() and DisplayServer.get_name() != "headless":
+				RenderingServer.frame_post_draw.connect(_capture, CONNECT_ONE_SHOT)
 	if elapsed > 28:
-		var success: bool = (prepared and saw_chalk and saw_shot) if is_host else (saw_assignment and saw_chalk and saw_shot and game.actors.size() == 4)
-		var data := {"success":success,"host":is_host,"slot":game.local_slot,"peers":game.peers.size(),"actors":game.actors.size(),"chalk":saw_chalk,"shot":saw_shot,"state":game.state,"stage":stage}
+		var success: bool = (prepared if is_host else saw_assignment and game.actors.size() == 4)
+		success = success and saw_chalk and saw_tip_contact and (chalk_only or saw_shot)
+		var data := {"success":success,"host":is_host,"slot":game.local_slot,"peers":game.peers.size(),"actors":game.actors.size(),"chalk":saw_chalk,"tip_contact":saw_tip_contact,"shot":saw_shot,"state":game.state,"stage":stage}
 		if not report.is_empty():
 			var file := FileAccess.open(report,FileAccess.WRITE)
 			file.store_string(JSON.stringify(data))
 		print("SINUCA_LAN_VERIFY ",JSON.stringify(data))
 		quit(0 if success else 1)
 	return false
+
+func _capture() -> void:
+	root.get_texture().get_image().save_png(capture_path)

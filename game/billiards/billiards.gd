@@ -556,8 +556,11 @@ func _update_view(dt: float, white: Vector3, direction: Vector3) -> void:
 	view_cue.basis = Basis.looking_at(direction,Vector3.UP,true)
 	view_chalk.visible = camera_mode == 0 and state == "chalking"
 	if view_chalk.visible:
-		view_cue.position = white-direction*0.08+Vector3.UP*0.10
-		view_chalk.position = view_cue.position+Vector3.UP*(0.012+sin(state_time*26)*0.003)
+		view_cue.visible = true
+		view_cue.position = camera.to_global(Vector3(0.19,-0.12,-0.70))
+		var axis := (Vector3.UP * 0.12 + direction - camera.global_basis.x * 0.55).normalized()
+		view_cue.basis = Basis.looking_at(axis,camera.global_basis.x,true)
+		view_chalk.transform = MOTION.chalk_pose(view_cue.position,axis,camera.global_basis.x,state_time)
 
 func _draw_aim() -> void:
 	var visible_aim := _my_turn() and not rules.ball_in_hand
