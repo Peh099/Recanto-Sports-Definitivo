@@ -1278,11 +1278,13 @@ func _receive_weight(index: int) -> float:
 	if index != pass_target and not catch_attempts.has(index):
 		return 0.0
 	var actor := roster[index]
-	var center := actor.to_local(ball.global_position)
-	var toward := (actor.global_position + Vector3.UP * clampf(center.y, 0.65, 1.35)) - ball.global_position
+	# LAN interpolation trails the snapshot and can hide the entire anticipation on a fast pass.
+	var incoming := to_global(net_ball) if session != null and not session.hosting else ball.global_position
+	var center := actor.to_local(incoming)
+	var toward := (actor.global_position + Vector3.UP * clampf(center.y, 0.65, 1.35)) - incoming
 	if ball_velocity.dot(toward) <= 0.0:
 		return 0.0
-	return smoothstep(0.08, 0.36, -center.z) * (1.0 - smoothstep(0.65, 1.85, toward.length()))
+	return smoothstep(0.08, 0.36, -center.z) * (1.0 - smoothstep(0.65, 2.35, toward.length()))
 
 func _begin_receive_carry() -> void:
 	receive_carry_from = ball_visual.global_position
