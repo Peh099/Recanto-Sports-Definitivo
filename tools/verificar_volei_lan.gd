@@ -10,6 +10,7 @@ var rematch := false
 var started_at := 0
 var report := {}
 var replay_capture := ""
+var verify_landing := false
 
 func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
@@ -21,6 +22,8 @@ func _ready() -> void:
 			map_index = int(arg.get_slice("=", 1))
 		if arg.begins_with("--volei-size="):
 			team_size = int(arg.get_slice("=", 1))
+		if arg == "--volei-aterrissagem":
+			verify_landing = true
 		if arg == "--volei-rematch":
 			rematch = true
 		if arg.begins_with("--volei-replay-capture="):
@@ -71,10 +74,16 @@ func _run() -> void:
 		if not _check(await _until(func(): return guest.body.airborne, 8.0), "remote_jump"):
 			return
 		await get_tree().create_timer(0.4).timeout
+		var replay_from := -INF
+		if verify_landing:
+			if not _check(await _until(func(): return guest.action == "land" and not guest.body.airborne, 5.0), "remote_landing"):
+				return
+			replay_from = court.referee.clock - 0.10
+			await get_tree().create_timer(0.25).timeout
 		court.referee.award(0, "teste LAN")
 		await get_tree().create_timer(0.5).timeout
 		if court.replay.frames.size() >= 2:
-			court.replay.start(float(court.replay.frames[0].t), court.referee.clock, 0.2)
+			court.replay.start(maxf(replay_from, float(court.replay.frames[0].t)), court.referee.clock, 0.2)
 			court.view.replay_started()
 			await get_tree().create_timer(0.8).timeout
 			court._end_replay()
@@ -138,6 +147,15 @@ func _run() -> void:
 		var first_frame := float(frame.t)
 		if not _check(await _until(func(): return float(court.replay.network_frame.get("t", -INF)) > first_frame, 0.6), "replay_frames_advance"):
 			return
+		if verify_landing:
+			var landing_received := func() -> bool:
+				var replay_seats: Array = court.replay.network_frame.get("seats", [])
+				if session.local_slot >= replay_seats.size():
+					return false
+				var pose: Dictionary = replay_seats[session.local_slot]
+				return pose.clip == "land" and pose.grounded and float(pose.phase) > 0.0
+			if not _check(await _until(landing_received, 1.2), "replay_landing"):
+				return
 		if not replay_capture.is_empty() and DisplayServer.get_name() != "headless":
 			await RenderingServer.frame_post_draw
 			var error := get_viewport().get_texture().get_image().save_png(replay_capture)

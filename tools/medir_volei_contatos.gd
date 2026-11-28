@@ -50,6 +50,11 @@ var _landing_seen := false
 var _landing_motion := false
 var _landing_replay := false
 var _landing_clock := INF
+var _landing_capture_time := INF
+var _landing_feet := {}
+var _landing_drift := 0.0
+var _landing_height := Vector2(INF, -INF)
+var _landing_samples := 0
 var _dive_requested := false
 var _dive_lateral := false
 var _dive_ball_sent := false
@@ -96,12 +101,15 @@ func _process(delta: float) -> bool:
 		if not blocker.body.airborne and blocker.action == "land":
 			_landing_seen = true
 			_landing_clock = _match.referee.clock
+			_landing_capture_time = _time
 			var pose: Array = _match.view.pose_of(blocker)
 			var velocity: Vector3 = blocker.body.velocity
 			print("VOLEI_ATERRISSAGEM %s · %.3f m/s · clipe=%s fase=%.3f" % [
 				"em movimento" if _landing_motion else "parada",
 				Vector2(velocity.x, velocity.z).length(), pose[0], pose[1]])
 			_capture_action(blocker, "bloqueio-aterrissagem")
+	if _landing_seen and _time - _landing_capture_time <= 0.18 and not _match.replay.playing:
+		_measure_landing_feet(_match.seat_by_id(_match.local_id))
 	if _dive_requested and not _dive_staged and not _match.presenting and _match.phase_time >= 0.12:
 		_dive_staged = true
 		_dive_start = _time
@@ -245,7 +253,8 @@ func _process(delta: float) -> bool:
 		if _landing_replay:
 			found = found and _replay_captured
 		if _block_requested:
-			found = found and _gaps.has("bloqueio") and _landing_seen
+			print("VOLEI_APOIO %d quadros · deslocamento horizontal máximo %.3f m · altura relativa de %+.3f a %+.3f m" % [_landing_samples, _landing_drift, _landing_height.x, _landing_height.y])
+			found = found and _gaps.has("bloqueio") and _landing_seen and _landing_samples > 0
 		if _dive_requested:
 			print("mergulho: altura mínima da palma %.3f m" % _dive_min_palm)
 			found = found and _dive_frames.is_empty() and is_finite(_dive_min_palm)
@@ -260,6 +269,22 @@ func _process(delta: float) -> bool:
 		quit(0 if found else 1)
 		return true
 	return false
+
+func _measure_landing_feet(blocker) -> void:
+	var rig: Skeleton3D = blocker.motion.experimental_skeleton
+	if rig == null:
+		return
+	_landing_samples += 1
+	for name in ["Foot.L", "Foot.R"]:
+		var bone := rig.find_bone(name)
+		var ankle := rig.to_global(rig.get_bone_global_pose(bone).origin)
+		var plane := Vector2(ankle.x, ankle.z)
+		if not _landing_feet.has(name):
+			_landing_feet[name] = plane
+		_landing_drift = maxf(_landing_drift, plane.distance_to(_landing_feet[name]))
+		var rest_y: float = rig.to_global(rig.get_bone_global_rest(bone).origin).y - blocker.node.position.y
+		_landing_height.x = minf(_landing_height.x, ankle.y - rest_y)
+		_landing_height.y = maxf(_landing_height.y, ankle.y - rest_y)
 
 func _stage_block() -> void:
 	var blocker = _match.seat_by_id(_match.local_id)
