@@ -416,6 +416,8 @@ func _snap_ball_to_hands(s) -> void:
 	var out: Vector3 = safe_contact - ANIMATOR.TOUCH.head_center(s.motion)
 	if int(contact.kind) == KIND.SPIKE or int(contact.kind) == KIND.DUMP:
 		out = ANIMATOR.attack_direction(s.node.global_basis.orthonormalized())
+	elif int(contact.kind) == KIND.BLOCK:
+		out = ANIMATOR.block_direction(s.node.global_basis.orthonormalized())
 	if out.length() < 0.01:
 		out = Vector3.UP
 	var on_hands: Vector3 = ANIMATOR.TOUCH.ball_on_palms(s.motion, sides, out, match_node.ball.radius(), impact)
