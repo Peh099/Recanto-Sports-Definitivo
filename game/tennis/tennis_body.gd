@@ -123,7 +123,9 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	# Reach with the legs as well as the racket arm. Fade the extension
 	# while moving so it cannot override the running support cycle.
 	var smash_extension := float(state.get("smash_extension", 0.0)) * (1.0 - moving_weight)
-	depth = lerpf(depth, 0.008, smash_extension)
+	var smash_target: Vector3 = state.get("smash_target_local", Vector3(0.32, 1.68, 0.30))
+	var rise := clampf((smash_target.y - 1.68) * 0.40, 0.0, 0.04)
+	depth = lerpf(depth, 0.008 - rise, smash_extension)
 	depth *= anatomy
 	if not grounded:
 		depth = 0.0
@@ -138,8 +140,8 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	var shift := (transfer * lerpf(0.018, float(tuning.walk_weight_shift), walk_weight) * moving_weight
 		+ sin(_clock * 1.8) * 0.005 * (1.0 - moving_weight)) * anatomy
 	# Move the pelvis toward the hitting shoulder while the feet stay planted.
-	shift += 0.055 * anatomy * smash_extension
-	var stroke_forward := 0.0
+	shift += clampf(0.055 + (smash_target.x - 0.32) * 0.69, 0.02, 0.14) * anatomy * smash_extension
+	var stroke_forward := clampf((smash_target.z - 0.30) * 0.90, -0.025, 0.126) * anatomy * smash_extension
 	if grounded and stroke_phase >= 0.0:
 		# Let the planted stance receive the weight after contact, then
 		# return the pelvis to center before handing control back to gait.

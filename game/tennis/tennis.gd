@@ -2189,6 +2189,8 @@ func _update_racket(i: int, delta := 0.0) -> void:
 		"service_follow_through": service_flight and server == i,
 		"charging": charging[i] and held[i], "trick": trick_left[i] > 0.0,
 		"forehand_preview": anticipation,
+		"smash_impact": forehand_contact_event.get("at", Vector3.INF) if forehand_contact_event.get("actor", -1) == i
+			and bool(forehand_contact_event.get("overhead", false)) else Vector3.INF,
 		"smash_preview": state == "rally" and crossed and last_hit != _team(i)
 			and (not charging[i] or shot_kind[i] == 2) and _on_chance(i),
 		"trick_phase": 1.0 - trick_left[i] / maxf(trick_duration[i], 0.001), "trick_side": trick_dir[i].x,
