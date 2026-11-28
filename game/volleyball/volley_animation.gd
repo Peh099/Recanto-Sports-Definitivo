@@ -266,7 +266,7 @@ func animate(s, dt: float, ball: Vector3, clock := 0.0, ball_velocity := Vector3
 		motion.measured_palm = true
 		motion.wrist_limit = 65.0
 		st.reaching = Vector3.INF
-		_reach_arms(s, motion, node, clip, ball, ball_velocity, clock)
+		_reach_arms(s, motion, node, clip, ball, ball_velocity, clock, float(env.get("serve_toss", -1.0)))
 		_lunge(s, st, motion, dt)
 
 ## +1 when the team's right is the avatar's local −x side (its facing's right).
@@ -287,7 +287,7 @@ static func _gaze_allowed(s, clip: String) -> bool:
 ## over the forehead on a set, the forearms together on a pass, both up on a
 ## block); before a touch they get ready for a ball coming close. Then no
 ## arm is left inside the head or the trunk (volley_touch.keep_arms_out).
-func _reach_arms(s, motion, node: Node3D, clip: String, ball: Vector3, ball_velocity: Vector3, clock: float) -> void:
+func _reach_arms(s, motion, node: Node3D, clip: String, ball: Vector3, ball_velocity: Vector3, clock: float, toss_time: float) -> void:
 	var b = s.body
 	var basis := node.global_basis.orthonormalized()
 	var contact: Dictionary = s.contact
@@ -332,13 +332,10 @@ func _reach_arms(s, motion, node: Node3D, clip: String, ball: Vector3, ball_velo
 		motion.stretch_limit = lerpf(REACH_STRETCH, POSE_STRETCH, u)
 		_pose_palm(motion, basis, HIT_SIDE, start.lerp(finish, u), way, basis.z)
 		_pose_palm(motion, basis, -1.0, head + basis * Vector3(-0.28, -0.5, 0.30), basis.z, Vector3.DOWN)
+	elif toss_time >= 0.0:
+		_toss_arms(motion, basis, node.global_position, ball, ball_velocity, toss_time)
 	else:
-		if clip == "serve" and since > CONTACT_HOLD:
-			var cocked := TOUCH.around_head(motion, basis * Vector3(0.95, 0.65, -0.35), 0.10)
-			_pose_palm(motion, basis, 1.0, cocked, basis.z, Vector3.UP)
-			_pose_palm(motion, basis, -1.0, TOUCH.head_center(motion) + basis * Vector3(-0.22, -0.12, 0.38), basis.z, Vector3.UP)
-		else:
-			_ready_hands(s, motion, basis, ball, ball_velocity)
+		_ready_hands(s, motion, basis, ball, ball_velocity)
 		if _seat_state(s.id).reaching == Vector3.INF and not b.airborne and b.diving <= 0.0 and b.down <= 0.0 and clip in ["idle", "idle_alt", "stop", "charge"]:
 			_ready_platform(motion, basis, node.global_position)
 	TOUCH.keep_arms_out(motion, basis)
@@ -487,6 +484,25 @@ func hold_serve(motion, basis: Basis, ball: Vector3) -> void:
 	motion.stretch_limit = POSE_STRETCH
 	_pose_palm(motion, basis, -HIT_SIDE, ball + Vector3.DOWN * (BALL_RADIUS + TOUCH.SKIN), Vector3.UP, basis.z)
 	TOUCH.keep_arms_out(motion, basis)
+
+## The hand that held the ball follows the first part of the lift and then
+## lowers for balance. The hitting arm winds up independently.
+func _toss_arms(motion, basis: Basis, feet: Vector3, ball: Vector3, velocity: Vector3, time: float) -> void:
+	var handoff := smoothstep(0.0, 0.13, time)
+	var launch_height := clampf(ball.y - feet.y, 0.96, 1.34)
+	var lift := feet + basis * Vector3(0.0, launch_height - BALL_RADIUS - TOUCH.SKIN, 0.53)
+	var support := feet + basis * Vector3(-0.32, 0.83, 0.37)
+	_pose_palm(motion, basis, -HIT_SIDE, lift.lerp(support, handoff), Vector3.UP, basis.z)
+	var cocked := TOUCH.around_head(motion, basis * Vector3(HIT_SIDE * 0.95, 0.65, -0.35), 0.10)
+	var hand := (feet + basis * Vector3(HIT_SIDE * 0.28, 0.79, 0.34)).lerp(cocked, smoothstep(0.0, 0.26, time))
+	var aim := 0.0
+	if velocity.y < 0.0:
+		var safe := TOUCH.clear_ball(motion, ball, BALL_RADIUS, basis.z)
+		var shoulder := TOUCH.head_center(motion) + basis * Vector3(HIT_SIDE * 0.22, -0.28, 0.0)
+		aim = 1.0 - smoothstep(0.40, 0.90, shoulder.distance_to(safe))
+		hand = hand.lerp(safe - attack_direction(basis) * (BALL_RADIUS + TOUCH.SKIN), aim)
+		motion.stretch_limit = lerpf(POSE_STRETCH, REACH_STRETCH, aim)
+	_pose_palm(motion, basis, HIT_SIDE, hand, basis.z.slerp(attack_direction(basis), aim), Vector3.UP.lerp(basis.z, aim))
 
 ## Ready for a ball coming close: forearm platform for a low ball, hands up
 ## for a high one on the ground, the hitting arm cocked in the air.

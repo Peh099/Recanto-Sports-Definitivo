@@ -392,6 +392,7 @@ func _place_athletes(dt: float) -> void:
 	for s in m.seats:
 		s.node.position = s.body.position
 		s.node.visible = s.body.chaos_out <= 0.0 or s.body.position.y > -2.0
+		env.serve_toss = m.phase_time if m.phase == m.Phase.TOSSED and s.id == m.referee.server_of(m.referee.serving_team) else -1.0
 		_animator.animate(s, dt, m.ball.position, m.referee.clock, m.ball.velocity, env)
 		if m.phase == m.Phase.SERVE_PREP and s.id == m.referee.server_of(m.referee.serving_team) and s.motion != null:
 			_animator.hold_serve(s.motion, s.node.global_basis.orthonormalized(), m.ball.position)
@@ -449,6 +450,7 @@ func _snap_ball_to_hands(s) -> void:
 			var drawn_axis := Geometry3D.get_closest_point_to_segment(on_hands, arm.elbow, arm.wrist)
 			gap = minf(gap, absf(drawn_axis.distance_to(on_hands) - match_node.ball.radius() - 0.025))
 	last_snap = {"seat": s.id, "kind": int(contact.kind), "raw": ball_offset.length(),
+		"serve": bool(contact.get("serve", false)),
 		"physical_gap": physical_gap, "gap": gap, "clock": float(contact.clock),
 		"travel_since_impact": impact.distance_to(match_node.ball.position)}
 

@@ -29,6 +29,8 @@ var _recovery_frames := [0.12, 0.16, 0.20, 0.30]
 var _recovery_camera: Camera3D
 var _serve_samples := 0
 var _serve_peak_gap := 0.0
+var _toss_frames := [0.04, 0.14, 0.30, 0.48]
+var _serve_captured := false
 
 func _initialize() -> void:
 	load("res://tools/janela_oculta.gd").hide_window()
@@ -59,6 +61,9 @@ func _process(delta: float) -> bool:
 			var gap := absf(palm.distance_to(_match.ball.position) - _match.ball.radius())
 			_serve_samples += 1
 			_serve_peak_gap = maxf(_serve_peak_gap, gap)
+	if _match.phase == _match.Phase.TOSSED and not _toss_frames.is_empty() and _match.phase_time >= _toss_frames[0]:
+		var server = _match.seat_by_id(_match.referee.server_of(_match.referee.serving_team))
+		_capture_serve(server, "lancamento-%03d" % roundi(_toss_frames.pop_front() * 1000.0))
 	for s in _match.seats:
 		if s.motion == null or s.motion.experimental_skeleton == null:
 			continue
@@ -69,8 +74,13 @@ func _process(delta: float) -> bool:
 	if not snap.is_empty() and float(_seen.get(snap.seat, -INF)) != float(snap.clock):
 		_seen[snap.seat] = float(snap.clock)
 		var name: String = KIND_NAMES[clampi(int(snap.kind), 0, KIND_NAMES.size() - 1)]
+		if bool(snap.get("serve", false)):
+			name = "saque"
 		var list: Array = _gaps.get(name, [])
 		var who = _match.seat_by_id(int(snap.seat))
+		if name == "saque" and not _serve_captured:
+			_serve_captured = true
+			_capture_serve(who, "contato")
 		var length := 0.0
 		if who.motion != null:
 			for side in [-1.0, 1.0]:
@@ -124,6 +134,16 @@ func _process(delta: float) -> bool:
 		quit(0)
 		return true
 	return false
+
+func _capture_serve(server, name: String) -> void:
+	var target: Vector3 = server.body.position + Vector3.UP * 1.25
+	target.y += clampf((_match.ball.position.y - target.y) * 0.45, 0.0, 1.4)
+	_recovery_camera.look_at_from_position(target + Vector3(4.2, 0.8, _match.side(server.team) * -3.0), target)
+	_recovery_camera.make_current()
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(_out.path_join("saque-" + name + ".png"))
+	_match.camera.make_current()
 
 func _capture_recovery(at: float, elapsed: float) -> void:
 	var file := _out.path_join("ataque-recuperacao-%03d.png" % roundi(at * 1000.0))
