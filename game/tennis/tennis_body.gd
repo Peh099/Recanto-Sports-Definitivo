@@ -137,6 +137,8 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	var transfer := sin((phase - (walk_contact * 0.5 - 0.25) * walk_weight) * TAU)
 	var shift := (transfer * lerpf(0.018, float(tuning.walk_weight_shift), walk_weight) * moving_weight
 		+ sin(_clock * 1.8) * 0.005 * (1.0 - moving_weight)) * anatomy
+	# Move the pelvis toward the hitting shoulder while the feet stay planted.
+	shift += 0.055 * anatomy * smash_extension
 	var stroke_forward := 0.0
 	if grounded and stroke_phase >= 0.0:
 		# Let the planted stance receive the weight after contact, then
@@ -160,7 +162,7 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	elif float(state.overhead) > 0.0:
 		# Carry the forward lean through the swing and recover to the
 		# movement posture before the overhead timer expires.
-		var follow_through := lerpf(-0.16, 0.18, smoothstep(0.0, 0.52, overhead))
+		var follow_through := lerpf(-0.16 if serve_stance else 0.055, 0.18, smoothstep(0.0, 0.52, overhead))
 		var recovery := smoothstep(0.55, 1.0, overhead)
 		lean = Basis(Vector3.RIGHT, follow_through).slerp(lean, recovery)
 	if bool(state.trick):
