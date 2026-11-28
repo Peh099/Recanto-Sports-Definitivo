@@ -1388,7 +1388,7 @@ func _target(i: int, kind: int, direction: Vector2) -> Vector3:
 	var x := clampf(athletes[i].position.x * 0.15 + direction.x * (_court_width() - margin), -_court_width() + 0.2, _court_width() - 0.2)
 	return Vector3(x, R, -_side(i) * depth)
 
-func _launch(i: int, kind: int, target: Vector3, charge: float, serving: bool = false, restore_energy: bool = true, floor_contact: bool = false, rally_forehand := false) -> void:
+func _launch(i: int, kind: int, target: Vector3, charge: float, serving: bool = false, restore_energy: bool = true, floor_contact: bool = false, rally_forehand := false, smash := false) -> void:
 	_end_slow(i)
 	stroke_side[i] = 1.0 if (ball.position.x - athletes[i].position.x) * cos(athletes[i].rotation.y) >= 0 else -1.0
 	last_hit = _team(i)
@@ -1432,9 +1432,10 @@ func _launch(i: int, kind: int, target: Vector3, charge: float, serving: bool = 
 	buffer[i] = -10.0
 	swing_time[i] = 0.21
 	forehand_contact_event.clear()
-	if rally_forehand:
-		forehand_contact_event = {"actor": i, "at": ball.global_position, "side": stroke_side[i], "serial": smoke_hits + 1, "time": time}
-		_fit_forehand_contact(i)
+	if rally_forehand or smash:
+		forehand_contact_event = {"actor": i, "at": ball.global_position, "side": stroke_side[i], "serial": smoke_hits + 1, "time": time, "overhead": smash}
+		if not smash:
+			_fit_forehand_contact(i)
 	shown_charge[i] = charge
 	shown_shot[i] = kind
 	charge_display[i] = 0.35
@@ -1770,7 +1771,7 @@ func _try_hit(i: int) -> void:
 		direction = Vector2(-signf(athletes[_opponent(i)].position.x) if absf(athletes[_opponent(i)].position.x) > 1 else rng.randf_range(-0.95, 0.95), rng.randf_range(-0.5, 0.5))
 	var target := _target(i, kind, direction)
 	_launch(i, kind, target, charge, false, not returned_trick, false,
-		not smashing and not returned_trick and incoming_kind < 5 and kind < 5)
+		not smashing and not returned_trick and incoming_kind < 5 and kind < 5, smashing)
 	if notice.text not in ["BLOQUEIO PERFEITO!", "RAQUETE DANIFICADA", "TRICK NO TEMPO!", "TRICK • ENERGIA CONSUMIDA"]:
 		_message("SMASH!" if smashing else SHOTS[kind] + (" • CARGA MÁXIMA" if charge > 0.95 else " • FORTE" if powered[i] else ""))
 
@@ -2195,7 +2196,7 @@ func _update_racket(i: int, delta := 0.0) -> void:
 		"special": zone_owner == i and zone_phase in ["intro", "aim", "windup"],
 	}
 	if tennis_visuals[i].update(athletes[i], rigs[i], rackets[i], ball.position, visual_state, delta):
-		if lan != null and lan.started and not lan.hosting:
+		if bool(forehand_contact_event.get("overhead", false)) or (lan != null and lan.started and not lan.hosting):
 			_fit_forehand_contact(i)
 		if state == "serve" and server == i:
 			_ball_to_server()
@@ -2924,7 +2925,7 @@ func _fit_forehand_contact(actor: int) -> void:
 		return
 	_seen_forehand_serial = serial
 	tennis_visuals[actor].forehand_impact(rigs[actor], rackets[actor], at, R,
-		float(forehand_contact_event.get("side", 1.0)))
+		float(forehand_contact_event.get("side", 1.0)), bool(forehand_contact_event.get("overhead", false)))
 
 func _lan_snapshot() -> Dictionary:
 	var data := {}

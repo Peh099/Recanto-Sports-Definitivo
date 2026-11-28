@@ -381,59 +381,71 @@ func _verify_forehand_contact() -> void:
 
 func _verify_smash() -> void:
 	const DT := 1.0 / 120.0
-	var low_cases := 0
-	var high_cases := 0
+	var inside := 0
+	var outside := 0
+	var samples := {"central": Vector3(0.32, 1.68, 0.30)}
+	if "--smash-range" in OS.get_cmdline_user_args():
+		samples.merge({
+			"alto": Vector3(0.32, 1.78, 0.30),
+			"lateral": Vector3(0.46, 1.68, 0.30),
+			"frente": Vector3(0.32, 1.68, 0.44),
+			"perto": Vector3(0.22, 1.68, 0.24),
+		})
 	for actor in [0, 1]:
-		court._reset_point()
-		court.state = "rally"
-		court.crossed = true
-		court.last_hit = 1 - court._team(actor)
-		court.chance_owner = court._team(actor)
-		var player: Node3D = court.athletes[actor]
-		court.chance_position = player.position
-		var contact := player.to_global(Vector3(0.32, 1.68, 0.30))
-		court.ball.global_position = contact
-		court.velocity = Vector3(0, -2, court._side(actor) * 10.0)
-		for frame in 24:
+		for sample in samples:
+			court._reset_point()
+			court.state = "rally"
+			court.crossed = true
+			court.last_hit = 1 - court._team(actor)
+			court.chance_owner = court._team(actor)
+			var player: Node3D = court.athletes[actor]
+			court.chance_position = player.position
+			var contact := player.to_global(samples[sample])
+			court.ball.global_position = contact
+			court.velocity = Vector3(0, -2, court._side(actor) * 10.0)
+			for frame in 24:
+				court._update_racket(actor, DT)
+			var early_gap := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact)
+			_check(early_gap < 0.36, "smash preparation raises the racket before the player charges")
+			court.charging[actor] = true
+			court.held[actor] = true
+			court.shot_kind[actor] = 2
+			for frame in 12:
+				court._update_racket(actor, DT)
+			var full_preparation := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact)
+			print("SMASH_PREPARATION actor=", actor, " sample=", sample, " before_input=", early_gap, " full=", full_preparation)
+			var serial: int = court.smoke_hits
+			court._try_hit(actor)
+			_check(court.smoke_hits == serial + 1 and court.serve_pose[actor] > 0.37
+				and court.velocity.z * court._side(actor) < 0.0, "high chance ball triggers a smash")
+			var event: Dictionary = court._lan_snapshot().forehand_contact
+			_check(event.get("overhead", false) and event.get("at", Vector3.INF).is_equal_approx(contact)
+				and court.ball.global_position.is_equal_approx(contact), "smash sends the physical contact point to LAN")
 			court._update_racket(actor, DT)
-		var early_gap := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact)
-		_check(early_gap < 0.36, "smash preparation raises the racket before the player charges")
-		court.charging[actor] = true
-		court.held[actor] = true
-		court.shot_kind[actor] = 2
-		for frame in 12:
-			court._update_racket(actor, DT)
-		var full_preparation := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact)
-		print("SMASH_PREPARATION actor=", actor, " before_input=", early_gap, " full=", full_preparation)
-		var serial: int = court.smoke_hits
-		court._try_hit(actor)
-		_check(court.smoke_hits == serial + 1 and court.serve_pose[actor] > 0.37
-			and court.velocity.z * court._side(actor) < 0.0, "high chance ball triggers a smash")
-		court._update_racket(actor, DT)
-		var gap := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact, true)
-		var nearest := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact)
-		_check(absf(gap - court.R) <= 0.025, "smash contacts the string bed on court side %d" % actor)
-		var racket: Node3D = court.rackets[actor]
-		var strings_center: Vector3 = racket.get_meta("head_center")
-		var outline: Vector2 = racket.get_meta("head_radius") - Vector2.ONE * 0.012
-		var local_offset := racket.to_local(contact) - strings_center
-		var radial := Vector2(local_offset.x / outline.x, local_offset.y / outline.y).length()
-		if radial <= 1.0:
-			low_cases += 1
-		else:
-			high_cases += 1
-		print("SMASH_STRING_GAP actor=", actor, " gap=", gap, " nearest=", nearest, " radius=", court.R,
-			" offset=", local_offset * racket.global_basis.get_scale(), " ellipse_ratio=", radial)
-		if _capture:
-			var center := player.global_position + Vector3.UP * 1.0
-			for view in ["frente", "lado"]:
-				var direction := Vector3(0.0, 0.15, 3.2) if view == "frente" else Vector3(3.2, 0.15, 0.0)
-				_camera.look_at_from_position(center + player.global_basis * direction, center)
-				await process_frame
-				await RenderingServer.frame_post_draw
-				_check(root.get_texture().get_image().save_png(_output.path_join("smash-impacto-%d-%s.png" % [actor, view])) == OK,
-					"saved smash contact frame")
-	print("SMASH_CONTACT_COVERAGE inside=", low_cases, " outside=", high_cases)
+			var gap := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact, true)
+			var nearest := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact)
+			_check(absf(gap - court.R) <= 0.025, "smash contacts the string bed on court side %d (%s)" % [actor, sample])
+			var racket: Node3D = court.rackets[actor]
+			var strings_center: Vector3 = racket.get_meta("head_center")
+			var outline: Vector2 = racket.get_meta("head_radius") - Vector2.ONE * 0.012
+			var local_offset := racket.to_local(contact) - strings_center
+			var radial := Vector2(local_offset.x / outline.x, local_offset.y / outline.y).length()
+			if radial <= 1.0:
+				inside += 1
+			else:
+				outside += 1
+			print("SMASH_STRING_GAP actor=", actor, " sample=", sample, " gap=", gap, " nearest=", nearest, " radius=", court.R,
+				" offset=", local_offset * racket.global_basis.get_scale(), " ellipse_ratio=", radial)
+			if _capture:
+				var center := player.global_position + Vector3.UP * 1.0
+				for view in ["frente", "lado"]:
+					var direction := Vector3(0.0, 0.15, 3.2) if view == "frente" else Vector3(3.2, 0.15, 0.0)
+					_camera.look_at_from_position(center + player.global_basis * direction, center)
+					await process_frame
+					await RenderingServer.frame_post_draw
+					_check(root.get_texture().get_image().save_png(_output.path_join("smash-impacto-%d-%s-%s.png" % [actor, sample, view])) == OK,
+						"saved smash contact frame")
+	print("SMASH_CONTACT_COVERAGE inside=", inside, " outside=", outside)
 
 func _capture_forehand_sequence() -> void:
 	const DT := 1.0 / 120.0
