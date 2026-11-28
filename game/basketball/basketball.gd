@@ -67,7 +67,11 @@ var owner_index: int = 0
 var pass_target: int = -1
 var flight_kind: String = ""
 var flight_time: float = 0.0
-var ball: MeshInstance3D
+var ball: Node3D
+var ball_visual: MeshInstance3D
+const RECEIVE_CARRY_TIME := 0.14
+var receive_carry_left := 0.0
+var receive_carry_from := Vector3.ZERO
 var ball_velocity: Vector3
 var camera: Camera3D
 var score := [0, 0]
@@ -517,6 +521,7 @@ func apply_lan_state(data: Dictionary) -> void:
 		_show_shot_energy_notice()
 	shot_energy_denials = denials
 	var snap: bool = net_poses.is_empty() or owner_index != data.o
+	var caught_pass := not net_poses.is_empty() and owner_index < 0 and pass_target >= 0 and pass_target == int(data.o)
 	net_poses = data.p
 	net_turns = data.r
 	net_motion = data.motion
@@ -564,6 +569,8 @@ func apply_lan_state(data: Dictionary) -> void:
 			_start_view_release(court_release_kind)
 	possession_guard = data.guard
 	if snap:
+		if caught_pass:
+			_begin_receive_carry()
 		ball.position = net_ball
 	for i in roster.size():
 		if snap or roster[i].position.distance_to(net_poses[i]) > 3.0:
@@ -1278,7 +1285,19 @@ func _receive_weight(index: int) -> float:
 		return 0.0
 	return smoothstep(0.08, 0.36, -center.z) * (1.0 - smoothstep(0.65, 1.85, toward.length()))
 
+func _begin_receive_carry() -> void:
+	receive_carry_from = ball_visual.global_position
+	receive_carry_left = RECEIVE_CARRY_TIME
+
+func _update_receive_carry(dt: float) -> void:
+	if owner_index < 0:
+		receive_carry_left = 0.0
+	var blend := smoothstep(0.0, RECEIVE_CARRY_TIME, receive_carry_left)
+	ball_visual.global_position = ball.global_position.lerp(receive_carry_from, blend)
+	receive_carry_left = maxf(receive_carry_left - dt, 0.0)
+
 func _animate_hands(dt: float) -> void:
+	_update_receive_carry(dt)
 	release_motion = maxf(release_motion - dt, 0.0)
 	var holding := owner_index == local_slot
 	var dribbling := holding and not protecting and shot_charge < 0.0 and pass_charge < 0.0 and not _air_carry(local_slot) and not _riding_vine(local_slot)
@@ -1386,6 +1405,7 @@ func _animate_hands(dt: float) -> void:
 			elif (i == 1) == (_dribble_side() > 0.0):
 				var bounce := _dribble()
 				target = camera.to_local(_dribble_palm(local_slot, ball.position, side))
+				target += camera.global_basis.inverse() * (ball_visual.global_position - ball.global_position)
 				var view_from_body := camera.global_basis.inverse() * roster[local_slot].global_basis
 				bend = view_from_body * _dribble_elbow(side, bounce)
 				var push := 1.0 - smoothstep(0.20, 0.88, bounce)
@@ -1732,8 +1752,12 @@ func _ready() -> void:
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.23
 	sphere.height = 0.46
-	ball = _mesh(sphere, Vector3.ZERO, Color("#ee8d3b"))
-	ball.material_override = preload("res://game/ui/recanto/sports_props.gd").basketball_material()
+	ball = Node3D.new()
+	add_child(ball)
+	ball_visual = MeshInstance3D.new()
+	ball_visual.mesh = sphere
+	ball_visual.material_override = preload("res://game/ui/recanto/sports_props.gd").basketball_material()
+	ball.add_child(ball_visual)
 	possession_marker = _ring(Vector3.ZERO, 0.58, VISUAL.YELLOW)
 	possession_marker.hide()
 	tip_circle = _ring(Vector3(0, 0.045, 0), 1.24, VISUAL.YELLOW)
@@ -3045,6 +3069,11 @@ func _update_court_hands(dt: float) -> void:
 				# ball's center from the top, a little toward the player, the fingers
 				# lie forward along the ball and curl with its curve.
 				var center := body_frames[i].to_local(ball.position)
+				if receive_carry_left > 0.0:
+					var drawn_center := body_frames[i].to_local(ball_visual.global_position)
+					# The receiver can turn upcourt immediately. Keep its dribbling hand in reach.
+					drawn_center.z = minf(drawn_center.z, -0.16)
+					center = center.move_toward(drawn_center, 0.24)
 				var surface := Vector3(side * 0.10, 1.0, 0.30).normalized()
 				palm_normal = -surface
 				grip_axis = (Vector3.FORWARD - surface * Vector3.FORWARD.dot(surface)).normalized()
@@ -3894,6 +3923,10 @@ func _block_shot(previous: Vector3) -> bool:
 func _take(index: int, restart := false) -> void:
 	if not restart and _ball_in_basket():
 		return
+	if not restart and flight_kind == "pass" and index == pass_target:
+		_begin_receive_carry()
+	else:
+		receive_carry_left = 0.0
 	ball_from_pass = false
 	upward_rim_crossings = 0
 	aerial_finish = -1
