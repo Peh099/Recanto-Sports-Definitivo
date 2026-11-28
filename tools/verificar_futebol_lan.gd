@@ -12,6 +12,7 @@ extends SceneTree
 ## Prints VERIFICAR_FUTEBOL_LAN_OK or _FALHOU (exit code 0 / 1).
 
 const BACKUP := "user://atleta_inventario.verificar_futebol_lan_%s.cfg"
+const DRIBBLE_SEED := 4.37
 var _role := ""
 var _out := ""
 
@@ -87,9 +88,17 @@ func _host(session: Node) -> void:
 	var friends_only: bool = bots.all(func(n): return preload("res://game/soccer/regras_futebol.gd").BOTS.has(n))
 	var start_x: float = court.athletes[guest_seat].node.position.x
 	var waited_move := 0.0
+	var staged_dribble := false
 	while start_x - court.athletes[guest_seat].node.position.x < 3.0 and waited_move < 15.0:
 		await _wait(0.25)
 		waited_move += 0.25
+		if not staged_dribble and start_x - court.athletes[guest_seat].node.position.x > 0.35:
+			var carrier = court.athletes[guest_seat]
+			# A nonzero phase shows that the guest actually got the host's value.
+			carrier.touch = DRIBBLE_SEED
+			court.owner_index = carrier.index
+			court.ball.position = carrier.node.position + carrier.facing * 0.42 + Vector3.UP * court.BALL_R
+			staged_dribble = true
 	var guest_athlete: int = int(court.controllers.get(guest_seat, guest_seat))
 	var moved: float = start_x - court.athletes[guest_seat].node.position.x
 	print("FUTEBOL LAN convidado andou %.1f m para o gol da casa; controla %d; passes %d" % [moved, guest_athlete, court.stats.passes])
@@ -132,11 +141,23 @@ func _guest(session: Node) -> void:
 	var t := 0.0
 	var clock_start := -1.0
 	var saw_pass := false
+	var dribble_start := -1.0
+	var dribble_advance := 0.0
+	var captured_dribble := false
 	while t < 4.0:
-		session.test_input = {"x": -1.0, "z": 0.0, "sprint": true, "pass": int(t * 2.0) % 2 == 1}
+		session.test_input = {"x": -1.0, "z": 0.0, "sprint": true, "pass": dribble_advance > 0.25 and int(t * 2.0) % 2 == 1}
 		await _wait(0.1)
 		t += 0.1
 		saw_pass = saw_pass or _sees_pass(court)
+		if court.owner_index == court.local_seat:
+			var touch: float = court.athletes[court.local_seat].touch
+			if dribble_start < 0.0 and touch >= DRIBBLE_SEED:
+				dribble_start = touch
+			if dribble_start >= 0.0:
+				dribble_advance = maxf(dribble_advance, touch - dribble_start)
+				if not captured_dribble and dribble_advance > 0.25:
+					captured_dribble = true
+					await _shot("lan_conducao_convidado")
 		if clock_start < 0.0 and session.snapshots_received > 0:
 			clock_start = float(court.match_seconds)
 	for frame in 60:
@@ -150,8 +171,9 @@ func _guest(session: Node) -> void:
 	print("FUTEBOL LAN convidado: %d estados recebidos, relógio %.1f → %.1f, placar %s, você é %d (%s)" % [
 		snapshots, clock_start, court.match_seconds, court.score, court.local_seat, court.athletes[court.local_seat].name])
 	session.test_input = {}
-	var ok: bool = snapshots > 40 and clock_ran and court.athletes[court.local_seat].own and saw_pass
-	_end(ok, "%d estados · relógio andou %s · pose de passe recebida %s" % [snapshots, clock_ran, saw_pass])
+	var ok: bool = snapshots > 40 and clock_ran and court.athletes[court.local_seat].own and saw_pass and dribble_advance > 0.25
+	_end(ok, "%d estados · relógio andou %s · passe %s · avanço do ciclo %.2f" %
+		[snapshots, clock_ran, saw_pass, dribble_advance])
 
 func _sees_pass(court: Node) -> bool:
 	for athlete in court.athletes:
