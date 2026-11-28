@@ -98,12 +98,20 @@ func _inspect_impact(game: Node) -> void:
 	var clearance := INF
 	var ankle_adjustment := 0.0
 	var support_captured := false
+	var follow_captured := false
 	var finished_stroke := false
+	var hip_back := INF
+	var hip_lead := -INF
 	for frame in 300:
 		game._physics_process(1.0 / 120.0)
 		if not impact_seen:
 			target_stable = target_stable and target.is_equal_approx(golfer.swing_target)
 		var skeleton: Skeleton3D = golfer.motion.experimental_skeleton
+		if golfer.anim == "golfe_swing":
+			var hip := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Hips")).origin)
+			var shift: float = (hip - golfer.node.global_position).dot(golfer.node.global_basis.x.normalized())
+			hip_back = minf(hip_back, shift)
+			hip_lead = maxf(hip_lead, shift)
 		for side: float in [-1.0, 1.0]:
 			var suffix := ".R" if side > 0.0 else ".L"
 			var ankle := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Foot" + suffix)).origin)
@@ -115,6 +123,12 @@ func _inspect_impact(game: Node) -> void:
 			game.camera.look_at_from_position(feet + Vector3(-1.4, 0.82, 2.0), feet + Vector3.UP * 0.55)
 			await RenderingServer.frame_post_draw
 			_shot("golfe_apoio_" + lie)
+		if not follow_captured and golfer.anim == "golfe_swing" and golfer.anim_t >= 0.90:
+			follow_captured = true
+			var feet: Vector3 = golfer.node.position
+			game.camera.look_at_from_position(feet + Vector3(-1.4, 0.82, 2.0), feet + Vector3.UP * 0.55)
+			await RenderingServer.frame_post_draw
+			_shot("golfe_acompanhamento_" + lie)
 		for corner in 8:
 			var vertex := head_mesh.to_global(bounds.get_endpoint(corner))
 			var height := vertex.y - float(game._club_floor(vertex))
@@ -139,6 +153,9 @@ func _inspect_impact(game: Node) -> void:
 	var ok: bool = impact_seen and target_stable
 	ok = ok and is_finite(gap) and min_corner >= -0.001
 	ok = ok and finished_stroke and min_shaft >= -0.001
+	if stroke_clip == "golfe_swing":
+		ok = ok and hip_back < -0.015 and hip_lead > 0.025
+		print("GOLFE_PESO %s · quadril de %.3f a %.3f m" % [lie, hip_back, hip_lead])
 	print("GOLFE_IMPACTO %s %s %s · desnível %.3f m em 0,5 m · cabeça à bola %.3f m · cabeça ao chão %.3f m" %
 		[ok, lie, stroke_clip, rise, gap, clearance])
 	print("GOLFE_BORDA %s · folga mínima %.3f m em %.3f s" % [lie, min_corner, min_time])
