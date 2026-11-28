@@ -409,7 +409,7 @@ func _snap_ball_to_hands(s) -> void:
 	if s.motion == null or s.motion.experimental_skeleton == null:
 		return
 	var safe_contact: Vector3 = ANIMATOR.TOUCH.clear_ball(s.motion, contact.at, match_node.ball.radius(), s.body.facing)
-	_animator._hands_at(s.motion, s.node.global_basis.orthonormalized(), safe_contact, int(contact.kind))
+	_animator._contact_hands(s.motion, s.node.global_basis.orthonormalized(), safe_contact, contact)
 	ANIMATOR.TOUCH.keep_arms_out(s.motion, s.node.global_basis.orthonormalized())
 	var sides: Array = ANIMATOR.touch_sides(int(contact.kind))
 	var impact: Vector3 = contact.at
@@ -419,6 +419,10 @@ func _snap_ball_to_hands(s) -> void:
 	if out.length() < 0.01:
 		out = Vector3.UP
 	var on_hands: Vector3 = ANIMATOR.TOUCH.ball_on_palms(s.motion, sides, out, match_node.ball.radius(), impact)
+	if bool(contact.get("serve", false)):
+		# The serving hand was solved against this same center. Rebuilding the
+		# center on a fixed palm axis can swing the ball across the head.
+		on_hands = safe_contact
 	var forearm_contact := int(contact.kind) in [KIND.BUMP, KIND.CAROM]
 	var forearms: Array = arms_of(s) if forearm_contact else []
 	if forearms.size() == 2:

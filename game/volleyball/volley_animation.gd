@@ -320,7 +320,7 @@ func _reach_arms(s, motion, node: Node3D, clip: String, ball: Vector3, ball_velo
 		var contact_at: Vector3 = contact.at
 		if int(contact.kind) == KIND.SPIKE or int(contact.kind) == KIND.DUMP:
 			contact_at += attack_direction(basis) * ATTACK_PALM_TRAVEL * smoothstep(0.03, CONTACT_HOLD, since)
-		_hands_at(motion, basis, contact_at, int(contact.kind))
+		_contact_hands(motion, basis, contact_at, contact)
 		_seat_state(s.id).reaching = contact.at
 	elif since >= CONTACT_HOLD and since < 0.36 and int(contact.get("kind", -1)) in [KIND.SPIKE, KIND.DUMP]:
 		# Recover from the hit through the front of the body to the opposite hip.
@@ -329,6 +329,10 @@ func _reach_arms(s, motion, node: Node3D, clip: String, ball: Vector3, ball_velo
 		var finish := node.global_position + basis * Vector3(-0.20, 0.72, 0.45)
 		var way := attack_direction(basis)
 		var start: Vector3 = contact.at + way * (ATTACK_PALM_TRAVEL - BALL_RADIUS - TOUCH.SKIN)
+		if bool(contact.get("serve", false)):
+			var safe := TOUCH.clear_ball(motion, contact.at + way * ATTACK_PALM_TRAVEL, BALL_RADIUS, basis.z)
+			way = _serve_direction(motion, basis, safe)
+			start = safe - way * (BALL_RADIUS + TOUCH.SKIN)
 		motion.stretch_limit = lerpf(REACH_STRETCH, POSE_STRETCH, u)
 		_pose_palm(motion, basis, HIT_SIDE, start.lerp(finish, u), way, basis.z)
 		_pose_palm(motion, basis, -1.0, head + basis * Vector3(-0.28, -0.5, 0.30), basis.z, Vector3.DOWN)
@@ -415,6 +419,20 @@ func _lunge(s, st: Dictionary, motion, dt: float) -> void:
 
 ## Hands on a ball centred at [param at] for a touch of [param kind]
 ## (INF: the block's hands up over the head, waiting).
+func _contact_hands(motion, basis: Basis, at: Vector3, contact: Dictionary) -> void:
+	if not bool(contact.get("serve", false)):
+		_hands_at(motion, basis, at, int(contact.kind))
+		return
+	var safe := TOUCH.clear_ball(motion, at, BALL_RADIUS, basis.z)
+	var way := _serve_direction(motion, basis, safe)
+	motion.stretch_limit = REACH_STRETCH
+	_pose_palm(motion, basis, HIT_SIDE, safe - way * (BALL_RADIUS + TOUCH.SKIN), way, basis.z)
+
+func _serve_direction(motion, basis: Basis, ball: Vector3) -> Vector3:
+	var shoulder: Vector3 = motion.experimental_shoulder(HIT_SIDE)
+	var near := shoulder.direction_to(ball)
+	return attack_direction(basis).slerp(near, 0.70).normalized()
+
 func _hands_at(motion, basis: Basis, at: Vector3, kind: int) -> void:
 	var head := TOUCH.head_center(motion)
 	if at != Vector3.INF:
@@ -496,13 +514,15 @@ func _toss_arms(motion, basis: Basis, feet: Vector3, ball: Vector3, velocity: Ve
 	var cocked := TOUCH.around_head(motion, basis * Vector3(HIT_SIDE * 0.95, 0.65, -0.35), 0.10)
 	var hand := (feet + basis * Vector3(HIT_SIDE * 0.28, 0.79, 0.34)).lerp(cocked, smoothstep(0.0, 0.26, time))
 	var aim := 0.0
+	var way := attack_direction(basis)
 	if velocity.y < 0.0:
 		var safe := TOUCH.clear_ball(motion, ball, BALL_RADIUS, basis.z)
 		var shoulder := TOUCH.head_center(motion) + basis * Vector3(HIT_SIDE * 0.22, -0.28, 0.0)
 		aim = 1.0 - smoothstep(0.40, 0.90, shoulder.distance_to(safe))
-		hand = hand.lerp(safe - attack_direction(basis) * (BALL_RADIUS + TOUCH.SKIN), aim)
+		way = _serve_direction(motion, basis, safe)
+		hand = hand.lerp(safe - way * (BALL_RADIUS + TOUCH.SKIN), aim)
 		motion.stretch_limit = lerpf(POSE_STRETCH, REACH_STRETCH, aim)
-	_pose_palm(motion, basis, HIT_SIDE, hand, basis.z.slerp(attack_direction(basis), aim), Vector3.UP.lerp(basis.z, aim))
+	_pose_palm(motion, basis, HIT_SIDE, hand, basis.z.slerp(way, aim), Vector3.UP.lerp(basis.z, aim))
 
 ## Ready for a ball coming close: forearm platform for a low ball, hands up
 ## for a high one on the ground, the hitting arm cocked in the air.
