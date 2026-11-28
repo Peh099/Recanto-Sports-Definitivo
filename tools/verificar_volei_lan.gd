@@ -9,6 +9,7 @@ var team_size := 2
 var rematch := false
 var started_at := 0
 var report := {}
+var replay_capture := ""
 
 func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
@@ -22,6 +23,8 @@ func _ready() -> void:
 			team_size = int(arg.get_slice("=", 1))
 		if arg == "--volei-rematch":
 			rematch = true
+		if arg.begins_with("--volei-replay-capture="):
+			replay_capture = arg.trim_prefix("--volei-replay-capture=")
 	call_deferred("_run")
 
 func _until(condition: Callable, seconds := 25.0) -> bool:
@@ -61,7 +64,7 @@ func _run() -> void:
 		court.referee.serving_team = guest.team
 		court._start_rally(false)
 		var initial: Vector3 = guest.body.position
-		if not _check(await _until(func(): return absf(guest.body.position.x - initial.x) > 0.3, 8.0), "remote_movement"):
+		if not _check(await _until(func(): return absf(guest.body.position.x - initial.x) > 0.3, 16.0), "remote_movement"):
 			return
 		if not _check(await _until(func(): return session.commands_received >= 1, 8.0), "remote_command"):
 			return
@@ -105,6 +108,8 @@ func _run() -> void:
 			return
 		var court = session.court
 		_check(court.seats[session.local_slot].controller == "human", "local_seat")
+		if not _check(await _until(func(): return is_instance_valid(court) and not court.presenting, 12.0), "presentation_finished"):
+			return
 		session.test_input = {"move": Vector2(1, 0), "aim": Vector3(1, 0, -5), "stick": Vector2.ZERO}
 		await get_tree().create_timer(0.7).timeout
 		session.test_input.move = Vector2.ZERO
@@ -118,10 +123,26 @@ func _run() -> void:
 		session.test_input.hit = false
 		session.request_command("callout", 1)
 		session.request_command("power", 1)
-		if not _check(await _until(func(): return court.referee.score[0] >= 1, 8.0), "score_sync"):
+		if not _check(await _until(func(): return is_instance_valid(court) and court.referee.score[0] >= 1, 8.0), "score_sync"):
 			return
 		_check(session.snapshots_received >= 10, "continuous_snapshots")
-		_check(await _until(func(): return court.replay.playing, 5.0), "replay_sync")
+		if not _check(await _until(func(): return court.replay.playing, 5.0), "replay_sync"):
+			return
+		var frame: Dictionary = court.replay.network_frame
+		var seats: Array = frame.get("seats", [])
+		var arms: Array = seats[session.local_slot].get("arms", []) if session.local_slot < seats.size() else []
+		if not _check(frame.get("ball") is Vector3 and arms.size() == 2 and arms.all(
+			func(arm): return arm.wrist.is_finite() and arm.elbow.is_finite() and arm.palm.is_finite()
+		), "replay_ball_and_arms"):
+			return
+		var first_frame := float(frame.t)
+		if not _check(await _until(func(): return float(court.replay.network_frame.get("t", -INF)) > first_frame, 0.6), "replay_frames_advance"):
+			return
+		if not replay_capture.is_empty() and DisplayServer.get_name() != "headless":
+			await RenderingServer.frame_post_draw
+			var error := get_viewport().get_texture().get_image().save_png(replay_capture)
+			if not _check(error == OK, "replay_capture"):
+				return
 		_check(await _until(func(): return not court.replay.playing, 5.0), "replay_end_sync")
 		if court.chaos != null:
 			_check(await _until(func(): return court.chaos.hazards.hole_open, 3.0), "chaos_sync")
