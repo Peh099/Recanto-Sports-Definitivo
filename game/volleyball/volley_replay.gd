@@ -78,7 +78,7 @@ func progress() -> float:
 	return clampf((_time - a) / maxf(b - a, 0.001), 0.0, 1.0)
 
 ## The frame at the playback time, positions interpolated between the two
-## recorded frames around it (clips and phases from the earlier one).
+## recorded frames around it. Clip changes stay at the recorded boundary.
 func current() -> Dictionary:
 	if not network_frame.is_empty():
 		return network_frame
@@ -90,14 +90,19 @@ func current() -> Dictionary:
 	var b: Dictionary = _clip[mini(_index + 1, _clip.size() - 1)]
 	var span := float(b.t) - float(a.t)
 	var w := clampf((_time - float(a.t)) / span, 0.0, 1.0) if span > 0.0 else 0.0
+	if w >= 1.0:
+		return b
 	var seats: Array = []
 	for i in a.seats.size():
 		var sa: Dictionary = a.seats[i]
 		var sb: Dictionary = b.seats[i] if i < b.seats.size() else sa
 		var facing: Vector3 = sa.facing.lerp(sb.facing, w)
+		var phase: float = sa.phase
+		if sa.clip == sb.clip and sa.grounded == sb.grounded and phase >= 0.0 and float(sb.phase) >= phase:
+			phase = lerpf(phase, float(sb.phase), w)
 		seats.append({"pos": sa.pos.lerp(sb.pos, w),
 			"facing": facing.normalized() if facing.length() > 0.01 else sa.facing,
-			"clip": sa.clip, "phase": sa.phase, "grounded": sa.grounded,
+			"clip": sa.clip, "phase": phase, "grounded": sa.grounded,
 			"arms": _interpolate_arms(sa.get("arms", []), sb.get("arms", []), w),
 			"tilt": (sa.get("tilt", Vector2.ZERO) as Vector2).lerp(sb.get("tilt", Vector2.ZERO), w),
 			"offset": (sa.get("offset", Vector3.ZERO) as Vector3).lerp(sb.get("offset", Vector3.ZERO), w)})
