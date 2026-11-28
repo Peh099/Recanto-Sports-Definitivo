@@ -8,6 +8,7 @@ extends SceneTree
 ## Saves a few frames right at touches.
 ##
 ##   tools/rodar_oculto.sh tools/medir_volei_contatos.gd <pasta-de-saida> [segundos]
+## Append --saque=pe or --saque=salto after the duration to stage that serve.
 
 const SCENE := "res://game/volleyball/volleyball.tscn"
 const TOUCH := preload("res://game/avatar/volley_touch.gd")
@@ -31,6 +32,8 @@ var _serve_samples := 0
 var _serve_peak_gap := 0.0
 var _toss_frames := [0.04, 0.14, 0.30, 0.48]
 var _serve_captured := false
+var _serve_mode := ""
+var _serve_forced := false
 
 func _initialize() -> void:
 	load("res://tools/janela_oculta.gd").hide_window()
@@ -38,6 +41,9 @@ func _initialize() -> void:
 	_out = args[0] if args.size() > 0 else "user://medir_volei_contatos"
 	if args.size() > 1:
 		_seconds = float(args[1])
+	for arg in args:
+		if arg.begins_with("--saque="):
+			_serve_mode = arg.trim_prefix("--saque=")
 	DirAccess.make_dir_recursive_absolute(_out)
 	var config := root.get_node_or_null("GameConfig")
 	if config != null:
@@ -61,6 +67,13 @@ func _process(delta: float) -> bool:
 			var gap := absf(palm.distance_to(_match.ball.position) - _match.ball.radius())
 			_serve_samples += 1
 			_serve_peak_gap = maxf(_serve_peak_gap, gap)
+		if _serve_mode in ["pe", "salto"] and not _serve_forced and not _match.presenting and _match.phase_time >= 0.12:
+			_serve_forced = true
+			server.controller = "bot"
+			var jumping := _serve_mode == "salto"
+			_match._bot_serve = {"jump": jumping, "floater": false, "power": 0.8,
+				"target": Vector3(0, 0, -_match.side(server.team) * 5.0)}
+			_match._toss(server, 12.0 if jumping else 7.0, Vector3.ZERO)
 	if _match.phase == _match.Phase.TOSSED and not _toss_frames.is_empty() and _match.phase_time >= _toss_frames[0]:
 		var server = _match.seat_by_id(_match.referee.server_of(_match.referee.serving_team))
 		_capture_serve(server, "lancamento-%03d" % roundi(_toss_frames.pop_front() * 1000.0))
@@ -75,10 +88,10 @@ func _process(delta: float) -> bool:
 		_seen[snap.seat] = float(snap.clock)
 		var name: String = KIND_NAMES[clampi(int(snap.kind), 0, KIND_NAMES.size() - 1)]
 		if bool(snap.get("serve", false)):
-			name = "saque"
+			name = "saque-salto" if bool(snap.get("serve_airborne", false)) else "saque-pe"
 		var list: Array = _gaps.get(name, [])
 		var who = _match.seat_by_id(int(snap.seat))
-		if name == "saque" and not _serve_captured:
+		if name.begins_with("saque") and not _serve_captured:
 			_serve_captured = true
 			_capture_serve(who, "contato")
 		var length := 0.0
@@ -131,7 +144,10 @@ func _process(delta: float) -> bool:
 			print("%-13s %3d toques · folga desenhada média %.3f m (máx %.3f) · folga física média %.3f m · deslocamento visual médio %.3f m · braço %.2f× (máx %.2f×)" % [name, list.size(), total / list.size(), top, physical / list.size(), raw / list.size(), arm / list.size(), arm_top])
 			print("%s · avanço físico antes de desenhar: média %.3f m · deslocamento final na tela: máx %.3f m" % [name, travel / list.size(), rendered_peak])
 		print("braço x corpo, pior folga %+.3f m (%s)" % [_arm[0], _arm[1]])
-		quit(0)
+		var found := _serve_mode.is_empty() or _gaps.has("saque-" + _serve_mode)
+		if not found:
+			push_error("Variante de saque sem contato: " + _serve_mode)
+		quit(0 if found else 1)
 		return true
 	return false
 
