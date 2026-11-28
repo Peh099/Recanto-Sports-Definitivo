@@ -51,25 +51,40 @@ func _bridge_image(title: String) -> void:
 	actor.cue.visible = avatar_cue_was_visible
 	game.view_cue.visible = cue_was_visible
 
-func _walk_corner() -> void:
-	var actor = game.actors[1]
+func _walk_corner(index: int) -> void:
+	var actor = game.actors[index]
 	var saved: float = actor.track
 	var origin: Transform3D = actor.root.transform
 	var camera: Camera3D = game.camera
 	var view := camera.global_transform
 	var both_down := 0
+	var planted_at := {}
+	var max_slide := 0.0
+	var skeleton: Skeleton3D = actor.animator.experimental_skeleton
+	var bones := {1.0: skeleton.find_bone("Foot.R"), -1.0: skeleton.find_bone("Foot.L")}
 	var dt := 1.0 / 60.0
 	for frame in 200:
 		actor.update(dt, saved + 1.75, Vector3.ZERO, false, Vector3.ZERO, Vector3.FORWARD, -1.0, 0.0)
 		if actor.walk_weight > 0.95 and actor.walk_gait._feet[1.0].planted and actor.walk_gait._feet[-1.0].planted:
 			both_down += 1
+		for side: float in [1.0, -1.0]:
+			# The ankle deliberately travels during the heel-to-toe roll.
+			if actor.walk_weight <= 0.95 or not actor.walk_gait._feet[side].planted \
+					or absf(float(actor.animator.gait_feet[side].pitch)) > 0.04:
+				planted_at.erase(side)
+				continue
+			var world := skeleton.to_global(skeleton.get_bone_global_pose(bones[side]).origin)
+			var ankle := Vector2(world.x, world.z)
+			if not planted_at.has(side):
+				planted_at[side] = ankle
+			max_slide = maxf(max_slide, ankle.distance_to(planted_at[side]))
 		if frame == 45 and capture:
 			var focus: Vector3 = actor.root.position + Vector3.UP * 0.62
 			camera.look_at_from_position(focus - Vector3(1.9, -0.47, 1.8), focus)
-			await _image("01c-passada-curva")
+			await _image("01c-passada-curva-%d" % index)
 	check(both_down > 0, "cue-carrying walk has double support")
 	check(actor.walk_weight <= 0.01, "walk settles after reaching the cueing spot")
-	print("SINUCA_WALK double_support_samples=", both_down)
+	print("SINUCA_WALK avatar=%d double_support_samples=%d flat_ankle_slide_m=%.3f" % [index, both_down, max_slide])
 	actor.track = saved
 	actor.root.transform = origin
 	actor.update(dt, saved, Vector3.ZERO, false, Vector3.ZERO, Vector3.FORWARD, -1.0, 0.0)
@@ -109,7 +124,8 @@ func _run() -> void:
 	check(game.camera_mode == 0 and game.camera.projection == Camera3D.PROJECTION_PERSPECTIVE,"first person is the default")
 	check(not game.actors[0].root.visible and game.actors[1].root.visible,"own head cannot occlude first-person aiming; opponents remain visible")
 	await _image("01-mesa")
-	await _walk_corner()
+	await _walk_corner(1)
+	await _walk_corner(2)
 	game.toggle_view()
 	tick(0.3)
 	await _image("01a-triangulo-inicial")
