@@ -46,6 +46,7 @@ static func pack(court: Node) -> Dictionary:
 		"g": bool(court.golden_goal),
 		"st": String(court.state),
 		"o": int(court.owner_index),
+		"dc": float(court.athletes[court.owner_index].touch) if court.owner_index >= 0 else 0.0,
 		"c": court.controllers.duplicate(),
 		"ch": court.charges.duplicate(),
 	}
@@ -86,6 +87,8 @@ static func apply(court: Node, data: Dictionary) -> bool:
 	court.golden_goal = bool(data.get("g", false))
 	court.state = String(data.get("st", court.state))
 	court.owner_index = int(data.get("o", -1))
+	if court.owner_index >= 0 and court.owner_index < court.athletes.size() and data.has("dc"):
+		court.athletes[court.owner_index].touch = float(data.dc)
 	var controllers: Variant = data.get("c", {})
 	if controllers is Dictionary:
 		court.controllers = controllers

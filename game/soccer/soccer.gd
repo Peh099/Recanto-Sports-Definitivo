@@ -49,6 +49,8 @@ const GOAL_HALF := 2.8
 const GOAL_HEIGHT := 2.2
 const GOAL_DEPTH := 1.4
 const BALL_R := 0.22
+const DRIBBLE_STEP_DISTANCE := 2.4
+const DRIBBLE_CONTACT_PHASE := 0.18
 ## Penalty area (as drawn on the pitch): depth from the goal line and half
 ## width. The keeper uses the hands only inside it and never leaves it.
 const AREA_DEPTH := 4.0
@@ -1293,7 +1295,7 @@ func _step_ball(dt: float) -> void:
 			# Dribbling: a touch every ~2.4 m sends the ball ahead, the athlete
 			# runs onto it; standing still it rests at the foot.
 			var speed := _flat(o.velocity).length()
-			o.touch += speed * dt / 2.4
+			o.touch += speed * dt / DRIBBLE_STEP_DISTANCE
 			var lead := 0.42 + 0.34 * fmod(o.touch, 1.0) * clampf(speed / run_pace, 0.0, 1.0)
 			hold = o.node.position + o.facing * lead + Vector3.UP * (BALL_R + 0.03 * absf(sin(o.touch * PI)))
 			# A dribble never carries the ball behind the goal line or the boards:
@@ -1496,7 +1498,10 @@ func _animate_all(dt: float) -> void:
 			var speed := _flat(a.velocity).length()
 			if speed > 0.6:
 				var clip := "sprint" if speed > 6.9 else "jog"
-				a.motion.animate(clip, dt, clampf(speed / (7.6 if clip == "sprint" else 5.0), 0.6, 1.5), true, -1.0, true)
+				# The ball takes part of a step to return to the toe after the lead resets.
+				var carrying := owner_index == a.index and not a.keeper
+				var phase := fposmod(a.touch - DRIBBLE_CONTACT_PHASE, 1.0) if carrying else -1.0
+				a.motion.animate(clip, dt, clampf(speed / (7.6 if clip == "sprint" else 5.0), 0.6, 1.5), true, phase, true)
 			else:
 				a.motion.animate("idle", dt, 1.0, true, -1.0, true)
 			# Keepers wait crouched and wide; outfield players lower near the ball.
@@ -1848,6 +1853,9 @@ func _guest_frame(dt: float) -> void:
 			ball.rotate(flat.normalized().cross(Vector3.DOWN).normalized(), flat.length() * dt / BALL_R)
 		ball_shadow.position = Vector3(ball.position.x, 0.012, ball.position.z)
 		ball_shadow.scale = Vector3.ONE * lerpf(1.0, 0.55, clampf(ball.position.y / 4.0, 0.0, 1.0))
+	if owner_index >= 0 and not athletes[owner_index].keeper:
+		var carrier := athletes[owner_index]
+		carrier.touch += _flat(carrier.velocity).length() * dt / DRIBBLE_STEP_DISTANCE
 	_animate_all(dt)
 	_update_camera(dt)
 	_update_hud()

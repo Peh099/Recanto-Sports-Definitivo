@@ -10,6 +10,7 @@ extends SceneTree
 ##   4) a ball dropped behind the goal line beside the post.
 ##
 ##   godot --path . --resolution 1280x720 -s res://tools/verificar_futebol_bola.gd
+##   Add -- --conducao <pasta> to capture the dribble at jogging and sprint pace.
 
 const BACKUP := "user://atleta_inventario.verifica_bola.cfg"
 var _failed := false
@@ -104,6 +105,13 @@ func _run() -> void:
 		started += 0.1
 	while court.presenting:
 		await _wait(0.2)
+	var args := OS.get_cmdline_user_args()
+	if "--conducao" in args:
+		court.set_physics_process(false)
+		await _check_dribble(args[1] if args.size() > 1 else "user://captura_conducao")
+		_finalize()
+		quit(1 if _failed else 0)
+		return
 	court.autoplay = true
 	court.state = "play"
 	await _wait(0.5)
@@ -175,6 +183,54 @@ func _run() -> void:
 	load("res://tools/save_seguro.gd").restore(BACKUP)
 	print("VERIFICA_BOLA_%s" % ("FALHOU" if _failed else "OK"))
 	quit(1 if _failed else 0)
+
+func _check_dribble(out: String) -> void:
+	var player = court.athletes[court.human_index]
+	court.owner_index = player.index
+	player.facing = Vector3.RIGHT
+	player.node.rotation.y = PI * 0.5
+	player.anim_t = 0.0
+	player.celebration_left = 0.0
+	for teammate in court.athletes:
+		if teammate != player:
+			teammate.node.hide()
+	for layer in court.find_children("*", "CanvasLayer", true, false):
+		layer.hide()
+	var camera := Camera3D.new()
+	camera.fov = 38.0
+	root.add_child(camera)
+	camera.make_current()
+	DirAccess.make_dir_recursive_absolute(out)
+	for speed in [5.0, 8.0]:
+		player.node.position = Vector3(-8, 0, 0)
+		player.velocity = Vector3.RIGHT * speed
+		player.touch = 0.0
+		court.ball.position = player.node.position + Vector3(0.42, court.BALL_R, 0)
+		var peak_gap := 0.0
+		var contacts := 0
+		for frame in 110:
+			var before := floori(player.touch - court.DRIBBLE_CONTACT_PHASE)
+			player.node.position += player.velocity / 60.0
+			court._step_ball(1.0 / 60.0)
+			court._animate_all(1.0 / 60.0)
+			if floori(player.touch - court.DRIBBLE_CONTACT_PHASE) <= before:
+				continue
+			var skeleton: Skeleton3D = player.motion.experimental_skeleton
+			var gap := INF
+			for side in [".L", ".R"]:
+				var ankle := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Foot" + side)).origin)
+				var toes := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Toes" + side)).origin)
+				var axis := Geometry3D.get_closest_point_to_segment(court.ball.position, ankle, toes)
+				gap = minf(gap, court.ball.position.distance_to(axis) - court.BALL_R)
+			peak_gap = maxf(peak_gap, gap)
+			contacts += 1
+			if contacts == 3 and DisplayServer.get_name() != "headless":
+				var focus: Vector3 = player.node.position + Vector3.UP * 0.66
+				camera.look_at_from_position(focus + Vector3(0.6, 0.6, 2.8), focus)
+				await RenderingServer.frame_post_draw
+				await RenderingServer.frame_post_draw
+				root.get_texture().get_image().save_png(out.path_join("conducao-%d.png" % speed))
+		_check(contacts >= 3 and is_finite(peak_gap), "condução %.1f m/s: %d toques, maior folga %.3f m" % [speed, contacts, peak_gap])
 
 func _finalize() -> void:
 	load("res://tools/save_seguro.gd").restore(BACKUP)
