@@ -294,10 +294,15 @@ func _reach_arms(s, motion, node: Node3D, clip: String, phase: float, ball: Vect
 	var contact: Dictionary = s.contact
 	var since := clock - float(contact.get("clock", -INF))
 	motion.stretch_limit = POSE_STRETCH
-	if bool(_seat_state(s.id).dive_recovery) and not b.airborne and since > CONTACT_HOLD:
-		_floor_support(motion, basis, node.global_position, phase, b.diving > 0.0)
+	var state := _seat_state(s.id)
+	if bool(state.dive_recovery) and not b.airborne and since > CONTACT_HOLD:
+		var from_contact: Dictionary = state.get("dive_palms", {}) if since < CONTACT_HOLD + 0.12 else {}
+		_floor_support(motion, basis, node.global_position, phase, b.diving > 0.0,
+			from_contact, smoothstep(CONTACT_HOLD, CONTACT_HOLD + 0.12, since))
 		TOUCH.keep_arms_out(motion, basis)
 		return
+	if not bool(state.dive_recovery):
+		state.erase("dive_palms")
 	if (b.down > 0.0 or b.diving > 0.0) and since > CONTACT_HOLD:
 		# Keep the support arms beside the body during floor recovery.
 		motion.stretch_limit = REACH_STRETCH
@@ -352,6 +357,12 @@ func _reach_arms(s, motion, node: Node3D, clip: String, phase: float, ball: Vect
 		if _seat_state(s.id).reaching == Vector3.INF and not b.airborne and b.diving <= 0.0 and b.down <= 0.0 and clip in ["idle", "idle_alt", "stop", "charge"]:
 			_ready_platform(motion, basis, node.global_position)
 	TOUCH.keep_arms_out(motion, basis)
+	if b.diving > 0.0 and since >= 0.0 and since < CONTACT_HOLD and int(contact.kind) == KIND.BUMP:
+		var palms := {}
+		for side: float in [-1.0, 1.0]:
+			var surface: Array = motion.palm_surface(side)
+			palms[side] = [node.to_local(surface[0]), basis.inverse() * surface[1], basis.inverse() * surface[2]]
+		state.dive_palms = palms
 
 ## Body pitch of the super attack swing at [param clock] (+ = forward), or
 ## INF when there is none: arched back through the wind-up, jackknifing
@@ -487,7 +498,7 @@ func _hands_at(motion, basis: Basis, at: Vector3, kind: int) -> void:
 				var palm := at - way * depth + basis * Vector3(side * apart, 0.0, 0.0)
 				_pose_palm(motion, basis, side, palm, way, Vector3.UP)
 
-func _floor_support(motion, basis: Basis, feet: Vector3, phase: float, sliding: bool) -> void:
+func _floor_support(motion, basis: Basis, feet: Vector3, phase: float, sliding: bool, from_contact: Dictionary, blend: float) -> void:
 	var weight := smoothstep(0.10, 0.48, phase) if sliding else 1.0 - smoothstep(0.22, 0.78, phase)
 	for side: float in [-1.0, 1.0]:
 		var palm: Array = motion.palm_surface(side)
@@ -500,6 +511,12 @@ func _floor_support(motion, basis: Basis, feet: Vector3, phase: float, sliding: 
 		target.y = maxf(target.y, feet.y + 0.045)
 		var normal: Vector3 = palm[1].slerp(Vector3.DOWN, weight)
 		var fingers: Vector3 = palm[2].slerp(basis.z, weight)
+		if from_contact.has(side):
+			var previous: Array = from_contact[side]
+			target = (feet + basis * (previous[0] as Vector3)).lerp(target, blend)
+			target.y = maxf(target.y, feet.y + 0.045)
+			normal = (basis * (previous[1] as Vector3)).slerp(normal, blend)
+			fingers = (basis * (previous[2] as Vector3)).slerp(fingers, blend)
 		_pose_palm(motion, basis, side, target, normal, fingers)
 
 func _block_palms(motion, basis: Basis, at: Vector3, recovery: float) -> void:

@@ -12,6 +12,7 @@ extends SceneTree
 ## Add --replay to replay the recorded serve impact using the regular renderer.
 ## Add --bloqueio to stage a ball entering an active block at the net.
 ## Add --mergulho to capture a forward dive and the rise from the floor.
+## Add --mergulho-lateral to stage a low ball during a lateral dive.
 
 const SCENE := "res://game/volleyball/volleyball.tscn"
 const TOUCH := preload("res://game/avatar/volley_touch.gd")
@@ -45,6 +46,9 @@ var _serve_seat := -1
 var _block_requested := false
 var _block_staged := false
 var _dive_requested := false
+var _dive_lateral := false
+var _dive_ball_sent := false
+var _dive_contact := false
 var _dive_staged := false
 var _dive_frames := [0.15, 0.42, 0.68, 0.92]
 var _dive_start := 0.0
@@ -61,7 +65,8 @@ func _initialize() -> void:
 			_serve_mode = arg.trim_prefix("--saque=")
 	_replay_requested = "--replay" in args
 	_block_requested = "--bloqueio" in args
-	_dive_requested = "--mergulho" in args
+	_dive_lateral = "--mergulho-lateral" in args
+	_dive_requested = "--mergulho" in args or _dive_lateral
 	DirAccess.make_dir_recursive_absolute(_out)
 	var config := root.get_node_or_null("GameConfig")
 	if config != null:
@@ -86,9 +91,17 @@ func _process(delta: float) -> bool:
 		_match.phase = _match.Phase.LIVE
 		_match.ball.hold(Vector3(0, 8.0, 0))
 		diver.body.position = Vector3(0.0, 0.0, _match.side(diver.team) * 5.0)
-		diver.body.start_dive(diver.body.facing, 1.8)
+		var direction: Vector3 = diver.body.facing.rotated(Vector3.UP, PI * 0.5) if _dive_lateral else diver.body.facing
+		diver.body.start_dive(direction, 1.8)
 	if _dive_staged and not _dive_frames.is_empty():
 		var diver = _match.seat_by_id(_match.local_id)
+		if _dive_lateral and not _dive_ball_sent and _time - _dive_start >= 0.20:
+			_dive_ball_sent = true
+			var at: Vector3 = diver.body.position + diver.body.facing * 0.65 + Vector3.UP * 0.42
+			_match.ball.hold(at)
+			_match.ball.release(-diver.body.facing * 3.0)
+			_match.referee.last_toucher = -1
+			_match._dive_receives()
 		if diver.body.diving > 0.0 or diver.body.down > 0.0:
 			for side in [-1.0, 1.0]:
 				var palm: Vector3 = diver.motion.palm_surface(side)[0]
@@ -136,6 +149,9 @@ func _process(delta: float) -> bool:
 			name = "saque-salto" if bool(snap.get("serve_airborne", false)) else "saque-pe"
 		var list: Array = _gaps.get(name, [])
 		var who = _match.seat_by_id(int(snap.seat))
+		if _dive_lateral and not _dive_contact and who.id == _match.local_id and who.body.diving > 0.0 and int(snap.kind) == 0:
+			_dive_contact = true
+			_capture_action(who, "mergulho-contato")
 		if name.begins_with("saque") and not _serve_captured:
 			_serve_captured = true
 			_serve_clock = float(snap.clock)
@@ -199,6 +215,9 @@ func _process(delta: float) -> bool:
 		if _dive_requested:
 			print("mergulho: altura mínima da palma %.3f m" % _dive_min_palm)
 			found = found and _dive_frames.is_empty() and is_finite(_dive_min_palm)
+			if _dive_lateral:
+				print("mergulho lateral: contato=%s" % _dive_contact)
+				found = found and _dive_contact
 		if _replay_requested:
 			print("saque em replay: quadro do impacto capturado=%s" % _replay_captured)
 			found = found and _replay_captured
