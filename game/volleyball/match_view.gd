@@ -392,6 +392,7 @@ func _place_athletes(dt: float) -> void:
 	for s in m.seats:
 		s.node.position = s.body.position
 		s.node.visible = s.body.chaos_out <= 0.0 or s.body.position.y > -2.0
+		env.serve_toss = m.phase_time if m.phase == m.Phase.TOSSED and s.id == m.referee.server_of(m.referee.serving_team) else -1.0
 		_animator.animate(s, dt, m.ball.position, m.referee.clock, m.ball.velocity, env)
 		if m.phase == m.Phase.SERVE_PREP and s.id == m.referee.server_of(m.referee.serving_team) and s.motion != null:
 			_animator.hold_serve(s.motion, s.node.global_basis.orthonormalized(), m.ball.position)
@@ -408,16 +409,22 @@ func _snap_ball_to_hands(s) -> void:
 	if s.motion == null or s.motion.experimental_skeleton == null:
 		return
 	var safe_contact: Vector3 = ANIMATOR.TOUCH.clear_ball(s.motion, contact.at, match_node.ball.radius(), s.body.facing)
-	_animator._hands_at(s.motion, s.node.global_basis.orthonormalized(), safe_contact, int(contact.kind))
+	_animator._contact_hands(s.motion, s.node.global_basis.orthonormalized(), safe_contact, contact)
 	ANIMATOR.TOUCH.keep_arms_out(s.motion, s.node.global_basis.orthonormalized())
 	var sides: Array = ANIMATOR.touch_sides(int(contact.kind))
 	var impact: Vector3 = contact.at
 	var out: Vector3 = safe_contact - ANIMATOR.TOUCH.head_center(s.motion)
 	if int(contact.kind) == KIND.SPIKE or int(contact.kind) == KIND.DUMP:
 		out = ANIMATOR.attack_direction(s.node.global_basis.orthonormalized())
+	elif int(contact.kind) == KIND.BLOCK:
+		out = ANIMATOR.block_direction(s.node.global_basis.orthonormalized())
 	if out.length() < 0.01:
 		out = Vector3.UP
 	var on_hands: Vector3 = ANIMATOR.TOUCH.ball_on_palms(s.motion, sides, out, match_node.ball.radius(), impact)
+	if bool(contact.get("serve", false)):
+		# The serving hand was solved against this same center. Rebuilding the
+		# center on a fixed palm axis can swing the ball across the head.
+		on_hands = safe_contact
 	var forearm_contact := int(contact.kind) in [KIND.BUMP, KIND.CAROM]
 	var forearms: Array = arms_of(s) if forearm_contact else []
 	if forearms.size() == 2:
@@ -449,6 +456,8 @@ func _snap_ball_to_hands(s) -> void:
 			var drawn_axis := Geometry3D.get_closest_point_to_segment(on_hands, arm.elbow, arm.wrist)
 			gap = minf(gap, absf(drawn_axis.distance_to(on_hands) - match_node.ball.radius() - 0.025))
 	last_snap = {"seat": s.id, "kind": int(contact.kind), "raw": ball_offset.length(),
+		"serve": bool(contact.get("serve", false)),
+		"serve_airborne": bool(contact.get("serve_airborne", false)),
 		"physical_gap": physical_gap, "gap": gap, "clock": float(contact.clock),
 		"travel_since_impact": impact.distance_to(match_node.ball.position)}
 
@@ -483,6 +492,12 @@ func _replay_arms(motion, arms: Array) -> void:
 ## Also what the replay records.
 func pose_of(s) -> Array:
 	return _animator.pose(s)
+
+func landing_support_of(s, pose: Array) -> float:
+	if pose[0] != "land" or not pose[2]:
+		return 0.0
+	var velocity: Vector3 = s.body.velocity
+	return ANIMATOR.landing_support(float(pose[1]), Vector2(velocity.x, velocity.z).length())
 
 func _update_camera(dt: float) -> void:
 	var m := match_node
@@ -594,7 +609,9 @@ func _show_replay(dt: float) -> void:
 			s.motion.lean = 0.0
 			var phase: float = pose.phase
 			s.motion.animate(pose.clip, dt * m.replay.speed(), 1.0, phase < 0.0, phase, pose.grounded)
+			ANIMATOR.plant_landing_feet(s.motion, s.node, pose.pos, face, float(pose.get("landing_support", 0.0)))
 			_replay_arms(s.motion, pose.get("arms", []))
+			ANIMATOR.TOUCH.keep_arms_out(s.motion, s.node.global_basis.orthonormalized())
 	# Interpolation between two valid contacts must also clear the posed body.
 	for s in m.seats:
 		if s.motion != null and s.motion.experimental_skeleton != null and s.node.visible:
