@@ -22,6 +22,13 @@ var walk_phase := 0.0
 var carry_grip_error := 0.0
 var carry_head_clearance := 0.0
 const CARRY_TIP := 0.55
+const CHALK_HALF := 0.011
+
+# A small twist around the cue axis while the working face stays on the tip.
+static func chalk_pose(tip: Vector3, axis: Vector3, side: Vector3, elapsed: float) -> Transform3D:
+	var turn := sin(elapsed * 25.0) * 0.30
+	var basis := Basis.looking_at(axis, side, true).rotated(axis, turn)
+	return Transform3D(basis, tip + axis * CHALK_HALF)
 
 func build(parent: Node3D, look: Dictionary, index: int) -> void:
 	root = Node3D.new()
@@ -140,16 +147,20 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 		last_grip_error = animator.palm_surface(1)[0].distance_to(grip)
 		grip_metrics = {"target":grip,"shoulder":shoulder,"arm":animator.experimental_arm_length(1),"palm":animator.palm_surface(1)[0],"stance":stance}
 	if chalk_weight > 0:
-		var center := root.to_global(Vector3(0.12,1.0,0.25))
+		var basis := root.global_basis.orthonormalized()
+		var axis := (Vector3.UP * 0.75 + basis.z * 0.66).normalized()
+		var center := root.to_global(Vector3(0.07,0.90,0.17))
 		var w := smoothstep(0.0,1.0,chalk_weight)
 		var right_goal: Vector3 = (animator.palm_surface(1)[0] as Vector3).lerp(center,w)
-		var left_goal: Vector3 = (animator.palm_surface(-1)[0] as Vector3).lerp(center+Vector3.UP*(0.175+0.008*sin(chalk_phase*30)),w)
-		_reach(1,right_goal,root.to_global(Vector3(0.45,0.95,0)),Vector3.UP,Vector3.BACK,Vector2(1,1))
-		_reach(-1,left_goal,root.to_global(Vector3(-0.4,1,0)),Vector3.RIGHT,Vector3.DOWN,Vector2(0.65,0.8))
-		cue.position = (animator.palm_surface(1)[0] as Vector3)+Vector3.UP*lerpf(CARRY_TIP,0.16,w)
-		cue.basis = Basis.looking_at(Vector3.UP,Vector3.FORWARD,true)
-		chalk_mesh.position = animator.palm_surface(-1)[0]
-	chalk_mesh.visible = chalk_weight > 0.1
+		var cue_axis := cue.basis.z.normalized().slerp(axis,w)
+		_reach(1,right_goal,root.to_global(Vector3(0.45,0.95,0)),cue_axis,-basis.x,Vector2(1,1))
+		cue.position = (animator.palm_surface(1)[0] as Vector3)+cue_axis*lerpf(CARRY_TIP,0.25,w)
+		cue.basis = Basis.looking_at(cue_axis,basis.x,true)
+		chalk_mesh.transform = chalk_pose(cue.position,cue_axis,basis.x,chalk_phase)
+		var left_goal: Vector3 = (animator.palm_surface(-1)[0] as Vector3).lerp(
+			chalk_mesh.position - basis.x * 0.025,w)
+		_reach(-1,left_goal,root.to_global(Vector3(-0.4,1,0)),cue_axis,basis.x,Vector2(0.65,0.8))
+	chalk_mesh.visible = chalk_weight > 0.75
 
 func _carry() -> void:
 	var basis := root.global_basis.orthonormalized()
