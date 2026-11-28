@@ -1210,7 +1210,7 @@ func _serve_touch(s: Seat, charge: float, target: Vector3, stick: Vector2) -> vo
 		ball.launch(KIND.BUMP, from, target, clampf(charge * s.attr.mult("forca", "saque"), 0.3, 1.0), {"serve": true})
 		s.action = "serve"
 	ball.touched_once = true
-	s.contact = {"at": from, "kind": KIND.SPIKE, "clock": referee.clock}
+	s.contact = {"at": from, "kind": KIND.SPIKE, "clock": referee.clock, "serve": true}
 	referee.on_serve(s.id)
 	s.body.touch_lock = 0.12
 	s.action_time = 0.0
