@@ -102,6 +102,7 @@ func _inspect_impact(game: Node) -> void:
 	var finished_stroke := false
 	var hip_back := INF
 	var hip_lead := -INF
+	var lead_clearance := Vector2(INF, -INF)
 	for frame in 300:
 		game._physics_process(1.0 / 120.0)
 		if not impact_seen:
@@ -114,9 +115,16 @@ func _inspect_impact(game: Node) -> void:
 			hip_lead = maxf(hip_lead, shift)
 		for side: float in [-1.0, 1.0]:
 			var suffix := ".R" if side > 0.0 else ".L"
-			var ankle := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Foot" + suffix)).origin)
+			var bone := skeleton.find_bone("Foot" + suffix)
+			var ankle := skeleton.to_global(skeleton.get_bone_global_pose(bone).origin)
 			var authored: Vector3 = golfer.motion.pose_ankles[side]
 			ankle_adjustment = maxf(ankle_adjustment, absf(ankle.y - authored.y))
+			if golfer.anim == "golfe_swing" and golfer.anim_t >= 0.63 and golfer.anim_t <= 1.15 \
+					and (ankle - golfer.node.position).dot(golfer.node.basis.x) > 0.0:
+				var rest := skeleton.to_global(skeleton.get_bone_global_rest(bone).origin)
+				var gap_to_ground: float = ankle.y - game._club_floor(ankle) - (rest.y - golfer.node.position.y)
+				lead_clearance.x = minf(lead_clearance.x, gap_to_ground)
+				lead_clearance.y = maxf(lead_clearance.y, gap_to_ground)
 		if not support_captured and golfer.anim_t >= 0.36:
 			support_captured = true
 			var feet: Vector3 = golfer.node.position
@@ -156,6 +164,8 @@ func _inspect_impact(game: Node) -> void:
 	if stroke_clip == "golfe_swing":
 		ok = ok and hip_back < -0.015 and hip_lead > 0.025
 		print("GOLFE_PESO %s · quadril de %.3f a %.3f m" % [lie, hip_back, hip_lead])
+		print("GOLFE_PE_LIDER %s · tornozelo relativo à altura neutra de %.3f a %.3f m" %
+			[lie, lead_clearance.x, lead_clearance.y])
 	print("GOLFE_IMPACTO %s %s %s · desnível %.3f m em 0,5 m · cabeça à bola %.3f m · cabeça ao chão %.3f m" %
 		[ok, lie, stroke_clip, rise, gap, clearance])
 	print("GOLFE_BORDA %s · folga mínima %.3f m em %.3f s" % [lie, min_corner, min_time])

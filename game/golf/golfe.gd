@@ -1525,13 +1525,18 @@ func _transfer_swing_weight(g: Golfer, phase: float, length: float) -> void:
 	var shift := -0.045 * smoothstep(0.0, 0.32, phase) + 0.105 * smoothstep(0.32, 0.74, phase)
 	shift *= 1.0 - smoothstep(length + 0.22, length + 0.58, g.anim_t)
 	var pose := rig.get_bone_global_pose(hip)
-	pose.origin += rig.global_basis.inverse() * (g.node.global_basis.x.normalized() * shift)
+	var settle := 0.045 * smoothstep(0.53, 0.78, phase) * (1.0 - smoothstep(length + 0.22, length + 0.58, g.anim_t))
+	pose.origin += rig.global_basis.inverse() * (g.node.global_basis.x.normalized() * shift - Vector3.UP * settle)
 	rig.set_bone_global_pose(hip, pose)
 
 func _pose_feet_on_lie(g: Golfer) -> void:
-	if g.motion.experimental_skeleton == null:
+	var rig: Skeleton3D = g.motion.experimental_skeleton
+	if rig == null:
 		return
 	var forward := g.node.global_basis.z.normalized()
+	var lead_support := 0.0
+	if g.anim == "golfe_swing":
+		lead_support = smoothstep(0.35, 0.62, g.anim_t) * (1.0 - smoothstep(1.37, 1.73, g.anim_t))
 	var feet := {}
 	for side: float in [-1.0, 1.0]:
 		if not g.motion.pose_ankles.has(side):
@@ -1539,8 +1544,15 @@ func _pose_feet_on_lie(g: Golfer) -> void:
 		var ankle: Vector3 = g.motion.pose_ankles[side]
 		var floor_y := _club_floor(ankle)
 		var rise := clampf(floor_y - g.node.global_position.y, -0.18, 0.18)
+		var target_y := ankle.y + rise
+		if lead_support > 0.0 and (ankle - g.node.global_position).dot(g.node.global_basis.x) > 0.0:
+			var bone := rig.find_bone("Foot.R" if side > 0.0 else "Foot.L")
+			if bone >= 0:
+				var rest_height := rig.to_global(rig.get_bone_global_rest(bone).origin).y - g.node.global_position.y
+				target_y = lerpf(target_y, floor_y + rest_height, lead_support)
+		ankle.y = target_y
 		var slope := _club_floor(ankle + forward * 0.12) - floor_y
-		feet[side] = {"ankle": ankle + Vector3.UP * rise, "pitch": -clampf(atan2(slope, 0.12), -0.3, 0.3)}
+		feet[side] = {"ankle": ankle, "pitch": -clampf(atan2(slope, 0.12), -0.3, 0.3)}
 	g.motion.gait_feet = feet
 	g.motion.gait_knees = forward
 	g.motion.gait_right = forward.cross(Vector3.UP)
