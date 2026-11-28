@@ -11,6 +11,7 @@ extends SceneTree
 ## Append --saque=pe or --saque=salto after the duration to stage that serve.
 ## Add --replay to replay the recorded serve impact using the regular renderer.
 ## Add --bloqueio to stage a ball entering an active block at the net.
+## Add --mergulho to capture a forward dive and the rise from the floor.
 
 const SCENE := "res://game/volleyball/volleyball.tscn"
 const TOUCH := preload("res://game/avatar/volley_touch.gd")
@@ -43,6 +44,11 @@ var _serve_clock := INF
 var _serve_seat := -1
 var _block_requested := false
 var _block_staged := false
+var _dive_requested := false
+var _dive_staged := false
+var _dive_frames := [0.15, 0.42, 0.68, 0.92]
+var _dive_start := 0.0
+var _dive_min_palm := INF
 
 func _initialize() -> void:
 	load("res://tools/janela_oculta.gd").hide_window()
@@ -55,6 +61,7 @@ func _initialize() -> void:
 			_serve_mode = arg.trim_prefix("--saque=")
 	_replay_requested = "--replay" in args
 	_block_requested = "--bloqueio" in args
+	_dive_requested = "--mergulho" in args
 	DirAccess.make_dir_recursive_absolute(_out)
 	var config := root.get_node_or_null("GameConfig")
 	if config != null:
@@ -72,6 +79,22 @@ func _process(delta: float) -> bool:
 	if _block_requested and not _block_staged and not _match.presenting and _match.phase_time >= 0.12:
 		_block_staged = true
 		_stage_block()
+	if _dive_requested and not _dive_staged and not _match.presenting and _match.phase_time >= 0.12:
+		_dive_staged = true
+		_dive_start = _time
+		var diver = _match.seat_by_id(_match.local_id)
+		_match.phase = _match.Phase.LIVE
+		_match.ball.hold(Vector3(0, 8.0, 0))
+		diver.body.position = Vector3(0.0, 0.0, _match.side(diver.team) * 5.0)
+		diver.body.start_dive(diver.body.facing, 1.8)
+	if _dive_staged and not _dive_frames.is_empty():
+		var diver = _match.seat_by_id(_match.local_id)
+		if diver.body.diving > 0.0 or diver.body.down > 0.0:
+			for side in [-1.0, 1.0]:
+				var palm: Vector3 = diver.motion.palm_surface(side)[0]
+				_dive_min_palm = minf(_dive_min_palm, palm.y)
+		if _time - _dive_start >= _dive_frames[0]:
+			_capture_action(diver, "mergulho-%03d" % roundi(_dive_frames.pop_front() * 1000.0))
 	if _match.replay.playing and not _replay_started:
 		_match._end_replay()
 	if _replay_requested and not _replay_started and _match.referee.clock >= _serve_clock + 0.28:
@@ -173,6 +196,9 @@ func _process(delta: float) -> bool:
 		var found := _serve_mode.is_empty() or _gaps.has("saque-" + _serve_mode)
 		if _block_requested:
 			found = found and _gaps.has("bloqueio")
+		if _dive_requested:
+			print("mergulho: altura mínima da palma %.3f m" % _dive_min_palm)
+			found = found and _dive_frames.is_empty() and is_finite(_dive_min_palm)
 		if _replay_requested:
 			print("saque em replay: quadro do impacto capturado=%s" % _replay_captured)
 			found = found and _replay_captured
@@ -203,8 +229,13 @@ func _capture_serve(server, name: String) -> void:
 
 func _capture_action(server, name: String) -> void:
 	var target: Vector3 = server.body.position + Vector3.UP * 1.25
-	target.y += clampf((_match.ball.position.y - target.y) * 0.45, 0.0, 1.4)
-	_recovery_camera.look_at_from_position(target + Vector3(4.2, 0.8, _match.side(server.team) * -3.0), target)
+	var offset := Vector3(4.2, 0.8, _match.side(server.team) * -3.0)
+	if name.begins_with("mergulho"):
+		target = server.body.position + Vector3.UP * 0.45
+		offset = Vector3(3.1, 0.85, _match.side(server.team) * 1.2)
+	else:
+		target.y += clampf((_match.ball.position.y - target.y) * 0.45, 0.0, 1.4)
+	_recovery_camera.look_at_from_position(target + offset, target)
 	_recovery_camera.make_current()
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
