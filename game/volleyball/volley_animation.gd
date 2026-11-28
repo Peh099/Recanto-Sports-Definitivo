@@ -431,7 +431,8 @@ func _contact_hands(motion, basis: Basis, at: Vector3, contact: Dictionary) -> v
 func _serve_direction(motion, basis: Basis, ball: Vector3) -> Vector3:
 	var shoulder: Vector3 = motion.experimental_shoulder(HIT_SIDE)
 	var near := shoulder.direction_to(ball)
-	return attack_direction(basis).slerp(near, 0.70).normalized()
+	# Come around the hitting shoulder so the wrist clears the ear as it winds up.
+	return (attack_direction(basis).slerp(near, 0.70) - basis.x * HIT_SIDE * 0.56).normalized()
 
 func _hands_at(motion, basis: Basis, at: Vector3, kind: int) -> void:
 	var head := TOUCH.head_center(motion)

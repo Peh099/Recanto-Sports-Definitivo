@@ -455,6 +455,7 @@ func _snap_ball_to_hands(s) -> void:
 			gap = minf(gap, absf(drawn_axis.distance_to(on_hands) - match_node.ball.radius() - 0.025))
 	last_snap = {"seat": s.id, "kind": int(contact.kind), "raw": ball_offset.length(),
 		"serve": bool(contact.get("serve", false)),
+		"serve_airborne": bool(contact.get("serve_airborne", false)),
 		"physical_gap": physical_gap, "gap": gap, "clock": float(contact.clock),
 		"travel_since_impact": impact.distance_to(match_node.ball.position)}
 
