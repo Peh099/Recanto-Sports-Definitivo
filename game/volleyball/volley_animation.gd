@@ -307,7 +307,7 @@ func _reach_arms(s, motion, node: Node3D, clip: String, ball: Vector3, ball_velo
 		_swing_arms(s, motion, basis, swing, clock)
 		TOUCH.keep_arms_out(motion, basis)
 		return
-	if b.airborne and b.blocking:
+	if b.airborne and b.blocking and since >= CONTACT_HOLD:
 		# A block forms a wall above the net: never chase a low ball down.
 		_hands_at(motion, basis, Vector3.INF, KIND.BLOCK)
 	elif b.on_ice and not b.airborne and since > CONTACT_HOLD:
@@ -322,6 +322,10 @@ func _reach_arms(s, motion, node: Node3D, clip: String, ball: Vector3, ball_velo
 			contact_at += attack_direction(basis) * ATTACK_PALM_TRAVEL * smoothstep(0.03, CONTACT_HOLD, since)
 		_contact_hands(motion, basis, contact_at, contact)
 		_seat_state(s.id).reaching = contact.at
+	elif since >= CONTACT_HOLD and since < 0.30 and int(contact.get("kind", -1)) == KIND.BLOCK:
+		var recovery := smoothstep(CONTACT_HOLD, 0.30, since)
+		var at: Vector3 = TOUCH.clear_ball(motion, contact.at, BALL_RADIUS, basis.z)
+		_block_palms(motion, basis, at, recovery)
 	elif since >= CONTACT_HOLD and since < 0.36 and int(contact.get("kind", -1)) in [KIND.SPIKE, KIND.DUMP]:
 		# Recover from the hit through the front of the body to the opposite hip.
 		var u := smoothstep(CONTACT_HOLD, 0.36, since)
@@ -445,6 +449,8 @@ func _hands_at(motion, basis: Basis, at: Vector3, kind: int) -> void:
 			_pose_palm(motion, basis, side, wrist, basis.z, Vector3.UP)
 		return
 	match kind:
+		KIND.BLOCK:
+			_block_palms(motion, basis, at, 0.0)
 		KIND.SPIKE, KIND.DUMP:
 			motion.stretch_limit = REACH_STRETCH
 			# Palm above the ball, facing down and forward through the strike.
@@ -468,13 +474,27 @@ func _hands_at(motion, basis: Basis, at: Vector3, kind: int) -> void:
 					var hand := skeleton.to_global(skeleton.get_bone_global_pose(hand_bone).origin)
 					wrist += (platform - elbow.lerp(hand, 0.68)).limit_length(0.06)
 		_:
-			# Set, block: both hands on the ball's near side, a hand's width apart.
+			# Both hands on the ball's near side, a hand's width apart.
 			var way := (at - head).normalized()
 			for side in [-1.0, 1.0]:
 				var apart := 0.10
 				var depth := sqrt(pow(BALL_RADIUS + TOUCH.SKIN, 2.0) - apart * apart)
 				var palm := at - way * depth + basis * Vector3(side * apart, 0.0, 0.0)
 				_pose_palm(motion, basis, side, palm, way, Vector3.UP)
+
+func _block_palms(motion, basis: Basis, at: Vector3, recovery: float) -> void:
+	var head := TOUCH.head_center(motion)
+	var normal := block_direction(basis)
+	var apart := 0.14
+	var depth := sqrt(pow(BALL_RADIUS + TOUCH.SKIN, 2.0) - apart * apart)
+	motion.stretch_limit = lerpf(REACH_STRETCH, POSE_STRETCH, recovery)
+	for side: float in [-1.0, 1.0]:
+		var contact := at - normal * depth + basis.x * side * apart
+		var ready := head + basis * Vector3(side * 0.31, -0.35, 0.28)
+		_pose_palm(motion, basis, side, contact.lerp(ready, recovery), normal, Vector3.UP)
+
+static func block_direction(basis: Basis) -> Vector3:
+	return (basis.z + Vector3.DOWN * 0.15).normalized()
 
 ## Relaxed ready hands, ahead of the hips, with elbows away from the trunk.
 func _ready_platform(motion, basis: Basis, feet: Vector3) -> void:

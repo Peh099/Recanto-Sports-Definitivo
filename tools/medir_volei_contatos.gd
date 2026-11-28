@@ -10,6 +10,7 @@ extends SceneTree
 ##   tools/rodar_oculto.sh tools/medir_volei_contatos.gd <pasta-de-saida> [segundos]
 ## Append --saque=pe or --saque=salto after the duration to stage that serve.
 ## Add --replay to replay the recorded serve impact using the regular renderer.
+## Add --bloqueio to stage a ball entering an active block at the net.
 
 const SCENE := "res://game/volleyball/volleyball.tscn"
 const TOUCH := preload("res://game/avatar/volley_touch.gd")
@@ -40,6 +41,8 @@ var _replay_started := false
 var _replay_captured := false
 var _serve_clock := INF
 var _serve_seat := -1
+var _block_requested := false
+var _block_staged := false
 
 func _initialize() -> void:
 	load("res://tools/janela_oculta.gd").hide_window()
@@ -51,6 +54,7 @@ func _initialize() -> void:
 		if arg.begins_with("--saque="):
 			_serve_mode = arg.trim_prefix("--saque=")
 	_replay_requested = "--replay" in args
+	_block_requested = "--bloqueio" in args
 	DirAccess.make_dir_recursive_absolute(_out)
 	var config := root.get_node_or_null("GameConfig")
 	if config != null:
@@ -65,6 +69,9 @@ func _process(delta: float) -> bool:
 	if _match == null or not _match.is_node_ready():
 		return false
 	_time += delta
+	if _block_requested and not _block_staged and not _match.presenting and _match.phase_time >= 0.12:
+		_block_staged = true
+		_stage_block()
 	if _match.replay.playing and not _replay_started:
 		_match._end_replay()
 	if _replay_requested and not _replay_started and _match.referee.clock >= _serve_clock + 0.28:
@@ -111,6 +118,8 @@ func _process(delta: float) -> bool:
 			_serve_clock = float(snap.clock)
 			_serve_seat = who.id
 			_capture_serve(who, "contato")
+		if name == "bloqueio" and _block_requested and not _gaps.has(name):
+			_capture_action(who, "bloqueio-contato")
 		var length := 0.0
 		if who.motion != null:
 			for side in [-1.0, 1.0]:
@@ -162,23 +171,44 @@ func _process(delta: float) -> bool:
 			print("%s · avanço físico antes de desenhar: média %.3f m · deslocamento final na tela: máx %.3f m" % [name, travel / list.size(), rendered_peak])
 		print("braço x corpo, pior folga %+.3f m (%s)" % [_arm[0], _arm[1]])
 		var found := _serve_mode.is_empty() or _gaps.has("saque-" + _serve_mode)
+		if _block_requested:
+			found = found and _gaps.has("bloqueio")
 		if _replay_requested:
 			print("saque em replay: quadro do impacto capturado=%s" % _replay_captured)
 			found = found and _replay_captured
 		if not found:
-			push_error("Faltou a captura solicitada do saque ou do replay: " + _serve_mode)
+			push_error("Faltou a captura solicitada do saque, do replay ou do bloqueio.")
 		quit(0 if found else 1)
 		return true
 	return false
 
+func _stage_block() -> void:
+	var blocker = _match.seat_by_id(_match.local_id)
+	var side: float = _match.side(blocker.team)
+	blocker.body.position = Vector3(0.0, 1.0, side * 0.8)
+	blocker.body.airborne = true
+	blocker.body.blocking = true
+	blocker.body.block_time = 0.45
+	blocker.body.block_cooldown = 0.0
+	_match.phase = _match.Phase.LIVE
+	_match.referee.last_team = 1 - blocker.team
+	var at: Vector3 = blocker.body.block_center(-side)
+	at.y = maxf(at.y, _match.net_height + _match.ball.radius())
+	_match.ball.hold(at)
+	_match.ball.release(Vector3(0.0, -0.2, side * 10.0))
+	_match._blocks()
+
 func _capture_serve(server, name: String) -> void:
+	await _capture_action(server, "saque-" + name)
+
+func _capture_action(server, name: String) -> void:
 	var target: Vector3 = server.body.position + Vector3.UP * 1.25
 	target.y += clampf((_match.ball.position.y - target.y) * 0.45, 0.0, 1.4)
 	_recovery_camera.look_at_from_position(target + Vector3(4.2, 0.8, _match.side(server.team) * -3.0), target)
 	_recovery_camera.make_current()
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
-	root.get_texture().get_image().save_png(_out.path_join("saque-" + name + ".png"))
+	root.get_texture().get_image().save_png(_out.path_join(name + ".png"))
 	_match.camera.make_current()
 
 func _capture_recovery(at: float, elapsed: float) -> void:
