@@ -189,9 +189,9 @@ func _run() -> void:
 	court._reset_point()
 	_check(court.tennis_visuals.size() == 4, "doubles visual roster")
 	await _verify_forehand_contact()
-	await _verify_smash()
 	_verify_defense_input()
 	await _verify_serve_hold()
+	await _verify_smash()
 	if _sequence:
 		await _capture_forehand_sequence()
 	print("TENNIS_ANIMATION_VERIFY ", JSON.stringify({"checks": checks, "failures": failures, "poses": CASES.size(), "players": 4}))
@@ -383,14 +383,13 @@ func _verify_smash() -> void:
 	const DT := 1.0 / 120.0
 	var inside := 0
 	var outside := 0
-	var samples := {"central": Vector3(0.32, 1.68, 0.30)}
-	if "--smash-range" in OS.get_cmdline_user_args():
-		samples.merge({
-			"alto": Vector3(0.32, 1.78, 0.30),
-			"lateral": Vector3(0.46, 1.68, 0.30),
-			"frente": Vector3(0.32, 1.68, 0.44),
-			"perto": Vector3(0.22, 1.68, 0.24),
-		})
+	var samples := {
+		"central": Vector3(0.32, 1.68, 0.30),
+		"alto": Vector3(0.32, 1.78, 0.30),
+		"lateral": Vector3(0.46, 1.68, 0.30),
+		"frente": Vector3(0.32, 1.68, 0.44),
+		"perto": Vector3(0.22, 1.68, 0.24),
+	}
 	for actor in [0, 1]:
 		for sample in samples:
 			court._reset_point()
@@ -436,6 +435,13 @@ func _verify_smash() -> void:
 				outside += 1
 			print("SMASH_STRING_GAP actor=", actor, " sample=", sample, " gap=", gap, " nearest=", nearest, " radius=", court.R,
 				" offset=", local_offset * racket.global_basis.get_scale(), " ellipse_ratio=", radial)
+			var motion := MOTION.from_rig(court.rigs[actor]) as MOTION
+			var body = court.tennis_visuals[actor].body
+			var left: float = body.sole_height(motion.experimental_skeleton, court.rigs[actor], -1.0)
+			var right: float = body.sole_height(motion.experimental_skeleton, court.rigs[actor], 1.0)
+			_check(minf(left, right) >= -0.005 and minf(left, right) <= 0.020,
+				"smash retains foot support on court side %d (%s)" % [actor, sample])
+			print("SMASH_SOLE actor=", actor, " sample=", sample, " left=", left, " right=", right)
 			if _capture:
 				var center := player.global_position + Vector3.UP * 1.0
 				for view in ["frente", "lado"]:

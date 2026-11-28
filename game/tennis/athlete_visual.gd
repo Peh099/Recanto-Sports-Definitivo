@@ -224,7 +224,8 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 	body_state.smash_target_local = _smash_target_local
 	if float(body_state.smash_extension) > 0.0:
 		var arm_length := motion.experimental_arm_length(1.0)
-		body_state.smash_chest_roll = lerpf(0.10, 0.16, smoothstep(0.305, 0.34, arm_length))
+		var reach_roll := clampf((_smash_target_local.y - 1.68 + _smash_target_local.x - 0.32) * 0.4, -0.12, 0.12)
+		body_state.smash_chest_roll = lerpf(0.10, 0.16, smoothstep(0.305, 0.34, arm_length)) + reach_roll
 	body_state.stroke_phase = _stroke_time / STROKE_DURATION if stroking else -1.0
 	body_state.stroke_side = _side
 	body.pose(skeleton, rig, velocity, body_state, twist, ball, delta, reset)
