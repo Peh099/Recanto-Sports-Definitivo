@@ -1468,6 +1468,8 @@ func _animate(dt: float) -> void:
 		else:
 			g.motion.animate_action(g.anim, dt, phase, float(MOVES.CONTACT.get(g.anim, -1.0)))
 		if g.anim in ["golfe_postura", "golfe_swing", "golfe_putt"]:
+			if g.anim == "golfe_swing":
+				_transfer_swing_weight(g, phase, length)
 			_pose_feet_on_lie(g)
 		_pose_club(g)
 		g.ball_mesh.position = _visible_ball_center(g.ball.pos, g.ball.lie, g.ball.moving())
@@ -1479,6 +1481,21 @@ func _animate(dt: float) -> void:
 			var node: Node3D = box.node
 			node.rotation.y += dt * 1.6
 			node.position.y = float(box.y) + 0.8 + 0.18 * sin(COURSE.clock * 2.4 + float(box.p.x))
+
+func _transfer_swing_weight(g: Golfer, phase: float, length: float) -> void:
+	var rig: Skeleton3D = g.motion.experimental_skeleton
+	if rig == null:
+		return
+	var hip := rig.find_bone("Hips")
+	if hip < 0:
+		return
+	# Load the trail leg at the top and move onto the lead leg through impact.
+	# Return to center before the swing hands control back to the address pose.
+	var shift := -0.045 * smoothstep(0.0, 0.32, phase) + 0.105 * smoothstep(0.32, 0.74, phase)
+	shift *= 1.0 - smoothstep(length + 0.22, length + 0.58, g.anim_t)
+	var pose := rig.get_bone_global_pose(hip)
+	pose.origin += rig.global_basis.inverse() * (g.node.global_basis.x.normalized() * shift)
+	rig.set_bone_global_pose(hip, pose)
 
 func _pose_feet_on_lie(g: Golfer) -> void:
 	if g.motion.experimental_skeleton == null:
