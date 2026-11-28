@@ -266,7 +266,8 @@ func animate(s, dt: float, ball: Vector3, clock := 0.0, ball_velocity := Vector3
 		motion.measured_palm = true
 		motion.wrist_limit = 65.0
 		st.reaching = Vector3.INF
-		_reach_arms(s, motion, node, clip, ball, ball_velocity, clock, float(env.get("serve_toss", -1.0)))
+		st.dive_recovery = b.diving > 0.0 or (b.down > 0.0 and not b.on_back and bool(st.get("dive_recovery", false)))
+		_reach_arms(s, motion, node, clip, phase, ball, ball_velocity, clock, float(env.get("serve_toss", -1.0)))
 		_lunge(s, st, motion, dt)
 
 ## +1 when the team's right is the avatar's local −x side (its facing's right).
@@ -287,12 +288,16 @@ static func _gaze_allowed(s, clip: String) -> bool:
 ## over the forehead on a set, the forearms together on a pass, both up on a
 ## block); before a touch they get ready for a ball coming close. Then no
 ## arm is left inside the head or the trunk (volley_touch.keep_arms_out).
-func _reach_arms(s, motion, node: Node3D, clip: String, ball: Vector3, ball_velocity: Vector3, clock: float, toss_time: float) -> void:
+func _reach_arms(s, motion, node: Node3D, clip: String, phase: float, ball: Vector3, ball_velocity: Vector3, clock: float, toss_time: float) -> void:
 	var b = s.body
 	var basis := node.global_basis.orthonormalized()
 	var contact: Dictionary = s.contact
 	var since := clock - float(contact.get("clock", -INF))
 	motion.stretch_limit = POSE_STRETCH
+	if bool(_seat_state(s.id).dive_recovery) and not b.airborne and since > CONTACT_HOLD:
+		_floor_support(motion, basis, node.global_position, phase, b.diving > 0.0)
+		TOUCH.keep_arms_out(motion, basis)
+		return
 	if (b.down > 0.0 or b.diving > 0.0) and since > CONTACT_HOLD:
 		# Keep the support arms beside the body during floor recovery.
 		motion.stretch_limit = REACH_STRETCH
@@ -481,6 +486,21 @@ func _hands_at(motion, basis: Basis, at: Vector3, kind: int) -> void:
 				var depth := sqrt(pow(BALL_RADIUS + TOUCH.SKIN, 2.0) - apart * apart)
 				var palm := at - way * depth + basis * Vector3(side * apart, 0.0, 0.0)
 				_pose_palm(motion, basis, side, palm, way, Vector3.UP)
+
+func _floor_support(motion, basis: Basis, feet: Vector3, phase: float, sliding: bool) -> void:
+	var weight := smoothstep(0.10, 0.48, phase) if sliding else 1.0 - smoothstep(0.22, 0.78, phase)
+	for side: float in [-1.0, 1.0]:
+		var palm: Array = motion.palm_surface(side)
+		var shoulder: Vector3 = motion.experimental_shoulder(side)
+		var support := feet + basis * Vector3(side * 0.36, 0.0, 0.68 if sliding else 0.42)
+		support.y = feet.y + 0.045
+		var reach: float = motion.experimental_arm_length(side) * 0.95
+		support = shoulder + (support - shoulder).limit_length(reach)
+		var target: Vector3 = palm[0].lerp(support, weight)
+		target.y = maxf(target.y, feet.y + 0.045)
+		var normal: Vector3 = palm[1].slerp(Vector3.DOWN, weight)
+		var fingers: Vector3 = palm[2].slerp(basis.z, weight)
+		_pose_palm(motion, basis, side, target, normal, fingers)
 
 func _block_palms(motion, basis: Basis, at: Vector3, recovery: float) -> void:
 	var head := TOUCH.head_center(motion)
