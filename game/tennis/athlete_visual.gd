@@ -64,6 +64,7 @@ var _elbow_hint := Vector3(0.65, -0.65, -0.15)
 var _overhead_pose := false
 var _smash_hand_offset := Vector3.ZERO
 var _smash_contact: Array = []
+var _smash_target_local := Vector3(0.32, 1.68, 0.30)
 var _ready_clock := 0.0
 var _ready_weight := 0.0
 var _roll_direction := Vector3.RIGHT
@@ -213,6 +214,14 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 	body_state.serve_stance = holding_ball or serving or (overhead > 0.0 and bool(state.get("service_follow_through", false)))
 	body_state.smash_extension = 1.0 if smash_preview else (
 		smoothstep(0.16, 0.38, overhead) if not body_state.serve_stance else 0.0)
+	var smash_impact: Vector3 = state.get("smash_impact", Vector3.INF)
+	if overhead > 0.0 and smash_impact.is_finite():
+		_smash_target_local = actor.to_local(smash_impact)
+	elif smash_preview:
+		_smash_target_local = to_ball
+	elif overhead <= 0.0:
+		_smash_target_local = Vector3(0.32, 1.68, 0.30)
+	body_state.smash_target_local = _smash_target_local
 	if float(body_state.smash_extension) > 0.0:
 		var arm_length := motion.experimental_arm_length(1.0)
 		body_state.smash_chest_roll = lerpf(0.10, 0.16, smoothstep(0.305, 0.34, arm_length))
