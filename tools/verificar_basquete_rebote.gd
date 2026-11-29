@@ -30,16 +30,28 @@ func _run() -> void:
 		return
 	for tick in 20:
 		court._update_court_hands(1.0 / 120.0)
+	var motion = preload("res://game/avatar/athlete_motion.gd").from_rig(court.rigs[0])
+	for side in [-1.0, 1.0]:
+		var palm: Vector3 = motion.palm_surface(side)[0]
+		var gap: float = palm.distance_to(court.ball_visual.global_position) - court.BALL_RADIUS
+		print("BASQUETE_PALMA lado=", side, " folga=", gap)
+		if gap < -0.02 or gap > 0.05:
+			push_error("Rebound palm missed the contact band.")
+			quit(1)
+			return
 	if not args.is_empty() and DisplayServer.get_name() != "headless":
 		var camera := Camera3D.new()
 		root.add_child(camera)
 		var target: Vector3 = court.roster[0].position + Vector3.UP
 		camera.look_at_from_position(target + Vector3(2.2, 0.6, -2.7), target)
 		camera.make_current()
+		court.process_mode = Node.PROCESS_MODE_DISABLED
+		await process_frame
 		await RenderingServer.frame_post_draw
 		if root.get_texture().get_image().save_png(args[0]) != OK:
 			quit(1)
 			return
+	court.process_mode = Node.PROCESS_MODE_INHERIT
 	var previous: Vector3 = court.ball_visual.global_position
 	court.flight_time = 0.25
 	court.request_catch(0)

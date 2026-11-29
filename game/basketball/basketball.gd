@@ -1295,7 +1295,7 @@ func _receive_weight(index: int) -> float:
 	var center := actor.to_local(incoming)
 	var toward := (actor.global_position + Vector3.UP * clampf(center.y, 0.65, 1.35)) - incoming
 	if rebound:
-		return (1.0 - smoothstep(0.25, 1.15, Vector2(center.x, center.z).length())) * smoothstep(0.65, 1.2, center.y) * (1.0 - smoothstep(1.65, 2.1, center.y))
+		return (1.0 - smoothstep(0.42, 1.15, Vector2(center.x, center.z).length())) * smoothstep(0.65, 1.2, center.y) * (1.0 - smoothstep(1.65, 2.1, center.y))
 	if ball_velocity.dot(toward) <= 0.0:
 		return 0.0
 	return smoothstep(0.08, 0.36, -center.z) * (1.0 - smoothstep(0.65, 2.35, toward.length()))
@@ -2950,6 +2950,7 @@ func _update_court_hands(dt: float) -> void:
 	court_release_left = maxf(0.0, court_release_left - dt)
 	for i in roster.size():
 		var receiving := _receive_weight(i)
+		var rebound := _rebound_in_flight() and roster[i].position.y > 0.12
 		var carry := smoothstep(0.0, RECEIVE_CARRY_TIME, receive_carry_left) if owner_index == i else 0.0
 		var shot_animator := MOTION.from_rig(rigs[i]) as MOTION
 		if shot_animator != null:
@@ -3007,8 +3008,9 @@ func _update_court_hands(dt: float) -> void:
 				bend = Vector3(side * lerpf(0.48, 0.34, smoothstep(0.18, 0.72, phase)), -0.76, 0.12)
 				wrist = Vector3(0.0, -0.10, -0.04) * smoothstep(0.36, 0.68, phase)
 			elif receiving > 0.0:
-				var center := body_frames[i].to_local(ball.global_position + ball_velocity * 0.025)
-				var surface := _chest_pass_surface(side)
+				var lead := lerpf(0.035, 0.012, receiving) if rebound else 0.025
+				var center := body_frames[i].to_local(ball.global_position + ball_velocity * lead)
+				var surface := Vector3(side * 0.52, -0.80, 0.30).normalized() if rebound else _chest_pass_surface(side)
 				palm_normal = -surface
 				grip_axis = Vector3.UP.slide(surface).normalized()
 				var to_palm := shot_animator.palm_offset(_rig_hand_side(side), grip_axis, palm_normal) if shot_animator != null else Vector3.ZERO
