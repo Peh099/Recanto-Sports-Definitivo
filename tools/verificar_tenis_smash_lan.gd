@@ -64,6 +64,11 @@ func _run() -> void:
 			if event.get("overhead", false) and int(event.serial) == court._seen_forehand_serial:
 				if not _check_contact(court, int(event.actor), event.at, "client"):
 					return
+				var offset: float = court.ball.global_position.distance_to(event.at)
+				print("TENNIS_SMASH_LAN client ball offset=", offset)
+				if offset > 0.025:
+					_fail("client drew the ball away from the racket on the impact frame")
+					return
 				var args := OS.get_cmdline_user_args()
 				if "--capture-output" in args and DisplayServer.get_name() != "headless":
 					court.set_physics_process(false)
