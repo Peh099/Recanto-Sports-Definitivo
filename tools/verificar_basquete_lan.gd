@@ -103,6 +103,9 @@ func _observe_rebound(court: Node) -> void:
 				var palm: Vector3 = motion.palm_surface(side)[0]
 				gap.append(palm.distance_to(court.ball_visual.global_position) - court.BALL_RADIUS)
 			print("BASQUETE_LAN_PALMAS ", gap)
+			if gap.any(func(value): return value > 0.18 or value < -0.03):
+				_finish(false, "palmas fora da faixa visual de alcance")
+				return
 			if not _out.is_empty() and DisplayServer.get_name() != "headless":
 				court.set_physics_process(false)
 				var athlete: Node3D = court.roster[receiver]
