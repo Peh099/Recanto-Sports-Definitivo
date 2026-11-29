@@ -93,6 +93,48 @@ func _check_kick_contact(shot: bool) -> void:
 		print("%s %s: distância do eixo do pé à superfície da bola %.3f m · erro frente %.3f, altura %.3f, lado %.3f" %
 			[player.anim, side, error.length() - court.BALL_R, error.dot(direction), error.y, error.dot(direction.cross(Vector3.UP))])
 
+func _check_feint(output: String) -> void:
+	var carrier = court.athletes[court.human_index]
+	var challenger = court.athletes.filter(func(athlete): return athlete.team != carrier.team and not athlete.keeper)[0]
+	carrier.node.position = Vector3.ZERO
+	carrier.velocity = Vector3.FORWARD * 4.5
+	court.owner_index = carrier.index
+	var chest: int = carrier.motion.experimental_skeleton.find_bone("Chest")
+	var camera := Camera3D.new()
+	if DisplayServer.get_name() != "headless":
+		root.add_child(camera)
+		camera.look_at_from_position(Vector3(2.3, 1.3, -2.7), Vector3.UP * 0.8)
+		camera.make_current()
+		DirAccess.make_dir_recursive_absolute(output)
+	for direction in [-1.0, 1.0]:
+		carrier.anim_t = 0.0
+		court._animate_all(1.0 / 120.0)
+		var neutral: Quaternion = carrier.motion.experimental_skeleton.get_bone_pose_rotation(chest)
+		challenger.node.position = Vector3.RIGHT * direction * 0.55
+		challenger.facing = Vector3.LEFT * direction
+		challenger.tackle_t = 0.4
+		# Select a roll above the tackle ceiling, then let the match consume it.
+		var prior_state: int = court._rng.state
+		while true:
+			var roll_state: int = court._rng.state
+			if court._rng.randf() > 0.98:
+				court._rng.state = roll_state
+				break
+		court._tackle_contact(challenger)
+		court._rng.state = prior_state
+		_check(carrier.anim == ("fut_finta_r" if direction < 0.0 else "fut_finta_l") and court.owner_index == carrier.index, "finta conserva posse e reage ao lado %s" % direction)
+		carrier.anim_t = carrier.anim_len * 0.52
+		court._animate_all(1.0 / 120.0)
+		var posed: Quaternion = carrier.motion.experimental_skeleton.get_bone_pose_rotation(chest)
+		var angle := rad_to_deg(neutral.angle_to(posed))
+		_check(angle > 15.0 and angle < 32.0, "rotação do peito na finta %.2f graus" % angle)
+		if camera.is_inside_tree():
+			await process_frame
+			await RenderingServer.frame_post_draw
+			_check(root.get_texture().get_image().save_png(output.path_join("finta-%d.png" % int(direction))) == OK, "captura de finta")
+	if not camera.is_inside_tree():
+		camera.free()
+
 func _run() -> void:
 	root.get_node("GameConfig").set_meta("futebol_settings", {"duration": 600})
 	change_scene_to_file("res://game/soccer/soccer.tscn")
@@ -106,6 +148,12 @@ func _run() -> void:
 	while court.presenting:
 		await _wait(0.2)
 	var args := OS.get_cmdline_user_args()
+	if "--finta" in args:
+		court.set_physics_process(false)
+		await _check_feint(args[1] if args.size() > 1 else "user://captura_finta")
+		_finalize()
+		quit(1 if _failed else 0)
+		return
 	if "--conducao" in args:
 		court.set_physics_process(false)
 		await _check_dribble(args[1] if args.size() > 1 else "user://captura_conducao")

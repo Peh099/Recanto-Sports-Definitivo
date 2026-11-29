@@ -1267,6 +1267,7 @@ func _tackle_contact(a: Athlete) -> void:
 			var odds := RULES.tackle_odds(a.attr.mult("tecnica", "recepcao"), victim.attr.mult("tecnica"), victim.attr.mult("forca"), TUNING.all().get("disputa", {}))
 			a.tackle_t = 0.0
 			if _rng.randf() > odds:
+				_show_feint(victim, a)
 				_show_message("DRIBLOU!", 0.6, VISUAL.LAVENDER)
 				return
 			victim.stun = stun_time
@@ -1485,11 +1486,32 @@ func _play(a: Athlete, clip: String, seconds: float) -> void:
 	a.anim_t = seconds
 	a.anim_len = seconds
 
+func _show_feint(carrier: Athlete, challenger: Athlete) -> void:
+	if carrier.keeper or carrier.anim_t > 0.0 or not carrier.pending.is_empty():
+		return
+	var local := carrier.node.to_local(challenger.node.global_position)
+	_play(carrier, "fut_finta_r" if local.x < 0.0 else "fut_finta_l", 0.34)
+
+func _pose_feint(a: Athlete) -> void:
+	var rig: Skeleton3D = a.motion.experimental_skeleton
+	if rig == null:
+		return
+	var phase := clampf(1.0 - a.anim_t / a.anim_len, 0.0, 1.0)
+	var side := 1.0 if a.anim.ends_with("_r") else -1.0
+	# Dip toward the challenge, then swing the shoulders away while the feet keep the dribble cadence.
+	var shift := (smoothstep(0.13, 0.42, phase) * (1.0 - smoothstep(0.56, 1.0, phase))
+		- 0.45 * smoothstep(0.0, 0.11, phase) * (1.0 - smoothstep(0.11, 0.32, phase))) * side
+	var chest := rig.find_bone("Chest")
+	if chest >= 0:
+		var rotation := Quaternion(Vector3.UP, shift * 0.38) * Quaternion(Vector3.BACK, shift * 0.14)
+		rig.set_bone_pose_rotation(chest, rig.get_bone_pose_rotation(chest) * rotation)
+
 func _animate_all(dt: float) -> void:
 	for a in athletes:
 		if a.motion == null:
 			continue
-		if a.anim_t > 0.0:
+		var feint := a.anim_t > 0.0 and a.anim.begins_with("fut_finta_")
+		if a.anim_t > 0.0 and not feint:
 			var phase := clampf(1.0 - a.anim_t / maxf(a.anim_len, 0.01), 0.0, 1.0)
 			a.motion.animate_action(a.anim, dt, phase, float(MOVES.CONTACT.get(a.anim, -1.0)))
 		elif a.celebration_left > 0.0:
@@ -1510,6 +1532,8 @@ func _animate_all(dt: float) -> void:
 			elif owner_index >= 0 and athletes[owner_index].team != a.team and speed < 3.0 \
 					and _flat(a.node.position).distance_to(_flat(ball.position)) < 3.0:
 				a.motion.apply_basketball_stance(0.6, 0.0, 1.0)
+		if feint:
+			_pose_feint(a)
 		if a.keeper and a.motion.experimental_skeleton != null:
 			if owner_index == a.index and a.pending.is_empty():
 				_pose_keeper_hands(a, 1.0)
