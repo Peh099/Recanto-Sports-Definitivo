@@ -35,6 +35,7 @@ func _run() -> void:
 		return
 	var animator := MOTION.from_rig(court.rigs[0]) as MOTION
 	var args := OS.get_cmdline_user_args()
+	var capture := not args.is_empty() and DisplayServer.get_name() != "headless"
 	var samples := 0
 	var worst := 0.0
 	var total := 0.0
@@ -53,14 +54,36 @@ func _run() -> void:
 			total += absf(gap)
 			worst = maxf(worst, absf(gap))
 			samples += 1
-		if step == 26 and not args.is_empty() and DisplayServer.get_name() != "headless":
-			var target := player.global_position + Vector3.UP * 1.25
-			court.camera.look_at_from_position(target + Vector3(3.1, 0.8, -signf(rim.z) * 2.2), target)
-			await process_frame
-			await RenderingServer.frame_post_draw
-			if root.get_texture().get_image().save_png(args[0]) != OK:
+		if step == 26 and capture and not await _capture(court.camera, player, rim, args[0]):
+			quit(1)
+			return
+	var scored := false
+	var released := false
+	var score_before: int = court.score[0]
+	var landed := false
+	for tick in 180:
+		court._physics_process(DT)
+		if not released and court.dunk_left <= 0.0 and court.flight_kind == "shot" and court.ball_velocity.y < 0.0:
+			released = true
+			if capture and not await _capture(court.camera, player, rim, args[0].get_basename() + "-soltura.png"):
 				quit(1)
 				return
+		if court.basket_display_left > 0.0:
+			scored = court.score[0] == score_before + 2
+		if scored and player.position.y <= 0.001:
+			landed = true
+			if capture and not await _capture(court.camera, player, rim, args[0].get_basename() + "-pouso.png"):
+				quit(1)
+				return
+			break
+	print("BASQUETE_ENTERRADA soltura=", released, " cesta=", scored, " pouso=", landed)
 	print("BASQUETE_ENTERRADA amostras=", samples, " media=", total / maxi(samples, 1), " maximo=", worst)
-	var passed := samples >= 25 and total / samples <= 0.025 and worst <= 0.11
+	var passed := released and scored and landed and samples >= 25 and total / samples <= 0.025 and worst <= 0.11
 	quit(0 if passed else 1)
+
+func _capture(camera: Camera3D, player: Node3D, rim: Vector3, path: String) -> bool:
+	var target := player.global_position + Vector3.UP * 1.25
+	camera.look_at_from_position(target + Vector3(3.1, 0.8, -signf(rim.z) * 2.2), target)
+	await process_frame
+	await RenderingServer.frame_post_draw
+	return root.get_texture().get_image().save_png(path) == OK
