@@ -135,7 +135,7 @@ func _check_feint(output: String) -> void:
 	if not camera.is_inside_tree():
 		camera.free()
 
-func _check_early_slide() -> void:
+func _check_early_slide(against_carrier := false) -> void:
 	var athlete = court.athletes[court.human_index]
 	court.state = "play"
 	court.owner_index = -1
@@ -146,11 +146,26 @@ func _check_early_slide() -> void:
 	athlete.stamina = 1.0
 	court.ball.position = Vector3(0.55, court.BALL_R, 0.0)
 	court.ball_velocity = Vector3.ZERO
+	var rng_state: int = court._rng.state
+	if against_carrier:
+		var carrier = court.athletes.filter(func(other): return other.team != athlete.team and not other.keeper)[0]
+		carrier.node.position = Vector3(0.68, 0, 0.24)
+		carrier.facing = Vector3.FORWARD
+		carrier.velocity = carrier.facing * 4.0
+		carrier.intent = carrier.facing
+		court.owner_index = carrier.index
+		court.ball.position = Vector3(0.66, court.BALL_R, 0.22)
+		while true:
+			var roll_state: int = court._rng.state
+			if court._rng.randf() < 0.30:
+				court._rng.state = roll_state
+				break
 	court._tackle(athlete)
 	court._step_athletes(1.0 / 120.0, true)
+	court._rng.state = rng_state
 	court._animate_all(1.0 / 120.0)
 	var phase: float = 1.0 - athlete.anim_t / athlete.anim_len
-	_check(court.ball_velocity.length() > 1.0 and athlete.anim == "fut_carrinho" and absf(phase - 0.20) < 0.001,
+	_check(court.owner_index == -1 and court.ball_velocity.length() > 1.0 and athlete.anim == "fut_carrinho" and absf(phase - 0.20) < 0.001,
 		"carrinho cedo abre a perna no toque, fase %.3f" % phase)
 	var skeleton: Skeleton3D = athlete.motion.experimental_skeleton
 	var closest := INF
@@ -176,9 +191,9 @@ func _run() -> void:
 	while court.presenting:
 		await _wait(0.2)
 	var args := OS.get_cmdline_user_args()
-	if "--carrinho" in args:
+	if "--carrinho" in args or "--carrinho-lateral" in args:
 		court.set_physics_process(false)
-		_check_early_slide()
+		_check_early_slide("--carrinho-lateral" in args)
 		if args.size() > 1 and DisplayServer.get_name() != "headless":
 			var camera := Camera3D.new()
 			root.add_child(camera)
