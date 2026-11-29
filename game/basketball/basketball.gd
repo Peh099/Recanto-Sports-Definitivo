@@ -3152,10 +3152,15 @@ func _update_court_hands(dt: float) -> void:
 				if side < 0.0:
 					var push := smoothstep(0.55, 1.0, 1.0 - dunk_left / DUNK_REACH_TIME)
 					contact = true
-					target = body_frames[i].to_local(ball.global_position) + Vector3(0.08, lerpf(-0.17, 0.12, push), 0.21)
-					palm_normal = target.direction_to(body_frames[i].to_local(ball.global_position))
-					wrist = Vector3.DOWN * push * 0.23
-					hand.pose_fingers(lerpf(0.44, 0.14, push), 0.64)
+					var center := body_frames[i].to_local(ball_visual.global_position)
+					var surface := Vector3(-0.43, lerpf(-0.82, 0.70, push), 0.48).normalized()
+					palm_normal = -surface
+					grip_axis = Vector3.UP.lerp(Vector3(0.28, -0.50, -0.82), push).slide(surface).normalized()
+					var offset := shot_animator.palm_offset(_rig_hand_side(side), grip_axis, palm_normal) if shot_animator != null else Vector3.ZERO
+					target = center + surface * (BALL_RADIUS + PALM_GAP) - offset + grip_axis * 0.04
+					wrap_ball = true
+					wrap_curl = Vector2(lerpf(0.44, 0.14, push), 0.22)
+					hand.pose_fingers(wrap_curl.x, 0.64)
 				else:
 					target = Vector3(0.46, 1.20, -0.13)
 			elif release_actor == i and court_release_left > 0.0:
