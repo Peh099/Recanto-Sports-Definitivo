@@ -17,8 +17,10 @@ var _role := ""
 var _out := ""
 var _feint := false
 var _slide := false
+var _kneel := false
 
 func _initialize() -> void:
+	_kneel = "--comemoracao" in OS.get_cmdline_user_args()
 	_feint = "--finta" in OS.get_cmdline_user_args()
 	_slide = "--carrinho" in OS.get_cmdline_user_args()
 	for arg in OS.get_cmdline_user_args():
@@ -86,6 +88,21 @@ func _host(session: Node) -> void:
 		return
 	# Skip the presentation on the host (the guest's stays on screen).
 	court.presenting = false
+	if _kneel:
+		await _wait(7.0)
+		var scorer = court.athletes[court.local_seat]
+		var previous_score: int = court.score[scorer.team]
+		court.last_kicker = scorer.index
+		court._in_net = 1.0 if scorer.team == 0 else -1.0
+		court.ball.position = Vector3(court._in_net * (court.HALF_LENGTH + 0.5), court.BALL_R, 0)
+		court._check_goal()
+		scorer.celebrate_clip = "fut_comemora_joelho"
+		if court.score[scorer.team] != previous_score + 1 or scorer.celebration_left <= 0.0:
+			_end(false, "gol não iniciou comemoração")
+			return
+		await _wait(3.0)
+		_end(true, "gol processado e comemoração enviada")
+		return
 	var names: Array = court.athletes.map(func(a): return a.name)
 	print("FUTEBOL LAN atletas %s · vaga do convidado %d" % [names, guest_seat])
 	var bots: Array = names.filter(func(n): return n != names[court.local_seat] and n != names[guest_seat])
@@ -170,6 +187,9 @@ func _guest(session: Node) -> void:
 	while court.presenting and waited < 12.0:
 		await _wait(0.25)
 		waited += 0.25
+	if _kneel:
+		await _check_remote_kneel(court)
+		return
 	# Run toward the home goal (-x), sprinting, pressing pass now and then.
 	var t := 0.0
 	var clock_start := -1.0
@@ -228,6 +248,31 @@ func _guest(session: Node) -> void:
 		ok = ok and saw_slide
 	_end(ok, "%d estados · relógio andou %s · passe %s · avanço do ciclo %.2f" %
 		[snapshots, clock_ran, saw_pass, dribble_advance])
+
+func _check_remote_kneel(court: Node) -> void:
+	var early := INF
+	var lowered := INF
+	var recovered := INF
+	for frame in 900:
+		await physics_frame
+		for athlete in court.athletes:
+			if athlete.own or athlete.celebrate_clip != "fut_comemora_joelho" or athlete.celebration_left <= 0.0:
+				continue
+			var elapsed: float = court.celebration_time - athlete.celebration_left
+			var skeleton: Skeleton3D = athlete.motion.experimental_skeleton
+			var hip := skeleton.find_bone("Hips")
+			var height: float = skeleton.to_global(skeleton.get_bone_global_pose(hip).origin).y - athlete.node.global_position.y
+			if elapsed < 0.16:
+				early = minf(early, height)
+			elif elapsed > 0.65 and elapsed < 1.1 and is_inf(lowered):
+				lowered = height
+				await _shot("lan_comemoracao_joelhos")
+			elif elapsed > 1.9:
+				recovered = minf(recovered, height)
+		if is_finite(recovered) and is_finite(lowered):
+			break
+	var ok := is_finite(early) and early - lowered > 0.12 and absf(recovered - early) < 0.12
+	_end(ok, "altura do quadril no convidado: início %.3f, joelhos %.3f, recuperação %.3f" % [early, lowered, recovered])
 
 func _sees_pass(court: Node) -> bool:
 	for athlete in court.athletes:
