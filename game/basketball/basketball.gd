@@ -164,6 +164,8 @@ var release_serial := 0
 var court_release_left := 0.0
 var court_release_kind := ""
 var dunk_actor := -1
+var dunk_landing_anchors := {}
+var dunk_landing_age := 0.0
 var dunk_left := 0.0
 var dunk_from := Vector3.ZERO
 const DUNK_REACH_TIME := 0.46
@@ -564,6 +566,8 @@ func apply_lan_state(data: Dictionary) -> void:
 	elapsed = data.elapsed
 	var received_release := int(data.get("release_id", 0))
 	if received_release != release_serial:
+		dunk_landing_anchors.clear()
+		dunk_landing_age = 0.0
 		release_serial = received_release
 		release_actor = int(data.get("release_actor", -1))
 		court_release_kind = String(data.get("release_kind", ""))
@@ -2598,8 +2602,9 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	else:
 		rig.position.y = lerpf(rig.position.y, 0.0, weight)
 
-	if grounded and index == dunk_actor and court_release_kind == "dunk" and court_release_left > 0.0:
+	if grounded and index == dunk_actor and court_release_kind == "dunk" and basket_display_left > 0.0 and dunk_landing_age < 0.24:
 		_support_dunk_landing(index, animator)
+		dunk_landing_age += dt
 
 func _support_dunk_landing(index: int, motion: MOTION) -> void:
 	var skeleton := motion.experimental_skeleton
@@ -2614,7 +2619,15 @@ func _support_dunk_landing(index: int, motion: MOTION) -> void:
 			continue
 		var ankle: Vector3 = motion.pose_ankles[side]
 		var rest := skeleton.to_global(skeleton.get_bone_global_rest(bone).origin)
-		ankle.y = rest.y
+		if not dunk_landing_anchors.has(side):
+			dunk_landing_anchors[side] = Vector2(ankle.x, ankle.z)
+		var anchor: Vector2 = dunk_landing_anchors[side]
+		var current := Vector2(ankle.x, ankle.z)
+		var support := 1.0 - smoothstep(0.15, 0.24, dunk_landing_age)
+		# Keep the foot where it touched down while the torso settles.
+		# Give the authored stance back as the recovery ends.
+		var horizontal := current.lerp(anchor, support)
+		ankle = Vector3(horizontal.x, lerpf(ankle.y, rest.y, support), horizontal.y)
 		feet[side] = {"ankle": ankle, "pitch": 0.0}
 	var body_basis := body_frames[index].global_basis
 	motion.gait_feet = feet
@@ -2864,6 +2877,8 @@ func _shoot(index: int, duration: float, aim: Vector3) -> void:
 		shot_team = _team(index)
 		shot_value = 2
 		dunk_actor = index
+		dunk_landing_anchors.clear()
+		dunk_landing_age = 0.0
 		dunk_from = from
 		_launch_ball(from, Vector3.ZERO, "dunk_reach")
 		dunk_left = DUNK_REACH_TIME
