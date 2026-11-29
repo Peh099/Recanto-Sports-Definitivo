@@ -15,8 +15,10 @@ const BACKUP := "user://atleta_inventario.verificar_futebol_lan_%s.cfg"
 const DRIBBLE_SEED := 4.37
 var _role := ""
 var _out := ""
+var _feint := false
 
 func _initialize() -> void:
+	_feint = "--finta" in OS.get_cmdline_user_args()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--papel="):
 			_role = arg.trim_prefix("--papel=")
@@ -98,6 +100,12 @@ func _host(session: Node) -> void:
 			carrier.touch = DRIBBLE_SEED
 			court.owner_index = carrier.index
 			court.ball.position = carrier.node.position + carrier.facing * 0.42 + Vector3.UP * court.BALL_R
+			if _feint:
+				var challenger = court.athletes[court.local_seat]
+				challenger.node.global_position = carrier.node.to_global(Vector3.LEFT * 0.6)
+				carrier.anim_t = 0.0
+				carrier.pending.clear()
+				court._show_feint(carrier, challenger)
 			staged_dribble = true
 	var guest_athlete: int = int(court.controllers.get(guest_seat, guest_seat))
 	var moved: float = start_x - court.athletes[guest_seat].node.position.x
@@ -144,11 +152,18 @@ func _guest(session: Node) -> void:
 	var dribble_start := -1.0
 	var dribble_advance := 0.0
 	var captured_dribble := false
+	var saw_feint := false
 	while t < 4.0:
 		session.test_input = {"x": -1.0, "z": 0.0, "sprint": true, "pass": dribble_advance > 0.25 and int(t * 2.0) % 2 == 1}
 		await _wait(0.1)
 		t += 0.1
 		saw_pass = saw_pass or _sees_pass(court)
+		if _feint and not saw_feint:
+			var carrier = court.athletes[court.local_seat]
+			if carrier.anim == "fut_finta_r" and carrier.anim_t > 0.0 and carrier.anim_t < carrier.anim_len:
+				saw_feint = true
+				print("FUTEBOL_LAN_FINTA lado=", carrier.anim, " fase=", 1.0 - carrier.anim_t / carrier.anim_len)
+				await _shot("lan_finta_convidado")
 		if court.owner_index == court.local_seat:
 			var touch: float = court.athletes[court.local_seat].touch
 			if dribble_start < 0.0 and touch >= DRIBBLE_SEED:
@@ -172,6 +187,8 @@ func _guest(session: Node) -> void:
 		snapshots, clock_start, court.match_seconds, court.score, court.local_seat, court.athletes[court.local_seat].name])
 	session.test_input = {}
 	var ok: bool = snapshots > 40 and clock_ran and court.athletes[court.local_seat].own and saw_pass and dribble_advance > 0.25
+	if _feint:
+		ok = ok and saw_feint
 	_end(ok, "%d estados · relógio andou %s · passe %s · avanço do ciclo %.2f" %
 		[snapshots, clock_ran, saw_pass, dribble_advance])
 
