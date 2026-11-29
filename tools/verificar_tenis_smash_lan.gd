@@ -83,6 +83,24 @@ func _run() -> void:
 					if root.get_texture().get_image().save_png(args[args.find("--capture-output") + 1]) != OK:
 						_fail("could not save client capture")
 						return
+					court.set_physics_process(true)
+				var origin: Vector3 = event.at
+				var direction: Vector3 = court.velocity.normalized()
+				var previous := origin
+				var largest_step := 0.0
+				for tick in 8:
+					await physics_frame
+					var drawn: Vector3 = court.ball.global_position
+					if (drawn - previous).dot(direction) < -0.025:
+						_fail("client ball moved backward after the smash")
+						return
+					largest_step = maxf(largest_step, drawn.distance_to(previous))
+					previous = drawn
+				var advance := (previous - origin).dot(direction)
+				print("TENNIS_SMASH_LAN client advance=", advance, " largest step=", largest_step)
+				if advance < 0.2:
+					_fail("client ball did not continue along the outgoing trajectory")
+					return
 				break
 			if Time.get_ticks_msec() >= deadline:
 				_fail("client did not render the host impact")
