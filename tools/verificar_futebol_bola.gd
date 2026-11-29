@@ -340,9 +340,54 @@ func _run() -> void:
 			var palm: Vector3 = keeper.motion.palm_surface(side)[0]
 			nearer = minf(nearer, absf(palm.distance_to(impact) - court.BALL_R))
 		_check(nearer < 0.10, "goleiro %d: folga da luva no ponto do espalmo %.3f m" % [keeper.index, nearer])
+		var output := args[1] if args.size() > 1 and "--capturar-goleiro" in args else ""
+		await _check_lateral_parry(keeper, 0.65, -1.0, output)
+		await _check_lateral_parry(keeper, 1.37, 1.0, output)
 	load("res://tools/save_seguro.gd").restore(BACKUP)
 	print("VERIFICA_BOLA_%s" % ("FALHOU" if _failed else "OK"))
 	quit(1 if _failed else 0)
+
+func _check_lateral_parry(keeper, height: float, side: float, output: String) -> void:
+	var lateral: Vector3 = keeper.facing.cross(Vector3.UP) * side
+	var point: Vector3 = keeper.node.position + keeper.facing * 0.30 + lateral * 0.65 + Vector3.UP * height
+	court.ball.position = point
+	court.ball_velocity = -keeper.facing * 18.0
+	court._keeper_parry(keeper)
+	var expected := "fut_defesa_r" if side > 0 else "fut_defesa_l"
+	_check(keeper.anim == expected and court.ball_velocity.dot(keeper.facing) > 0.0,
+		"espalmo lateral %.2f m usa %s" % [height, expected])
+	var skeleton: Skeleton3D = keeper.motion.experimental_skeleton
+	var hips := skeleton.find_bone("Hips")
+	var chest := skeleton.find_bone("Chest")
+	var camera: Camera3D
+	if not output.is_empty() and DisplayServer.get_name() != "headless":
+		camera = Camera3D.new()
+		root.add_child(camera)
+		var focus: Vector3 = keeper.node.position + lateral * 0.3 + Vector3.UP * 0.65
+		camera.look_at_from_position(focus + keeper.facing * 3.0 - lateral * 1.3 + Vector3.UP * 0.3, focus)
+		camera.make_current()
+	var recovered := 0.0
+	for frame in 50:
+		keeper.anim_t = maxf(0.001, keeper.anim_len - float(frame) / 60.0)
+		court._animate_all(1.0 / 60.0)
+		if frame == 0:
+			var gap := INF
+			for arm in [-1.0, 1.0]:
+				var palm: Vector3 = keeper.motion.palm_surface(arm)[0]
+				gap = minf(gap, absf(palm.distance_to(point) - court.BALL_R))
+			_check(gap < 0.18, "luva no espalmo lateral a %.3f m da bola" % gap)
+		if frame == 49:
+			recovered = (skeleton.get_bone_global_pose(chest).origin - skeleton.get_bone_global_pose(hips).origin).normalized().dot(Vector3.UP)
+		if camera != null and frame in [0, 30, 49]:
+			await process_frame
+			await RenderingServer.frame_post_draw
+			var filename := "goleiro-%d-%s-%02d.png" % [keeper.index, expected, frame]
+			_check(root.get_texture().get_image().save_png(output.path_join(filename)) == OK, "captura do espalmo lateral")
+		if frame == 0:
+			court.ball.position += keeper.facing * 0.55
+	_check(recovered > 0.85, "goleiro recupera tronco vertical no fim do espalmo: %.2f" % recovered)
+	if camera != null:
+		camera.queue_free()
 
 func _check_dribble(out: String) -> void:
 	var player = court.athletes[court.human_index]
