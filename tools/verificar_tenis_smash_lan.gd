@@ -20,29 +20,42 @@ func _run() -> void:
 		await process_frame
 	if hosting:
 		court.lan.auto_test = false
-		court.set_physics_process(false)
+		await create_timer(6.0).timeout
 		var actor: int = court.lan.local_slot
 		var player: Node3D = court.athletes[actor]
+		court._reset_point()
 		court.state = "rally"
 		court.crossed = true
 		court.last_hit = 1 - court._team(actor)
 		court.chance_owner = court._team(actor)
 		court.chance_position = player.position
 		var contact := player.to_global(Vector3(0.32, 1.78, 0.30))
-		court.ball.global_position = contact
-		court.velocity = Vector3(0, -2, court._side(actor) * 10.0)
-		# Allow the guest presentation to finish and receive the incoming ball.
-		await create_timer(6.0).timeout
-		for tick in 36:
-			court._update_racket(actor, DT)
+		var approach := 0.25
+		var incoming := Vector3(0, 0, court._side(actor) * 8.0)
+		court.ball.global_position = contact - incoming * approach + Vector3.UP * (0.5 * court.G * approach * approach)
+		court.velocity = incoming
+		while (contact.z - court.ball.global_position.z) * court._side(actor) > 0.015:
+			if court.state != "rally" or Time.get_ticks_msec() >= deadline:
+				_fail("incoming ball did not reach the smash position")
+				return
+			await physics_frame
 		court.charging[actor] = true
 		court.held[actor] = true
 		court.shot_kind[actor] = 2
+		var at: Vector3 = court.ball.global_position
 		court._try_hit(actor)
 		court._update_racket(actor, DT)
-		if not _check_contact(court, actor, contact, "host"):
+		if court.forehand_contact_event.get("at", Vector3.INF) != at:
+			_fail("host did not strike the incoming ball")
 			return
-		await create_timer(4.0).timeout
+		if not _check_contact(court, actor, at, "host"):
+			return
+		await create_timer(0.12).timeout
+		if court.ball.global_position.distance_to(at) < 0.2:
+			_fail("outgoing ball did not advance after contact")
+			return
+		print("TENNIS_SMASH_LAN outgoing displacement=", court.ball.global_position.distance_to(at))
+		await create_timer(1.0).timeout
 	else:
 		court.lan.auto_test = false
 		while true:
