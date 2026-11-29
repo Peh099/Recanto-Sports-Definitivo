@@ -15,7 +15,8 @@ func _run() -> void:
 		return
 	await process_frame
 	court.set_physics_process(false)
-	court._set_developer_third_person(true)
+	var first_person := "--primeira-pessoa" in args
+	court._set_developer_third_person(not first_person)
 	court.roster[0].position = Vector3(0, 0.50, 0)
 	court.owner_index = -1
 	court.opening_tip = false
@@ -28,6 +29,18 @@ func _run() -> void:
 		push_error("Rebound anticipation did not engage.")
 		quit(1)
 		return
+	if first_person:
+		court._update_view()
+		court.camera.look_at(court.ball.global_position)
+		for tick in 20:
+			court._animate_hands(1.0 / 120.0)
+		for hand in court.view_hands:
+			var gap: float = hand.global_position.distance_to(court.ball_visual.global_position) - court.BALL_RADIUS
+			print("BASQUETE_REBOTE_VISAO folga=", gap, " visivel=", hand.visible)
+			if not hand.visible or gap < -0.04 or gap > 0.10:
+				push_error("First person rebound hand outside the contact band.")
+				quit(1)
+				return
 	for tick in 20:
 		court._update_court_hands(1.0 / 120.0)
 	var motion = preload("res://game/avatar/athlete_motion.gd").from_rig(court.rigs[0])
@@ -40,11 +53,12 @@ func _run() -> void:
 			quit(1)
 			return
 	if not args.is_empty() and DisplayServer.get_name() != "headless":
-		var camera := Camera3D.new()
-		root.add_child(camera)
-		var target: Vector3 = court.roster[0].position + Vector3.UP
-		camera.look_at_from_position(target + Vector3(2.2, 0.6, -2.7), target)
-		camera.make_current()
+		if not first_person:
+			var camera := Camera3D.new()
+			root.add_child(camera)
+			var target: Vector3 = court.roster[0].position + Vector3.UP
+			camera.look_at_from_position(target + Vector3(2.2, 0.6, -2.7), target)
+			camera.make_current()
 		court.process_mode = Node.PROCESS_MODE_DISABLED
 		await process_frame
 		await RenderingServer.frame_post_draw

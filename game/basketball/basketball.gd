@@ -1284,10 +1284,16 @@ func _rebound_in_flight() -> bool:
 		return net_rebound
 	return owner_index < 0 and flight_kind in ["shot", "loose"] and ball_velocity.y < 0.0 and ball.position.y > 0.75
 
+func _airborne_rebound(index: int) -> bool:
+	return _rebound_in_flight() and roster[index].position.y > 0.12
+
+func _receive_surface(side: float, rebound: bool) -> Vector3:
+	return Vector3(side * 0.52, -0.80, 0.30).normalized() if rebound else _chest_pass_surface(side)
+
 func _receive_weight(index: int) -> float:
 	if owner_index >= 0 or opening_tip or index == pass_thrower or _ball_in_basket():
 		return 0.0
-	var rebound := _rebound_in_flight() and roster[index].position.y > 0.12
+	var rebound := _airborne_rebound(index)
 	if index != pass_target and not catch_attempts.has(index) and not rebound:
 		return 0.0
 	var actor := roster[index]
@@ -1326,6 +1332,7 @@ func _animate_hands(dt: float) -> void:
 	var finishing := dunk_actor == local_slot and (dunk_left > 0.0 or (court_release_kind == "dunk" and court_release_left > 0.0))
 	var releasing := release_motion > 0.0 and release_style in ["shot", "pass"]
 	var receiving := _receive_weight(local_slot)
+	var rebound := _airborne_rebound(local_slot)
 	var resting_arms := not holding and not _riding_vine(local_slot) and not finishing and not reaching and not releasing and receiving <= 0.0
 	for i in range(view_hands.size()):
 		var side := -1.0 if i == 0 else 1.0
@@ -1462,9 +1469,13 @@ func _animate_hands(dt: float) -> void:
 			palm_normal = target.direction_to(reach)
 			fingers = Vector2(0.13, 0.85)
 		elif receiving > 0.0:
-			var center := camera.to_local(ball.global_position + ball_velocity * 0.025)
-			var surface := _chest_pass_surface(side)
-			target = target.lerp(center + surface * (BALL_RADIUS + 0.045), receiving)
+			var lead := lerpf(0.035, 0.012, receiving) if rebound else 0.025
+			var center := camera.to_local(ball.global_position + ball_velocity * lead)
+			var surface := _receive_surface(side, rebound)
+			if rebound:
+				surface = camera.global_basis.inverse() * (roster[local_slot].global_basis * surface)
+			var palm_clearance := 0.025 if rebound else 0.045
+			target = target.lerp(center + surface * (BALL_RADIUS + palm_clearance), receiving)
 			palm_normal = -surface
 			grip_axis = Vector3.UP.slide(surface).normalized()
 			fingers = Vector2(0.12, 0.82)
@@ -2946,7 +2957,7 @@ func _update_court_hands(dt: float) -> void:
 	court_release_left = maxf(0.0, court_release_left - dt)
 	for i in roster.size():
 		var receiving := _receive_weight(i)
-		var rebound := _rebound_in_flight() and roster[i].position.y > 0.12
+		var rebound := _airborne_rebound(i)
 		var carry := smoothstep(0.0, RECEIVE_CARRY_TIME, receive_carry_left) if owner_index == i else 0.0
 		var shot_animator := MOTION.from_rig(rigs[i]) as MOTION
 		if shot_animator != null:
@@ -3006,7 +3017,7 @@ func _update_court_hands(dt: float) -> void:
 			elif receiving > 0.0:
 				var lead := lerpf(0.035, 0.012, receiving) if rebound else 0.025
 				var center := body_frames[i].to_local(ball.global_position + ball_velocity * lead)
-				var surface := Vector3(side * 0.52, -0.80, 0.30).normalized() if rebound else _chest_pass_surface(side)
+				var surface := _receive_surface(side, rebound)
 				palm_normal = -surface
 				grip_axis = Vector3.UP.slide(surface).normalized()
 				var to_palm := shot_animator.palm_offset(_rig_hand_side(side), grip_axis, palm_normal) if shot_animator != null else Vector3.ZERO
