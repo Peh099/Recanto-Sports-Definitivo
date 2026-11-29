@@ -2465,7 +2465,7 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	if rebound_reach > 0.0:
 		var horizontal := ball.global_position - roster[index].global_position
 		var local := Basis(Vector3.UP, rig.global_rotation.y).inverse() * Vector3(horizontal.x, 0.0, horizontal.z)
-		lean_to_ball = local.limit_length(0.55) * rebound_reach * 0.35
+		lean_to_ball = local.limit_length(0.55) * rebound_reach * 0.52
 		air_pitch = lerpf(air_pitch, lean_to_ball.z, rebound_reach)
 	rig.rotation.x = lerpf(rig.rotation.x, 0.0 if grounded else air_pitch, weight)
 	var tuning := DRIBBLE_PATH.tuning()
