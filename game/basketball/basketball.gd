@@ -70,6 +70,7 @@ var flight_time: float = 0.0
 var ball: Node3D
 var ball_visual: MeshInstance3D
 const RECEIVE_CARRY_TIME := 0.14
+var net_rebound := false
 var receive_carry_left := 0.0
 var receive_carry_from := Vector3.ZERO
 var ball_velocity: Vector3
@@ -507,6 +508,8 @@ func lan_state() -> Dictionary:
 			packet["pc"] = pass_load
 	if owner_index < 0 and flight_kind == "pass" and pass_target >= 0:
 		packet["pt"] = pass_target
+	if _rebound_in_flight():
+		packet["rebound"] = true
 	return packet
 
 func apply_lan_state(data: Dictionary) -> void:
@@ -520,7 +523,10 @@ func apply_lan_state(data: Dictionary) -> void:
 		_show_shot_energy_notice()
 	shot_energy_denials = denials
 	var snap: bool = net_poses.is_empty() or owner_index != data.o
-	var caught_pass := not net_poses.is_empty() and owner_index < 0 and pass_target >= 0 and pass_target == int(data.o)
+	var next_owner := int(data.o)
+	var caught_rebound: bool = net_rebound and next_owner >= 0 and net_poses.size() > next_owner and net_poses[next_owner].y > 0.12
+	var caught_air_ball: bool = not net_poses.is_empty() and owner_index < 0 and (caught_rebound or (pass_target >= 0 and pass_target == next_owner))
+	net_rebound = bool(data.get("rebound", false))
 	net_poses = data.p
 	net_turns = data.r
 	net_motion = data.motion
@@ -568,7 +574,7 @@ func apply_lan_state(data: Dictionary) -> void:
 			_start_view_release(court_release_kind)
 	possession_guard = data.guard
 	if snap:
-		if caught_pass:
+		if caught_air_ball:
 			_begin_receive_carry()
 		ball.position = net_ball
 	for i in roster.size():
@@ -1272,16 +1278,24 @@ func _start_view_release(kind: String) -> void:
 	for hand in view_hands:
 		view_release_start.append(hand.position)
 
+func _rebound_in_flight() -> bool:
+	if session != null and not session.hosting:
+		return net_rebound
+	return owner_index < 0 and flight_kind in ["shot", "loose"] and ball_velocity.y < 0.0 and ball.position.y > 0.75
+
 func _receive_weight(index: int) -> float:
 	if owner_index >= 0 or opening_tip or index == pass_thrower or _ball_in_basket():
 		return 0.0
-	if index != pass_target and not catch_attempts.has(index):
+	var rebound := _rebound_in_flight() and roster[index].position.y > 0.12
+	if index != pass_target and not catch_attempts.has(index) and not rebound:
 		return 0.0
 	var actor := roster[index]
 	# LAN interpolation trails the snapshot and can hide the entire anticipation on a fast pass.
 	var incoming := to_global(net_ball) if session != null and not session.hosting else ball.global_position
 	var center := actor.to_local(incoming)
 	var toward := (actor.global_position + Vector3.UP * clampf(center.y, 0.65, 1.35)) - incoming
+	if rebound:
+		return (1.0 - smoothstep(0.25, 1.15, Vector2(center.x, center.z).length())) * smoothstep(0.65, 1.2, center.y) * (1.0 - smoothstep(1.65, 2.1, center.y))
 	if ball_velocity.dot(toward) <= 0.0:
 		return 0.0
 	return smoothstep(0.08, 0.36, -center.z) * (1.0 - smoothstep(0.65, 2.35, toward.length()))
@@ -3500,6 +3514,7 @@ func _step_ball(dt: float, wait_for_bounce := false) -> void:
 		ball.position = _held_position() if owner_index == local_slot else actor.to_global(offset)
 		return
 	flight_time += dt
+	var displayed_before_step := ball_visual.global_position
 	var steps := maxi(1, ceili(ball_velocity.length() * dt / 0.045))
 	var step := dt / steps
 	for _slice in steps:
@@ -3564,7 +3579,10 @@ func _step_ball(dt: float, wait_for_bounce := false) -> void:
 			reach = distance
 	if closest >= 0:
 		var caught_air := flight_kind == "pass" and closest == aerial_target and roster[closest].position.y > 0.35
+		var caught_rebound := _rebound_in_flight() and roster[closest].position.y > 0.12
 		_take(closest)
+		if caught_rebound and receive_carry_left > 0.0:
+			receive_carry_from = displayed_before_step
 		if caught_air:
 			aerial_finish = closest
 			message = KEYS.fill("basquete", "Recepção aérea! {passar} para enterrar.")
@@ -3930,7 +3948,7 @@ func _block_shot(previous: Vector3) -> bool:
 func _take(index: int, restart := false) -> void:
 	if not restart and _ball_in_basket():
 		return
-	if not restart and flight_kind == "pass" and index == pass_target:
+	if not restart and ((flight_kind == "pass" and index == pass_target) or (_rebound_in_flight() and roster[index].position.y > 0.12)):
 		_begin_receive_carry()
 	else:
 		receive_carry_left = 0.0
