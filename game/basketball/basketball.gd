@@ -2460,6 +2460,13 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	locomotion.update(dt, speed, grounded, velocity.y, _bot_defending(index) or _defending(index))
 	var weight := 1.0 - exp(-16.0 * dt)
 	var air_pitch := clampf(-velocity.y * 0.016, -0.14, 0.14)
+	var rebound_reach := _receive_weight(index) if not grounded and _airborne_rebound(index) else 0.0
+	var lean_to_ball := Vector3.ZERO
+	if rebound_reach > 0.0:
+		var horizontal := ball.global_position - roster[index].global_position
+		var local := Basis(Vector3.UP, rig.global_rotation.y).inverse() * Vector3(horizontal.x, 0.0, horizontal.z)
+		lean_to_ball = local.limit_length(0.55) * rebound_reach * 0.35
+		air_pitch = lerpf(air_pitch, lean_to_ball.z, rebound_reach)
 	rig.rotation.x = lerpf(rig.rotation.x, 0.0 if grounded else air_pitch, weight)
 	var tuning := DRIBBLE_PATH.tuning()
 	var gait := gaits.get(index) as GAIT
@@ -2473,7 +2480,7 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	# the athlete to its right, so a left turn takes a negative tilt).
 	var limit := float(tuning.get("inclinacao_curva_max", 0.16))
 	var corner_lean := -clampf(corner * float(tuning.get("inclinacao_curva", 0.012)), -limit, limit) if grounded else 0.0
-	rig.rotation.z = lerpf(rig.rotation.z, swipe_lean + corner_lean, weight)
+	rig.rotation.z = lerpf(rig.rotation.z, swipe_lean + corner_lean - lean_to_ball.x, weight)
 	var supporting := boost_support[index] > 0.0
 	# Braking and stepping into the stance keep a quick rhythm (a standing
 	# cycle would take most of a second to place the feet).
@@ -2508,7 +2515,7 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		clip = "idle"
 		phase = 0.0
 	elif not grounded:
-		if _airborne_rebound(index) and _receive_weight(index) > 0.0:
+		if rebound_reach > 0.0:
 			# Keep the chest tall so the reach starts from the shoulders at the apex.
 			clip = "idle"
 			phase = 0.0
