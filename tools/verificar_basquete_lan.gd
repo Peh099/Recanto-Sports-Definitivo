@@ -67,6 +67,9 @@ func _run() -> void:
 
 func _host_rebound(court: Node) -> void:
 	await create_timer(9.0).timeout
+	if _session.seats.is_empty():
+		_finish(false, "convidado desconectou antes do rebote")
+		return
 	var receiver: int = _session.seats.values()[0]
 	court.set_physics_process(false)
 	court.opening_tip = false
