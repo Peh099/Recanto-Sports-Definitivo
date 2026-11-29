@@ -1,6 +1,6 @@
 extends SceneTree
 ## Run two instances with -- anfitriao and -- convidado [pasta-de-capturas].
-## Add --passe to both instances to verify a pass to the guest.
+## Add --passe or --rebote to both instances to verify a guest reception.
 
 const BACKUP := "user://atleta_inventario.verificar_basquete_lan_%s.cfg"
 
@@ -8,11 +8,13 @@ var _role: String
 var _out: String
 var _session: Node
 var _pass := false
+var _rebound := false
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	_role = args[0] if not args.is_empty() else ""
 	_pass = "--passe" in args
+	_rebound = "--rebote" in args
 	for arg in args.slice(1):
 		if not arg.begins_with("--"):
 			_out = arg
@@ -50,7 +52,11 @@ func _run() -> void:
 	if court == null:
 		_finish(false, "quadra ausente")
 		return
-	if _pass and host:
+	if _rebound and host:
+		await _host_rebound(court)
+	elif _rebound:
+		await _observe_rebound(court)
+	elif _pass and host:
 		await _host_pass(court)
 	elif _pass:
 		await _observe_pass(court)
@@ -58,6 +64,49 @@ func _run() -> void:
 		await _host_shot(court)
 	else:
 		await _observe_shot(court)
+
+func _host_rebound(court: Node) -> void:
+	await create_timer(9.0).timeout
+	var receiver: int = _session.seats.values()[0]
+	court.set_physics_process(false)
+	court.opening_tip = false
+	court.owner_index = -1
+	court.flight_kind = "loose"
+	court.flight_time = 0.30
+	court.roster[0].position = Vector3(3, 0, 3)
+	var player: Node3D = court.roster[receiver]
+	player.position = Vector3(0, 0.5, 3)
+	court.ball.global_position = player.to_global(Vector3(0, 1.40, -0.4))
+	court.ball_visual.global_position = court.ball.global_position
+	court.ball_velocity = Vector3.DOWN * 3.0
+	for frame in 120:
+		await physics_frame
+		if court.catch_attempts.has(receiver):
+			break
+	court._step_ball(1.0 / 120.0)
+	var caught: bool = court.owner_index == receiver and court.receive_carry_left > 0.0
+	await create_timer(0.5).timeout
+	_finish(caught, "rebote e transição do convidado=%s" % caught)
+
+func _observe_rebound(court: Node) -> void:
+	court._set_developer_third_person(true)
+	var camera := Camera3D.new()
+	camera.fov = 42.0
+	root.add_child(camera)
+	camera.make_current()
+	var reached := false
+	var receiver: int = court.local_slot
+	for frame in 1020:
+		await physics_frame
+		if not reached and court._receive_weight(receiver) > 0.5 and court.roster[receiver].global_position.y > 0.45:
+			reached = true
+			await _capture("rebote-alcance", camera, court.roster[receiver])
+			_session.request_catch()
+		if reached and court.owner_index == receiver:
+			var carry: bool = court.receive_carry_left > 0.0
+			_finish(carry, "alcance visual e posse sincronizados, transição=%s" % carry)
+			return
+	_finish(false, "rebote não sincronizado, alcance=%s" % reached)
 
 func _host_pass(court: Node) -> void:
 	await create_timer(9.0).timeout
@@ -167,8 +216,14 @@ func _capture(name: String, camera: Camera3D, athlete: Node3D) -> void:
 	if _out.is_empty() or DisplayServer.get_name() == "headless":
 		return
 	DirAccess.make_dir_recursive_absolute(_out)
-	camera.global_position = athlete.to_global(Vector3(2.6, 1.2, -0.55))
-	camera.look_at(athlete.to_global(Vector3(0, 0.95, -0.18)))
+	if _rebound:
+		var target := athlete.global_position + Vector3.UP
+		camera.look_at_from_position(target + Vector3(2.4, 0.7, -2.3), target)
+	else:
+		camera.global_position = athlete.to_global(Vector3(2.6, 1.2, -0.55))
+		camera.look_at(athlete.to_global(Vector3(0, 0.95, -0.18)))
+	camera.make_current()
+	await process_frame
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(_out.path_join(name + ".png"))
 
