@@ -61,6 +61,7 @@ func _run() -> void:
 	var released := false
 	var score_before: int = court.score[0]
 	var landed := false
+	var ankle_error := 0.0
 	for tick in 180:
 		court._physics_process(DT)
 		if not released and court.dunk_left <= 0.0 and court.flight_kind == "shot" and court.ball_velocity.y < 0.0:
@@ -72,13 +73,20 @@ func _run() -> void:
 			scored = court.score[0] == score_before + 2
 		if scored and player.position.y <= 0.001:
 			landed = true
+			var skeleton := animator.experimental_skeleton
+			for name in ["Foot.L", "Foot.R"]:
+				var bone := skeleton.find_bone(name)
+				var actual := skeleton.to_global(skeleton.get_bone_global_pose(bone).origin)
+				var rest := skeleton.to_global(skeleton.get_bone_global_rest(bone).origin)
+				ankle_error = maxf(ankle_error, absf(actual.y - rest.y))
+				print("BASQUETE_POUSO ", name, " altura=", actual.y, " desvio=", actual.y - rest.y)
 			if capture and not await _capture(court.camera, player, rim, args[0].get_basename() + "-pouso.png"):
 				quit(1)
 				return
 			break
 	print("BASQUETE_ENTERRADA soltura=", released, " cesta=", scored, " pouso=", landed)
 	print("BASQUETE_ENTERRADA amostras=", samples, " media=", total / maxi(samples, 1), " maximo=", worst)
-	var passed := released and scored and landed and samples >= 25 and total / samples <= 0.025 and worst <= 0.11
+	var passed := released and scored and landed and ankle_error <= 0.025 and samples >= 25 and total / samples <= 0.025 and worst <= 0.11
 	quit(0 if passed else 1)
 
 func _capture(camera: Camera3D, player: Node3D, rim: Vector3, path: String) -> bool:

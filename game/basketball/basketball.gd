@@ -2172,9 +2172,12 @@ func _resolve_expired_clock(match_expired: bool) -> void:
 
 
 func _settle_dunk_landing(dt: float) -> void:
-	if dunk_actor < 0 or release_actor != dunk_actor or court_release_kind != "dunk" or roster[dunk_actor].position.y <= 0.0:
+	if dunk_actor < 0 or release_actor != dunk_actor or court_release_kind != "dunk":
 		return
 	var actor := roster[dunk_actor]
+	if actor.position.y <= 0.0:
+		_pose_athlete(dunk_actor, Vector3.ZERO, dt)
+		return
 	var speed := jump_speed if dunk_actor == 0 else float(air_speed[dunk_actor])
 	speed = minf(speed, -1.8) - _jump_gravity() * dt
 	actor.position.y = maxf(0.0, actor.position.y + speed * dt)
@@ -2497,8 +2500,8 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		phase = 0.56
 	elif release_actor == index and court_release_left > 0.0:
 		if court_release_kind == "dunk":
-			clip = "spike"
-			phase = clampf(1.0 - court_release_left / 0.64, 0.0, 1.0)
+			clip = "idle" if grounded else "spike"
+			phase = 0.0 if grounded else clampf(1.0 - court_release_left / 0.64, 0.0, 1.0)
 		elif court_release_kind == "shot" and grounded:
 			# Jump shot: straight legs, toes down, in a small hop (lift below).
 			# The jump_rise clip tucks the knees back, unlike a real shooter.
@@ -2590,6 +2593,34 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		rig.position.y = SHOT_HOP * sin(hop * PI)
 	else:
 		rig.position.y = lerpf(rig.position.y, 0.0, weight)
+
+	if grounded and index == dunk_actor and court_release_kind == "dunk" and court_release_left > 0.0:
+		_support_dunk_landing(index, animator)
+
+func _support_dunk_landing(index: int, motion: MOTION) -> void:
+	var skeleton := motion.experimental_skeleton
+	if skeleton == null:
+		return
+	var feet := {}
+	for side in [-1.0, 1.0]:
+		if not motion.pose_ankles.has(side):
+			continue
+		var bone := skeleton.find_bone("Foot.R" if side > 0.0 else "Foot.L")
+		if bone < 0:
+			continue
+		var ankle: Vector3 = motion.pose_ankles[side]
+		var rest := skeleton.to_global(skeleton.get_bone_global_rest(bone).origin)
+		ankle.y = rest.y
+		feet[side] = {"ankle": ankle, "pitch": 0.0}
+	var body_basis := body_frames[index].global_basis
+	motion.gait_feet = feet
+	motion.gait_knees = -body_basis.z.normalized()
+	motion.gait_right = body_basis.x.normalized()
+	motion.gait_knees_out = 0.0
+	motion.gait_weight = 1.0
+	motion._apply_gait_legs()
+	motion._sync_leg_supports()
+	motion.gait_weight = 0.0
 
 ## Turns athlete [param index]'s drawn body (hips, trunk, arms, ball) toward
 ## where it moves when [param allowed] and faster than a slide; otherwise back
