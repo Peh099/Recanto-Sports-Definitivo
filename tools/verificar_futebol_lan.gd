@@ -16,9 +16,11 @@ const DRIBBLE_SEED := 4.37
 var _role := ""
 var _out := ""
 var _feint := false
+var _slide := false
 
 func _initialize() -> void:
 	_feint = "--finta" in OS.get_cmdline_user_args()
+	_slide = "--carrinho" in OS.get_cmdline_user_args()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--papel="):
 			_role = arg.trim_prefix("--papel=")
@@ -112,6 +114,29 @@ func _host(session: Node) -> void:
 	print("FUTEBOL LAN convidado andou %.1f m para o gol da casa; controla %d; passes %d" % [moved, guest_athlete, court.stats.passes])
 	# Exercise an authoritative kick even when the guest never gains possession.
 	var passer = court.athletes[court.local_seat]
+	if _slide:
+		var carrier = court.athletes[guest_seat]
+		var from: Vector3 = passer.node.position
+		passer.facing = Vector3.RIGHT
+		passer.intent = Vector3.RIGHT
+		passer.tackle_cool = 0.0
+		passer.stamina = 1.0
+		carrier.node.position = from + Vector3(0.66, 0, 0.20)
+		court.owner_index = carrier.index
+		court.ball.position = from + Vector3(0.55, court.BALL_R, 0.18)
+		var random_state: int = court._rng.state
+		while true:
+			var trial_state: int = court._rng.state
+			if court._rng.randf() < 0.30:
+				court._rng.state = trial_state
+				break
+		court._tackle(passer)
+		court._tackle_contact(passer)
+		court._rng.state = random_state
+		if court.owner_index >= 0 or passer.anim != "fut_carrinho":
+			_end(false, "o anfitrião não desarmou o portador")
+			return
+		await _wait(0.35)
 	court.owner_index = passer.index
 	court._kick(passer, Vector3.RIGHT * 12.0 + Vector3.UP * 1.2, false)
 	var waited_leave := 0.0
@@ -153,11 +178,21 @@ func _guest(session: Node) -> void:
 	var dribble_advance := 0.0
 	var captured_dribble := false
 	var saw_feint := false
+	var saw_slide := false
 	while t < 4.0:
 		session.test_input = {"x": -1.0, "z": 0.0, "sprint": true, "pass": dribble_advance > 0.25 and int(t * 2.0) % 2 == 1}
 		await _wait(0.1)
 		t += 0.1
 		saw_pass = saw_pass or _sees_pass(court)
+		if _slide and not saw_slide and court.owner_index < 0:
+			for athlete in court.athletes:
+				if athlete.anim == "fut_carrinho" and athlete.anim_t > 0.0:
+					var phase: float = 1.0 - athlete.anim_t / athlete.anim_len
+					if phase >= 0.19 and phase <= 0.60:
+						saw_slide = true
+						print("FUTEBOL_LAN_CARRINHO fase=", phase, " posse=", court.owner_index)
+						await _shot("lan_carrinho_convidado")
+						break
 		if _feint and not saw_feint:
 			var carrier = court.athletes[court.local_seat]
 			if carrier.anim == "fut_finta_r" and carrier.anim_t > 0.0 and carrier.anim_t < carrier.anim_len:
@@ -189,6 +224,8 @@ func _guest(session: Node) -> void:
 	var ok: bool = snapshots > 40 and clock_ran and court.athletes[court.local_seat].own and saw_pass and dribble_advance > 0.25
 	if _feint:
 		ok = ok and saw_feint
+	if _slide:
+		ok = ok and saw_slide
 	_end(ok, "%d estados · relógio andou %s · passe %s · avanço do ciclo %.2f" %
 		[snapshots, clock_ran, saw_pass, dribble_advance])
 
