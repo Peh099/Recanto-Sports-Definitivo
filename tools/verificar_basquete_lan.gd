@@ -90,17 +90,24 @@ func _host_rebound(court: Node) -> void:
 
 func _observe_rebound(court: Node) -> void:
 	court._set_developer_third_person(true)
-	var camera := Camera3D.new()
-	camera.fov = 42.0
-	root.add_child(camera)
-	camera.make_current()
 	var reached := false
 	var receiver: int = court.local_slot
 	for frame in 1020:
 		await physics_frame
 		if not reached and court._receive_weight(receiver) > 0.5 and court.roster[receiver].global_position.y > 0.45:
 			reached = true
-			await _capture("rebote-alcance", camera, court.roster[receiver])
+			await create_timer(0.13).timeout
+			var motion = preload("res://game/avatar/athlete_motion.gd").from_rig(court.rigs[receiver])
+			var gap: Array[float] = []
+			for side in [-1.0, 1.0]:
+				var palm: Vector3 = motion.palm_surface(side)[0]
+				gap.append(palm.distance_to(court.ball_visual.global_position) - court.BALL_RADIUS)
+			print("BASQUETE_LAN_PALMAS ", gap)
+			if not _out.is_empty() and DisplayServer.get_name() != "headless":
+				court.set_physics_process(false)
+				var athlete: Node3D = court.roster[receiver]
+				await _capture("rebote-alcance", court.camera, athlete)
+				court.set_physics_process(true)
 			_session.request_catch()
 		if reached and court.owner_index == receiver:
 			var carry: bool = court.receive_carry_left > 0.0
