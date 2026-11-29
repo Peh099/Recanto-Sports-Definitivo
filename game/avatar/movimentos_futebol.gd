@@ -23,7 +23,7 @@ const FPS := 30.0
 
 ## When the foot meets the ball (fraction of the clip), for shot and pass;
 ## the throw's release. soccer.gd launches the ball then.
-const CONTACT := {"fut_chute": 0.42, "fut_passe": 0.45, "fut_lancamento": 0.55}
+const CONTACT := {"fut_chute": 0.42, "fut_passe": 0.45, "fut_lancamento": 0.55, "fut_carrinho": 0.20}
 
 ## Clips that loop (the celebrations).
 const LOOPING := ["fut_comemora_aviao", "fut_comemora_soco", "fut_comemora_joelho"]

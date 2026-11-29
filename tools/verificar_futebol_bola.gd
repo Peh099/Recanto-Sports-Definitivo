@@ -135,6 +135,34 @@ func _check_feint(output: String) -> void:
 	if not camera.is_inside_tree():
 		camera.free()
 
+func _check_early_slide() -> void:
+	var athlete = court.athletes[court.human_index]
+	court.state = "play"
+	court.owner_index = -1
+	athlete.node.position = Vector3.ZERO
+	athlete.facing = Vector3.RIGHT
+	athlete.intent = Vector3.RIGHT
+	athlete.tackle_cool = 0.0
+	athlete.stamina = 1.0
+	court.ball.position = Vector3(0.55, court.BALL_R, 0.0)
+	court.ball_velocity = Vector3.ZERO
+	court._tackle(athlete)
+	court._step_athletes(1.0 / 120.0, true)
+	court._animate_all(1.0 / 120.0)
+	var phase: float = 1.0 - athlete.anim_t / athlete.anim_len
+	_check(court.ball_velocity.length() > 1.0 and athlete.anim == "fut_carrinho" and absf(phase - 0.20) < 0.001,
+		"carrinho cedo abre a perna no toque, fase %.3f" % phase)
+	var skeleton: Skeleton3D = athlete.motion.experimental_skeleton
+	var closest := INF
+	for name in ["Toes.L", "Toes.R"]:
+		var toe := skeleton.find_bone(name)
+		var tip := skeleton.to_global(skeleton.get_bone_global_pose(toe).origin)
+		var gap := absf(tip.distance_to(court.ball.global_position) - float(court.BALL_R))
+		closest = minf(closest, gap)
+		print("FUTEBOL_CARRINHO ", name, " à superfície=", gap)
+
+	_check(closest <= 0.075, "ponta do pé chega à bola no carrinho preparado")
+
 func _run() -> void:
 	root.get_node("GameConfig").set_meta("futebol_settings", {"duration": 600})
 	change_scene_to_file("res://game/soccer/soccer.tscn")
@@ -148,6 +176,20 @@ func _run() -> void:
 	while court.presenting:
 		await _wait(0.2)
 	var args := OS.get_cmdline_user_args()
+	if "--carrinho" in args:
+		court.set_physics_process(false)
+		_check_early_slide()
+		if args.size() > 1 and DisplayServer.get_name() != "headless":
+			var camera := Camera3D.new()
+			root.add_child(camera)
+			camera.look_at_from_position(Vector3(1.7, 1.05, 2.5), Vector3(0.2, 0.5, 0))
+			camera.make_current()
+			await process_frame
+			await RenderingServer.frame_post_draw
+			_check(root.get_texture().get_image().save_png(args[1]) == OK, "captura de carrinho")
+		_finalize()
+		quit(1 if _failed else 0)
+		return
 	if "--finta" in args:
 		court.set_physics_process(false)
 		await _check_feint(args[1] if args.size() > 1 else "user://captura_finta")
@@ -176,6 +218,7 @@ func _run() -> void:
 	court.set_physics_process(false)
 	_check_kick_contact(false)
 	_check_kick_contact(true)
+	_check_early_slide()
 	for keeper in court.athletes:
 		if not keeper.keeper:
 			continue

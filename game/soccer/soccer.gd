@@ -1277,14 +1277,22 @@ func _tackle_contact(a: Athlete) -> void:
 			owner_index = -1
 			last_touch_team = a.team
 			ball_velocity = _away_from_own_goal(a.team, ball.position, a.facing * 7.5 + Vector3.UP * 1.5)
+			_show_slide_contact(a)
 			a.kick_cool = 0.15
 			stats.carrinhos += 1
 			_sound(SOUND_BOUNCE, -5.0, 0.7)
 			_show_message("CARRINHO!", 0.7, VISUAL.CORAL)
 			return
 	if owner_index < 0 and _flat(ball.position).distance_to(_flat(foot)) < 0.75 * a.attr.mult("alcance", "bloqueio") and ball.position.y < 0.6:
+		_show_slide_contact(a)
 		ball_velocity = _away_from_own_goal(a.team, ball.position, a.facing * 9.0 + Vector3.UP * 1.0)
 		last_touch_team = a.team
+
+func _show_slide_contact(a: Athlete) -> void:
+	if a.anim != "fut_carrinho":
+		return
+	# An early collision can occur before the authored extension key.
+	a.anim_t = minf(a.anim_t, a.anim_len * (1.0 - float(MOVES.CONTACT.fut_carrinho)))
 
 func _step_ball(dt: float) -> void:
 	if owner_index >= 0:
