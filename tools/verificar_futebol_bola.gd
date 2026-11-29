@@ -178,6 +178,40 @@ func _check_early_slide(against_carrier := false) -> void:
 
 	_check(closest <= 0.075, "ponta do pé chega à bola no carrinho preparado")
 
+func _check_knee_celebration(output: String) -> void:
+	var striker = court.athletes[court.human_index]
+	striker.node.position = Vector3.ZERO
+	striker.anim_t = 0.0
+	court.last_kicker = striker.index
+	court._in_net = 1.0 if striker.team == 0 else -1.0
+	court.ball.position = Vector3(court._in_net * (court.HALF_LENGTH + 0.5), court.BALL_R, 0.0)
+	var prior: int = court.score[striker.team]
+	court._check_goal()
+	_check(court.score[striker.team] == prior + 1 and striker.celebration_left > 0.0, "gol inicia celebração")
+	striker.celebrate_clip = "fut_comemora_joelho"
+	var skeleton: Skeleton3D = striker.motion.experimental_skeleton
+	var hip := skeleton.find_bone("Hips")
+	var height: Array[float] = []
+	var camera := Camera3D.new()
+	if DisplayServer.get_name() != "headless":
+		root.add_child(camera)
+		camera.look_at_from_position(Vector3(2.4, 1.1, 2.1), Vector3.UP * 0.75)
+		camera.make_current()
+		DirAccess.make_dir_recursive_absolute(output)
+	for frame in 125:
+		striker.celebration_left = court.celebration_time - float(frame) / 60.0
+		court._animate_all(1.0 / 60.0)
+		if frame in [0, 52, 124]:
+			height.append(skeleton.to_global(skeleton.get_bone_global_pose(hip).origin).y)
+			if camera.is_inside_tree():
+				await process_frame
+				await RenderingServer.frame_post_draw
+				_check(root.get_texture().get_image().save_png(output.path_join("joelho-%03d.png" % frame)) == OK, "captura da celebração")
+	_check(height[0] - height[1] > 0.12 and absf(height[2] - height[0]) < 0.09,
+		"celebração abaixa e volta a ficar de pé: %s" % [height])
+	if not camera.is_inside_tree():
+		camera.free()
+
 func _run() -> void:
 	root.get_node("GameConfig").set_meta("futebol_settings", {"duration": 600})
 	change_scene_to_file("res://game/soccer/soccer.tscn")
@@ -191,6 +225,12 @@ func _run() -> void:
 	while court.presenting:
 		await _wait(0.2)
 	var args := OS.get_cmdline_user_args()
+	if "--comemoracao" in args:
+		court.set_physics_process(false)
+		await _check_knee_celebration(args[1] if args.size() > 1 else "user://captura_comemoracao")
+		_finalize()
+		quit(1 if _failed else 0)
+		return
 	if "--carrinho" in args or "--carrinho-lateral" in args:
 		court.set_physics_process(false)
 		_check_early_slide("--carrinho-lateral" in args)

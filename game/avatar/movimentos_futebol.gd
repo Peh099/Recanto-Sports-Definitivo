@@ -26,7 +26,7 @@ const FPS := 30.0
 const CONTACT := {"fut_chute": 0.42, "fut_passe": 0.45, "fut_lancamento": 0.55, "fut_carrinho": 0.20}
 
 ## Clips that loop (the celebrations).
-const LOOPING := ["fut_comemora_aviao", "fut_comemora_soco", "fut_comemora_joelho"]
+const LOOPING := ["fut_comemora_aviao", "fut_comemora_soco"]
 
 static var _built := {}
 
@@ -229,7 +229,10 @@ static func _knee_slide() -> Array:
 		return {"spine": _d(0, 1, -back), "root": Vector3(0, -0.5, 0), "ll": kneel_l, "rl": kneel_r,
 			"la": [_d(spread, 0.8, -0.1), _d(spread * 0.8, 0.95, -0.05)],
 			"ra": [_d(-spread, 0.8, -0.1), _d(-spread * 0.8, 0.95, -0.05)]}
-	return [shout.call(0.65, 0.35).merged({"t": 0.0}), shout.call(0.4, 0.55).merged({"t": 0.5}), shout.call(0.65, 0.35).merged({"t": 1.0})]
+	var stand := {"t": 0.0}
+	return [stand, shout.call(0.7, 0.22).merged({"t": 0.22}),
+		shout.call(0.4, 0.48).merged({"t": 0.48}),
+		shout.call(0.72, 0.18).merged({"t": 0.65}), {"t": 1.0}]
 
 # ---------------------------------------------------------------- builder ---
 ## Every football clip: {name: {length, frames, air}}, frames in the joint
@@ -251,7 +254,7 @@ static func clips(rest: PackedVector3Array) -> Dictionary:
 		"fut_lancamento": [0.7, _throw()],
 		"fut_comemora_aviao": [1.6, _airplane()],
 		"fut_comemora_soco": [0.8, _fist_pump()],
-		"fut_comemora_joelho": [1.1, _knee_slide()],
+		"fut_comemora_joelho": [1.8, _knee_slide()],
 	}
 	for name in authored:
 		var entry: Array = authored[name]

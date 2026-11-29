@@ -1523,7 +1523,12 @@ func _animate_all(dt: float) -> void:
 			var phase := clampf(1.0 - a.anim_t / maxf(a.anim_len, 0.01), 0.0, 1.0)
 			a.motion.animate_action(a.anim, dt, phase, float(MOVES.CONTACT.get(a.anim, -1.0)))
 		elif a.celebration_left > 0.0:
-			a.motion.animate(a.celebrate_clip, dt, 1.0, true, -1.0, true)
+			if a.celebrate_clip == "fut_comemora_joelho":
+				var elapsed := celebration_time - a.celebration_left
+				var phase := clampf(elapsed / a.motion.clip_length(a.celebrate_clip), 0.0, 1.0)
+				a.motion.animate(a.celebrate_clip, dt, 1.0, false, phase, true)
+			else:
+				a.motion.animate(a.celebrate_clip, dt, 1.0, true, -1.0, true)
 		else:
 			var speed := _flat(a.velocity).length()
 			if speed > 0.6:
