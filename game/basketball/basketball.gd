@@ -2512,7 +2512,12 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		clip = "idle"
 		phase = 0.0
 	elif not grounded:
-		clip = "jump_rise" if velocity.y >= 0.0 else "jump_fall"
+		if _airborne_rebound(index) and _receive_weight(index) > 0.0:
+			# Keep the chest tall so the reach starts from the shoulders at the apex.
+			clip = "idle"
+			phase = 0.0
+		else:
+			clip = "jump_rise" if velocity.y >= 0.0 else "jump_fall"
 	elif _charging_shot(index) or (_is_guarding(index) and speed <= 0.18):
 		# Keep the torso composed; apply the triple-threat body pose procedurally.
 		# Guarding the ball on the move steps (a slide sideways) instead.
