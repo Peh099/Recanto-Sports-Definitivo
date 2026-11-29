@@ -189,9 +189,9 @@ func _run() -> void:
 	court._reset_point()
 	_check(court.tennis_visuals.size() == 4, "doubles visual roster")
 	await _verify_forehand_contact()
+	await _verify_smash()
 	_verify_defense_input()
 	await _verify_serve_hold()
-	await _verify_smash()
 	if _sequence:
 		await _capture_forehand_sequence()
 	print("TENNIS_ANIMATION_VERIFY ", JSON.stringify({"checks": checks, "failures": failures, "poses": CASES.size(), "players": 4}))
@@ -240,6 +240,12 @@ func _verify_serve_hold() -> void:
 			var center: Vector3 = palm[0] + palm[1] * court.R
 			_check(court.ball.position.distance_to(center) < 0.0001, "waiting serve ball touches the actual free palm on both court sides")
 		var skeleton := animator.experimental_skeleton
+		var calibrated: float = court._calibrated_serve_toss_height()
+		var hip := skeleton.find_bone("Hips")
+		var hip_position := skeleton.get_bone_pose_position(hip)
+		skeleton.set_bone_pose_position(hip, hip_position + Vector3.UP * 0.08)
+		_check(is_equal_approx(court._calibrated_serve_toss_height(), calibrated), "toss calibration is independent of the animated hip")
+		skeleton.set_bone_pose_position(hip, hip_position)
 		var right_foot: Vector3 = court.athletes[actor].to_local(skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone("Foot.R")).origin)
 		var left_foot: Vector3 = court.athletes[actor].to_local(skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone("Foot.L")).origin)
 		_check(right_foot.z - left_foot.z > 0.08, "serve starts with a stable staggered base")
@@ -256,7 +262,7 @@ func _verify_serve_hold() -> void:
 		_check(court._toss_position(1.0 / 120.0).distance_to(held) < 0.10, "first released ball frame is continuous")
 		var peak: Vector3 = court.athletes[actor].position + Vector3(court.TOSS_LATERAL * court._side(actor), court.serve_toss_height + 0.5 * court.TOSS_SPEED * court.TOSS_PEAK, -court._side(actor) * 0.3)
 		_check(court._toss_position(court.TOSS_PEAK).distance_to(peak) < 0.0001, "held-ball release preserves serve apex and ideal timing")
-		_check(peak.y >= 1.40 and peak.y <= 1.65, "toss apex fits the athlete and racket")
+		_check(peak.y >= 1.40 and peak.y <= 1.65, "toss apex fits the athlete and racket %d (%.5f m)" % [actor, peak.y])
 		_check(court._toss_position(1.16 + court.SERVE_CONTACT).y > court.R,
 			"last accepted serve remains above the court")
 		court.toss = 0.20
@@ -302,7 +308,7 @@ func _verify_serve_hold() -> void:
 			if frame in [84, 85]:
 				var gap := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], court.ball.position, true)
 				if frame == 85:
-					_check(gap < INF and absf(gap - court.R) < 0.012, "serve contacts strings at the physics event on both court sides")
+					_check(gap < INF and absf(gap - court.R) < 0.012, "serve contacts strings at the physics event, actor %d, apex %.4f, gap %.4f" % [actor, peak.y, gap])
 				print("SERVE_STRING_GAP actor=", actor, " frame=", frame, " gap=", gap, " radius=", court.R)
 			if frame == 85 and _capture and actor == 0:
 				var player: Node3D = court.athletes[actor]
