@@ -246,6 +246,7 @@ static func clips(rest: PackedVector3Array) -> Dictionary:
 		"fut_passe": [0.46, _pass()],
 		"fut_carrinho": [0.72, _slide()],
 		"fut_derrubado": [0.9, _tackled()],
+		"fut_defesa_centro": [0.82, _catch()],
 		"fut_defesa_r": [0.82, dive],
 		"fut_defesa_l": [0.82, dive.map(func(key: Dictionary) -> Dictionary: return _mirror(key))],
 		"fut_encaixe": [0.5, _catch()],

@@ -970,9 +970,12 @@ func _keeper_parry(a: Athlete) -> void:
 	last_touch_team = a.team
 	a.kick_cool = 0.4
 	var right := a.facing.cross(Vector3.UP)
-	var dive_side := signf((ball.position - a.node.position).dot(right))
+	var lateral := (ball.position - a.node.position).dot(right)
+	var centered := absf(lateral) < 0.10
+	var dive_side := signf(lateral)
 	a.velocity = right * dive_side * 5.5
-	_play(a, "fut_defesa_r" if dive_side > 0.0 else "fut_defesa_l", 0.82)
+	var clip := "fut_defesa_r" if dive_side > 0.0 else "fut_defesa_l"
+	_play(a, "fut_defesa_centro" if centered else clip, 0.82)
 	a.parry_point = ball.position
 
 ## [param p] moved back inside the penalty area of [param team] (keepers
@@ -1549,7 +1552,7 @@ func _animate_all(dt: float) -> void:
 			_pose_feint(a)
 		if a.keeper and a.motion.experimental_skeleton != null:
 			if owner_index == a.index and a.pending.is_empty():
-				_pose_keeper_hands(a, 1.0)
+				_pose_keeper_hands(a, ball.position, 1.0)
 			elif a.anim_t > 0.0 and a.anim.begins_with("fut_defesa") and a.parry_point.is_finite():
 				var weight := 1.0 - smoothstep(0.02, 0.16, a.anim_len - a.anim_t)
 				if weight > 0.0:
@@ -1560,19 +1563,19 @@ func _animate_all(dt: float) -> void:
 					var reach: float = 1.15 * a.attr.mult("alcance", "bloqueio")
 					var weight := 1.0 - smoothstep(reach, reach + 0.55, incoming.length())
 					if weight > 0.0:
-						_pose_keeper_hands(a, weight)
+						_pose_keeper_hands(a, ball.position, weight)
 	var me := athletes[human_index]
 	_marker.position = Vector3(me.node.position.x, 0.03, me.node.position.z)
 	_marker.rotation.y += dt * 2.0
 
-func _pose_keeper_hands(a: Athlete, weight: float) -> void:
+func _pose_keeper_hands(a: Athlete, ball_center: Vector3, weight: float) -> void:
 	var right := a.facing.cross(Vector3.UP).normalized()
 	var forward := a.facing.normalized()
 	for side in [-1.0, 1.0]:
 		# Close the gloves from each side and slightly from below, leaving
 		# space in the middle for the ball rather than overlapping palms.
 		var normal: Vector3 = (forward * 0.52 - right * side * 0.78 + Vector3.UP * 0.24).normalized()
-		var target := ball.position - normal * BALL_R
+		var target := ball_center - normal * BALL_R
 		var palm: Vector3 = a.motion.palm_surface(side)[0]
 		target = palm.lerp(target, weight)
 		var fingers := Vector3.UP.slide(normal).normalized()
@@ -1580,6 +1583,9 @@ func _pose_keeper_hands(a: Athlete, weight: float) -> void:
 		a.motion.reach_experimental_arm(side, wrist, right * side + Vector3.DOWN, fingers, normal)
 
 func _pose_keeper_parry(a: Athlete, weight: float) -> void:
+	if a.anim == "fut_defesa_centro":
+		_pose_keeper_hands(a, a.parry_point, weight)
+		return
 	var right_shoulder: Vector3 = a.motion.experimental_shoulder(1.0)
 	var left_shoulder: Vector3 = a.motion.experimental_shoulder(-1.0)
 	var side := 1.0 if right_shoulder.distance_squared_to(a.parry_point) < left_shoulder.distance_squared_to(a.parry_point) else -1.0

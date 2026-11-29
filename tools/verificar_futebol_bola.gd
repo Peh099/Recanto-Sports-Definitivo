@@ -315,17 +315,31 @@ func _run() -> void:
 		court.ball.position = impact
 		court.ball_velocity = -keeper.facing * 18.0
 		court._keeper_parry(keeper)
+		_check(keeper.anim == "fut_defesa_centro" and court.ball_velocity.dot(keeper.facing) > 0.0,
+			"goleiro %d usa defesa central e rebate no evento físico" % keeper.index)
 		var snapshot: Dictionary = court.NET_STATE.pack(court)
 		keeper.parry_point = Vector3.INF
 		_check(court.NET_STATE.apply(court, snapshot) and keeper.parry_point.is_equal_approx(impact),
 			"goleiro %d: ponto do espalmo atravessa o estado LAN" % keeper.index)
+		if args.size() > 1 and "--capturar-goleiro" in args and DisplayServer.get_name() != "headless":
+			var camera := Camera3D.new()
+			root.add_child(camera)
+			var focus: Vector3 = keeper.node.position + Vector3.UP * 0.85
+			camera.look_at_from_position(focus + keeper.facing * 2.4 + Vector3(0, 0.45, 1.9), focus)
+			camera.make_current()
+			court._animate_all(0.0)
+			await process_frame
+			await RenderingServer.frame_post_draw
+			var output := args[1].path_join("goleiro-%d-espalmo.png" % keeper.index)
+			_check(root.get_texture().get_image().save_png(output) == OK, "captura do espalmo")
+			camera.queue_free()
 		court.ball.position += keeper.facing * 0.35
 		court._animate_all(0.0)
 		var nearer := INF
 		for side in [-1.0, 1.0]:
 			var palm: Vector3 = keeper.motion.palm_surface(side)[0]
 			nearer = minf(nearer, absf(palm.distance_to(impact) - court.BALL_R))
-		print("goleiro %d: folga da luva no ponto do espalmo %.3f m" % [keeper.index, nearer])
+		_check(nearer < 0.10, "goleiro %d: folga da luva no ponto do espalmo %.3f m" % [keeper.index, nearer])
 	load("res://tools/save_seguro.gd").restore(BACKUP)
 	print("VERIFICA_BOLA_%s" % ("FALHOU" if _failed else "OK"))
 	quit(1 if _failed else 0)
