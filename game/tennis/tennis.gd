@@ -978,7 +978,16 @@ func _calibrated_serve_toss_height() -> float:
 	var animator := MOTION.from_rig(rigs[server]) as MOTION
 	if animator == null or animator.experimental_skeleton == null:
 		return TOSS_HEIGHT
-	var reach := animator.experimental_shoulder(1.0).y - athletes[server].global_position.y
+	var skeleton := animator.experimental_skeleton
+	var shoulder := skeleton.find_bone("UpperArm.R")
+	if shoulder < 0:
+		return TOSS_HEIGHT
+	# The toss arc depends on the avatar's build, independent of the previous pose.
+	var rig: Node3D = rigs[server]
+	var rest := rig.to_local(skeleton.to_global(skeleton.get_bone_global_rest(shoulder).origin))
+	rest += rig.get_meta("tennis_rest_position", Vector3.ZERO) as Vector3
+	var ready_drop: float = tennis_visuals[server].body.tuning.ready_hip_drop
+	var reach := (rest.y - ready_drop) * rig.global_basis.get_scale().y
 	reach += animator.experimental_arm_length(1.0)
 	return TOSS_HEIGHT + clampf(reach - TOSS_REFERENCE_REACH, -0.15, 0.15)
 
