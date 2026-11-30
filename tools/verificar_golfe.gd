@@ -81,7 +81,7 @@ func _inspect_impact(game: Node) -> void:
 	var rise := absf(float(game.ground_still.call(spot.x + 0.5, spot.z).h) - spot.y)
 	golfer.ball.pos = spot
 	golfer.ball.lie = lie
-	game.aim = Vector3.RIGHT
+	game.aim = Vector3.LEFT if lie == "green" else Vector3.RIGHT
 	game._place_golfers()
 	game._start_swing(golfer, game.RULES.swing(0.7, 0.0, 1.0), Vector2.ZERO)
 	var stroke_clip: String = golfer.anim
@@ -100,6 +100,9 @@ func _inspect_impact(game: Node) -> void:
 	var support_captured := false
 	var follow_captured := false
 	var finished_stroke := false
+	var recovery_captured := false
+	var recovery_step := 0.0
+	var previous_club := Quaternion.IDENTITY
 	var hip_back := INF
 	var hip_lead := -INF
 	var lead_clearance := Vector2(INF, -INF)
@@ -137,6 +140,17 @@ func _inspect_impact(game: Node) -> void:
 			game.camera.look_at_from_position(feet + Vector3(-1.4, 0.82, 2.0), feet + Vector3.UP * 0.55)
 			await RenderingServer.frame_post_draw
 			_shot("golfe_acompanhamento_" + lie)
+		var pose: Quaternion = golfer.club_mesh.quaternion
+		if frame > 0 and golfer.anim_t > 1.05:
+			recovery_step = maxf(recovery_step, previous_club.angle_to(pose))
+		previous_club = pose
+		var clip_length: float = golfer.motion.clip_length(stroke_clip)
+		if not recovery_captured and golfer.anim == stroke_clip and golfer.anim_t >= clip_length + 0.40:
+			recovery_captured = true
+			var feet: Vector3 = golfer.node.position
+			game.camera.look_at_from_position(feet + Vector3(-1.4, 0.82, 2.0), feet + Vector3.UP * 0.55)
+			await RenderingServer.frame_post_draw
+			_shot("golfe_recuperacao_" + lie)
 		for corner in 8:
 			var vertex := head_mesh.to_global(bounds.get_endpoint(corner))
 			var height := vertex.y - float(game._club_floor(vertex))
@@ -160,7 +174,7 @@ func _inspect_impact(game: Node) -> void:
 			break
 	var ok: bool = impact_seen and target_stable
 	ok = ok and is_finite(gap) and min_corner >= -0.001
-	ok = ok and finished_stroke and min_shaft >= -0.001
+	ok = ok and finished_stroke and min_shaft >= -0.001 and recovery_captured and recovery_step < deg_to_rad(28)
 	if stroke_clip == "golfe_swing":
 		ok = ok and hip_back < -0.015 and hip_lead > 0.025
 		print("GOLFE_PESO %s · quadril de %.3f a %.3f m" % [lie, hip_back, hip_lead])
@@ -168,6 +182,7 @@ func _inspect_impact(game: Node) -> void:
 			[lie, lead_clearance.x, lead_clearance.y])
 	print("GOLFE_IMPACTO %s %s %s · desnível %.3f m em 0,5 m · cabeça à bola %.3f m · cabeça ao chão %.3f m" %
 		[ok, lie, stroke_clip, rise, gap, clearance])
+	print("GOLFE_RECUPERACAO %s · maior giro do taco por quadro %.2f graus" % [lie, rad_to_deg(recovery_step)])
 	print("GOLFE_BORDA %s · folga mínima %.3f m em %.3f s" % [lie, min_corner, min_time])
 	print("GOLFE_HASTE %s · folga mínima amostrada %.3f m" % [lie, min_shaft])
 	print("GOLFE_APOIO %s · correção vertical máxima do tornozelo %.3f m" % [lie, ankle_adjustment])

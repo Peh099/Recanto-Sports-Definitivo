@@ -10,6 +10,9 @@ extends RefCounted
 
 const BUILDER := preload("res://game/avatar/movimentos_futebol.gd")
 
+const RECOVERY_DELAY := 0.15
+const RECOVERY_END := 0.6
+
 ## When the club meets the ball (fraction of the clip).
 const CONTACT := {"golfe_swing": 0.55, "golfe_putt": 0.5}
 
@@ -48,9 +51,9 @@ static func _swing() -> Array:
 
 static func _putt() -> Array:
 	var back := _address().merged({"la": [_d(-0.42, -0.84, 0.36), _d(-0.25, -0.93, 0.26)],
-		"ra": [_d(0.12, -0.9, 0.42), _d(-0.02, -0.96, 0.28)]})
+		"ra": [_d(0.12, -0.9, 0.42), _d(-0.02, -0.96, 0.28)]}, true)
 	var through := _address().merged({"la": [_d(-0.12, -0.88, 0.45), _d(0.02, -0.95, 0.3)],
-		"ra": [_d(0.42, -0.82, 0.4), _d(0.26, -0.92, 0.28)]})
+		"ra": [_d(0.42, -0.82, 0.4), _d(0.26, -0.92, 0.28)]}, true)
 	return [_address().merged({"t": 0.0}), back.merged({"t": 0.35}), _address().merged({"t": 0.5}),
 		through.merged({"t": 0.7}), through.merged({"t": 1.0})]
 
@@ -65,10 +68,14 @@ static func _cheer() -> Array:
 static func clips(rest: PackedVector3Array) -> Dictionary:
 	if not _built.is_empty():
 		return _built
+	var swing := _swing()
+	var putt := _putt()
 	var authored := {
 		"golfe_postura": [1.0, _stance()],
-		"golfe_swing": [1.15, _swing()],
-		"golfe_putt": [0.9, _putt()],
+		"golfe_swing": [1.15, swing],
+		"golfe_putt": [0.9, putt],
+		"golfe_swing_recupera": [RECOVERY_END - RECOVERY_DELAY, [swing.back().merged({"t": 0.0}, true), _address().merged({"t": 1.0})]],
+		"golfe_putt_recupera": [RECOVERY_END - RECOVERY_DELAY, [putt.back().merged({"t": 0.0}, true), _address().merged({"t": 1.0})]],
 		"golfe_comemora": [0.9, _cheer()],
 	}
 	for name in authored:
