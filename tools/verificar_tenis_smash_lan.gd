@@ -13,7 +13,11 @@ func _run() -> void:
 	root.add_child(court)
 	var hosting := "--lan-host" in OS.get_cmdline_user_args()
 	var deadline := Time.get_ticks_msec() + 30000
+	var announced_listening := false
 	while not court.lan.started:
+		if hosting and court.lan.active and not announced_listening:
+			announced_listening = true
+			print("TENNIS_SMASH_LAN listening port=", int(court.lan.port.value))
 		if Time.get_ticks_msec() >= deadline:
 			_fail("lobby handshake (active=%s, connected=%s, peers=%d, status=%s)" % [
 				court.lan.active, court.lan.connected, court.lan.api.get_peers().size(), court.lan.status.text])
