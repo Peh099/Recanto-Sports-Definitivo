@@ -25,5 +25,28 @@
 	"roubo": {
 		"cone_graus": 15.0,
 		"raio_m": 0.35
+	},
+	"bola": {
+		"gravidade": 11.0,
+		"quique_chao": 0.6,
+		"atrito_impacto": 0.16,
+		"rolagem": 1.2,
+		"quique_aro": 0.85
+	},
+	"passe": {
+		"velocidade": [11.0, 16.0],
+		"carga_cheia_s": 0.72
+	},
+	"giro": {
+		"arremesso_voltas_s": 2.6,
+		"passe_voltas_s": 1.4
+	},
+	"rastro": {
+		"duracao_s": 0.22,
+		"velocidade_min": 4.0
+	},
+	"defesa_tela": {
+		"mao": [0.42, -0.30, -0.66],
+		"suavizar": 10.0
 	}
 }

@@ -730,7 +730,8 @@ func _eye_height(index: int) -> float:
 	return 1.38 + float(arm_looks[index].height) * 0.20
 
 func _gravity() -> float:
-	return 8.4 if arena_kind == "space" else GRAVITY
+	# A heavy ball (mecanicas_basquete.json "bola"), lighter in space.
+	return MEC.ball_gravity() * (8.4 / GRAVITY if arena_kind == "space" else 1.0)
 
 func _jump_gravity() -> float:
 	return 9.5 if arena_kind == "space" else 17.0
@@ -1155,6 +1156,14 @@ var jump_charge := -1.0
 var jump_charge_cancelled := false
 ## How much the local view draws the dribble in front of the eyes (0..1).
 var view_dribble_weight := 0.0
+## The drawn ball's spin (rad/s, world axis): backspin in a shot or a pass,
+## rolling on the floor (mecanicas_1p.gd spin).
+var ball_spin := Vector3.ZERO
+## The streak behind a shot (yellow) or a pass (cream) in flight.
+var ball_trail: CPUParticles3D
+var ball_trail_paint: StandardMaterial3D
+## How much the local view shows the defensive stance (0..1).
+var view_defense_weight := 0.0
 ## A first-person shot leaves from the set point; the drawn ball slides from
 ## where it was held onto the real path over SHOT_RELEASE_EASE seconds.
 const SHOT_RELEASE_EASE := 0.14
@@ -1373,7 +1382,74 @@ func _update_receive_carry(dt: float) -> void:
 	ball_visual.global_position = ball.global_position.lerp(receive_carry_from, blend)
 	receive_carry_left = maxf(receive_carry_left - dt, 0.0)
 
+## The streak behind a ball in flight: small glowing beads left in the world
+## where the ball passed, fading out (mecanicas_1p.gd trail_time).
+func _build_ball_trail() -> void:
+	ball_trail = CPUParticles3D.new()
+	ball_trail.local_coords = false
+	ball_trail.emitting = false
+	ball_trail.amount = 48
+	ball_trail.lifetime = MEC.trail_time()
+	ball_trail.direction = Vector3.ZERO
+	ball_trail.spread = 0.0
+	ball_trail.gravity = Vector3.ZERO
+	ball_trail.initial_velocity_min = 0.0
+	ball_trail.initial_velocity_max = 0.0
+	var bead := SphereMesh.new()
+	bead.radius = BALL_RADIUS * 0.36
+	bead.height = BALL_RADIUS * 0.72
+	bead.radial_segments = 8
+	bead.rings = 4
+	ball_trail.mesh = bead
+	ball_trail_paint = StandardMaterial3D.new()
+	ball_trail_paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ball_trail_paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ball_trail_paint.vertex_color_use_as_albedo = true
+	ball_trail.material_override = ball_trail_paint
+	var fade := Gradient.new()
+	fade.set_color(0, Color(1, 1, 1, 0.5))
+	fade.set_color(1, Color(1, 1, 1, 0.0))
+	ball_trail.color_ramp = fade
+	var shrink := Curve.new()
+	shrink.add_point(Vector2(0.0, 1.0))
+	shrink.add_point(Vector2(1.0, 0.15))
+	ball_trail.scale_amount_curve = shrink
+	add_child(ball_trail)
+
+## The ball as it looks in flight, on every screen: it spins (backspin in a
+## shot or pass, rolling on the floor) and leaves a streak.
+func _update_ball_look(dt: float) -> void:
+	var host_side: bool = session == null or session.hosting
+	var kind: String = flight_kind if host_side else court_release_kind
+	var loose := owner_index < 0 and not _ball_in_basket()
+	var velocity := ball_velocity
+	var on_floor := ball.position.y <= BALL_RADIUS + 0.03
+	var target := Vector3.ZERO
+	if loose and on_floor:
+		target = MEC.spin(velocity, "roll", BALL_RADIUS)
+	elif loose and kind in ["shot", "pass"]:
+		target = MEC.spin(velocity, kind, BALL_RADIUS)
+	elif loose:
+		target = ball_spin * 0.98
+	ball_spin = ball_spin.lerp(target, 1.0 - exp(-14.0 * dt))
+	var turn := ball_spin.length() * dt
+	if turn > 0.0001:
+		ball_visual.global_basis = (Basis(ball_spin.normalized(), turn) * ball_visual.global_basis).orthonormalized()
+	# The streak trails a little behind the ball. Close by and flying straight
+	# away from the eyes (the player's own shot) it would sit between the eyes
+	# and the ball, covering it: it waits until the ball is farther off.
+	var clear := true
+	if camera != null:
+		var to_ball := ball_visual.global_position - camera.global_position
+		var away := velocity.normalized().dot(to_ball.normalized()) if velocity.length() > 0.1 and to_ball.length() > 0.01 else 0.0
+		clear = to_ball.length() > 3.0 or away < 0.6
+	var streak := loose and kind in ["shot", "pass"] and not on_floor and clear and velocity.length() >= MEC.trail_min_speed()
+	ball_trail.emitting = streak
+	ball_trail.global_position = ball_visual.global_position - velocity.normalized() * BALL_RADIUS * 1.6
+	ball_trail.color = VISUAL.YELLOW if kind == "shot" else VISUAL.CREAM
+
 func _animate_hands(dt: float) -> void:
+	_update_ball_look(dt)
 	_update_receive_carry(dt)
 	if shot_release_left > 0.0:
 		ball_visual.global_position = ball.global_position.lerp(shot_release_from, smoothstep(0.0, SHOT_RELEASE_EASE, shot_release_left))
@@ -1401,6 +1477,10 @@ func _animate_hands(dt: float) -> void:
 	var receiving := _receive_weight(local_slot)
 	var rebound := _airborne_rebound(local_slot)
 	var resting_arms := not holding and not _riding_vine(local_slot) and not finishing and not reaching and not releasing and receiving <= 0.0
+	# Defensive stance: holding Proteger/marcar without the ball opens both
+	# arms wide in front of the eyes (mecanicas_1p.gd view_defense).
+	var stance := resting_arms and bool(lan_input().get("guard", false)) and not developer_third_person
+	view_defense_weight = lerpf(view_defense_weight, 1.0 if stance else 0.0, 1.0 - exp(-MEC.defense_ease() * dt))
 	for i in range(view_hands.size()):
 		var side := -1.0 if i == 0 else 1.0
 		var step := sin(gait_phase[local_slot] * TAU + i * PI)
@@ -1582,12 +1662,22 @@ func _animate_hands(dt: float) -> void:
 			wrist = Vector3(0, -0.21, -0.07) * push * (1.0 - recover) if is_shot and side == preferred_hand else Vector3.ZERO
 			palm_normal = Vector3.FORWARD.lerp(Vector3.DOWN, push if is_shot and side == preferred_hand else 0.0)
 			fingers = Vector2(lerpf(0.12, 0.24, recover), 0.70)
+		var swiping := steal_attempts.has(local_slot) and side == _steal_side(local_slot)
+		if view_defense_weight > 0.001 and resting_arms and not swiping:
+			# Both arms forward and wide, open palms toward the ball carrier.
+			target = target.lerp(MEC.view_defense(side), view_defense_weight)
+			bend = bend.lerp(Vector3(side * 0.85, -0.40, 0.10), view_defense_weight)
+			grip_axis = grip_axis.lerp(Vector3(side * 0.25, 1.0, -0.25).normalized(), view_defense_weight).normalized()
+			palm_normal = palm_normal.lerp(Vector3(side * 0.20, 0.10, -1.0).normalized(), view_defense_weight).normalized()
+			fingers = fingers.lerp(Vector2(0.06, 0.90), view_defense_weight)
+			shoulder_glide = shoulder_glide.lerp(Vector3(side * 0.04, 0.16, -0.22), view_defense_weight)
 		var hand := view_hands[i] as ATHLETE_HAND
 		hand.pose_fingers(fingers.x, fingers.y)
 		var response := 42.0 if steal_attempts.has(local_slot) and side == _steal_side(local_slot) else 26.0
 		var shoulder := Vector3(side * lerpf(0.29, 0.35, view_arm_weight),
 			lerpf(-0.75, -0.61, view_arm_weight), lerpf(0.13, -0.12, view_arm_weight))
-		var relaxed := resting_arms and (not steal_attempts.has(local_slot) or side != _steal_side(local_slot))
+		var relaxed := resting_arms and (not steal_attempts.has(local_slot) or side != _steal_side(local_slot)) \
+			and view_defense_weight < 0.3
 		if relaxed:
 			var swing := step * running
 			target = Vector3(side * 0.35, -0.65 + swing * 0.13, -0.60 - swing * 0.11)
@@ -1869,6 +1959,7 @@ func _ready() -> void:
 	ball_visual.mesh = sphere
 	ball_visual.material_override = preload("res://game/ui/recanto/sports_props.gd").basketball_material()
 	ball.add_child(ball_visual)
+	_build_ball_trail()
 	possession_marker = _ring(Vector3.ZERO, 0.58, VISUAL.YELLOW)
 	possession_marker.hide()
 	tip_circle = _ring(Vector3(0, 0.045, 0), 1.24, VISUAL.YELLOW)
@@ -3066,7 +3157,8 @@ func _manual_pass(index: int, charge: float, direction: Vector3) -> void:
 	pass_thrower = index
 	aerial_target = -1
 	pass_window = 1.05
-	var speed := lerpf(7.0, 13.0, clampf(charge / 0.72, 0.0, 1.0))
+	# Quick and flat (mecanicas_1p.gd pass_speed): the receiver gets it fast.
+	var speed := MEC.pass_speed(charge)
 	var offset := roster[mate].position + Vector3.UP * 1.2 - from
 	if roster[mate].position.y > 0.35 and not _riding_vine(mate) and aim.dot(offset.normalized()) > 0.82:
 		var travel := clampf(offset.length() / speed, 0.18, 0.62)
@@ -4078,7 +4170,7 @@ func _bounce_off(contact: Vector3, radius: float, bounce: float, friction: float
 	if normal_speed >= 0.0:
 		return
 	var tangent := ball_velocity - normal * normal_speed
-	var rebound := -normal_speed * bounce if normal_speed < -0.32 else 0.0
+	var rebound := -normal_speed * bounce * MEC.rim_bounce_scale() if normal_speed < -0.32 else 0.0
 	ball_velocity = tangent * friction + normal * rebound
 	if normal_speed < -1.0 and hoop_sound_cooldown <= 0.0:
 		hoop_sound_cooldown = 0.12

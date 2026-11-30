@@ -183,3 +183,56 @@ static func poke_aimed(eye: Vector3, aim: Vector3, ball: Vector3) -> bool:
 static func shot_lift(power: float) -> float:
 	var span: Array = tuning().get("faixa_arremesso", {}).get("elevacao", [1.25, 1.4])
 	return lerpf(float(span[0]), float(span[1]), clampf(power, 0.0, 1.0))
+
+# ------------------------------------------------------------------ ball ---
+## The ball's weight (mecanicas_basquete.json "bola"): gravity in flight (m/s²).
+static func ball_gravity() -> float:
+	return _num("bola", "gravidade", 11.0)
+
+## How much of a rim or backboard rebound is kept (a heavy ball thuds).
+static func rim_bounce_scale() -> float:
+	return _num("bola", "quique_aro", 0.85)
+
+## Angular velocity (rad/s, world axis) of a ball moving at [param velocity]:
+## [param kind] "shot" or "pass" spins it backward (the backspin of a shot
+## off the fingertips), "roll" rolls it along the floor (radius
+## [param radius]); anything else does not spin.
+static func spin(velocity: Vector3, kind: String, radius: float) -> Vector3:
+	var flat := Vector3(velocity.x, 0.0, velocity.z)
+	if flat.length() < 0.05:
+		return Vector3.ZERO
+	match kind:
+		"shot", "pass":
+			var turns := _num("giro", "arremesso_voltas_s" if kind == "shot" else "passe_voltas_s", 2.0)
+			return flat.cross(Vector3.UP).normalized() * turns * TAU
+		"roll":
+			return Vector3.UP.cross(flat) / maxf(radius, 0.01)
+	return Vector3.ZERO
+
+# ------------------------------------------------------------------ pass ---
+## Pace (m/s) of a pass held [param seconds]: quick and flat, harder the
+## longer it is held.
+static func pass_speed(seconds: float) -> float:
+	var span: Array = tuning().get("passe", {}).get("velocidade", [11.0, 16.0])
+	return lerpf(float(span[0]), float(span[1]), clampf(seconds / _num("passe", "carga_cheia_s", 0.72), 0.0, 1.0))
+
+# ----------------------------------------------------------------- trail ---
+## How long a ball's trail lasts (s), and the least speed that leaves one.
+static func trail_time() -> float:
+	return _num("rastro", "duracao_s", 0.22)
+
+static func trail_min_speed() -> float:
+	return _num("rastro", "velocidade_min", 4.0)
+
+# --------------------------------------------------------------- defense ---
+## Where each hand of the defensive stance is drawn in the player's own view
+## (camera space) on [param side]: both arms forward and wide, the open hands
+## in the low corners of the screen.
+static func view_defense(side: float) -> Vector3:
+	var hand := _vec("defesa_tela", "mao", Vector3(0.42, -0.30, -0.66))
+	hand.x *= side
+	return hand
+
+## How fast the view eases into and out of the stance (1/s).
+static func defense_ease() -> float:
+	return _num("defesa_tela", "suavizar", 10.0)

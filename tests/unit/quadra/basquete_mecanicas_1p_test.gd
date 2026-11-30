@@ -137,3 +137,42 @@ func test_a_poke_aimed_at_the_ball_counts_and_one_aimed_away_does_not() -> void:
 	# Assert
 	assert_bool(on_ball).is_true()
 	assert_bool(away).is_false()
+
+# ------------------------------------------------------- spin and weight ---
+func test_a_shot_spins_backward_the_top_turning_toward_the_shooter() -> void:
+	# Arrange: a shot flying forward (-z).
+	var velocity := Vector3(0, 4, -8)
+	# Act
+	var omega := MEC.spin(velocity, "shot", 0.23)
+	var top_moves := omega.cross(Vector3.UP)
+	# Assert: the top of the ball moves back (+z), against the flight.
+	assert_float(top_moves.z).is_greater(0.0)
+
+func test_a_ball_rolling_on_the_floor_turns_the_way_it_goes() -> void:
+	# Arrange
+	var velocity := Vector3(0, 0, -3)
+	# Act
+	var omega := MEC.spin(velocity, "roll", 0.23)
+	var top_moves := omega.cross(Vector3.UP)
+	# Assert: the top runs ahead (-z) at the rolling speed.
+	assert_float(top_moves.z).is_less(0.0)
+	assert_float(omega.length() * 0.23).is_equal_approx(3.0, 0.001)
+
+func test_a_resting_ball_does_not_spin() -> void:
+	assert_vector(MEC.spin(Vector3.ZERO, "shot", 0.23)).is_equal(Vector3.ZERO)
+
+func test_a_pass_leaves_quick_and_harder_the_longer_it_is_held() -> void:
+	assert_float(MEC.pass_speed(0.0)).is_greater(10.0)
+	assert_float(MEC.pass_speed(0.72)).is_greater(MEC.pass_speed(0.1))
+
+func test_the_ball_is_heavier_than_plain_gravity() -> void:
+	assert_float(MEC.ball_gravity()).is_greater(GRAVITY)
+
+func test_the_defensive_stance_shows_both_hands_wide_and_low() -> void:
+	# Act
+	var left := MEC.view_defense(-1.0)
+	var right := MEC.view_defense(1.0)
+	# Assert
+	assert_float(left.x).is_less(-0.2)
+	assert_float(right.x).is_greater(0.2)
+	assert_float(right.y).is_less(0.0)

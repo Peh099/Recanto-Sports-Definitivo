@@ -5,7 +5,9 @@ const BALL := preload("res://game/basketball/ball_dynamics.gd")
 func test_impact_dissipates_energy_without_killing_the_bounce() -> void:
 	var incoming := Vector3(3, -6, 2)
 	var rebound := BALL.floor_velocity(incoming)
-	assert_float(rebound.y).is_between(4.0, 5.0)
+	# A heavy ball: it keeps the tuned share of its fall, still a real bounce.
+	assert_float(rebound.y).is_equal_approx(6.0 * BALL.restitution(), 0.001)
+	assert_float(rebound.y).is_greater(2.5)
 	assert_bool(rebound.length_squared() < incoming.length_squared()).is_true()
 	assert_bool(rebound.x > 0 and rebound.z > 0).is_true()
 
