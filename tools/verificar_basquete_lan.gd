@@ -102,6 +102,7 @@ func _observe_dunk(court: Node) -> void:
 	var player: Node3D = court.roster[0]
 	var initial_score: int = court.score[0]
 	var camera := Camera3D.new()
+	camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	camera.fov = 50.0
 	player.get_viewport().add_child(camera)
 	var raised := false

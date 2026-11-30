@@ -158,3 +158,7 @@ O medidor agora também projeta os quatro cantos da sola do avatar, usando a geo
 Testar aumento da fase de apoio do recuo de 45% para 53% elevou o resultado para 48/141 quadros sem apoio e a maior folga a 40 mm. A configuração anterior foi preservada.
 
 Reduzir a elevação do pé livre no recuo de 35 para 23 mm eliminou os 41 quadros em que ambas as solas estavam mais de 12 mm acima da referência. O novo diagnóstico mede a ponta durante a fase de apoio marcada pelo controlador. Em 128 amostras por versão, a deriva máxima foi de 40 mm nas duas configurações. O indicador antigo pelo tornozelo confundia a fase de balanço mais baixa com apoio contínuo. A velocidade medida permaneceu em 2,60 m/s. A captura lateral do passo baixo foi conferida, e as 12 verificações de integração do basquete passaram.
+
+### Basquete LAN na integração
+
+Versão 439330ff, Godot 4.7.2 com dois processos locais a 60 FPS e renderização no convidado. Passaram os cenários de enterrada, rebote e passe, com confirmações de anfitrião e convidado. Na enterrada, o convidado recebeu a subida, a cesta de dois pontos e o apoio dos pés no chão. No rebote e no passe, recebeu a ação de alcance e a mudança de posse. A câmera de evidência da enterrada passou a usar o enquadramento imediatamente após reposicionar. Assim foi possível conferir o atleta inteiro nas capturas de subida e pouso. Os testes usam jogadas preparadas em sessão LAN e não simulam latência de rede.
