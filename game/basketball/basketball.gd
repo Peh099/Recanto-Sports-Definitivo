@@ -1300,6 +1300,12 @@ func _new_hand(parent: Node3D, side: float, tint: Color, radius: float, first_pe
 	parent.add_child(hand)
 	hand.setup(side, radius, skin)
 	if first_person:
+		# The player's own hands, seen up close: softer skin with a light rim
+		# around the edges, so they read as rounded hands, not flat cut-outs.
+		skin.roughness = 0.6
+		skin.rim_enabled = true
+		skin.rim = 0.35
+		skin.rim_tint = 0.45
 		for part in hand.find_children("*", "MeshInstance3D", true, false):
 			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return hand
@@ -1442,7 +1448,8 @@ func _update_ball_look(dt: float) -> void:
 	if camera != null:
 		var to_ball := ball_visual.global_position - camera.global_position
 		var away := velocity.normalized().dot(to_ball.normalized()) if velocity.length() > 0.1 and to_ball.length() > 0.01 else 0.0
-		clear = to_ball.length() > 3.0 or away < 0.6
+		# Never right at the eyes (the ball easing out of the hands after a shot).
+		clear = to_ball.length() > 1.2 and (to_ball.length() > 3.0 or away < 0.6)
 	var streak := loose and kind in ["shot", "pass"] and not on_floor and clear and velocity.length() >= MEC.trail_min_speed()
 	ball_trail.emitting = streak
 	ball_trail.global_position = ball_visual.global_position - velocity.normalized() * BALL_RADIUS * 1.6
@@ -1697,10 +1704,15 @@ func _animate_hands(dt: float) -> void:
 		var holding_vine := _riding_vine(local_slot) and i == 1
 		var show_relaxed := downward_look > 0.10 or running > 0.05
 		var show_arm := not developer_third_person and (holding_vine or (not holding and (not relaxed or show_relaxed)))
+		# With the ball (dribbling, holding it up to shoot or pass) the forearm
+		# still shows, joining the hand to the edge of the view; the upper arm
+		# stays out of sight.
+		var holding_forearm := not developer_third_person and holding and not holding_vine and not relaxed \
+			and (not dribbling or active_dribble_hand or view_dribble_weight > 0.4)
 		arm.upper.visible = show_arm and not relaxed
 		arm.sleeve.visible = show_arm and not relaxed and not hand.has_node("ImportedPalm")
-		arm.elbow_joint.visible = show_arm and not relaxed
-		arm.forearm.visible = show_arm and not relaxed
+		arm.elbow_joint.visible = (show_arm and not relaxed) or holding_forearm
+		arm.forearm.visible = (show_arm and not relaxed) or holding_forearm
 		if show_arm and relaxed:
 			arm.show_wrist_segment(hand, lerpf(0.12, 0.20, running))
 		if not developer_third_person and dribbling and downward_look > 0.03:
