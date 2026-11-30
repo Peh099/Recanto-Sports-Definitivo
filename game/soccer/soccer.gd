@@ -1524,7 +1524,11 @@ func _animate_all(dt: float) -> void:
 		var feint := a.anim_t > 0.0 and a.anim.begins_with("fut_finta_")
 		if a.anim_t > 0.0 and not feint:
 			var phase := clampf(1.0 - a.anim_t / maxf(a.anim_len, 0.01), 0.0, 1.0)
-			a.motion.animate_action(a.anim, dt, phase, float(MOVES.CONTACT.get(a.anim, -1.0)))
+			if a.parry_point.is_finite() and a.anim in ["fut_defesa_r", "fut_defesa_l"]:
+				var contact_blend := 0.7 * (1.0 - smoothstep(0.0, 0.14, phase))
+				a.motion.animate(a.anim, dt, 1.0, false, phase, true, Vector2(-1.0, 0.0), false, Vector2(0.0, 1.0), contact_blend)
+			else:
+				a.motion.animate_action(a.anim, dt, phase, float(MOVES.CONTACT.get(a.anim, -1.0)))
 		elif a.celebration_left > 0.0:
 			if a.celebrate_clip == "fut_comemora_joelho":
 				var elapsed := celebration_time - a.celebration_left

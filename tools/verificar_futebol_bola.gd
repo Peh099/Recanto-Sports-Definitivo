@@ -361,6 +361,7 @@ func _check_lateral_parry(keeper, height: float, side: float, output: String) ->
 	var chest := skeleton.find_bone("Chest")
 	var camera: Camera3D
 	if not output.is_empty() and DisplayServer.get_name() != "headless":
+		court._message.hide()
 		camera = Camera3D.new()
 		root.add_child(camera)
 		var focus: Vector3 = keeper.node.position + lateral * 0.3 + Vector3.UP * 0.65
