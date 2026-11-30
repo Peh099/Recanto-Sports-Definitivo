@@ -38,3 +38,10 @@ Base: `52d6f4df` (`main`). Integração das seis modalidades: `aab1764b`.
 - Basquete, enterrada preparada em treino, câmera em terceira pessoa. Soltura, cesta e pouso confirmados. Em 18 amostras do apoio, deslizamento horizontal de 0,55 mm e desvio vertical de 1,07 mm. Capturas conferidas na soltura e no pouso.
 - Tênis, smash preparado dos dois lados da quadra. Os dez impactos ficaram dentro da área útil das cordas segundo o verificador. A maior distância normal entre o plano das cordas e o centro da bola foi de 121,3 mm para raio de 120 mm. Captura lateral de impacto conferida.
 - As capturas validam poses em instantes específicos. Ainda faltam a inspeção das sequências em movimento e a comparação do tempo de quadro em partida com a base.
+
+### Segunda rodada de capturas na integração
+
+- Futebol: gol e comemoração de joelhos, com capturas de entrada, apoio e recuperação. O quadril passou de 0,554 m para 0,135 m e voltou a 0,584 m.
+- Sinuca: 237 verificações, sem falhas. A mão de ponte variou 7,8 mm durante a tacada. A captura mostra a volta à postura de espera com o taco recolhido.
+- Golfe: putt no green do Mirante. A cabeça e a haste ficaram acima do terreno nas amostras, com folgas mínimas de 31 e 88 mm. Captura conferida durante a recuperação.
+- Vôlei: a retomada do rastreamento da bola depois do levantamento produziu um salto de 225 mm na palma. A transição adicional passou na repetição, com máximo de 180 mm em 14 amostras e captura em replay. A jogada preparada não cobre todas as situações de recepção.

@@ -14,6 +14,7 @@ const KIND := preload("res://game/volleyball/sim/flight.gd").Kind
 ## After a touch the hands stay on the ball's contact point this long (s).
 const CONTACT_HOLD := 0.16
 const PASS_RECOVERY_END := 0.36
+const PASS_TRACKING_END := 0.54
 ## Arms reaching for the ball may stretch this much (cartoon, on top of the
 ## model's arm length, athlete_motion.arm_length_scale()): the game plays a
 ## touch with the ball up to toque.alcance from the chest, farther than the
@@ -396,6 +397,10 @@ func _reach_arms(s, motion, node: Node3D, clip: String, phase: float, ball: Vect
 		if _seat_state(s.id).reaching == Vector3.INF and not b.airborne and b.diving <= 0.0 and b.down <= 0.0 and clip in ["idle", "idle_alt", "stop", "charge", "set", "backset"]:
 			_ready_platform(motion, basis, node.global_position)
 	TOUCH.keep_arms_out(motion, basis)
+	if since >= PASS_RECOVERY_END and since < PASS_TRACKING_END and state.get("pass_ready_clock") == contact.get("clock") and state.has("pass_ready"):
+		var rig: Skeleton3D = motion.experimental_skeleton
+		var tracking := smoothstep(PASS_RECOVERY_END, PASS_TRACKING_END, since)
+		_blend_pass_arms(rig, state.pass_ready, _pass_arm_pose(rig), tracking)
 	if since >= 0.0 and since < CONTACT_HOLD and int(contact.get("kind", -1)) == KIND.SET:
 		state.pass_clock = contact.clock
 		state.pass_arms = _pass_arm_pose(motion.experimental_skeleton)
@@ -510,6 +515,9 @@ func _recover_pass(motion, basis: Basis, state: Dictionary, contact: Dictionary,
 	if from.is_empty():
 		_contact_hands(motion, basis, contact.at, contact)
 		from = _pass_arm_pose(rig)
+	_blend_pass_arms(rig, from, ready, progress)
+
+func _blend_pass_arms(rig: Skeleton3D, from: Dictionary, ready: Dictionary, progress: float) -> void:
 	for bone in from:
 		var start: Transform3D = from[bone]
 		rig.set_bone_pose(bone, start.interpolate_with(ready[bone], progress))
