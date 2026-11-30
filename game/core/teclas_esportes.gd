@@ -95,6 +95,9 @@ const COMMANDS := {
 		["passar", "Passar", {"t": "mouse", "c": MOUSE_BUTTON_RIGHT}, {"t": "joyb", "c": JOY_BUTTON_B}],
 		["carrinho", "Carrinho", {"t": "key", "c": KEY_SHIFT}, {"t": "joya", "c": JOY_AXIS_TRIGGER_LEFT}],
 		["trocar", "Trocar de jogador", {"t": "key", "c": KEY_Q}, {"t": "joyb", "c": JOY_BUTTON_LEFT_SHOULDER}],
+		["poder1", "Poder 1 (Futebol Caos)", {"t": "key", "c": KEY_1}, {"t": "joyb", "c": JOY_BUTTON_RIGHT_SHOULDER}],
+		["poder2", "Poder 2 (Futebol Caos)", {"t": "key", "c": KEY_2}, {"t": "joyb", "c": JOY_BUTTON_Y}],
+		["especial", "Especial (Futebol Caos: super chute no gol)", {"t": "key", "c": KEY_E}, {"t": "joyb", "c": JOY_BUTTON_DPAD_UP}],
 	],
 	# Golf: left/right aim, forward/back are the spin held during the swing.
 	"golfe": [

@@ -24,5 +24,25 @@
 	"gol": {
 		"comemoracao_s": 2.6,
 		"reinicio_s": 2.8
+	},
+	"caos": {
+		"espacos": 2,
+		"itens": {
+			"intervalo_s": 6.0,
+			"primeiro_s": 3.0,
+			"max_campo": 3,
+			"raio_pegar": 0.95,
+			"pesos": {"gelo": 1.0, "fogo": 1.0, "raio": 1.0, "ginga": 1.0, "luvas": 0.8}
+		},
+		"gelo": {"duracao_s": 2.5},
+		"fogo": {"velocidade": 30.0, "armado_s": 10.0, "queimado_s": 3.0},
+		"raio": {"duracao_s": 5.0, "ritmo": 1.6},
+		"ginga": {"duracao_s": 6.0, "queda_s": 1.2},
+		"luvas": {"duracao_s": 8.0, "alcance": 2.2, "escala_mao": 2.8},
+		"especial": {
+			"pontos": {"gol": 40, "assistencia": 25, "roubada": 15, "chute": 3},
+			"maximo": 100,
+			"velocidade": 34.0
+		}
 	}
 }

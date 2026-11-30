@@ -7,7 +7,8 @@ extends RefCounted
 ## Settings (GameConfig meta "futebol_settings"), all optional:
 ##   {size: 2|3|4, side: 0 casa | 1 visitante, mode: "tempo"|"gols",
 ##    duration: seconds (tempo), goals: target (gols),
-##    roster: [[team 0 picks], [team 1 picks]]}
+##    roster: [[team 0 picks], [team 1 picks]],
+##    chaos: true for Futebol Caos (game/soccer/caos_futebol.gd)}
 ## A pick is a bot name, RANDOM or YOU; slot 0 of each team is the keeper.
 
 const SIZES := [2, 3, 4]
@@ -45,6 +46,7 @@ static func normalize(settings: Dictionary) -> Dictionary:
 		"mode": mode,
 		"duration": maxi(30, int(settings.get("duration", 180))),
 		"goals": maxi(1, int(settings.get("goals", 5))),
+		"chaos": settings.get("chaos", false) is bool and bool(settings.get("chaos", false)),
 	}
 	var roster: Array = settings.get("roster", [])
 	var teams: Array = []

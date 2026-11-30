@@ -3,7 +3,7 @@ extends RefCounted
 ## times a second) and what a guest sends (its buttons). The host plays the
 ## match (game/soccer/soccer.gd); guests draw the snapshots.
 
-const BUTTONS := ["pass", "shoot", "tackle", "switch", "sprint"]
+const BUTTONS := ["pass", "shoot", "tackle", "switch", "sprint", "power1", "power2", "special"]
 
 ## A guest's input as the host accepts it: a move of length up to 1 and
 ## the buttons held; anything else is dropped.
@@ -49,6 +49,8 @@ static func pack(court: Node) -> Dictionary:
 		"dc": float(court.athletes[court.owner_index].touch) if court.owner_index >= 0 else 0.0,
 		"c": court.controllers.duplicate(),
 		"ch": court.charges.duplicate(),
+		# Futebol Caos: boxes, powers, meters and effects (soccer.gd chaos_pack).
+		"cx": court.chaos_pack(),
 	}
 
 ## Puts snapshot [param data] on [param court]; returns false when it does
@@ -95,4 +97,7 @@ static func apply(court: Node, data: Dictionary) -> bool:
 	var charges: Variant = data.get("ch", {})
 	if charges is Dictionary:
 		court.charges = charges
+	var chaos: Variant = data.get("cx", {})
+	if chaos is Dictionary:
+		court.chaos_apply(chaos)
 	return true

@@ -1061,6 +1061,8 @@ var _soccer_side: CHOICES.Options
 var _soccer_mode: CHOICES.Options
 var _soccer_duration: CHOICES.Options
 var _soccer_goals: CHOICES.Options
+## Normal or Futebol Caos (game/soccer/caos_futebol.gd).
+var _soccer_style: CHOICES.Options
 var _soccer_roster: HBoxContainer
 ## Bot pickers by team, keeper first; the player's seat holds null.
 var _soccer_pickers: Array = [[], []]
@@ -1089,16 +1091,20 @@ func _build_soccer_pages() -> void:
 	var page := _box(_soccer_setup)
 	_soccer_setup.add_theme_constant_override("margin_top", 88)
 	_soccer_setup.add_theme_constant_override("margin_bottom", 40)
-	page.custom_minimum_size.x = 680
+	# Wide enough for three choices a row (the Caos mode joins the first),
+	# so the 4x4 page still fits without scrolling.
+	page.custom_minimum_size.x = 940
 	page.add_theme_constant_override("separation", 7)
 	_soccer_title = VISUAL.label("PARTIDA LOCAL  ·  FUTEBOL", 44, VISUAL.CREAM, VISUAL.DISPLAY)
 	page.add_child(_soccer_title)
 	var grid := GridContainer.new()
-	grid.columns = 2
+	grid.columns = 3
 	page.add_child(grid)
 	_soccer_size = CHOICES.add_to(grid, "Equipes", SOCCER.SIZE_LABELS, "multiplayer")
 	_soccer_size.select(SOCCER.SIZES.find(4))
 	_soccer_side = CHOICES.add_to(grid, "Seu lado", ["Casa", "Visitante"], "singleplayer", [VISUAL.CORAL, VISUAL.MINT])
+	_soccer_style = CHOICES.add_to(grid, "Modo", ["Normal", "Caos"], "", [VISUAL.YELLOW, VISUAL.CORAL])
+	_soccer_style.tooltip_text = "Caos: caixas de poder pelo campo (congelar, super chute que queima, velocidade, drible, mãos gigantes) e um especial que enche com gols, assistências, roubadas e chutes."
 	_soccer_mode = CHOICES.add_to(grid, "Fim da partida", ["Por tempo", "Por gols"], "target")
 	_soccer_duration = CHOICES.add_to(grid, "Tempo de jogo", SOCCER.DURATION_LABELS, "")
 	_soccer_goals = CHOICES.add_to(grid, "Primeiro a (até %d min)" % (SOCCER.GOALS_TIME_LIMIT / 60), SOCCER.GOAL_LABELS, "")
@@ -1202,6 +1208,7 @@ func _soccer_settings() -> Dictionary:
 		"duration": SOCCER.DURATIONS[_soccer_duration.selected],
 		"goals": SOCCER.GOAL_TARGETS[_soccer_goals.selected],
 		"roster": roster,
+		"chaos": _soccer_style.selected == 1,
 	})
 
 func _soccer_launch() -> void:
@@ -1220,6 +1227,7 @@ func _soccer_restore(previous: Dictionary) -> void:
 	_soccer_mode.select(1 if settings.mode == "gols" else 0)
 	_soccer_duration.select(maxi(0, SOCCER.DURATIONS.find(settings.duration)))
 	_soccer_goals.select(maxi(0, SOCCER.GOAL_TARGETS.find(settings.goals)))
+	_soccer_style.select(1 if settings.chaos else 0)
 	_soccer_picks.clear()
 	for team in 2:
 		for slot in settings.roster[team].size():
