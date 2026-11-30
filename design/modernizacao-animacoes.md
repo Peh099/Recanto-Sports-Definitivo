@@ -132,3 +132,9 @@ Godot 4.7.2 headless, casos do verificador com --smash-only --cpu, passo de 1/12
 A versão integrada passou nos dois ensaios e manteve os dez contatos dentro da área útil das cordas. Na base, apenas três de dez contatos ficaram nessa área, e os dois ensaios falharam na regressão. O custo medido subiu principalmente no impacto. Com dez amostras por execução nessa fase, o p95 equivale ao máximo e é sensível a picos isolados.
 
 O ajuste do smash encerra a série de iterações assim que a raquete passa na verificação de folga com a cabeça e o erro em relação ao raio da bola fica em até 2 mm. Com a mudança, as duas médias de impacto foram 2,143 e 2,266 ms. Todas as três execuções do verificador, duas headless e uma renderizada, mantiveram dez impactos dentro das cordas. A diferença de tempo é pequena diante da variação das amostras. A captura lateral do smash próximo foi conferida.
+
+### Sequência de forehand no tênis
+
+Versão integrada 759c10e2, Godot 4.7.2 com renderização. O verificador completo em modo --capture-sequence passou com 41.939 verificações, quatro jogadores e 13 poses. A sequência preparada foi amostrada a 30 quadros por segundo, por 0,6 s de simulação, em vistas frontal e lateral. O impacto programado acontece aos 0,2 s, com mudança de direção da bola e verificação de contato na área útil das cordas. As duas vistas foram exportadas lado a lado em 1× e 0,25×.
+
+A inspeção dos quadros laterais confirmou a aproximação, o contato e a mudança de posição da raquete no acompanhamento. O atleta começa parado e mantém a base nesse ensaio. As transições com deslocamento, reversão e recuperação para a próxima devolução ainda exigem sequências próprias.
