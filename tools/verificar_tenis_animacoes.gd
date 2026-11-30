@@ -389,6 +389,10 @@ func _verify_smash() -> void:
 	const DT := 1.0 / 120.0
 	var inside := 0
 	var outside := 0
+	var measure_cpu := "--cpu" in OS.get_cmdline_user_args()
+	var preparation := PackedFloat64Array()
+	var charge := PackedFloat64Array()
+	var impact := PackedFloat64Array()
 	var samples := {
 		"central": Vector3(0.32, 1.68, 0.30),
 		"alto": Vector3(0.32, 1.78, 0.30),
@@ -409,14 +413,14 @@ func _verify_smash() -> void:
 			court.ball.global_position = contact
 			court.velocity = Vector3(0, -2, court._side(actor) * 10.0)
 			for frame in 24:
-				court._update_racket(actor, DT)
+				_timed_racket(actor, DT, measure_cpu, preparation)
 			var early_gap := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact)
 			_check(early_gap < 0.36, "smash preparation raises the racket before the player charges")
 			court.charging[actor] = true
 			court.held[actor] = true
 			court.shot_kind[actor] = 2
 			for frame in 12:
-				court._update_racket(actor, DT)
+				_timed_racket(actor, DT, measure_cpu, charge)
 			var full_preparation := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact)
 			print("SMASH_PREPARATION actor=", actor, " sample=", sample, " before_input=", early_gap, " full=", full_preparation)
 			var serial: int = court.smoke_hits
@@ -426,7 +430,7 @@ func _verify_smash() -> void:
 			var event: Dictionary = court._lan_snapshot().forehand_contact
 			_check(event.get("overhead", false) and event.get("at", Vector3.INF).is_equal_approx(contact)
 				and court.ball.global_position.is_equal_approx(contact), "smash sends the physical contact point to LAN")
-			court._update_racket(actor, DT)
+			_timed_racket(actor, DT, measure_cpu, impact)
 			var gap := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact, true)
 			var nearest := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact)
 			_check(absf(gap - court.R) <= 0.025, "smash contacts the string bed on court side %d (%s)" % [actor, sample])
@@ -458,6 +462,24 @@ func _verify_smash() -> void:
 					_check(root.get_texture().get_image().save_png(_output.path_join("smash-impacto-%d-%s-%s.png" % [actor, sample, view])) == OK,
 						"saved smash contact frame")
 	print("SMASH_CONTACT_COVERAGE inside=", inside, " outside=", outside)
+	if measure_cpu:
+		_report_smash_cpu("preparacao", preparation)
+		_report_smash_cpu("carga", charge)
+		_report_smash_cpu("impacto", impact)
+
+func _timed_racket(actor: int, dt: float, measure_cpu: bool, values: PackedFloat64Array) -> void:
+	var start := Time.get_ticks_usec() if measure_cpu else 0
+	court._update_racket(actor, dt)
+	if measure_cpu:
+		values.push_back(float(Time.get_ticks_usec() - start))
+
+func _report_smash_cpu(stage: String, values: PackedFloat64Array) -> void:
+	values.sort()
+	var total := 0.0
+	for value in values:
+		total += value
+	print("TENIS_CPU %s · %d amostras · média %.3f ms · p95 %.3f ms" % [
+		stage, values.size(), total / values.size() / 1000.0, values[int(values.size() * 0.95)] / 1000.0])
 
 func _capture_forehand_sequence() -> void:
 	const DT := 1.0 / 120.0

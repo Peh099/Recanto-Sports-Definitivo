@@ -118,3 +118,15 @@ Godot 4.7.2 headless, treino da quadra urbana, enterrada assistida do verificado
 | Passo físico no apoio após a cesta | 18 | 0,622–0,638 ms | 1,295–1,597 ms |
 
 As duas execuções integradas passaram. Ambas as versões soltaram a bola, marcaram a cesta e pousaram. A base falhou nos limites de contato e apoio, com 155,7 mm de folga média entre palma e bola e desvio vertical de 136,5 mm no tornozelo. A integração mediu 13,1 mm e 1,1 mm, respectivamente. O custo adicional no apoio foi de aproximadamente 0,7–1,0 ms nas repetições. O ensaio não atribui esse custo a uma função específica nem caracteriza partida completa.
+
+### CPU do smash no tênis
+
+Godot 4.7.2 headless, casos do verificador com --smash-only --cpu, passo de 1/120 s. São cinco posições de bola para cada lado da quadra. A medida cobre a atualização da pose e da raquete de um atleta, sem física da bola, renderização ou LAN. Duas execuções por versão.
+
+| Fase | Amostras por execução | Média base | Média integração |
+|---|---:|---:|---:|
+| Preparação | 240 | 0,909–1,026 ms | 1,053–1,182 ms |
+| Carga | 120 | 0,936–0,973 ms | 0,989–1,136 ms |
+| Impacto | 10 | 0,860–1,436 ms | 2,250–2,333 ms |
+
+A versão integrada passou nos dois ensaios e manteve os dez contatos dentro da área útil das cordas. Na base, apenas três de dez contatos ficaram nessa área, e os dois ensaios falharam na regressão. O custo medido subiu principalmente no impacto. Com dez amostras por execução nessa fase, o p95 equivale ao máximo e é sensível a picos isolados.
