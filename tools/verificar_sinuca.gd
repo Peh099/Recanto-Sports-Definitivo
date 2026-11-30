@@ -7,6 +7,7 @@ var capture := false
 var capture_walk := false
 var measure_cpu := false
 var pose_times := {}
+var closest_positioning := INF
 var output := "res://production/qa/evidence/sinuca"
 
 func _initialize() -> void:
@@ -26,6 +27,14 @@ func check(ok: bool, title: String) -> void:
 func tick(seconds: float) -> void:
 	for i in ceili(seconds*60):
 		game._physics_process(1.0/60)
+		if game.state == "positioning":
+			var active: int = game.rules.turn
+			var shooter: Vector3 = game.actors[active].root.position
+			for index in game.actors.size():
+				if index == active:
+					continue
+				var other: Vector3 = game.actors[index].root.position
+				closest_positioning = minf(closest_positioning, Vector2(shooter.x - other.x, shooter.z - other.z).length())
 		if not measure_cpu:
 			game._process(1.0/60)
 			continue
@@ -286,6 +295,7 @@ func _run() -> void:
 	game.rules.winner = 0
 	check(game._accept_command(0,{"action":"restart"}),"host may restart completed match")
 	check(game.rules.team_size == 2 and game.physics.balls.all(func(b): return b.live),"restart preserves 2v2 and all eight balls")
+	print("SINUCA_POSITIONING nearest_actor_m=", closest_positioning)
 	print("SINUCA_VERIFY ",JSON.stringify({"checks":checks,"failures":failures,"impact_metrics":impact_metrics,"impact_grip_m":impact_grip,"recovery_grip_m":game.actors[0].last_grip_error,"snapshot_bytes":game._snapshot().size()}))
 	game.queue_free()
 	await process_frame
