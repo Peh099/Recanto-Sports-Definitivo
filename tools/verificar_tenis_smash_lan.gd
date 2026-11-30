@@ -45,6 +45,7 @@ func _run() -> void:
 		var at: Vector3 = court.ball.global_position
 		court._try_hit(actor)
 		court._update_racket(actor, DT)
+		print("TENNIS_SMASH_LAN host launch speed=", court.velocity.length())
 		if court.forehand_contact_event.get("at", Vector3.INF) != at:
 			_fail("host did not strike the incoming ball")
 			return
@@ -130,6 +131,7 @@ func _run() -> void:
 				var origin: Vector3 = event.at
 				var direction: Vector3 = court.velocity.normalized()
 				var previous := origin
+				var previous_usec := Time.get_ticks_usec()
 				var largest_step := 0.0
 				for tick in 8:
 					await physics_frame
@@ -138,6 +140,10 @@ func _run() -> void:
 						_fail("client ball moved backward after the smash")
 						return
 					largest_step = maxf(largest_step, drawn.distance_to(previous))
+					var now_usec := Time.get_ticks_usec()
+					print("TENNIS_SMASH_LAN step=", tick, " ms=", (now_usec - previous_usec) / 1000.0,
+						" distance=", drawn.distance_to(previous), " snapshot speed=", court.velocity.length())
+					previous_usec = now_usec
 					previous = drawn
 				var advance := (previous - origin).dot(direction)
 				print("TENNIS_SMASH_LAN client advance=", advance, " largest step=", largest_step)
