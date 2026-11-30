@@ -29,3 +29,12 @@ Melhorar apoio, transferência de peso, continuidade e contato nos seis esportes
 - Validar no Godot os ciclos completos a 1× e 0,25×, com câmera de partida e vistas frontal, lateral e traseira. Inspecionar pele, roupas, contato com piso e equipamentos com câmera fixa, luz difusa e rasante e diferentes proporções do avatar.
 - No tênis, aplicar todos os critérios da auditoria. A pegada requer cabo entre palma e falanges, polegar em oposição e superfície sem colapso ou interpenetração. A caminhada requer apoio contínuo e duplo apoio legível. No impacto, a bola toca as cordas no quadro em que muda de direção. O saque deve ser legível em silhueta.
 - Registrar por etapa arquivos alterados, problemas resolvidos, testes realmente executados, evidências visuais, limitações e próximos passos. Seguir o protocolo de aprovação de `CLAUDE.md` antes de editar cada conjunto de arquivos.
+
+## Validação da versão integrada
+
+Base: `52d6f4df` (`main`). Integração das seis modalidades: `aab1764b`.
+
+- Godot 4.7.2 e gdUnit4 em modo headless. 448 casos em 53 suítes, sem falhas, em 48,377 s. O modo headless não reproduz entrada da interface.
+- Basquete, enterrada preparada em treino, câmera em terceira pessoa. Soltura, cesta e pouso confirmados. Em 18 amostras do apoio, deslizamento horizontal de 0,55 mm e desvio vertical de 1,07 mm. Capturas conferidas na soltura e no pouso.
+- Tênis, smash preparado dos dois lados da quadra. Os dez impactos ficaram dentro da área útil das cordas segundo o verificador. A maior distância normal entre o plano das cordas e o centro da bola foi de 121,3 mm para raio de 120 mm. Captura lateral de impacto conferida.
+- As capturas validam poses em instantes específicos. Ainda faltam a inspeção das sequências em movimento e a comparação do tempo de quadro em partida com a base.
