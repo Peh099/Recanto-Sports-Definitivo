@@ -106,8 +106,14 @@ func _inspect_impact(game: Node) -> void:
 	var hip_back := INF
 	var hip_lead := -INF
 	var lead_clearance := Vector2(INF, -INF)
+	var capture_sequence := "--sequencia" in args and DisplayServer.get_name() != "headless"
 	for frame in 300:
 		game._physics_process(1.0 / 120.0)
+		if capture_sequence and frame % 12 == 0:
+			var feet: Vector3 = golfer.node.position
+			game.camera.look_at_from_position(feet + Vector3(-2.0, 1.2, 3.1), feet + Vector3.UP * 0.92)
+			await RenderingServer.frame_post_draw
+			_shot("golfe_sequencia_%s_%03d" % [lie, frame])
 		if not impact_seen:
 			target_stable = target_stable and target.is_equal_approx(golfer.swing_target)
 		var skeleton: Skeleton3D = golfer.motion.experimental_skeleton
