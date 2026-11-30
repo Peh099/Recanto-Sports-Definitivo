@@ -9,6 +9,7 @@ var measure_cpu := false
 var pose_times := {}
 var closest_positioning := INF
 var closest_cue_axes := INF
+var closest_cue_clearance := INF
 var output := "res://production/qa/evidence/sinuca"
 
 func _initialize() -> void:
@@ -41,7 +42,12 @@ func tick(seconds: float) -> void:
 				var axes := Geometry3D.get_closest_points_between_segments(
 					cue.global_position, cue.to_global(Vector3(0, 0, -1.30)),
 					other_cue.global_position, other_cue.to_global(Vector3(0, 0, -1.30)))
-				closest_cue_axes = minf(closest_cue_axes, axes[0].distance_to(axes[1]))
+				var axis_distance := axes[0].distance_to(axes[1])
+				closest_cue_axes = minf(closest_cue_axes, axis_distance)
+				var lower_bound := axis_distance - 0.029
+				if lower_bound < 0.005:
+					lower_bound = _cue_clearance(cue, other_cue)
+				closest_cue_clearance = minf(closest_cue_clearance, lower_bound)
 		if not measure_cpu:
 			game._process(1.0/60)
 			continue
@@ -57,6 +63,29 @@ func tick(seconds: float) -> void:
 			if not pose_times.has(stage):
 				pose_times[stage] = []
 			pose_times[stage].append(elapsed)
+
+func _cue_clearance(first: Node3D, second: Node3D) -> float:
+	# Enclose each tapered section in a capsule with its largest radius.
+	# Include the wrap boundary so its larger radius does not extend up the shaft.
+	var cuts := [0.0, 0.025, 0.13, 0.26, 0.39, 0.52, 0.65, 0.78, 0.92, 1.30]
+	var nearest := INF
+	for a in range(cuts.size() - 1):
+		var a0 := Vector3(0, 0, -cuts[a])
+		var a1 := Vector3(0, 0, -cuts[a + 1])
+		var ar := _cue_section_radius(cuts[a], cuts[a + 1])
+		for b in range(cuts.size() - 1):
+			var b0 := Vector3(0, 0, -cuts[b])
+			var b1 := Vector3(0, 0, -cuts[b + 1])
+			var br := _cue_section_radius(cuts[b], cuts[b + 1])
+			var closest := Geometry3D.get_closest_points_between_segments(
+				first.to_global(a0), first.to_global(a1), second.to_global(b0), second.to_global(b1))
+			nearest = minf(nearest, closest[0].distance_to(closest[1]) - ar - br)
+	return nearest
+
+func _cue_section_radius(start: float, finish: float) -> float:
+	if start >= 0.92:
+		return 0.0145
+	return maxf(0.0055, lerpf(0.005, 0.014, finish / 1.30))
 
 func _image(title: String) -> void:
 	if not capture: return
@@ -314,13 +343,15 @@ func _run() -> void:
 					game.shot_direction = direction
 					closest_positioning = INF
 					closest_cue_axes = INF
+					closest_cue_clearance = INF
 					for step in 520:
 						tick(1.0 / 60)
 						if game.state != "positioning":
 							break
 					check(game.state == "stroke", "prepared positioning reaches the stroke")
 					print("SINUCA_ROUTE player=", player, " white=", white, " direction=", direction,
-						" nearest_actor_m=", closest_positioning, " nearest_cue_axes_m=", closest_cue_axes)
+						" nearest_actor_m=", closest_positioning, " nearest_cue_axes_m=", closest_cue_axes,
+						" cue_clearance_bound_m=", closest_cue_clearance)
 	print("SINUCA_VERIFY ",JSON.stringify({"checks":checks,"failures":failures,"impact_metrics":impact_metrics,"impact_grip_m":impact_grip,"recovery_grip_m":game.actors[0].last_grip_error,"snapshot_bytes":game._snapshot().size()}))
 	game.queue_free()
 	await process_frame
