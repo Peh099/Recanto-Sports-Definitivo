@@ -14,6 +14,8 @@ extends SceneTree
 ## Add --aterrissagem-em-movimento for the same block with lateral velocity.
 ## Add --mergulho to capture a forward dive and the rise from the floor.
 ## Add --mergulho-lateral to stage a low ball during a lateral dive.
+## Use --recuperacao-passe or --recuperacao-manchete to inspect the release.
+## Add --replay-passe to replay the staged recovery.
 
 const SCENE := "res://game/volleyball/volleyball.tscn"
 const TOUCH := preload("res://game/avatar/volley_touch.gd")
@@ -29,6 +31,15 @@ var _gaps := {}
 var _arm := [INF, ""]
 var _shots := 0
 var _debug := 0
+var _pass_requested := false
+var _pass_bump := false
+var _pass_replay := false
+var _pass_clock := INF
+var _pass_done := false
+var _pass_previous := Vector3.INF
+var _pass_step := 0.0
+var _pass_samples := 0
+var _pass_capture := false
 var _attack_seat := -1
 var _attack_started := -1.0
 var _recovery_frames := [0.12, 0.16, 0.20, 0.30]
@@ -74,6 +85,9 @@ func _initialize() -> void:
 	for arg in args:
 		if arg.begins_with("--saque="):
 			_serve_mode = arg.trim_prefix("--saque=")
+	_pass_bump = "--recuperacao-manchete" in args
+	_pass_requested = "--recuperacao-passe" in args or _pass_bump
+	_pass_replay = _pass_requested and "--replay-passe" in args
 	_replay_requested = "--replay" in args
 	_landing_replay = "--replay-aterrissagem" in args
 	_landing_motion = "--aterrissagem-em-movimento" in args or _landing_replay
@@ -94,6 +108,8 @@ func _process(delta: float) -> bool:
 	if _match == null or not _match.is_node_ready():
 		return false
 	_time += delta
+	if _pass_requested and not _match.presenting and _match.phase_time >= 0.12:
+		_sample_pass_recovery()
 	if _block_requested and not _block_staged and not _match.presenting and _match.phase_time >= 0.12:
 		_block_staged = true
 		_stage_block()
@@ -154,6 +170,15 @@ func _process(delta: float) -> bool:
 			_replay_captured = true
 			print("VOLEI_REPLAY_ATERRISSAGEM fase=%.3f" % pose.phase)
 			_capture_action(blocker, "bloqueio-aterrissagem-replay")
+	if _pass_replay and _pass_done and not _replay_started:
+		var setter = _match.seat_by_id(_match.local_id)
+		_match.replay.focus = setter.body.position
+		_replay_started = _match.replay.start(_pass_clock - 0.08, _match.referee.clock, 0.45)
+		if _replay_started:
+			_match.view.replay_started()
+	if _pass_replay and _replay_started and not _replay_captured and _match.replay.playing and _match.replay.time() >= _pass_clock + 0.24:
+		_replay_captured = true
+		_capture_action(_match.seat_by_id(_match.local_id), "passe-recuperacao-replay")
 	if _replay_requested and not _replay_started and _match.referee.clock >= _serve_clock + 0.28:
 		_match.replay.focus = _match.seat_by_id(_serve_seat).contact.get("at", _match.ball.position)
 		_replay_started = _match.replay.start(_serve_clock - 0.40, _match.referee.clock, 0.45)
@@ -268,8 +293,11 @@ func _process(delta: float) -> bool:
 		if _replay_requested:
 			print("saque em replay: quadro do impacto capturado=%s" % _replay_captured)
 			found = found and _replay_captured
+		if _pass_requested:
+			print("VOLEI_RECUPERACAO_PASSE amostras=%d passo máximo=%.3f m" % [_pass_samples, _pass_step])
+			found = found and _gaps.has("manchete" if _pass_bump else "levantamento") and _pass_samples >= 5 and _pass_step < 0.20 and (not _pass_replay or _replay_captured)
 		if not found:
-			push_error("Faltou a captura solicitada do saque, do replay ou do bloqueio.")
+			push_error("A captura ou a medição solicitada não passou.")
 		quit(0 if found else 1)
 		return true
 	return false
@@ -333,3 +361,34 @@ func _capture_recovery(at: float, elapsed: float) -> void:
 	if root.get_texture().get_image().save_png(file) == OK:
 		print("ataque: recuperação capturada em %.3f s" % elapsed)
 	_match.camera.make_current()
+
+func _sample_pass_recovery() -> void:
+	if _pass_done:
+		return
+	var setter = _match.seat_by_id(_match.local_id)
+	if not is_finite(_pass_clock):
+		_match.phase = _match.Phase.LIVE
+		_match.referee.last_team = 1 - setter.team
+		setter.body.position = Vector3(0, 0, _match.side(setter.team) * 4.0)
+		var position: Vector3 = setter.body.position + Vector3.UP * (0.82 if _pass_bump else 1.55) + Vector3.FORWARD * _match.side(setter.team) * 0.3
+		_match.ball.hold(position)
+		_match.ball.release(Vector3.DOWN * 2.0)
+		if _match._do_touch(setter, ANIMATOR.KIND.BUMP if _pass_bump else ANIMATOR.KIND.SET, 0.6, Vector3(0, 0, _match.side(setter.team) * 2.0)) and not setter.contact.is_empty():
+			_pass_clock = setter.contact.clock
+		return
+	var since: float = _match.referee.clock - _pass_clock
+	if since > ANIMATOR.PASS_RECOVERY_END + 0.04:
+		_pass_done = true
+	if _pass_done or _match.replay.playing or since < 0.15:
+		return
+	var palm: Vector3 = setter.node.to_local(setter.motion.palm_surface(1.0)[0])
+	if _pass_previous.is_finite():
+		var step := palm.distance_to(_pass_previous)
+		if step > 0.20:
+			print("VOLEI_PASSO ", since, " ", step, " ", setter.contact, " ", setter.action)
+		_pass_step = maxf(_pass_step, step)
+	_pass_previous = palm
+	_pass_samples += 1
+	if not _pass_capture and since >= 0.24:
+		_pass_capture = true
+		_capture_action(setter, "manchete-recuperacao" if _pass_bump else "levantamento-recuperacao")
