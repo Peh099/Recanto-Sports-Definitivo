@@ -377,7 +377,8 @@ func _sample_pass_recovery() -> void:
 			_pass_clock = setter.contact.clock
 		return
 	var since: float = _match.referee.clock - _pass_clock
-	if since > ANIMATOR.PASS_RECOVERY_END + 0.04:
+	var recovery_end: float = ANIMATOR.PASS_RECOVERY_END if _pass_bump else ANIMATOR.PASS_TRACKING_END
+	if since > recovery_end + 0.04:
 		_pass_done = true
 	if _pass_done or _match.replay.playing or since < 0.15:
 		return
