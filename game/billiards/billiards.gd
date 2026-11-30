@@ -513,7 +513,7 @@ func _process(dt: float) -> void:
 		var active := i == rules.turn and state in ["aim","positioning","stroke","chalking","rolling"]
 		var preparing := active and (state in ["positioning","stroke"] or (state == "rolling" and stroke_time < 0.85))
 		var goal: float = active_goal if preparing else actors[i].track
-		actors[i].update(dt,goal,white if preparing else Vector3(0,TABLE.H,0),preparing,white,d,stroke_time if active else -1.0,state_time if active and state == "chalking" else 0)
+		actors[i].update(dt,goal,white if preparing else Vector3(0,TABLE.H,0),preparing,white,d,stroke_time if active else -1.0,state_time if active and state == "chalking" else 0,not preparing)
 		actors[i].cue.show()
 		actors[i].root.visible = not (camera_mode == 0 and i == rules.turn)
 		if camera_mode == 0 and i == rules.turn:

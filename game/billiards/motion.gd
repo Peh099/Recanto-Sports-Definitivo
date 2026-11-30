@@ -9,11 +9,13 @@ const WALK_TUNING := {"passada_cadencia": [[0.0, 1.55], [0.75, 2.65]],
 	"passada_contato": [[0.0, 0.65], [0.75, 0.58]], "passada_meia_largura": 0.076}
 const CORNERS := [Vector3(-1.025,0,1.75),Vector3(1.025,0,1.75),Vector3(1.025,0,-1.75),Vector3(-1.025,0,-1.75)]
 const PERIMETER := 11.1
+const WAITING_LANE := 0.65
 var root: Node3D
 var animator: MOTION
 var cue: Node3D
 var chalk_mesh: MeshInstance3D
 var track := 0.0
+var lane_offset := WAITING_LANE
 var stance := 0.0
 var time := 0.0
 var last_grip_error := 0.0
@@ -47,7 +49,7 @@ func build(parent: Node3D, look: Dictionary, index: int) -> void:
 	animator.stretch_limit = 1.0
 	HAND.apply(model)
 	track = [1.025,5.55,7.6,9.2][index%4]
-	root.position = point(track)
+	root.position = _lane_position()
 	root.rotation.y = atan2(-root.position.x,-root.position.z)
 	cue = Node3D.new()
 	parent.add_child(cue)
@@ -93,7 +95,11 @@ static func cue_retraction(stroke: float, resting: float) -> float:
 		return lerpf(0.0, -0.08, smoothstep(STROKE_CONTACT, 0.36, stroke))
 	return lerpf(-0.08, resting, smoothstep(0.36, 0.8, stroke))
 
-func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector3, direction: Vector3, stroke: float, chalking: float) -> void:
+func _lane_position() -> Vector3:
+	var centerline := point(track)
+	return centerline + centerline.normalized() * lane_offset
+
+func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector3, direction: Vector3, stroke: float, chalking: float, waiting_lane := false) -> void:
 	time += dt
 	chalk_weight = move_toward(chalk_weight,1.0 if chalking > 0 else 0.0,dt*5)
 	if chalking > 0: chalk_phase = chalking
@@ -101,14 +107,15 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 	var step := clampf(difference,-0.75*dt,0.75*dt)
 	track = fposmod(track+step,PERIMETER)
 	var old := root.position
-	root.position = point(track)
+	lane_offset = move_toward(lane_offset, WAITING_LANE if waiting_lane else 0.0, 0.95 * dt)
+	root.position = _lane_position()
 	var moving := root.position.distance_to(old) > dt*0.03
 	walk_weight = move_toward(walk_weight,1.0 if moving else 0.0,dt*4)
 	var desired := root.position.direction_to(facing)
 	if moving: desired = old.direction_to(root.position)
 	desired.y = 0
 	if desired.length_squared() > 0.0001: root.rotation.y = lerp_angle(root.rotation.y,atan2(desired.x,desired.z),1-exp(-dt*7))
-	stance = move_toward(stance,1.0 if active and absf(difference) < 0.08 and chalking <= 0 else 0.0,dt*2.5)
+	stance = move_toward(stance,1.0 if active and lane_offset < 0.01 and absf(difference) < 0.08 and chalking <= 0 else 0.0,dt*2.5)
 	var stance_weight := smoothstep(0.0, 1.0, stance)
 	animator.alive = 0.12
 	var sk := animator.experimental_skeleton
