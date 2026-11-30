@@ -53,6 +53,10 @@ var sticky := false
 var stuck := false
 ## Times a vehicle threw the ball (Golfe Caos traffic), for the message.
 var run_over := 0
+## Times this shot hit the flagstick (_pin), and how fast (m/s, along the
+## ground) the last hit was: for the sound, the flag's wobble and the message.
+var pin_hits := 0
+var pin_speed := 0.0
 ## In flight: the highest anything reaches near where the ground was last
 ## asked ("ceiling" of the answer, if the ground gives one) and where that
 ## was; above it, within SKY_REACH, there is nothing to meet and the ground
@@ -98,6 +102,8 @@ func launch(origin: Vector3, velocity: Vector3, spin_back: float, spin_side: flo
 	landed_at = Vector3.INF
 	stuck = false
 	run_over = 0
+	pin_hits = 0
+	pin_speed = 0.0
 	_sky = Vector3(0.0, INF, 0.0)
 	_here = {}
 	_here_at = Vector3.INF
@@ -136,7 +142,9 @@ func _fly(dt: float, wind: Vector3, ground: Callable, cup: Vector3) -> void:
 	acc += Vector3(wind.x, 0.0, wind.z) * float(tuning().get("vento", {}).get("efeito", 0.1))
 	backspin *= exp(-dt * 0.25)
 	vel += acc * dt
+	var from := pos
 	pos += vel * dt
+	_pin(cup, from)
 	if pos.y > _sky.y and Vector2(pos.x - _sky.x, pos.z - _sky.z).length() < SKY_REACH:
 		return
 	var below: Dictionary = _surface(ground.call(pos.x, pos.z))
@@ -234,7 +242,10 @@ func _roll(dt: float, ground: Callable, cup: Vector3) -> void:
 		var slowed := maxf(0.0, speed - friction * dt)
 		vel = vel / speed * slowed
 	vel += downhill * dt
+	var from := pos
 	pos += vel * dt
+	# The flagstick first: a ball it slows down over the cup drops in below.
+	_pin(cup, from)
 	var was := lie
 	_here = _surface(ground.call(pos.x, pos.z))
 	# Off the edge of a roof: it falls.
@@ -293,6 +304,76 @@ func _bounce_off(solid: Dictionary, flying: bool) -> void:
 	pos.x = edge.x
 	pos.z = edge.y
 	hits += 1
+
+## The flagstick (game/data/golfe.json "bandeira"): a thin pole standing in
+## the middle of the cup (and of every extra cup), up to its height. A ball
+## meeting it keeps "atrito" of its speed along the pole and bounces back with
+## "quique" of its speed into it, and is put just outside it. Nothing else
+## decides: a ball the pole slows down over the cup drops in through the usual
+## capture (rolling: slower than "captura"; flying: it falls along the pole
+## and lands in the cup; one slower than "cai_voo" dies against it and slides
+## down it), a firm hit bounces back out and a glancing one runs
+## on. The pole is thinner than the cup, so a ball touching it is over the hole.
+func _pin(cup: Vector3, from: Vector3) -> void:
+	var pin: Dictionary = tuning().get("bandeira", {})
+	if pin.is_empty():
+		return
+	var reach := float(pin.get("raio", 0.045)) + float(pin.get("bola_raio", 0.021))
+	var cups: Array = [cup]
+	cups.append_array(mods.get("cups", []))
+	for at in cups:
+		var c: Vector3 = at
+		if not c.is_finite():
+			continue
+		# The whole step, not only where it ended: a fast ball moves more than
+		# the pole is wide in one step (14 m/s: 12 cm) and would pass through.
+		var start := Vector2(from.x - c.x, from.z - c.z)
+		var travel := Vector2(pos.x - from.x, pos.z - from.z)
+		var t := _first_touch(start, travel, reach)
+		if t < 0.0:
+			continue
+		var touch := from.lerp(pos, t)
+		if touch.y < c.y - 0.05 or touch.y > c.y + float(pin.get("altura", 3.6)):
+			continue
+		pos = touch
+		var out := Vector2(pos.x - c.x, pos.z - c.z)
+		var distance := out.length()
+		var flat := Vector2(vel.x, vel.z)
+		var normal := out / distance if distance > 0.0001 else (-flat.normalized() if flat.length() > 0.0001 else Vector2.RIGHT)
+		var into := flat.dot(normal)
+		if into < 0.0:
+			pin_speed = flat.length()
+			if state == "voo" and pin_speed < float(pin.get("cai_voo", 6.0)):
+				# In the air and not too fast: it dies against the pole and
+				# slides down it into the cup.
+				flat = Vector2.ZERO
+			else:
+				var along := flat - normal * into
+				flat = along * float(pin.get("atrito", 0.8)) - normal * into * float(pin.get("quique", 0.35))
+			vel = Vector3(flat.x, vel.y, flat.y)
+			pin_hits += 1
+		pos.x = c.x + normal.x * reach
+		pos.z = c.z + normal.y * reach
+		return
+
+## The first point (0 to 1 along [param travel], from [param start], both
+## relative to the pole's axis) where the ball is [param reach] from the
+## axis; 0 if it starts that close and moves in; -1 if this step never comes
+## that close. A ball just put against the pole (after a hit) and moving away
+## does not touch it again: else it would stick to it every step.
+static func _first_touch(start: Vector2, travel: Vector2, reach: float) -> float:
+	if start.length() < reach:
+		return 0.0 if start.dot(travel) < 0.0 else -1.0
+	var a := travel.length_squared()
+	if a < 0.0000001:
+		return -1.0
+	var b := 2.0 * start.dot(travel)
+	var c := start.length_squared() - reach * reach
+	var disc := b * b - 4.0 * a * c
+	if disc < 0.0:
+		return -1.0
+	var t := (-b - sqrt(disc)) / (2.0 * a)
+	return t if t >= 0.0 and t <= 1.0 else -1.0
 
 ## The ground's answer as the ball meets it: over a roof (a "roof" solid)
 ## and no lower than ROOF_STEP under its top, the roof itself (flat, the

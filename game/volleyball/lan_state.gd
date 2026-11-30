@@ -89,8 +89,8 @@ static func apply(court: Node3D, data: Dictionary) -> void:
 	if court.phase == court.Phase.FINISHED and not court.view.get_meta("lan_finished", false):
 		court.view.set_meta("lan_finished", true)
 		var winner := 0 if int(court.referee.sets[0]) >= court.referee.sets_to_win else 1
-		court.view.finish(winner)
 		var progress := load("res://game/core/progresso_atleta.gd")
 		var own: int = court.seat_by_id(court.local_id).team
-		progress.finish_match(winner == own, {"sport": "volei", "mine": int(court.referee.sets[own]),
+		var reward: Dictionary = progress.finish_match(winner == own, {"sport": "volei", "mine": int(court.referee.sets[own]),
 			"theirs": int(court.referee.sets[1 - own]), "unit": "sets"})
+		court.view.finish(winner, reward)

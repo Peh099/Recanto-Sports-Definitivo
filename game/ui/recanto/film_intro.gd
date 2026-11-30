@@ -4,8 +4,8 @@ extends CanvasLayer
 ## A game HUD plays over the film, synced to its cuts: a stage banner per sport
 ## ("FASE 1 · BASQUETE"), a stage tracker, flash and speed lines on each cut,
 ## points pops on the big plays and a score that adds them up. The title card
-## then slams in (shake, shockwave, confetti) with the three sports and a
-## pulsing start button.
+## then slams in (shake, shockwave, confetti) with every sport of the game
+## and a pulsing start button.
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const FX := preload("res://game/ui/recanto/menu_fx.gd")
 const VIDEO := "res://game/ui/boot/films/recanto_sports_intro.ogv"
@@ -13,6 +13,12 @@ const TITLE_AT := 7.33
 const MENU := "res://game/ui/menu.tscn"
 ## The film is authored at 1920x1080; HUD sizes below are in those pixels.
 const FILM := Vector2(1920, 1080)
+## Sports on the title card besides the film's three (no footage of them).
+const EXTRA_SPORTS := [
+	{"name": "FUTEBOL", "color": Color("#ffd45d")},
+	{"name": "SINUCA", "color": Color("#60e3bb")},
+	{"name": "GOLFE", "color": Color("#8fdc6a")},
+]
 
 ## Film cues, in seconds of recanto_sports_intro.ogv (measured from its cuts:
 ## basketball 0-3.6 s, tennis 3.6-6.0 s, volleyball from 6.0 s).
@@ -454,7 +460,9 @@ func _build_end_card() -> void:
 	_sports = HBoxContainer.new()
 	_sports.alignment = BoxContainer.ALIGNMENT_CENTER
 	_sports.add_theme_constant_override("separation", 8)
-	for stage in stages + [{"name": "FUTEBOL", "color": VISUAL.YELLOW}]:
+	# Every sport of the game: the film's three, then the ones it has no
+	# footage of.
+	for stage in stages + EXTRA_SPORTS:
 		var chip := PanelContainer.new()
 		var style := StyleBoxFlat.new()
 		style.skew = Vector2(-0.2, 0)

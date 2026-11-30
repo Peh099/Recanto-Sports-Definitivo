@@ -8,13 +8,13 @@
 	"drible_pegada_acima_min": -0.06,
 	"drible_pegada_acima_max": 0.2,
 	"drible_velocidade_pegada": 0.4,
-	"drible_restituicao": 0.8,
+	"drible_restituicao": 0.68,
 	"drible_largura": 0.42,
 	"drible_frente_min": 0.45,
 	"drible_frente_correndo": 0.22,
 	"drible_trava_fase": 4.0,
 	"drible_fase_passada": 0.25,
-	"drible_gravidade": 9.8,
+	"drible_gravidade": 12.5,
 	"passada_cadencia": [
 		[
 			0.0,

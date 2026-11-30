@@ -186,7 +186,8 @@ func _refresh_lobby() -> void:
 			if keep < roster.get_child_count():
 				(roster.get_child(keep) as Control).grab_focus()).call_deferred()
 	var size := int(settings.size)
-	status.text = "%d × %d · %s · %d conectados\n%s" % [size, size, RULES.goal_line(settings), players.size(),
+	status.text = "%d × %d · %s%s · %d conectados\n%s" % [size, size, RULES.goal_line(settings),
+		" · Futebol Caos" if bool(settings.get("chaos", false)) else "", players.size(),
 		"Compartilhe seu IP da rede/VPN (porta UDP %d). Vagas livres e goleiros ficam com bots." % PORT if hosting
 		else "Escolha uma vaga e marque Pronto. Aguardando o anfitrião."]
 	if not connected:

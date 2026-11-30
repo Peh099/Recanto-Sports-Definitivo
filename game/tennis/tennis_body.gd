@@ -123,7 +123,9 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	# Reach with the legs as well as the racket arm. Fade the extension
 	# while moving so it cannot override the running support cycle.
 	var smash_extension := float(state.get("smash_extension", 0.0)) * (1.0 - moving_weight)
-	depth = lerpf(depth, 0.008, smash_extension)
+	var smash_target: Vector3 = state.get("smash_target_local", Vector3(0.32, 1.68, 0.30))
+	var rise := clampf((smash_target.y - 1.68) * 0.95, 0.0, 0.095)
+	depth = lerpf(depth, 0.008 - rise, smash_extension)
 	depth *= anatomy
 	if not grounded:
 		depth = 0.0
@@ -137,7 +139,9 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	var transfer := sin((phase - (walk_contact * 0.5 - 0.25) * walk_weight) * TAU)
 	var shift := (transfer * lerpf(0.018, float(tuning.walk_weight_shift), walk_weight) * moving_weight
 		+ sin(_clock * 1.8) * 0.005 * (1.0 - moving_weight)) * anatomy
-	var stroke_forward := 0.0
+	# Move the pelvis toward the hitting shoulder while the feet stay planted.
+	shift += clampf(0.055 + (smash_target.x - 0.32) * 0.69, 0.02, 0.14) * anatomy * smash_extension
+	var stroke_forward := clampf((smash_target.z - 0.30) * 0.90, -0.025, 0.126) * anatomy * smash_extension
 	if grounded and stroke_phase >= 0.0:
 		# Let the planted stance receive the weight after contact, then
 		# return the pelvis to center before handing control back to gait.
@@ -160,7 +164,7 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	elif float(state.overhead) > 0.0:
 		# Carry the forward lean through the swing and recover to the
 		# movement posture before the overhead timer expires.
-		var follow_through := lerpf(-0.16, 0.18, smoothstep(0.0, 0.52, overhead))
+		var follow_through := lerpf(-0.16 if serve_stance else 0.055, 0.18, smoothstep(0.0, 0.52, overhead))
 		var recovery := smoothstep(0.55, 1.0, overhead)
 		lean = Basis(Vector3.RIGHT, follow_through).slerp(lean, recovery)
 	if bool(state.trick):
@@ -251,6 +255,9 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 				height = sin(t * PI) * float(tuning.lateral_step_lift) * anatomy * moving_weight
 			goal = actor.to_global(Vector3(side * 0.16 * anatomy + _direction.x * across, home.y, home.z))
 			pitch = 0.0
+		# On high smashes, push through the toes as the pelvis rises.
+		if grounded:
+			pitch += rise * 5.0 * smash_extension
 		var relative := actor.to_local(goal)
 		relative.x = side * maxf(side * relative.x, 0.065 * anatomy)
 		if lateral > 0.75:

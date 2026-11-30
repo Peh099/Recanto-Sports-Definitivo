@@ -27,6 +27,7 @@
 	"vento": {"max": 6.0, "efeito": 0.11},
 	"efeito": {"topspin_rolagem": 0.5, "backspin_rolagem": 0.6, "curva_graus": 9.0},
 	"fisica": {"gravidade": 9.8, "arrasto": 0.0016, "sustentacao": 0.045, "curva": 0.8, "buraco": 0.13, "captura": 1.9, "parada": 0.07, "inclinacao_green": 0.6},
+	"bandeira": {"_comentario": "O mastro da bandeira tem física (bola_golfe.gd _pin): um cilindro no centro do buraco. raio e altura em m (os do mastro que aparece); bola_raio: raio da bola em m; quique: parte da velocidade contra o mastro que volta; atrito: parte da velocidade de raspão que segue. Depois da batida vale a captura de sempre (fisica.captura): de frente, a bola cai se chegar abaixo de captura / quique (~5,4 m/s) e volta para fora acima disso; de raspão, segue se tiver mais que captura / atrito. cai_voo: m/s (ao longo do chão) abaixo dos quais uma bola no ar que bate no mastro morre nele e desce para dentro do buraco; acima, volta como no chão.", "raio": 0.045, "altura": 3.6, "bola_raio": 0.021, "quique": 0.35, "atrito": 0.8, "cai_voo": 6.0},
 	"regras": {"max_tacadas": 8, "penalidade": 1, "sem_putter_do_tee": true},
 	"agua": {"_comentario": "Bater de dentro da água (a bola fica onde caiu; voltar custa +1): desvio em graus para cada lado, forca: parte da tacada que sai (mín., máx.), sobe: m/s mínimos para cima, bot_perto: até quantos m do buraco um bot bate da água (mais longe, volta com +1).", "desvio": 25.0, "forca": [0.55, 1.0], "sobe": 6.0, "bot_perto": 45.0},
 	"corrida": {

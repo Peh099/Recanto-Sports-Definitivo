@@ -1,11 +1,41 @@
 extends Control
 const V := preload("res://game/ui/recanto/recanto_theme.gd")
 const FRIENDS := preload("res://game/volleyball/catalog.gd")
+const FX := preload("res://game/ui/recanto/menu_fx.gd")
+## The sinuca room shot from the game, with the player's avatar in it
+## (docs/identidade-visual, "Fundos de quadra"; atleta_no_fundo.gd).
+const FIGURE := preload("res://game/ui/recanto/atleta_no_fundo.gd")
 var size_picker: OptionButton
 var mode_picker: OptionButton
 var address: LineEdit
 var lineup: VBoxContainer
 var picks: Array[OptionButton] = []
+
+## The room behind the page, the player in it, darker on the left where the
+## page sits (the identity's 40 % interface area).
+func _build_backdrop() -> void:
+	var backdrop := FX.LiveBackdrop.new()
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(backdrop)
+	backdrop.texture = FIGURE.background("sinuca")
+	backdrop.modulate = Color("#a3a8bf")
+	var figure := FIGURE.new()
+	add_child(figure)
+	figure.show_sport("sinuca")
+	backdrop.figure = figure.get_texture()
+	var shade := TextureRect.new()
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var gradient := Gradient.new()
+	gradient.offsets = PackedFloat32Array([0.0, 0.40, 0.72, 1.0])
+	gradient.colors = PackedColorArray([Color("#14172bf0"), Color("#14172ba5"), Color("#14172b45"), Color("#14172b10")])
+	var ramp := GradientTexture2D.new()
+	ramp.gradient = gradient
+	ramp.fill_from = Vector2(0, 0)
+	ramp.fill_to = Vector2(1, 0)
+	shade.texture = ramp
+	add_child(shade)
 
 func _ready() -> void:
 	theme = V.build()
@@ -13,6 +43,7 @@ func _ready() -> void:
 	bg.color = Color("#132d30")
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
+	_build_backdrop()
 	var margin := MarginContainer.new()
 	add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

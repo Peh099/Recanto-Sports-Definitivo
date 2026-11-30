@@ -804,6 +804,7 @@ func _client_animation(actor: int) -> String:
 func render_client(delta: float) -> void:
 	if target_positions.size() != court.player_count: return
 	snapshot_age += delta
+	var prior_contact: int = court._seen_forehand_serial
 	var blend := 1.0 - exp(-delta * 48.0)
 	for slot in range(court.player_count):
 		var position_goal: Vector3 = target_positions[slot]
@@ -821,12 +822,21 @@ func render_client(delta: float) -> void:
 		court.rigs[slot].drive(court.motion[slot].length(), not airborne, 0.0, _client_animation(slot))
 		court._update_racket(slot, delta)
 	var ball_goal := target_ball
+	var contact: Dictionary = court.forehand_contact_event
+	var smash_frame: bool = (
+		court.state == "rally" and court._seen_forehand_serial > prior_contact
+		and int(contact.get("serial", -1)) == court._seen_forehand_serial
+		and bool(contact.get("overhead", false))
+	)
 	if court.state == "rally" and court.zone_owner < 0 and not court.pause and target_ball.y > 0.4:
 		var lead: float = minf(snapshot_age, SNAPSHOT_INTERVAL) * court.special_slow_scale
 		ball_goal += court.velocity * lead + Vector3.DOWN * 0.5 * court.G * lead * lead
 		ball_goal.y = maxf(ball_goal.y, court.R)
 	if court.state == "serve":
 		court._ball_to_server()
+	elif smash_frame:
+		# The same host event drives the racket and ball for this impact frame.
+		court.ball.global_position = contact.at
 	else:
 		court.ball.position = ball_goal if court.ball.position.distance_squared_to(ball_goal) > 16.0 else court.ball.position.lerp(ball_goal, blend)
 	court.shadow.position = Vector3(court.ball.position.x, 0.045, court.ball.position.z)

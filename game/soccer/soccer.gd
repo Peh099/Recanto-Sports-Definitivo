@@ -25,6 +25,7 @@ extends Node3D
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
 const PROGRESS := preload("res://game/core/progresso_atleta.gd")
+const END_SCREEN := preload("res://game/ui/recanto/fim_de_partida.gd")
 const VERSUS := preload("res://game/ui/recanto/versus_intro.gd")
 const ATTR := preload("res://game/core/atributos_atleta.gd")
 const MOVES := preload("res://game/avatar/movimentos_futebol.gd")
@@ -32,6 +33,9 @@ const PAUSE_SCENE := preload("res://game/ui/pause_menu.tscn")
 const RULES := preload("res://game/soccer/regras_futebol.gd")
 const NET_STATE := preload("res://game/soccer/estado_lan_futebol.gd")
 const TUNING := preload("res://game/soccer/ajustes_futebol.gd")
+## Futebol Caos: its rules and its look.
+const CHAOS := preload("res://game/soccer/caos_futebol.gd")
+const CHAOS_FX := preload("res://game/soccer/efeitos_caos_futebol.gd")
 const KEYS := preload("res://game/core/teclas_esportes.gd")
 const FRIENDS := preload("res://game/volleyball/catalog.gd")
 const FRIEND_BOTS := preload("res://game/core/bots_amigos.gd")
@@ -115,6 +119,15 @@ class Athlete:
 	## Kick waiting for the foot to meet the ball: {velocity, left, shot}.
 	var pending := {}
 	var parry_point := Vector3.INF
+	# Futebol Caos (caos_futebol.gd): the powers kept (two at most), the
+	# special meter and the seconds left of each effect on this athlete.
+	var powers: Array = []
+	var meter := 0.0
+	var burned := 0.0
+	var fast := 0.0
+	var ginga := 0.0
+	var fire_armed := 0.0
+	var power_think := 0.0
 
 var athletes: Array[Athlete] = []
 var ball: MeshInstance3D
@@ -158,7 +171,8 @@ var presenting := false
 ## QA: the computer also plays the player's athlete (tools/captura_futebol.gd).
 var autoplay := false
 ## QA counters: passes, shots, tackles that won the ball, keeper saves.
-var stats := {"passes": 0, "chutes": 0, "carrinhos": 0, "defesas": 0, "posse_trocas": 0, "bolas_destravadas": 0}
+var stats := {"passes": 0, "chutes": 0, "carrinhos": 0, "defesas": 0, "posse_trocas": 0, "bolas_destravadas": 0,
+	"caixas": 0, "poderes": 0, "queimados": 0, "especiais": 0}
 var match_reward := {}
 var camera: Camera3D
 var pause_menu: PauseMenu
@@ -184,6 +198,28 @@ var _stamina_bar: ProgressBar
 var _charge_bar: ProgressBar
 var _hint: Label
 var _result: PanelContainer
+# Futebol Caos (settings.chaos; caos_futebol.gd has the rules).
+var chaos := false
+## Boxes on the pitch: id -> [power, position].
+var boxes: Dictionary = {}
+var _box_id := 0
+var _box_left := 0.0
+## Seconds the ball stays frozen where it is (nobody touches it meanwhile).
+var ball_frozen := 0.0
+var _frozen_at := Vector3.ZERO
+## The ball is burning (CHAOS.FIRE_*) since [member fire_kicker] kicked it.
+var fire_ball := 0
+var fire_kicker := -1
+## Seconds left of each team's keeper's giant hands.
+var giant_hands := [0.0, 0.0]
+## Whoever passed to the current carrier's team (an assist if it ends in a goal).
+var assist_from := -1
+var _last_kick_pass := false
+var _fx: Node3D
+var _power_labels: Array[Label] = []
+var _power_icons: Array[TextureRect] = []
+var _meter_bar: ProgressBar
+var _meter_label: Label
 
 
 func _ready() -> void:
@@ -202,10 +238,17 @@ func _ready() -> void:
 	if not (lineup is Array and (lineup as Array).size() == 2):
 		lineup = RULES.resolve_names(settings.roster, _rng)
 	settings.lineup = lineup
+	chaos = bool(settings.chaos)
 	_build_pitch()
 	_build_stadium()
 	_build_athletes()
 	_build_ball()
+	if chaos:
+		_fx = CHAOS_FX.new()
+		_fx.name = "Caos"
+		add_child(_fx)
+		_fx.setup(ball)
+		_box_left = CHAOS.first_box()
 	camera = Camera3D.new()
 	camera.fov = 48.0
 	add_child(camera)
@@ -661,6 +704,14 @@ func _reset_kickoff(team: int) -> void:
 	ball_velocity = Vector3.ZERO
 	ball.position = Vector3(0, BALL_R, 0)
 	charges.clear()
+	# Caos: the kick-off starts clean; powers kept and meters stay.
+	ball_frozen = 0.0
+	fire_ball = CHAOS.FIRE_NONE
+	fire_kicker = -1
+	assist_from = -1
+	for a in athletes:
+		a.burned = 0.0
+		a.fire_armed = 0.0
 	# Everyone starts the play on their own seat.
 	for seat in controllers.keys():
 		controllers[seat] = seat
@@ -732,10 +783,13 @@ func _physics_process(dt: float) -> void:
 			for a in athletes:
 				if not a.human or autoplay:
 					_think(a, dt)
+			if chaos:
+				_chaos_step(dt)
 			_step_athletes(dt, true)
 			_step_ball(dt)
 			_check_goal()
 	_animate_all(dt)
+	_chaos_visuals()
 	_update_camera(dt)
 	_update_hud()
 
@@ -750,6 +804,9 @@ func capture_input() -> Dictionary:
 		"shoot": KEYS.held("futebol", "chutar"),
 		"tackle": KEYS.held("futebol", "carrinho"),
 		"switch": KEYS.held("futebol", "trocar"),
+		"power1": KEYS.held("futebol", "poder1"),
+		"power2": KEYS.held("futebol", "poder2"),
+		"special": KEYS.held("futebol", "especial"),
 	}
 
 
@@ -816,6 +873,13 @@ func _control(seat: int, input: Dictionary, dt: float) -> void:
 	var charge := float(charges.get(seat, -1.0))
 	if pressed.call("switch") and owner_index != me.index:
 		_switch_to_nearest(seat)
+	if chaos:
+		if pressed.call("power1"):
+			_use_power(me, 0)
+		elif pressed.call("power2"):
+			_use_power(me, 1)
+		if pressed.call("special"):
+			_special(me)
 	if owner_index == me.index and me.pending.is_empty():
 		if pressed.call("pass"):
 			_pass(me, me.intent if me.intent.length() > 0.2 else me.facing)
@@ -903,17 +967,21 @@ func _think(a: Athlete, dt: float) -> void:
 				_tackle(a)
 			return
 		var zone := own_goal.lerp(ball_flat, 0.55) + Vector3(0, 0, a.home.z * 0.6)
-		a.intent = _toward(pos, zone)
+		a.intent = _toward(pos, _box_detour(a, zone))
 		return
 	# Teammate has the ball: run into space ahead of it.
 	var support := Vector3(clampf(ball_flat.x + 5.0 * _side(a.team), -HALF_LENGTH + 2, HALF_LENGTH - 2), 0, a.home.z * 1.1)
-	a.intent = _toward(pos, support)
+	a.intent = _toward(pos, _box_detour(a, support))
 
 func _toward(from: Vector3, to: Vector3) -> Vector3:
 	var gap := _flat(to) - _flat(from)
 	return gap.limit_length(1.0) if gap.length() > 0.4 else Vector3.ZERO
 
 func _keeper(a: Athlete, dt: float) -> void:
+	# Burned by a super shot: stuck where he is.
+	if a.stun > 0.0:
+		a.intent = Vector3.ZERO
+		return
 	var goal_side := -_side(a.team)
 	var line_x := (HALF_LENGTH - 0.8) * goal_side
 	var pos := a.node.position
@@ -940,13 +1008,18 @@ func _keeper(a: Athlete, dt: float) -> void:
 				_pass(a, mate.node.position - pos)
 		return
 	a.hold = 0.0
-	if loose_mine and _flat(pos).distance_to(_flat(ball.position)) < 0.9 * a.attr.mult("alcance", "bloqueio"):
+	# Caos: a frozen ball is nobody's; a burning one meets the keeper in
+	# _fire_contacts (it burns him, or the giant hands hold it).
+	if ball_frozen > 0.0 or fire_ball != CHAOS.FIRE_NONE:
+		return
+	var hands := _hands_on(a.team)
+	if loose_mine and _flat(pos).distance_to(_flat(ball.position)) < 0.9 * a.attr.mult("alcance", "bloqueio") * (CHAOS.hands_reach() if hands else 1.0):
 		_keeper_catch(a)
 		return
 	# Save: the ball reaches the keeper's body (reach and Muralha widen it),
 	# with the hands only inside the area.
 	var chest := pos + Vector3.UP * 0.9
-	var reach: float = 1.15 * a.attr.mult("alcance", "bloqueio")
+	var reach: float = 1.15 * a.attr.mult("alcance", "bloqueio") * (CHAOS.hands_reach() if hands else 1.0)
 	# A teammate's ball (a back pass) reaching him: he always holds it, at
 	# any pace, so a pass back is never an own goal.
 	if owner_index < 0 and in_area and last_touch_team == a.team and last_kicker != a.index and a.stun <= 0.0 \
@@ -955,7 +1028,7 @@ func _keeper(a: Athlete, dt: float) -> void:
 		return
 	if owner_index < 0 and in_area and ball.position.distance_to(chest) < reach and ball.position.y < GOAL_HEIGHT + 0.2 and a.stun <= 0.0 and last_touch_team != a.team:
 		var speed := ball_velocity.length()
-		if speed < 13.0 or _rng.randf() < 0.45 * a.attr.mult("tecnica", "recepcao"):
+		if hands or speed < 13.0 or _rng.randf() < 0.45 * a.attr.mult("tecnica", "recepcao"):
 			_keeper_catch(a)
 			stats.defesas += 1
 			_show_message("DEFESA!", 0.8, VISUAL.MINT)
@@ -1105,12 +1178,22 @@ func _kick(a: Athlete, velocity: Vector3, shot: bool) -> void:
 func _release(a: Athlete) -> void:
 	var velocity: Vector3 = a.pending.velocity
 	var shot: bool = a.pending.shot
+	var fire := int(a.pending.get("fire", CHAOS.FIRE_NONE))
 	a.pending = {}
 	if owner_index != a.index:
 		return
 	owner_index = -1
 	last_touch_team = a.team
 	last_kicker = a.index
+	_last_kick_pass = not shot and not a.keeper
+	if fire != CHAOS.FIRE_NONE:
+		# A burning ball flies straight at the goal: no own-goal turn.
+		fire_ball = fire
+		fire_kicker = a.index
+		ball_velocity = velocity
+		_sound(SOUND_KICK, 0.0, 0.6)
+		_shake = 0.35
+		return
 	ball_velocity = _away_from_own_goal(a.team, ball.position, velocity)
 	a.kick_cool = 0.35
 	_sound(SOUND_KICK, -2.0 if shot else -8.0, 0.75 if shot else 1.05)
@@ -1152,7 +1235,12 @@ func _pass(a: Athlete, direction: Vector3) -> void:
 ## -1..1 picks the side of the goal (screen up/down). Força (Canhão from
 ## outside the area) adds pace, técnica keeps the aim.
 func _shoot(a: Athlete, power: float, aim: float) -> void:
+	if chaos and a.fire_armed > 0.0:
+		_fire_shot(a, CHAOS.FIRE_SHOT, aim)
+		return
 	stats.chutes += 1
+	if chaos:
+		_merit(a, "chute")
 	var goal_x := HALF_LENGTH * _side(a.team)
 	var long_shot: bool = absf(goal_x - a.node.position.x) > 10.0
 	var spread: float = (2.0 - a.attr.mult("tecnica")) * 0.45
@@ -1206,8 +1294,10 @@ func _step_athletes(dt: float, live: bool) -> void:
 				top *= 0.35
 			if a.keeper:
 				top = (7.5 if a.sprinting else 4.5) * a.attr.mult("velocidade")
-			a.velocity = a.velocity.move_toward(a.intent * top, dt * accel)
-			var drain: float = 0.22 * a.attr.stamina_cost() if can_sprint else -0.14
+			if a.fast > 0.0:
+				top *= CHAOS.speed_boost()
+			a.velocity = a.velocity.move_toward(a.intent * top, dt * accel * (CHAOS.speed_boost() if a.fast > 0.0 else 1.0))
+			var drain: float = 0.22 * a.attr.stamina_cost() if can_sprint and a.fast <= 0.0 else -0.14
 			a.stamina = clampf(a.stamina - drain * dt, 0.0, 1.0)
 		pos += a.velocity * dt
 		var limit_x := HALF_LENGTH - 0.4 if not a.keeper else HALF_LENGTH - 0.3
@@ -1264,6 +1354,14 @@ func _tackle_contact(a: Athlete) -> void:
 	if owner_index >= 0 and athletes[owner_index].team != a.team:
 		var victim := athletes[owner_index]
 		if _flat(victim.node.position).distance_to(_flat(foot)) < reach:
+			# Caos, super dribble: the carrier skips the slide, the tackler falls.
+			if victim.ginga > 0.0:
+				a.tackle_t = 0.0
+				a.stun = CHAOS.fall_time()
+				a.velocity = a.facing * 2.0
+				_play(a, "fut_derrubado", CHAOS.fall_time())
+				_show_message("GINGA!", 0.6, CHAOS_FX.COLORS.ginga)
+				return
 			var odds := RULES.tackle_odds(a.attr.mult("tecnica", "recepcao"), victim.attr.mult("tecnica"), victim.attr.mult("forca"), TUNING.all().get("disputa", {}))
 			a.tackle_t = 0.0
 			if _rng.randf() > odds:
@@ -1278,14 +1376,24 @@ func _tackle_contact(a: Athlete) -> void:
 			ball_velocity = _away_from_own_goal(a.team, ball.position, a.facing * 7.5 + Vector3.UP * 1.5)
 			a.kick_cool = 0.15
 			stats.carrinhos += 1
+			assist_from = -1
+			if chaos:
+				_merit(a, "roubada")
 			_sound(SOUND_BOUNCE, -5.0, 0.7)
 			_show_message("CARRINHO!", 0.7, VISUAL.CORAL)
 			return
-	if owner_index < 0 and _flat(ball.position).distance_to(_flat(foot)) < 0.75 * a.attr.mult("alcance", "bloqueio") and ball.position.y < 0.6:
+	if owner_index < 0 and ball_frozen <= 0.0 and fire_ball == CHAOS.FIRE_NONE and _flat(ball.position).distance_to(_flat(foot)) < 0.75 * a.attr.mult("alcance", "bloqueio") and ball.position.y < 0.6:
 		ball_velocity = _away_from_own_goal(a.team, ball.position, a.facing * 9.0 + Vector3.UP * 1.0)
 		last_touch_team = a.team
 
 func _step_ball(dt: float) -> void:
+	if ball_frozen > 0.0:
+		# Caos, frozen: the ball hangs where it was, nobody touches it.
+		ball_frozen = maxf(0.0, ball_frozen - dt)
+		ball.position = _frozen_at
+		ball_velocity = Vector3.ZERO
+		ball_shadow.position = Vector3(ball.position.x, 0.012, ball.position.z)
+		return
 	if owner_index >= 0:
 		var o := athletes[owner_index]
 		var hold: Vector3
@@ -1359,7 +1467,10 @@ func _step_free_ball(dt: float) -> void:
 	if flat.length() > 0.05:
 		ball.rotate(flat.normalized().cross(Vector3.DOWN).normalized(), flat.length() * dt / BALL_R)
 	if state == "play":
-		_pickups()
+		if fire_ball != CHAOS.FIRE_NONE:
+			_fire_contacts(before)
+		else:
+			_pickups()
 		_unstick(dt)
 
 ## A slow loose ball nobody can reach (along the end walls, out of the
@@ -1399,6 +1510,11 @@ func _pickups() -> void:
 		return
 	if last_touch_team != best.team:
 		stats.posse_trocas += 1
+	# A teammate's pass reaching him: the passer is in line for the assist.
+	if last_kicker >= 0 and last_kicker != best.index and athletes[last_kicker].team == best.team and _last_kick_pass:
+		assist_from = last_kicker
+	elif last_touch_team != best.team:
+		assist_from = -1
 	_grab(best)
 	best.touch = 0.0
 	_hand_over(best)
@@ -1413,6 +1529,13 @@ func _check_goal() -> void:
 		owner_index = -1
 		last_touch_team = scorer
 		var striker: Athlete = athletes[last_kicker] if last_kicker >= 0 and athletes[last_kicker].team == scorer else null
+		if chaos:
+			fire_ball = CHAOS.FIRE_NONE
+			if striker != null:
+				_merit(striker, "gol")
+				if assist_from >= 0 and assist_from != striker.index and athletes[assist_from].team == scorer:
+					_merit(athletes[assist_from], "assistencia")
+		assist_from = -1
 		for a in athletes:
 			a.intent = Vector3.ZERO
 			if a.team == scorer:
@@ -1478,6 +1601,279 @@ func _on_attribute_trigger(kind: String, a: Athlete) -> void:
 		_show_message("%s · %s" % [String(entry[0]).trim_suffix("!"), ATTR.specialty_name(specialty).to_upper()], 1.4, entry[1], false)
 
 
+# ------------------------------------------------------------ futebol caos ---
+## Whether [param team]'s keeper has the giant hands now.
+func _hands_on(team: int) -> bool:
+	return chaos and float(giant_hands[team]) > 0.0
+
+## The keeper's hands at [param size] (1 is normal): the Hand bones scale,
+## fingers and gloves with them.
+func _size_hands(a: Athlete, size: float) -> void:
+	if a.motion == null or a.motion.experimental_skeleton == null:
+		return
+	var rig: Skeleton3D = a.motion.experimental_skeleton
+	for suffix in [".R", ".L"]:
+		var bone := rig.find_bone("Hand" + suffix)
+		if bone >= 0:
+			rig.set_bone_pose_scale(bone, Vector3.ONE * size)
+
+## Where a bot with room for a power heads instead of [param spot]: a box
+## lying close by, else [param spot].
+func _box_detour(a: Athlete, spot: Vector3) -> Vector3:
+	if not chaos or a.powers.size() >= CHAOS.slots():
+		return spot
+	var best := spot
+	var best_d := 6.0
+	for id in boxes:
+		var d := _flat(a.node.position).distance_to(_flat(boxes[id][1]))
+		if d < best_d:
+			best_d = d
+			best = boxes[id][1]
+	return best
+
+## One play frame of the Caos: effects run out, boxes drop and are picked
+## up, bots use what they keep.
+func _chaos_step(dt: float) -> void:
+	for team in 2:
+		giant_hands[team] = maxf(0.0, float(giant_hands[team]) - dt)
+	for a in athletes:
+		a.fast = maxf(0.0, a.fast - dt)
+		a.ginga = maxf(0.0, a.ginga - dt)
+		a.fire_armed = maxf(0.0, a.fire_armed - dt)
+		a.burned = maxf(0.0, a.burned - dt)
+	_box_left -= dt
+	if _box_left <= 0.0:
+		_box_left = CHAOS.box_interval()
+		if boxes.size() < CHAOS.max_boxes():
+			var taken: Array = boxes.values().map(func(box): return box[1])
+			var spot := CHAOS.box_spot(_rng, HALF_LENGTH, HALF_WIDTH, AREA_DEPTH, taken)
+			if spot.is_finite():
+				_box_id += 1
+				boxes[_box_id] = [CHAOS.draw_power(_rng), spot]
+	for a in athletes:
+		if a.keeper or a.stun > 0.0:
+			continue
+		for id in boxes.keys():
+			var power := String(boxes[id][0])
+			if CHAOS.picks_box(a.node.position, boxes[id][1]) and CHAOS.keep(a.powers, power):
+				boxes.erase(id)
+				stats.caixas += 1
+				_sound(SOUND_WHISTLE, -14.0, 1.8)
+				if a.human:
+					_show_message("PEGOU: %s" % CHAOS.NAMES[power], 0.9, CHAOS_FX.COLORS[power])
+				break
+	for a in athletes:
+		if a.keeper or (a.human and not autoplay) or a.stun > 0.0:
+			continue
+		a.power_think -= dt
+		if a.power_think > 0.0:
+			continue
+		a.power_think = _rng.randf_range(0.45, 0.9)
+		var see := _bot_sees(a)
+		if CHAOS.bot_special(a.meter, see.has_ball, see.goal_distance):
+			_special(a)
+			continue
+		var slot := CHAOS.bot_slot(a.powers, see)
+		if slot >= 0:
+			_use_power(a, slot)
+
+## What a bot looks at to pick a power (caos_futebol.gd bot_slot).
+func _bot_sees(a: Athlete) -> Dictionary:
+	var pos := _flat(a.node.position)
+	var own_goal_x := -HALF_LENGTH * _side(a.team)
+	var nearest := _nearest_opponent(a)
+	var rival_has := owner_index >= 0 and athletes[owner_index].team != a.team
+	return {
+		"has_ball": owner_index == a.index,
+		"goal_distance": pos.distance_to(Vector3(HALF_LENGTH * _side(a.team), 0, 0)),
+		"pressure": _flat(nearest.node.position).distance_to(pos) if nearest != null else INF,
+		"ball_distance": pos.distance_to(_flat(ball.position)),
+		"rival_shot": owner_index < 0 and last_touch_team != a.team and signf(ball_velocity.x) == signf(own_goal_x) \
+			and absf(ball_velocity.x) > 8.0 and absf(ball.position.x - own_goal_x) < 14.0,
+		"rival_near_area": rival_has and absf(ball.position.x - own_goal_x) < AREA_DEPTH + 5.0,
+		"rival_has_ball": rival_has,
+	}
+
+## [param a] uses the power in [param slot] (0 or 1).
+func _use_power(a: Athlete, slot: int) -> void:
+	if state != "play":
+		return
+	var power := CHAOS.take(a.powers, slot)
+	if power == "":
+		return
+	stats.poderes += 1
+	var who := "VOCÊ" if a.own else a.name.to_upper()
+	_show_message("%s · %s" % [who, CHAOS.NAMES[power]], 1.0, CHAOS_FX.COLORS[power])
+	match power:
+		"gelo":
+			_freeze_ball()
+		"fogo":
+			a.fire_armed = CHAOS.duration("fogo")
+			if owner_index == a.index and a.pending.is_empty():
+				_fire_shot(a, CHAOS.FIRE_SHOT, a.intent.z if a.human else _rng.randf_range(-1.0, 1.0))
+		"raio":
+			a.fast = CHAOS.duration("raio")
+		"ginga":
+			a.ginga = CHAOS.duration("ginga")
+		"luvas":
+			giant_hands[a.team] = CHAOS.duration("luvas")
+
+## Gelo: the ball stops where it is, even at someone's feet or in the
+## keeper's hands, and nobody touches it until it thaws.
+func _freeze_ball() -> void:
+	if owner_index >= 0:
+		athletes[owner_index].pending = {}
+		owner_index = -1
+	fire_ball = CHAOS.FIRE_NONE
+	ball_frozen = CHAOS.duration("gelo")
+	_frozen_at = Vector3(ball.position.x, maxf(ball.position.y, BALL_R), ball.position.z)
+	ball_velocity = Vector3.ZERO
+	_sound(SOUND_BOUNCE, -4.0, 1.6)
+
+## A burning shot of [param kind] (CHAOS.FIRE_SHOT or FIRE_SPECIAL) at the
+## goal, toward side [param aim] (-1..1).
+func _fire_shot(a: Athlete, kind: int, aim: float) -> void:
+	stats.chutes += 1
+	a.fire_armed = 0.0
+	if kind == CHAOS.FIRE_SHOT:
+		_merit(a, "chute")
+	var side := _side(a.team)
+	var target := Vector3(side * (HALF_LENGTH + 0.6), 0.9 if kind == CHAOS.FIRE_SHOT else 1.1,
+		clampf(aim, -1.0, 1.0) * GOAL_HALF * 0.65)
+	_kick(a, CHAOS.aimed_velocity(ball.position, target, CHAOS.fire_pace(kind), GRAVITY), true)
+	a.pending.fire = kind
+	if kind == CHAOS.FIRE_SPECIAL:
+		_show_message("ESPECIAL DE %s!" % ("VOCÊ" if a.own else a.name.to_upper()), 1.2, CHAOS_FX.SPECIAL_COLOR)
+	else:
+		_show_message("SUPER CHUTE!", 0.8, CHAOS_FX.COLORS.fogo)
+
+## The special: with a full meter and the ball, a burning shot no outfield
+## player stops; only a keeper with the giant hands holds it.
+func _special(a: Athlete) -> void:
+	if state != "play" or a.keeper:
+		return
+	if not CHAOS.meter_full(a.meter):
+		return
+	if owner_index != a.index or not a.pending.is_empty():
+		if a.own:
+			_show_message("ESPECIAL: PEGUE A BOLA", 0.7, CHAOS_FX.SPECIAL_COLOR, false)
+		return
+	stats.especiais += 1
+	a.meter = 0.0
+	_fire_shot(a, CHAOS.FIRE_SPECIAL, a.intent.z if a.human else _rng.randf_range(-1.0, 1.0))
+
+## [param a] did something that fills the special ([param merit]).
+func _merit(a: Athlete, merit: String) -> void:
+	if not chaos or a.keeper:
+		return
+	var was_full := CHAOS.meter_full(a.meter)
+	a.meter = CHAOS.add_merit(a.meter, merit)
+	if a.own and not was_full and CHAOS.meter_full(a.meter):
+		_show_message("ESPECIAL PRONTO!", 1.2, CHAOS_FX.SPECIAL_COLOR, false)
+
+## A burning ball meets the first body in its way (not its kicker): a
+## super shot burns them and stops dead in front of them; the special flies
+## through everyone; a keeper with the giant hands holds either.
+## [param before] is where the ball was a frame ago.
+func _fire_contacts(before: Vector3) -> void:
+	if _flat(ball_velocity).length() < 6.0:
+		fire_ball = CHAOS.FIRE_NONE
+		return
+	for o in athletes:
+		if o.index == fire_kicker or o.burned > 0.0:
+			continue
+		var hands := o.keeper and _hands_on(o.team)
+		var radius := 0.55 if not o.keeper else 0.75 * (CHAOS.hands_reach() if hands else 1.0)
+		var top := GOAL_HEIGHT + 0.4 if hands else 2.0
+		if _flat(o.node.position).distance_to(_flat(ball.position)) > radius or ball.position.y > top:
+			continue
+		if hands:
+			fire_ball = CHAOS.FIRE_NONE
+			_keeper_catch(o)
+			stats.defesas += 1
+			_sound(SOUND_BOUNCE, -2.0, 0.6)
+			_show_message("MÃOS GIGANTES!", 1.0, CHAOS_FX.COLORS.luvas)
+			return
+		if fire_ball == CHAOS.FIRE_SPECIAL:
+			continue
+		_burn(o, before)
+		return
+
+## [param o] is hit by a super shot: black, stuck, the ball dead at their feet.
+func _burn(o: Athlete, before: Vector3) -> void:
+	stats.queimados += 1
+	fire_ball = CHAOS.FIRE_NONE
+	o.burned = CHAOS.burn_time()
+	o.stun = CHAOS.burn_time()
+	o.velocity = Vector3.ZERO
+	o.intent = Vector3.ZERO
+	o.pending = {}
+	o.tackle_t = 0.0
+	o.anim_t = 0.0
+	var stop := CHAOS.burn_stop(o.node.position, before)
+	stop.x = clampf(stop.x, -HALF_LENGTH + BALL_R, HALF_LENGTH - BALL_R)
+	stop.z = clampf(stop.z, -HALF_WIDTH + BALL_R, HALF_WIDTH - BALL_R)
+	ball.position = Vector3(stop.x, BALL_R, stop.z)
+	ball_velocity = Vector3.ZERO
+	_in_net = 0.0
+	last_touch_team = o.team
+	last_kicker = -1
+	_shake = 0.4
+	_sound(SOUND_BOUNCE, -1.0, 0.5)
+	_show_message("QUEIMOU %s!" % ("VOCÊ" if o.own else o.name.to_upper()), 1.0, CHAOS_FX.COLORS.fogo)
+
+## The Caos as it looks this frame (host and guests).
+func _chaos_visuals() -> void:
+	if _fx == null:
+		return
+	_fx.show_boxes(boxes)
+	_fx.show_ball(ball_frozen > 0.0, fire_ball)
+	for a in athletes:
+		_fx.set_burned(a.node, a.burned > 0.0)
+		_fx.set_ring(a.node, "raio" if a.fast > 0.0 else ("ginga" if a.ginga > 0.0 else ("fogo" if a.fire_armed > 0.0 else "")))
+
+## Futebol Caos for the LAN snapshot (estado_lan_futebol.gd): {} out of it.
+func chaos_pack() -> Dictionary:
+	if not chaos:
+		return {}
+	var lying: Array = []
+	for id in boxes:
+		lying.append([int(id), String(boxes[id][0]), (boxes[id][1] as Vector3).x, (boxes[id][1] as Vector3).z])
+	var rows: Array = []
+	for a in athletes:
+		rows.append([a.powers.duplicate(), a.meter, a.burned, a.fast, a.ginga, a.fire_armed])
+	return {"b": lying, "p": rows, "f": ball_frozen, "fb": fire_ball, "h": [float(giant_hands[0]), float(giant_hands[1])]}
+
+## A guest puts the host's Caos on its screen; damaged parts are skipped.
+func chaos_apply(data: Dictionary) -> void:
+	if not chaos or data.is_empty():
+		return
+	var lying: Variant = data.get("b", [])
+	if lying is Array:
+		boxes.clear()
+		for row in lying:
+			if row is Array and (row as Array).size() == 4 and String(row[1]) in CHAOS.POWERS:
+				boxes[int(row[0])] = [String(row[1]), Vector3(float(row[2]), 0.0, float(row[3]))]
+	var rows: Variant = data.get("p", [])
+	if rows is Array and (rows as Array).size() == athletes.size():
+		for i in athletes.size():
+			var row: Variant = rows[i]
+			if not (row is Array and (row as Array).size() == 6 and row[0] is Array):
+				continue
+			var a := athletes[i]
+			a.powers = (row[0] as Array).filter(func(p): return String(p) in CHAOS.POWERS).slice(0, CHAOS.slots())
+			a.meter = float(row[1])
+			a.burned = float(row[2])
+			a.fast = float(row[3])
+			a.ginga = float(row[4])
+			a.fire_armed = float(row[5])
+	ball_frozen = float(data.get("f", 0.0))
+	fire_ball = int(data.get("fb", CHAOS.FIRE_NONE))
+	var hands: Variant = data.get("h", [0.0, 0.0])
+	if hands is Array and (hands as Array).size() == 2:
+		giant_hands = [float(hands[0]), float(hands[1])]
+
+
 # --------------------------------------------------------------- animation ---
 func _play(a: Athlete, clip: String, seconds: float) -> void:
 	a.parry_point = Vector3.INF
@@ -1524,6 +1920,8 @@ func _animate_all(dt: float) -> void:
 					var weight := 1.0 - smoothstep(reach, reach + 0.55, incoming.length())
 					if weight > 0.0:
 						_pose_keeper_hands(a, weight)
+		if chaos and a.keeper:
+			_size_hands(a, CHAOS.hands_scale() if _hands_on(a.team) else 1.0)
 	var me := athletes[human_index]
 	_marker.position = Vector3(me.node.position.x, 0.03, me.node.position.z)
 	_marker.rotation.y += dt * 2.0
@@ -1645,7 +2043,64 @@ func _build_hud() -> void:
 	hint.offset_top = -30
 	hint.offset_bottom = -8
 	root.add_child(hint)
+	if chaos:
+		_build_chaos_hud(root)
 	_build_result(root)
+
+## Futebol Caos: the two powers the followed athlete keeps and its special.
+func _build_chaos_hud(root: Control) -> void:
+	var panel := VISUAL.hud_panel(VISUAL.LINE, 10)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	panel.offset_left = -330
+	panel.offset_right = -18
+	panel.offset_top = -132
+	panel.offset_bottom = -18
+	root.add_child(panel)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 3)
+	panel.add_child(column)
+	column.add_child(VISUAL.label("FUTEBOL CAOS", 14, VISUAL.CORAL, VISUAL.DISPLAY))
+	for slot in CHAOS.slots():
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		column.add_child(row)
+		var icon := TextureRect.new()
+		icon.custom_minimum_size = Vector2(26, 26)
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		row.add_child(icon)
+		_power_icons.append(icon)
+		var line := VISUAL.label("", 16, VISUAL.CREAM)
+		line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(line)
+		_power_labels.append(line)
+	_meter_label = VISUAL.label("ESPECIAL", 14, CHAOS_FX.SPECIAL_COLOR, VISUAL.DISPLAY)
+	column.add_child(_meter_label)
+	_meter_bar = ProgressBar.new()
+	VISUAL.meter(_meter_bar, CHAOS_FX.SPECIAL_COLOR, 10)
+	_meter_bar.max_value = CHAOS.meter_max()
+	column.add_child(_meter_bar)
+
+func _update_chaos_hud() -> void:
+	if _meter_bar == null:
+		return
+	var me := athletes[human_index]
+	for slot in _power_labels.size():
+		var key := KEYS.fill("futebol", "{poder%d}" % (slot + 1))
+		var label := _power_labels[slot]
+		if slot < me.powers.size():
+			var power := String(me.powers[slot])
+			label.text = "[%s]  %s" % [key, CHAOS.NAMES[power]]
+			label.add_theme_color_override("font_color", CHAOS_FX.COLORS[power])
+			_power_icons[slot].texture = CHAOS_FX.ICONS[power]
+		else:
+			label.text = "[%s]  —" % key
+			label.add_theme_color_override("font_color", VISUAL.MUTED)
+			_power_icons[slot].texture = null
+	_meter_bar.value = me.meter
+	var full := CHAOS.meter_full(me.meter)
+	_meter_label.text = "ESPECIAL PRONTO  [%s]" % KEYS.fill("futebol", "{especial}") if full else "ESPECIAL  %d%%" % roundi(me.meter / CHAOS.meter_max() * 100.0)
+	_meter_bar.modulate = Color.WHITE.lerp(VISUAL.YELLOW, 0.5 + 0.5 * sin(_clock * 10.0)) if full else Color.WHITE
 
 func _update_hud() -> void:
 	_score_label.text = "%s  %d  ×  %d  %s" % [TEAM_NAMES[0], score[0], score[1], TEAM_NAMES[1]]
@@ -1657,6 +2112,7 @@ func _update_hud() -> void:
 	var charge := float(charges.get(local_seat, -1.0))
 	_charge_bar.value = maxf(charge, 0.0)
 	_charge_bar.modulate.a = 1.0 if charge >= 0.0 else 0.25
+	_update_chaos_hud()
 
 ## [param share]: a LAN host shows it on the guests' screens too.
 func _show_message(text: String, seconds: float, tint: Color, share := true) -> void:
@@ -1692,39 +2148,15 @@ func _finish() -> void:
 	var won := mine > theirs
 	if Engine.get_main_loop().root.has_node("GameConfig"):
 		match_reward = PROGRESS.finish_match(won, {"sport": "futebol", "mine": mine, "theirs": theirs, "unit": "gols"})
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
-	_result.add_child(box)
-	var title := VISUAL.label("VITÓRIA!" if won else "DERROTA", 52, VISUAL.YELLOW if won else VISUAL.CORAL, VISUAL.DISPLAY)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
-	var line := VISUAL.label("%s  %d × %d  %s" % [TEAM_NAMES[0], score[0], score[1], TEAM_NAMES[1]], 30, VISUAL.CREAM, VISUAL.NUMBERS)
-	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(line)
-	if not match_reward.is_empty():
-		var reward := VISUAL.label(PROGRESS.reward_text(match_reward), 18, VISUAL.MINT, VISUAL.NUMBERS)
-		reward.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		box.add_child(reward)
-	var again := Button.new()
-	again.text = "Jogar de novo"
-	VISUAL.button(again, "primary")
+	# The end screen every sport shares (game/ui/recanto/fim_de_partida.gd).
+	var again := Callable()
 	if lan == null:
-		again.pressed.connect(func(): get_tree().reload_current_scene())
+		again = func(): get_tree().reload_current_scene()
 	elif lan.is_host():
-		again.pressed.connect(func(): lan.restart_match())
-	else:
-		again.text = "Aguardando o anfitrião"
-		again.disabled = true
-	# A olympiad match is played once; its panel picks the next sport.
-	again.visible = not GameConfig.has_meta("olimpiada_em_partida")
-	box.add_child(again)
-	var back := Button.new()
-	back.text = "Voltar ao menu"
-	VISUAL.button(back)
-	back.pressed.connect(_back_to_menu)
-	box.add_child(back)
-	_result.show()
-	again.grab_focus.call_deferred()
+		again = func(): lan.restart_match()
+	END_SCREEN.show_end(self, {"sport": "futebol", "outcome": "win" if won else ("draw" if mine == theirs else "loss"),
+		"score": "%s  %d × %d  %s" % [TEAM_NAMES[0], score[0], score[1], TEAM_NAMES[1]], "reward": match_reward,
+		"again": again, "waiting": lan != null and not lan.is_host(), "back": _back_to_menu})
 
 
 # ---------------------------------------------------------- pause/presenting ---
@@ -1741,7 +2173,7 @@ func _build_pause_menu() -> void:
 	pause_menu.leave_override = _back_to_menu
 	overlay.add_child(pause_menu)
 	pause_menu.set_teams_available(false)
-	pause_menu.set_controls_text(controls_text())
+	pause_menu.set_controls_text(_controls())
 	pause_menu.set_key_sport("futebol", _keys_changed)
 	# Keyboard ↔ gamepad: the hints follow the device in use.
 	var prompts := get_node_or_null("/root/InputPrompts")
@@ -1760,13 +2192,19 @@ func _back_to_menu() -> void:
 const CONTROLS_TEXT := "{mover} ou analógico: mover  •  {correr} ou RT: correr\n{passar} ou A: passe (para onde você aponta)  •  {chutar} ou X: chute (segure para carregar, aponte para o canto)\n{carrinho} ou B: carrinho  •  {trocar} ou LB: trocar para o jogador mais perto da bola\nA bola rebate nas placas e no alambrado. Empate no fim: gol de ouro."
 const HUD_HINT := "{mover} mover · {correr} correr · {chutar} chutar (segure) · {passar} passar · {carrinho} carrinho · {trocar} trocar · {pausa} pausa"
 
+const CHAOS_CONTROLS_TEXT := "\nFUTEBOL CAOS: pegue as caixas do campo (até 2 poderes) · {poder1} ou RB: poder 1 · {poder2} ou Y: poder 2 · {especial}: especial (com a bola e a barra cheia)\nGol > assistência > carrinho que rouba > chute enchem o especial."
+
 static func controls_text() -> String:
 	return KEYS.fill("futebol", CONTROLS_TEXT)
+
+## The pause menu's controls: the Caos keys too in a Caos match.
+func _controls() -> String:
+	return controls_text() + (KEYS.fill("futebol", CHAOS_CONTROLS_TEXT) if chaos else "")
 
 ## Keys changed in the pause menu: hints show the new ones.
 func _keys_changed() -> void:
 	_hint.text = KEYS.fill("futebol", HUD_HINT)
-	pause_menu.set_controls_text(controls_text())
+	pause_menu.set_controls_text(_controls())
 
 func _unhandled_input(event: InputEvent) -> void:
 	if KEYS.is_pause(event) and state != "over":
@@ -1787,6 +2225,8 @@ func _present_match() -> void:
 	var details := ["%dx%d" % [team_size, team_size], "Arena Recanto", RULES.goal_line(settings)]
 	if lan != null:
 		details[1] = "LAN"
+	if chaos:
+		details.append("Caos")
 	var intro := VERSUS.play(self, {"sport": "futebol", "details": details, "teams": teams, "skippable": lan == null})
 	await intro.finished
 	presenting = false
@@ -1857,6 +2297,7 @@ func _guest_frame(dt: float) -> void:
 		var carrier := athletes[owner_index]
 		carrier.touch += _flat(carrier.velocity).length() * dt / DRIBBLE_STEP_DISTANCE
 	_animate_all(dt)
+	_chaos_visuals()
 	_update_camera(dt)
 	_update_hud()
 	if state == "over":

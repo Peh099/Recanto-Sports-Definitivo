@@ -13,6 +13,13 @@ extends RefCounted
 ##            fly past outfield players, × reach in "bloqueio" for the defense)
 ##   gol:     comemoracao_s (celebration, crowd and banner), reinicio_s (from
 ##            the goal to the next kick-off)
+##   caos:    Futebol Caos (game/soccer/caos_futebol.gd reads it): espacos
+##            (powers kept at once), itens (boxes: intervalo_s, primeiro_s,
+##            max_campo, raio_pegar, pesos by power), gelo.duracao_s,
+##            fogo (velocidade, armado_s, queimado_s), raio (duracao_s, ritmo),
+##            ginga (duracao_s, queda_s), luvas (duracao_s, alcance,
+##            escala_mao), especial (pontos by merit: gol > assistencia >
+##            roubada > chute; maximo; velocidade)
 
 const PATH := "res://game/data/futebol.json"
 ## Every key soccer.gd reads, by section.

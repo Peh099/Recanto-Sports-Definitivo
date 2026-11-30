@@ -1,14 +1,22 @@
 extends Control
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
-const BASKET_ART := preload("res://game/ui/recanto/basquete.png")
-const TENNIS_ART := preload("res://game/ui/recanto/tenis.png")
-## Volleyball key art (tools/render_arte_volei.gd), in the cards' style.
-const VOLLEYBALL_ART := preload("res://game/ui/recanto/volei.png")
-## Futebol card art (tools/captura_futebol.gd renders it from the pitch).
-var SOCCER_ART: Texture2D = load("res://game/ui/recanto/futebol.png") if ResourceLoader.exists("res://game/ui/recanto/futebol.png") else null
-## Golfe card art (tools/verificar_golfe.gd --arte renders it from the course).
-var GOLF_ART: Texture2D = load("res://game/ui/recanto/golfe.png") if ResourceLoader.exists("res://game/ui/recanto/golfe.png") else null
+## Every sport's art is its own arena shot from the game
+## (tools/captura_fundos_esportes.gd, game/data/fundos_esportes.json): the
+## cards show it, the backgrounds show it with the player's avatar drawn live
+## in it (atleta_no_fundo.gd). docs/identidade-visual, "Fundos de quadra".
+const FIGURE := preload("res://game/ui/recanto/atleta_no_fundo.gd")
+var BASKET_ART: Texture2D = FIGURE.background("basquete")
+var TENNIS_ART: Texture2D = FIGURE.background("tenis")
+var VOLLEYBALL_ART: Texture2D = FIGURE.background("volei")
+var SOCCER_ART: Texture2D = FIGURE.background("futebol")
+var GOLF_ART: Texture2D = FIGURE.background("golfe")
+var SINUCA_ART: Texture2D = FIGURE.background("sinuca")
+## The player's avatar in the arena of the page shown (atleta_no_fundo.gd).
+var _figure_view: SubViewport
+## The basketball court picked on its page (0 is the Rio street court, the
+## one the basketball background shows).
+var _basketball_map_index := 0
 const GOLF_GREEN := Color("#8fdc6a")
 const FRIENDS := preload("res://game/core/bots_amigos.gd")
 const WARDROBE := preload("res://game/avatar/wardrobe.tscn")
@@ -46,7 +54,8 @@ var _soccer_network := ""
 var _soccer_title: Label
 var _soccer_play: Button
 var _visible_page: Control
-var _backdrop: TextureRect
+## Background art with a slow zoom and drift, crossfading between pages (menu_fx.gd).
+var _backdrop: FX.LiveBackdrop
 var _shade: TextureRect
 var _system: Control
 var _controls: Control
@@ -149,13 +158,13 @@ func _build_background() -> void:
 	var base := ColorRect.new()
 	base.color = VISUAL.NIGHT
 	_background_layer(base)
-	_backdrop = TextureRect.new()
-	_backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_backdrop = FX.LiveBackdrop.new()
 	_background_layer(_backdrop)
 	_shade = TextureRect.new()
 	_shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_background_layer(_shade)
+	# Specks of light drifting up in front of the art, behind the pages.
+	_background_layer(FX.Motes.new())
 
 func _background_layer(control: Control) -> void:
 	add_child(control)
@@ -398,11 +407,11 @@ func _build_sport_cards() -> void:
 		VISUAL.MINT, func(): _show(_tennis_modes))
 	_sport_card(cards, "VÔLEI", VOLLEYBALL_ART,
 		VISUAL.LAVENDER, func(): _show(_volleyball_modes))
-	_sport_card(cards, "FUTEBOL", SOCCER_ART if SOCCER_ART != null else BASKET_ART,
+	_sport_card(cards, "FUTEBOL", SOCCER_ART,
 		VISUAL.YELLOW, func(): _show(_soccer_modes))
-	_sport_card(cards, "SINUCA", load("res://game/ui/recanto/sinuca.svg"),
+	_sport_card(cards, "SINUCA", SINUCA_ART,
 		VISUAL.MINT, func(): _wipe_to("res://game/billiards/menu.tscn"))
-	_sport_card(cards, "GOLFE", GOLF_ART if GOLF_ART != null else BASKET_ART,
+	_sport_card(cards, "GOLFE", GOLF_ART,
 		GOLF_GREEN, func(): _show(_golf_modes))
 	_sport_choose.set_meta("focus", first)
 
@@ -416,9 +425,9 @@ func _sport_art(sport: String) -> Texture2D:
 	match sport:
 		"tenis": return TENNIS_ART
 		"volei": return VOLLEYBALL_ART
-		"futebol": return SOCCER_ART if SOCCER_ART != null else BASKET_ART
-		"sinuca": return load("res://game/ui/recanto/sinuca.svg")
-		"golfe": return GOLF_ART if GOLF_ART != null else BASKET_ART
+		"futebol": return SOCCER_ART
+		"sinuca": return SINUCA_ART
+		"golfe": return GOLF_ART
 	return BASKET_ART
 
 func _build_play_choose() -> void:
@@ -435,6 +444,8 @@ func _build_play_choose() -> void:
 	var emblem := OW.Emblem.new(132.0)
 	emblem.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	olympiad.get_meta("art").add_child(emblem)
+	FX.living_art(olympiad, emblem, 1.12)
+	FX.tilt(olympiad)
 	var single := _play_card(row, "ESPORTE INDIVIDUAL", "Uma partida de um esporte só,\ndo seu jeito.",
 		VISUAL.MINT, func(): _show(_sport_choose))
 	var grid := GridContainer.new()
@@ -452,6 +463,8 @@ func _build_play_choose() -> void:
 		thumb.mouse_filter = MOUSE_FILTER_IGNORE
 		grid.add_child(thumb)
 	single.get_meta("art").add_child(grid)
+	FX.living_art(single, grid, 1.06)
+	FX.tilt(single)
 	_play_choose.set_meta("focus", olympiad)
 
 ## A big choice card of the JOGAR page: a picture area (meta "art"), the title,
@@ -491,17 +504,25 @@ func _sport_card(row: Container, title: String, art: Texture2D, accent: Color,
 	button.custom_minimum_size = Vector2(SPORT_CARD_WIDTH, 245)
 	button.pressed.connect(callback)
 	row.add_child(button)
+	# The art breathes and zooms on hover inside a frame that clips it.
+	var frame := Control.new()
+	frame.clip_contents = true
+	frame.mouse_filter = MOUSE_FILTER_IGNORE
+	button.add_child(frame)
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	frame.offset_left = 12
+	frame.offset_top = 12
+	frame.offset_right = -12
+	frame.offset_bottom = -64
 	var image := TextureRect.new()
 	image.texture = art
 	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	image.mouse_filter = MOUSE_FILTER_IGNORE
-	button.add_child(image)
+	frame.add_child(image)
 	image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	image.offset_left = 12
-	image.offset_top = 12
-	image.offset_right = -12
-	image.offset_bottom = -64
+	FX.living_art(button, image)
+	FX.tilt(button)
 	var label := VISUAL.label(title, 34, accent, VISUAL.DISPLAY)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -574,14 +595,30 @@ func _apply_page(page: Control, focus := true) -> void:
 		if page == _main_menu:
 			_daily.refresh()
 	_pick_page_music(page)
-	_backdrop.texture = _basketball_map_art if page == _basketball_page else (TENNIS_ART if tennis else BASKET_ART)
-	if volleyball:
-		_backdrop.texture = VOLLEYBALL_ART
-	if page in [_soccer_modes, _soccer_setup, _soccer_join] and SOCCER_ART != null:
-		_backdrop.texture = SOCCER_ART
-	if page in [_golf_modes, _golf_setup, _golf_join] and GOLF_ART != null:
-		_backdrop.texture = GOLF_ART
-	_backdrop.modulate = Color.WHITE if page == _home else Color("#69718c")
+	# One texture change per page: the backdrop crossfades from the old art.
+	# Each sport's pages show its arena with the player in it; the other
+	# pages the basketball court. The other basketball courts keep their own
+	# previews (another camera: no avatar over them).
+	var sport := "tenis" if tennis else ("volei" if volleyball else "basquete")
+	if page in [_soccer_modes, _soccer_setup, _soccer_join]:
+		sport = "futebol"
+	if page in [_golf_modes, _golf_setup, _golf_join]:
+		sport = "golfe"
+	var art: Texture2D = FIGURE.background(sport)
+	# The avatar stands in its sport's pages (room on the right); the main
+	# menus keep their panels there, so they show the court alone.
+	var with_avatar := tennis or volleyball or basketball or sport in ["futebol", "golfe"]
+	if page == _basketball_page and _basketball_map_index != 0:
+		art = _basketball_map_art
+		with_avatar = false
+	_backdrop.texture = art
+	_show_figure(sport if with_avatar else "")
+	# Pages dim the art; less where the player stands in it (the left-hand
+	# shade keeps the text readable).
+	_backdrop.modulate = Color.WHITE if page == _home else (Color("#a3a8bf") if with_avatar else Color("#69718c"))
+	# The page's items come in one after the other.
+	if page.has_meta("content"):
+		FX.stagger_in(_box(page))
 	_shade.texture = _gradient(PackedColorArray([
 		Color("#14172b"), Color("#14172bd9"), Color("#14172b45"), Color("#14172b10"),
 	]) if page == _home else PackedColorArray([
@@ -967,9 +1004,19 @@ func _restore_basketball() -> void:
 	_open_basketball_setup("host" if settings.get("network", "") == "host" else "")
 
 func _basketball_preview(index: int) -> void:
+	_basketball_map_index = index
 	_basketball_map_art = load(BASKETBALL_PREVIEWS[index]) as Texture2D
 	if _visible_page == _basketball_page:
-		_backdrop.texture = _basketball_map_art
+		_backdrop.texture = FIGURE.background("basquete") if index == 0 else _basketball_map_art
+		_show_figure("basquete" if index == 0 else "")
+
+## The player's avatar over the background, in [param sport]'s arena ("": none).
+func _show_figure(sport: String) -> void:
+	if _figure_view == null:
+		_figure_view = FIGURE.new()
+		add_child(_figure_view)
+	_figure_view.show_sport(sport)
+	_backdrop.figure = _figure_view.get_texture() if sport != "" else null
 
 func _basketball_rebuild_roster() -> void:
 	var previous: Array[int] = []
@@ -1043,6 +1090,8 @@ var _soccer_side: CHOICES.Options
 var _soccer_mode: CHOICES.Options
 var _soccer_duration: CHOICES.Options
 var _soccer_goals: CHOICES.Options
+## Normal or Futebol Caos (game/soccer/caos_futebol.gd).
+var _soccer_style: CHOICES.Options
 var _soccer_roster: HBoxContainer
 ## Bot pickers by team, keeper first; the player's seat holds null.
 var _soccer_pickers: Array = [[], []]
@@ -1071,16 +1120,20 @@ func _build_soccer_pages() -> void:
 	var page := _box(_soccer_setup)
 	_soccer_setup.add_theme_constant_override("margin_top", 88)
 	_soccer_setup.add_theme_constant_override("margin_bottom", 40)
-	page.custom_minimum_size.x = 680
+	# Wide enough for three choices a row (the Caos mode joins the first),
+	# so the 4x4 page still fits without scrolling.
+	page.custom_minimum_size.x = 940
 	page.add_theme_constant_override("separation", 7)
 	_soccer_title = VISUAL.label("PARTIDA LOCAL  ·  FUTEBOL", 44, VISUAL.CREAM, VISUAL.DISPLAY)
 	page.add_child(_soccer_title)
 	var grid := GridContainer.new()
-	grid.columns = 2
+	grid.columns = 3
 	page.add_child(grid)
 	_soccer_size = CHOICES.add_to(grid, "Equipes", SOCCER.SIZE_LABELS, "multiplayer")
 	_soccer_size.select(SOCCER.SIZES.find(4))
 	_soccer_side = CHOICES.add_to(grid, "Seu lado", ["Casa", "Visitante"], "singleplayer", [VISUAL.CORAL, VISUAL.MINT])
+	_soccer_style = CHOICES.add_to(grid, "Modo", ["Normal", "Caos"], "", [VISUAL.YELLOW, VISUAL.CORAL])
+	_soccer_style.tooltip_text = "Caos: caixas de poder pelo campo (congelar, super chute que queima, velocidade, drible, mãos gigantes) e um especial que enche com gols, assistências, roubadas e chutes."
 	_soccer_mode = CHOICES.add_to(grid, "Fim da partida", ["Por tempo", "Por gols"], "target")
 	_soccer_duration = CHOICES.add_to(grid, "Tempo de jogo", SOCCER.DURATION_LABELS, "")
 	_soccer_goals = CHOICES.add_to(grid, "Primeiro a (até %d min)" % (SOCCER.GOALS_TIME_LIMIT / 60), SOCCER.GOAL_LABELS, "")
@@ -1184,6 +1237,7 @@ func _soccer_settings() -> Dictionary:
 		"duration": SOCCER.DURATIONS[_soccer_duration.selected],
 		"goals": SOCCER.GOAL_TARGETS[_soccer_goals.selected],
 		"roster": roster,
+		"chaos": _soccer_style.selected == 1,
 	})
 
 func _soccer_launch() -> void:
@@ -1202,6 +1256,7 @@ func _soccer_restore(previous: Dictionary) -> void:
 	_soccer_mode.select(1 if settings.mode == "gols" else 0)
 	_soccer_duration.select(maxi(0, SOCCER.DURATIONS.find(settings.duration)))
 	_soccer_goals.select(maxi(0, SOCCER.GOAL_TARGETS.find(settings.goals)))
+	_soccer_style.select(1 if settings.chaos else 0)
 	_soccer_picks.clear()
 	for team in 2:
 		for slot in settings.roster[team].size():
@@ -1687,8 +1742,15 @@ func _olimp_refresh_panel() -> void:
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(title)
 		box.add_child(top)
-		top.add_child(OW.podium(table, func(id): return _olimp_shown_name(state, String(id)), OLIMP.points_text))
+		# The podium rises (and the champion gets confetti) the first time only.
+		var key := "%d:%d" % [int(state.seed), state.results.size()]
+		var celebrate: bool = GameConfig.get_meta("olimpiada_podio", "") != key and not FX.calm()
+		GameConfig.set_meta("olimpiada_podio", key)
+		var stage := OW.podium(table, func(id): return _olimp_shown_name(state, String(id)), OLIMP.points_text, celebrate)
+		top.add_child(stage)
 		top.add_child(_olimp_table(state, table))
+		if celebrate:
+			_olimp_confetti.call_deferred(stage.get_meta("champion"))
 		box.add_child(_olimp_sport_cards(state, state.sports.size()))
 		var done := HBoxContainer.new()
 		done.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1793,6 +1855,7 @@ func _olimp_table(state: Dictionary, table: Array) -> Control:
 		grid.add_child(VISUAL.label(title, 14, VISUAL.MUTED, VISUAL.NUMBERS))
 	var last: Dictionary = state.results[-1].ranks if not state.results.is_empty() else {}
 	var me := _olimp_me(state)
+	var rows := {}
 	for entry in table:
 		var tint := VISUAL.YELLOW if entry.id == me else VISUAL.CREAM
 		var place := int(entry.position)
@@ -1801,11 +1864,66 @@ func _olimp_table(state: Dictionary, table: Array) -> Control:
 		var name := VISUAL.label(_olimp_shown_name(state, entry.id), 24, tint, VISUAL.DISPLAY)
 		name.custom_minimum_size.x = 150
 		grid.add_child(name)
-		grid.add_child(VISUAL.label(OLIMP.points_text(entry.points), 24, tint, VISUAL.NUMBERS))
+		var points := VISUAL.label(OLIMP.points_text(entry.points), 24, tint, VISUAL.NUMBERS)
+		# Fixed width: counting up never moves the medals beside it.
+		points.custom_minimum_size.x = 54
+		grid.add_child(points)
 		var gained: Variant = last.get(entry.id)
 		grid.add_child(VISUAL.label("+" + OLIMP.points_text(float(gained.points)) if gained is Dictionary else "", 18, VISUAL.MINT, VISUAL.NUMBERS))
-		grid.add_child(OW.medal_row(entry.places))
+		var medals := OW.medal_row(entry.places)
+		grid.add_child(medals)
+		rows[entry.id] = {"points": points, "medals": medals.get_children(), "total": float(entry.points)}
+	# Deferred: the table has to be in the tree for its tweens.
+	_olimp_celebrate_result.call_deferred(state, rows)
 	return frame
+
+## Confetti over the champion's block once the podium has risen (OW.podium).
+func _olimp_confetti(column: Control) -> void:
+	await get_tree().create_timer(2.8).timeout
+	if not is_instance_valid(column) or not column.is_visible_in_tree():
+		return
+	FX.confetti(self, column.global_position - global_position + Vector2(column.size.x * 0.5, column.size.y * 0.35), 120, 720.0)
+	FX.play(self, FX.SFX_SUCCESS, -6.0)
+
+## After a sport's result (once per result, also across scene changes: GameConfig
+## meta "olimpiada_visto"), each athlete's points count up from the old total
+## and the medal they just won jumps in. [param rows]: {id: {points, medals, total}}.
+func _olimp_celebrate_result(state: Dictionary, rows: Dictionary) -> void:
+	var seen: Dictionary = GameConfig.get_meta("olimpiada_visto", {})
+	var count: int = state.results.size()
+	var fresh: bool = int(seen.get("seed", -1)) == int(state.seed) and count > int(seen.get("results", count))
+	var before: Dictionary = seen.get("points", {})
+	var totals := {}
+	for id in rows:
+		totals[id] = rows[id].total
+	GameConfig.set_meta("olimpiada_visto", {"seed": int(state.seed), "results": count, "points": totals})
+	if not fresh or FX.calm():
+		return
+	var last: Dictionary = state.results[-1].ranks
+	var index := 0
+	for id in rows:
+		var row: Dictionary = rows[id]
+		# Long enough for the loading cover and the page curtain to clear.
+		var delay := 0.9 + index * 0.12
+		index += 1
+		var label: Label = row.points
+		var old := float(before.get(id, row.total))
+		label.text = OLIMP.points_text(old)
+		var tween := label.create_tween()
+		tween.tween_interval(delay)
+		tween.tween_method(func(v: float): label.text = OLIMP.points_text(snappedf(v, 0.1)), old, float(row.total), 0.7)\
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tween.tween_callback(func(): label.text = OLIMP.points_text(row.total))
+		var mine: Variant = last.get(id)
+		if mine is Dictionary and int(mine.place) <= 3:
+			var medal: OW.Medal = row.medals[int(mine.place) - 1]
+			var won := medal.count
+			medal.set_count(won - 1)
+			var bump := label.create_tween()
+			bump.tween_interval(delay + 0.35)
+			bump.tween_callback(func():
+				medal.set_count(won)
+				medal.pop())
 
 ## The sports in order as cards with their art: played (with your points),
 ## next (highlighted) and still to come (dimmed).

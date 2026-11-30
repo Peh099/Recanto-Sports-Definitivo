@@ -64,8 +64,11 @@ ao fim de cada partida.
    editável: basquete (quadra, 11 pontos ou tempo), futebol (tempo/gols,
    duração, meta), vôlei (quadra, 7/15/25), tênis (regras, duração), sinuca
    (regras de bar), golfe (campo, 3/9 buracos, Caos, Corrida).
-5. Partida normal (sem "Jogar de novo" no fim). "Voltar" leva ao painel, que
-   mostra quem pontuou. Cada esporte entrega o resultado em
+5. Partida normal. No fim aparece a tela de fim de partida comum aos seis
+   esportes (`game/ui/recanto/fim_de_partida.gd`). Na olimpíada, essa tela mostra
+   a colocação, os pontos e a medalha do esporte e tem só **"Próximo esporte"**
+   (ou "Resultado final" no último), que leva ao painel da olimpíada, nunca ao
+   menu principal. Cada esporte entrega o resultado em
    `progresso_atleta.finish_match`; o golfe também manda o total de cada golfista.
 6. Depois do último esporte: "CAMPEÃO: …", o pódio (2º, 1º e 3º sobre blocos
    de alturas diferentes, com a medalha de cada um) ao lado da tabela, e os
@@ -81,6 +84,14 @@ ao fim de cada partida.
   2v2 os vencedores levam ouro e os perdedores bronze. A tabela mostra a contagem
   das três medalhas, apagada quando é zero.
 - Tudo cabe numa janela de 720p sem rolar.
+- **Movimento:** a chama do emblema tremula. Depois de cada esporte, os pontos
+  da tabela sobem contando a partir do total anterior, e a medalha recém-ganha
+  dá um pulo. Isso acontece uma vez por resultado: GameConfig meta
+  `olimpiada_visto` lembra o que já foi mostrado, mesmo trocando de cena. Na tela
+  final, os blocos do pódio sobem em ordem (3º, 2º, 1º), as medalhas caem no
+  lugar e sai confete para o campeão, também uma vez só (meta `olimpiada_podio`).
+  O movimento geral dos menus (fundo, partículas, entrada das páginas, cartões)
+  fica em `game/ui/recanto/menu_fx.gd`.
 
 Uma olimpíada interrompida fica salva e pode ser retomada. XP e créditos
 continuam por partida; campeão não ganha bônus na fase 1.

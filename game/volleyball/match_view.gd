@@ -650,11 +650,22 @@ func _flash(text: String, tint: Color) -> void:
 	_event.add_theme_stylebox_override("normal", VISUAL.surface(VISUAL.NIGHT, 10, 10, tint))
 	_event_left = 2.2
 
-func finish(winner: int) -> void:
+## The end screen every sport shares (game/ui/recanto/fim_de_partida.gd), with
+## the sets and [param reward] (progresso_atleta.finish_match's result).
+func finish(winner: int, reward := {}) -> void:
 	var me = match_node.seat_by_id(match_node.local_id)
 	var won: bool = me != null and me.team == winner
-	_end_title.text = "VITÓRIA!" if won else "FIM DE JOGO"
-	_end.show()
+	var sets: Array = match_node.referee.sets
+	var lan = match_node.lan
+	var again := Callable()
+	if lan == null:
+		again = func(): match_node.restart_local()
+	elif lan.is_host():
+		again = func(): lan.restart_match()
+	preload("res://game/ui/recanto/fim_de_partida.gd").show_end(match_node, {"sport": "volei",
+		"outcome": "win" if won else "loss", "score": "CASA  %d × %d  VISITANTE" % [int(sets[0]), int(sets[1])],
+		"lines": ["placar em sets"], "reward": reward, "again": again, "waiting": lan != null and not lan.is_host(),
+		"back": func(): GameConfig.goto_scene("res://game/ui/menu.tscn")})
 	(_end.find_children("*", "Button", true, false)[0] as Button).grab_focus()
 
 func land_marker(at: Vector3, landed_in: bool, after_block: bool) -> void:

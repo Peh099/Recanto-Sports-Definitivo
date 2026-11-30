@@ -1,0 +1,52 @@
+{
+	"drible_tela": {
+		"topo": [0.26, -0.33, -0.66],
+		"chao": [0.31, -0.98, -0.70],
+		"protecao": [0.42, -0.50, -0.70],
+		"suavizar": 12.0
+	},
+	"arremesso_tela": {
+		"x": [0.15, 0.19],
+		"y": [-0.46, -0.31],
+		"z": [-0.70, -0.68]
+	},
+	"faixa_arremesso": {
+		"folga_m": 0.2,
+		"meia_faixa": 0.06,
+		"angulo_entrada_min": 38.0,
+		"elevacao": [1.25, 1.4],
+		"passos": 100
+	},
+	"pulo": {
+		"carga_cheia_s": 0.45,
+		"fator_toque": 0.95,
+		"fator_cheio": 1.1
+	},
+	"roubo": {
+		"cone_graus": 15.0,
+		"raio_m": 0.35
+	},
+	"bola": {
+		"gravidade": 11.0,
+		"quique_chao": 0.6,
+		"atrito_impacto": 0.16,
+		"rolagem": 1.2,
+		"quique_aro": 0.85
+	},
+	"passe": {
+		"velocidade": [11.0, 16.0],
+		"carga_cheia_s": 0.72
+	},
+	"giro": {
+		"arremesso_voltas_s": 2.6,
+		"passe_voltas_s": 1.4
+	},
+	"rastro": {
+		"duracao_s": 0.22,
+		"velocidade_min": 4.0
+	},
+	"defesa_tela": {
+		"mao": [0.42, -0.30, -0.66],
+		"suavizar": 10.0
+	}
+}

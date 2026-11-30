@@ -631,7 +631,13 @@ func _hud() -> void:
 	controls_label.text = KEYS.fill("sinuca","Clique esquerdo: travar/destravar mira • Espaço: segure para força\n{camera}: primeira pessoa / superior • {giz}: giz") if not rules.ball_in_hand else KEYS.fill("sinuca","Posicione a branca • {camera}: ver mesa\n{confirmar}: confirmar • Esc: pausa")
 	if camera_mode == 1 and not rules.ball_in_hand: controls_label.text = "Mire com o mouse • Clique: travar/destravar • Espaço: força\nC: voltar à primeira pessoa • E: giz"
 	controls_label.visible = camera_mode == 0
-	result_panel.visible = rules.winner >= 0
+	# The old result panel gave way to the shared end screen; a guest's closes
+	# when the host racks again.
+	result_panel.visible = false
+	if rules.winner < 0:
+		reward_sent = false
+		if has_node("FimDePartida"):
+			get_node("FimDePartida").queue_free()
 
 func _play_contacts() -> void:
 	var volume := 0.0
@@ -643,9 +649,29 @@ func _play_contacts() -> void:
 		collision_audio.play()
 
 func _reward() -> void:
-	if reward_sent or bool(settings.get("hotseat",false)) or DisplayServer.get_name() == "headless": return
+	if reward_sent or DisplayServer.get_name() == "headless": return
 	reward_sent = true
-	preload("res://game/core/progresso_atleta.gd").finish_match(rules.winner == local_slot%2,{"sport":"sinuca","mode":"%dx%d" % [rules.team_size,rules.team_size],"score":"%d × %d" % [rules.scores[0],rules.scores[1]]})
+	var hotseat := bool(settings.get("hotseat",false))
+	var reward := {}
+	if not hotseat:
+		reward = preload("res://game/core/progresso_atleta.gd").finish_match(rules.winner == local_slot%2,{"sport":"sinuca","mode":"%dx%d" % [rules.team_size,rules.team_size],"score":"%d × %d" % [rules.scores[0],rules.scores[1]]})
+	_show_end_screen(reward,hotseat)
+
+## The end screen every sport shares (game/ui/recanto/fim_de_partida.gd).
+## "Jogar de novo" racks again: locally as slot 0 (whoever's turn it was), on
+## LAN only the host; a guest's screen closes when the host racks.
+func _show_end_screen(reward: Dictionary, hotseat: bool) -> void:
+	var again := Callable()
+	if network.is_empty():
+		again = func(): _accept_command(0,{"action":"restart"})
+	elif host:
+		again = func(): _command({"action":"restart"})
+	var won := rules.winner == local_slot%2
+	preload("res://game/ui/recanto/fim_de_partida.gd").show_end(self,{"sport":"sinuca",
+		"outcome":"win" if won or hotseat else "loss",
+		"score":"EQUIPE 1  %d × %d  EQUIPE 2" % [rules.scores[0],rules.scores[1]],
+		"lines":["Equipe %d venceu" % (rules.winner+1)] if hotseat else [],
+		"reward":reward,"again":again,"waiting":not network.is_empty() and not host,"back":_leave})
 
 func _leave() -> void:
 	get_tree().paused = false

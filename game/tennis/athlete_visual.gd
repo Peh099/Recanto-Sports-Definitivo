@@ -63,6 +63,8 @@ var _model_scale := Vector3.ZERO
 var _elbow_hint := Vector3(0.65, -0.65, -0.15)
 var _overhead_pose := false
 var _smash_hand_offset := Vector3.ZERO
+var _smash_contact: Array = []
+var _smash_target_local := Vector3(0.32, 1.68, 0.30)
 var _ready_clock := 0.0
 var _ready_weight := 0.0
 var _roll_direction := Vector3.RIGHT
@@ -152,6 +154,8 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 	var special: bool = state.special and active
 	var preview: Dictionary = state.get("forehand_preview", {})
 	var smash_preview := bool(state.get("smash_preview", false)) and active and not special and not trick
+	if overhead <= 0.0:
+		_smash_contact.clear()
 	_overhead_pose = serving or overhead > 0.0 or smash_preview
 	var to_ball := actor.to_local(ball)
 	if swing > _last_swing + 0.01:
@@ -210,9 +214,18 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 	body_state.serve_stance = holding_ball or serving or (overhead > 0.0 and bool(state.get("service_follow_through", false)))
 	body_state.smash_extension = 1.0 if smash_preview else (
 		smoothstep(0.16, 0.38, overhead) if not body_state.serve_stance else 0.0)
+	var smash_impact: Vector3 = state.get("smash_impact", Vector3.INF)
+	if overhead > 0.0 and smash_impact.is_finite():
+		_smash_target_local = actor.to_local(smash_impact)
+	elif smash_preview:
+		_smash_target_local = to_ball
+	elif overhead <= 0.0:
+		_smash_target_local = Vector3(0.32, 1.68, 0.30)
+	body_state.smash_target_local = _smash_target_local
 	if float(body_state.smash_extension) > 0.0:
 		var arm_length := motion.experimental_arm_length(1.0)
-		body_state.smash_chest_roll = lerpf(0.10, 0.16, smoothstep(0.305, 0.34, arm_length))
+		var reach_roll := clampf((_smash_target_local.y - 1.68 + _smash_target_local.x - 0.32) * 0.4, -0.12, 0.12)
+		body_state.smash_chest_roll = lerpf(0.10, 0.16, smoothstep(0.305, 0.34, arm_length)) + reach_roll
 	body_state.stroke_phase = _stroke_time / STROKE_DURATION if stroking else -1.0
 	body_state.stroke_side = _side
 	body.pose(skeleton, rig, velocity, body_state, twist, ball, delta, reset)
@@ -242,7 +255,7 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 		var recovery := smoothstep(0.72, 1.0, follow_phase)
 		key = _blend_key(sample(OVERHEAD, lerpf(0.35, 1.0, follow_phase)), READY, recovery)
 		if not bool(state.get("service_follow_through", false)):
-			key = _blend_key(SMASH_CONTACT, key, smoothstep(0.0, 0.45, follow_phase))
+			key = _blend_key(_smash_contact if not _smash_contact.is_empty() else SMASH_CONTACT, key, smoothstep(0.0, 0.45, follow_phase))
 		free_goal = Vector3(-0.28, 0.72, 0.18).lerp(free_goal, recovery)
 	elif smash_preview:
 		key = SMASH_CONTACT
@@ -338,7 +351,7 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 		# Keep the aimed hand through the impact and release the correction
 		# progressively as the racket drops into the follow-through.
 		var follow := 1.0 - clampf(overhead / 0.38, 0.0, 1.0)
-		var offset := _smash_hand_offset * (1.0 - smoothstep(0.0, 0.45, follow))
+		var offset := _smash_hand_offset * (1.0 - smoothstep(0.0, 0.45, follow)) if _smash_contact.is_empty() else Vector3.ZERO
 		_pose_hand(rig, motion, 1.0, _palm + offset, _handle, _strings)
 		_grip(racket, motion)
 	else:
@@ -418,7 +431,7 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 ## Fit the real string bed to a forehand impact at the current physics
 ## position. The arm solver keeps the original bone lengths and the racket
 ## stays attached to the palm throughout the fit.
-func forehand_impact(rig: Node3D, racket: Node3D, ball_center: Vector3, ball_radius: float, side := 1.0) -> bool:
+func forehand_impact(rig: Node3D, racket: Node3D, ball_center: Vector3, ball_radius: float, side := 1.0, overhead := false) -> bool:
 	var motion := MOTION.from_rig(rig) as MOTION
 	if motion == null or motion.experimental_skeleton == null or not _initialized:
 		return false
@@ -437,7 +450,7 @@ func forehand_impact(rig: Node3D, racket: Node3D, ball_center: Vector3, ball_rad
 	if shoulder.distance_to(ball_center) > motion.experimental_arm_length(1.0) + 0.66:
 		return false
 	var normal := basis.z
-	var authored_handle: Vector3 = basis * (FOREHAND[-1][2] if side > 0.0 else BACKHAND[-1][2])
+	var authored_handle: Vector3 = basis * (SMASH_CONTACT[1] if overhead else (FOREHAND[-1][2] if side > 0.0 else BACKHAND[-1][2]))
 	# A few handle directions cover low balls and balls outside the elbow.
 	# Pointing the racket head through the test ball is not sufficient:
 	# the final check uses the strings and the head's actual clearances.
@@ -445,7 +458,7 @@ func forehand_impact(rig: Node3D, racket: Node3D, ball_center: Vector3, ball_rad
 	var best_gap := INF
 	var best_roll := previous_roll
 	var string_center: Vector3 = racket.get_meta("head_center", RACKET.HEAD)
-	var elbow := basis * (Vector3(0.65, -0.40, -0.14) if side > 0.0 else Vector3(0.05, -0.42, 0.46))
+	var elbow := basis * (Vector3(0.80, 0.55, -0.35) if overhead else (Vector3(0.65, -0.40, -0.14) if side > 0.0 else Vector3(0.05, -0.42, 0.46)))
 	motion.set_hand_wrap(1.0, GRIP_WRAP)
 	var lateral := basis.x * (1.0 if side > 0.0 else -1.0)
 	for handle: Vector3 in [authored_handle, direction_to_ball, direction_to_ball + basis.y * 0.5,
@@ -456,13 +469,14 @@ func forehand_impact(rig: Node3D, racket: Node3D, ball_center: Vector3, ball_rad
 		if face.is_zero_approx():
 			continue
 		var fingers := handle.rotated(face, -GRIP_TURN)
-		var start := ball_center - face * ball_radius - handle * string_center.y * RACKET_SCALE
+		var string_offset := Vector3.UP * (0.18 if overhead else 0.0)
+		var start := ball_center - face * ball_radius - handle * (string_center.y + string_offset.y) * RACKET_SCALE
 		var wrist := start - motion.palm_offset(1.0, fingers, face)
 		for attempt in range(7):
 			motion.reach_experimental_arm(1.0, wrist, elbow, fingers, face)
 			_grip(racket, motion)
 			var measured_face := racket.global_basis.z.normalized()
-			var error := ball_center - measured_face * ball_radius - racket.to_global(string_center)
+			var error := ball_center - measured_face * ball_radius - racket.to_global(string_center + string_offset)
 			var gap := forehand_string_gap(racket, ball_center, true)
 			if absf(gap - ball_radius) < best_gap and _racket_clears_head(racket, motion):
 				best_gap = absf(gap - ball_radius)
@@ -488,6 +502,9 @@ func forehand_impact(rig: Node3D, racket: Node3D, ball_center: Vector3, ball_rad
 	_palm = Vector3(0.22, 0.88, 0.0) + basis.inverse() * (palm - shoulder) * (0.32 / motion.experimental_arm_length(1.0))
 	_handle = basis.inverse() * racket.global_basis.y.normalized()
 	_strings = basis.inverse() * racket.global_basis.z.normalized()
+	if overhead:
+		_smash_contact = [_palm, _handle, _strings]
+		return true
 	_side = side
 	_stroke_from = [_palm, _handle, _strings]
 	_forehand_contact = _stroke_from.duplicate()

@@ -9,17 +9,24 @@ extends SceneTree
 ##   godot --headless --path . -s res://tools/verificar_futebol_lan.gd -- --papel=anfitriao
 ##   godot --path . --resolution 1600x900 -s res://tools/verificar_futebol_lan.gd -- --papel=convidado [pasta-de-capturas]
 ##
+## With --caos (both processes) the match is Futebol Caos: the host gives the
+## guest's athlete two powers, the guest presses Poder 1 over the network,
+## the host checks it was used and the guest that the powers reached it.
+##
 ## Prints VERIFICAR_FUTEBOL_LAN_OK or _FALHOU (exit code 0 / 1).
 
 const BACKUP := "user://atleta_inventario.verificar_futebol_lan_%s.cfg"
 const DRIBBLE_SEED := 4.37
 var _role := ""
 var _out := ""
+var _chaos := false
 
 func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--papel="):
 			_role = arg.trim_prefix("--papel=")
+		elif arg == "--caos":
+			_chaos = true
 		elif not arg.begins_with("--"):
 			_out = arg
 	if DisplayServer.get_name() != "headless":
@@ -45,7 +52,7 @@ func _end(ok: bool, why: String) -> void:
 func _run() -> void:
 	var config := root.get_node("GameConfig")
 	if _role == "anfitriao":
-		config.set_meta("futebol_settings", {"size": 3, "mode": "tempo", "duration": 300, "roster": [["Luis", "Aleatório", "Você"], ["Marcos", "Aleatório", "Aleatório"]]})
+		config.set_meta("futebol_settings", {"size": 3, "mode": "tempo", "duration": 300, "roster": [["Luis", "Aleatório", "Você"], ["Marcos", "Aleatório", "Aleatório"]], "chaos": _chaos})
 		config.set_meta("futebol_lan", {"network": "host"})
 	elif _role == "convidado":
 		config.set_meta("futebol_lan", {"network": "join", "address": "127.0.0.1"})
@@ -82,6 +89,8 @@ func _host(session: Node) -> void:
 		return
 	# Skip the presentation on the host (the guest's stays on screen).
 	court.presenting = false
+	if _chaos:
+		court.athletes[guest_seat].powers = ["raio", "gelo"]
 	var names: Array = court.athletes.map(func(a): return a.name)
 	print("FUTEBOL LAN atletas %s · vaga do convidado %d" % [names, guest_seat])
 	var bots: Array = names.filter(func(n): return n != names[court.local_seat] and n != names[guest_seat])
@@ -111,9 +120,12 @@ func _host(session: Node) -> void:
 		await _wait(0.25)
 		waited_leave += 0.25
 	var bot_took_over: bool = not court.controllers.has(guest_seat) and not court.athletes[guest_seat].human
+	# Caos: the guest's Poder 1 (raio) was used on the host, gelo left.
+	var remote_power: bool = not _chaos or (court.chaos and court.stats.poderes > 0 and not court.athletes[guest_seat].powers.is_empty() \
+		and court.athletes[guest_seat].powers[0] == "gelo")
 	print("FUTEBOL LAN depois da saída: controles %s" % [court.controllers])
-	var ok: bool = friends_only and court.athletes[guest_seat].name != "" and moved > 3.0 and bot_took_over
-	_end(ok, "bots amigos %s · convidado andou %.1f m · bot assumiu %s" % [friends_only, moved, bot_took_over])
+	var ok: bool = friends_only and court.athletes[guest_seat].name != "" and moved > 3.0 and bot_took_over and remote_power
+	_end(ok, "bots amigos %s · convidado andou %.1f m · bot assumiu %s · poder do convidado %s" % [friends_only, moved, bot_took_over, remote_power])
 
 func _guest(session: Node) -> void:
 	var waited := 0.0
@@ -141,14 +153,17 @@ func _guest(session: Node) -> void:
 	var t := 0.0
 	var clock_start := -1.0
 	var saw_pass := false
+	var saw_chaos := not _chaos
 	var dribble_start := -1.0
 	var dribble_advance := 0.0
 	var captured_dribble := false
 	while t < 4.0:
-		session.test_input = {"x": -1.0, "z": 0.0, "sprint": true, "pass": dribble_advance > 0.25 and int(t * 2.0) % 2 == 1}
+		session.test_input = {"x": -1.0, "z": 0.0, "sprint": true, "pass": dribble_advance > 0.25 and int(t * 2.0) % 2 == 1,
+			"power1": _chaos and t > 0.5 and t < 0.8}
 		await _wait(0.1)
 		t += 0.1
 		saw_pass = saw_pass or _sees_pass(court)
+		saw_chaos = saw_chaos or (court.chaos and court.athletes.any(func(a): return not a.powers.is_empty()))
 		if court.owner_index == court.local_seat:
 			var touch: float = court.athletes[court.local_seat].touch
 			if dribble_start < 0.0 and touch >= DRIBBLE_SEED:
@@ -171,9 +186,9 @@ func _guest(session: Node) -> void:
 	print("FUTEBOL LAN convidado: %d estados recebidos, relógio %.1f → %.1f, placar %s, você é %d (%s)" % [
 		snapshots, clock_start, court.match_seconds, court.score, court.local_seat, court.athletes[court.local_seat].name])
 	session.test_input = {}
-	var ok: bool = snapshots > 40 and clock_ran and court.athletes[court.local_seat].own and saw_pass and dribble_advance > 0.25
-	_end(ok, "%d estados · relógio andou %s · passe %s · avanço do ciclo %.2f" %
-		[snapshots, clock_ran, saw_pass, dribble_advance])
+	var ok: bool = snapshots > 40 and clock_ran and court.athletes[court.local_seat].own and saw_pass and dribble_advance > 0.25 and saw_chaos
+	_end(ok, "%d estados · relógio andou %s · passe %s · avanço do ciclo %.2f · caos chegou %s" %
+		[snapshots, clock_ran, saw_pass, dribble_advance, saw_chaos])
 
 func _sees_pass(court: Node) -> bool:
 	for athlete in court.athletes:

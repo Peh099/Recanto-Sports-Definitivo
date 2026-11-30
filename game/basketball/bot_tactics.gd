@@ -44,6 +44,11 @@ var _cut_time := 0.0
 ## reset (until reposicionar_ate from the rim), so it does not flip between
 ## attacking and resetting at one distance.
 var _resetting := false
+## Where the marker last read the ball handler (eased by marcacao_reacao_s)
+## and whom it was reading; the frame's step, for that easing.
+var _seen_threat := Vector3.ZERO
+var _seen_carrier := -1
+var _dt := 1.0 / 60.0
 
 
 func configure(match_court: Node3D, index: int) -> void:
@@ -76,6 +81,7 @@ func _branch(selector: Node, label: String, choose: Callable) -> void:
 
 
 func plan(dt: float) -> void:
+	_dt = dt
 	action = &""
 	pass_to = -1
 	chase = false
@@ -197,16 +203,25 @@ func _defend() -> bool:
 	var own_rim: Vector3 = court._hoop(1 - team)
 	var at := _at(slot)
 	var threat := _at(carrier)
-	var mark := threat.move_toward(Vector3(own_rim.x, threat.y, own_rim.z), 1.22)
+	var tuning := ROLES.tuning()
+	# The marker gives the ball handler room and reads them a moment late
+	# (bots_basquete.json marcacao_*): a change of direction or a crossover
+	# leaves it behind for an instant, so it can be dribbled past.
+	if _seen_carrier != carrier:
+		_seen_carrier = carrier
+		_seen_threat = threat
+	_seen_threat = _seen_threat.lerp(threat, 1.0 - exp(-_dt / maxf(float(tuning.get("marcacao_reacao_s", 0.3)), 0.01)))
+	var cushion := float(tuning.get("marcacao_distancia", 1.9))
+	var mark := _seen_threat.move_toward(Vector3(own_rim.x, _seen_threat.y, own_rim.z), cushion)
 	var marker := _claim("marca%d" % team, team, mark, &"marking")
 	if marker == slot:
-		var carrier_motion: Vector3 = court.movement_velocity[carrier]
-		target = mark + carrier_motion.limit_length(4.0) * 0.15
+		target = mark
 		facing = threat - at
-		speed = 4.10
+		speed = float(tuning.get("marcacao_velocidade", 3.9))
 		if threat.y > 0.42 and _distance(at, threat) < 1.40 and court.ball_gathered:
 			action = &"jump"
-		elif not court.ball_gathered and court._can_reach_dribble(slot):
+		elif not court.ball_gathered and court._can_reach_dribble(slot) \
+				and randf() < float(tuning.get("roubo_tentativas_por_s", 0.35)) * _dt:
 			action = &"steal"
 	else:
 		var threat_slot := _cover_assignment(team, carrier, marker, own_rim)

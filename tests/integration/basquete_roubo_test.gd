@@ -25,6 +25,13 @@ func _arrange(height: float) -> void:
 	court.knock_time.fill(0.0)
 	court.stamina.fill(1.0)
 	court.steal_attempts.clear()
+	# The player (slot 0) pokes where they aim: at the ball by default.
+	_aim_at(court.ball.position)
+
+## Points the player's view from their eyes at [param point].
+func _aim_at(point: Vector3) -> void:
+	court.camera.global_position = Vector3(0, 1.3, 0)
+	court.camera.look_at(point)
 
 func _swipe() -> void:
 	court._request_steal(0)
@@ -56,8 +63,25 @@ func test_roubo_acompanha_o_drible_real_do_bot() -> void:
 		court._request_steal(0)
 		for tick in range(48):
 			court._step_ball(1.0/120)
+			# The player keeps the aim on the dribbled ball.
+			_aim_at(court.ball.position)
 			court._tick_steal_attempts(1.0/120)
 		assert_int(court.owner_index).override_failure_message("Drible real, atraso %s" % delay).is_equal(0)
+
+func test_roubo_so_pega_quando_a_mira_esta_na_bola() -> void:
+	# Arrange: the same reachable dribble, the aim off to the side, then on it.
+	_arrange(0.35)
+	_aim_at(Vector3(-1.6, 1.3, -0.9))
+	# Act
+	_swipe()
+	# Assert
+	assert_int(court.owner_index).override_failure_message("Mira longe da bola não rouba").is_equal(1)
+	# Arrange
+	_arrange(0.35)
+	# Act
+	_swipe()
+	# Assert
+	assert_int(court.owner_index).override_failure_message("Mira na bola rouba").is_equal(0)
 
 func test_nao_rouba_de_longe_ou_de_costas() -> void:
 	_arrange(0.35)

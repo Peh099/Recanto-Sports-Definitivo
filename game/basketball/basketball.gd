@@ -70,6 +70,7 @@ var flight_time: float = 0.0
 var ball: Node3D
 var ball_visual: MeshInstance3D
 const RECEIVE_CARRY_TIME := 0.14
+var net_rebound := false
 var receive_carry_left := 0.0
 var receive_carry_from := Vector3.ZERO
 var ball_velocity: Vector3
@@ -107,6 +108,7 @@ var possession_marker: MeshInstance3D
 var finished: bool = false
 var result_left := 3.5
 const PROGRESS := preload("res://game/core/progresso_atleta.gd")
+const END_SCREEN := preload("res://game/ui/recanto/fim_de_partida.gd")
 const FAVELA := preload("res://game/basketball/favela_builder.gd")
 const VERSUS := preload("res://game/ui/recanto/versus_intro.gd")
 ## True while the pre-match presentation is on screen (play is on hold).
@@ -163,6 +165,8 @@ var release_serial := 0
 var court_release_left := 0.0
 var court_release_kind := ""
 var dunk_actor := -1
+var dunk_landing_anchors := {}
+var dunk_landing_age := 0.0
 var dunk_left := 0.0
 var dunk_from := Vector3.ZERO
 const DUNK_REACH_TIME := 0.46
@@ -507,6 +511,8 @@ func lan_state() -> Dictionary:
 			packet["pc"] = pass_load
 	if owner_index < 0 and flight_kind == "pass" and pass_target >= 0:
 		packet["pt"] = pass_target
+	if _rebound_in_flight():
+		packet["rebound"] = true
 	return packet
 
 func apply_lan_state(data: Dictionary) -> void:
@@ -520,7 +526,10 @@ func apply_lan_state(data: Dictionary) -> void:
 		_show_shot_energy_notice()
 	shot_energy_denials = denials
 	var snap: bool = net_poses.is_empty() or owner_index != data.o
-	var caught_pass := not net_poses.is_empty() and owner_index < 0 and pass_target >= 0 and pass_target == int(data.o)
+	var next_owner := int(data.o)
+	var caught_rebound: bool = net_rebound and next_owner >= 0 and net_poses.size() > next_owner and net_poses[next_owner].y > 0.12
+	var caught_air_ball: bool = not net_poses.is_empty() and owner_index < 0 and (caught_rebound or (pass_target >= 0 and pass_target == next_owner))
+	net_rebound = bool(data.get("rebound", false))
 	net_poses = data.p
 	net_turns = data.r
 	net_motion = data.motion
@@ -558,6 +567,8 @@ func apply_lan_state(data: Dictionary) -> void:
 	elapsed = data.elapsed
 	var received_release := int(data.get("release_id", 0))
 	if received_release != release_serial:
+		dunk_landing_anchors.clear()
+		dunk_landing_age = 0.0
 		release_serial = received_release
 		release_actor = int(data.get("release_actor", -1))
 		court_release_kind = String(data.get("release_kind", ""))
@@ -568,7 +579,7 @@ func apply_lan_state(data: Dictionary) -> void:
 			_start_view_release(court_release_kind)
 	possession_guard = data.guard
 	if snap:
-		if caught_pass:
+		if caught_air_ball:
 			_begin_receive_carry()
 		ball.position = net_ball
 	for i in roster.size():
@@ -601,6 +612,10 @@ func _remote_tick(index: int, data: Dictionary, dt: float) -> void:
 	var guarding: bool = bool(data.get("guard", false)) and owner_index == index
 	state["guard"] = guarding
 	var marking := _marking(index, bool(data.get("guard", false)))
+	# Where the guest aims (an aimed poke, _aim_of).
+	var pitch_sent := float(data.get("pitch", 0.0))
+	state["yaw"] = yaw
+	state["pitch"] = clampf(pitch_sent, -LOOK_LIMIT, LOOK_LIMIT) if is_finite(pitch_sent) else 0.0
 	var hand := -1.0 if float(data.get("hand", 1.0)) < 0.0 else 1.0
 	if owner_index == index and hand != float(state.get("hand", 1.0)) and not _air_carry(index):
 		crossover_left[index] = 0.24
@@ -622,8 +637,20 @@ func _remote_tick(index: int, data: Dictionary, dt: float) -> void:
 	elif was_riding:
 		air_speed[index] = _vine_takeoff_speed(index) if jump_pressed else 5.0
 	else:
-		if jump_pressed and roster[index].position.y <= 0.0 and boost_support[index] <= 0.0 and _spend_energy(index, 0.12):
-			air_speed[index] = _jump_with_support(index)
+		# Charged jump, as the local player's (_tick_jump): hold, let go to jump.
+		var grounded: bool = roster[index].position.y <= 0.0 and boost_support[index] <= 0.0
+		if jump_pressed and grounded:
+			state["jump_charge"] = 0.0
+		if state.has("jump_charge"):
+			if not grounded or bool(data.get("cancel_shot", false)):
+				state.erase("jump_charge")
+			elif jumping:
+				state["jump_charge"] = float(state.jump_charge) + dt
+			else:
+				var held := float(state.jump_charge)
+				state.erase("jump_charge")
+				if _spend_energy(index, 0.12):
+					air_speed[index] = _charged_takeoff(index, held)
 		roster[index].position.y = maxf(0.0, roster[index].position.y + float(air_speed[index]) * dt - 0.5 * _jump_gravity() * dt * dt)
 		air_speed[index] = float(air_speed[index]) - _jump_gravity() * dt if roster[index].position.y > 0.0 else 0.0
 	if knock_time[index] <= 0.0:
@@ -703,7 +730,8 @@ func _eye_height(index: int) -> float:
 	return 1.38 + float(arm_looks[index].height) * 0.20
 
 func _gravity() -> float:
-	return 8.4 if arena_kind == "space" else GRAVITY
+	# A heavy ball (mecanicas_basquete.json "bola"), lighter in space.
+	return MEC.ball_gravity() * (8.4 / GRAVITY if arena_kind == "space" else 1.0)
 
 func _jump_gravity() -> float:
 	return 9.5 if arena_kind == "space" else 17.0
@@ -1064,8 +1092,25 @@ func _tick_jump(dt: float, jumping: bool) -> void:
 		return
 	if was_riding:
 		jump_speed = _vine_takeoff_speed(0) if jumping and not jump_held else 5.0
-	if jumping and not jump_held and jump_height <= 0.0 and knock_time[0] <= 0.0 and boost_support[0] <= 0.0 and _spend_energy(0, 0.12):
-		jump_speed = _jump_with_support(0)
+	# Charged jump: holding the key charges it (the bar beside the rim),
+	# letting go jumps, higher the longer it was held (mecanicas_1p.gd);
+	# Cancelar drops the charge.
+	var grounded: bool = jump_height <= 0.0 and knock_time[0] <= 0.0 and boost_support[0] <= 0.0 and not was_riding
+	if jumping and not jump_held and grounded:
+		jump_charge = 0.0
+		jump_charge_cancelled = false
+	if jump_charge >= 0.0:
+		if not pause_menu.is_open() and KEYS.held("basquete", "cancelar"):
+			jump_charge_cancelled = true
+		if not grounded or jump_charge_cancelled:
+			jump_charge = -1.0
+		elif jumping:
+			jump_charge += dt
+		else:
+			var held := jump_charge
+			jump_charge = -1.0
+			if _spend_energy(0, 0.12):
+				jump_speed = _charged_takeoff(0, held)
 	jump_held = jumping
 	jump_height = maxf(0.0, jump_height + jump_speed * dt - 0.5 * _jump_gravity() * dt * dt)
 	jump_speed = jump_speed - _jump_gravity() * dt if jump_height > 0.0 else 0.0
@@ -1100,6 +1145,30 @@ var view_arms: Array[ATHLETE_ARM] = []
 var release_motion: float = 0.0
 var release_style: String = ""
 const CHARGE_BOLT := preload("res://game/ui/recanto/charge_bolt.gd")
+## First-person mechanics (dribble in view, charged jump, the shot's power
+## window, the aimed poke) and their meters beside the rim.
+const MEC := preload("res://game/basketball/mecanicas_1p.gd")
+const ARC_METER := preload("res://game/ui/recanto/medidor_arco.gd")
+var shot_arc: ARC_METER
+var jump_bar: ARC_METER
+## Seconds the local player has held the jump (-1 when not charging).
+var jump_charge := -1.0
+var jump_charge_cancelled := false
+## How much the local view draws the dribble in front of the eyes (0..1).
+var view_dribble_weight := 0.0
+## The drawn ball's spin (rad/s, world axis): backspin in a shot or a pass,
+## rolling on the floor (mecanicas_1p.gd spin).
+var ball_spin := Vector3.ZERO
+## The streak behind a shot (yellow) or a pass (cream) in flight.
+var ball_trail: CPUParticles3D
+var ball_trail_paint: StandardMaterial3D
+## How much the local view shows the defensive stance (0..1).
+var view_defense_weight := 0.0
+## A first-person shot leaves from the set point; the drawn ball slides from
+## where it was held onto the real path over SHOT_RELEASE_EASE seconds.
+const SHOT_RELEASE_EASE := 0.14
+var shot_release_from := Vector3.ZERO
+var shot_release_left := 0.0
 var charge_meter: CHARGE_BOLT
 var result_card: PanelContainer
 var result_score: Label
@@ -1231,6 +1300,12 @@ func _new_hand(parent: Node3D, side: float, tint: Color, radius: float, first_pe
 	parent.add_child(hand)
 	hand.setup(side, radius, skin)
 	if first_person:
+		# The player's own hands, seen up close: softer skin with a light rim
+		# around the edges, so they read as rounded hands, not flat cut-outs.
+		skin.roughness = 0.6
+		skin.rim_enabled = true
+		skin.rim = 0.35
+		skin.rim_tint = 0.45
 		for part in hand.find_children("*", "MeshInstance3D", true, false):
 			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return hand
@@ -1257,8 +1332,10 @@ func _held_position() -> Vector3:
 	if protecting:
 		return camera.to_global(Vector3(_guard_side(local_slot, preferred_hand) * 0.40, -0.65, -0.55))
 	if shot_charge >= 0.0:
+		# Both hands on the ball near the middle of the view, rising from the
+		# chest to the set point (mecanicas_1p.gd view_shot).
 		var lift := smoothstep(0.0, 0.36, shot_charge)
-		return camera.to_global(Vector3(preferred_hand * lerpf(0.23, 0.31, lift), lerpf(-0.43, -0.19, lift), lerpf(-0.66, -0.60, lift)))
+		return camera.to_global(MEC.view_shot(lift, preferred_hand))
 	if pass_charge >= 0.0:
 		return camera.to_global(Vector3(0.0, -0.37, lerpf(-0.59, -0.76, smoothstep(0.0, 0.35, pass_charge))))
 	if _air_carry(local_slot):
@@ -1272,16 +1349,30 @@ func _start_view_release(kind: String) -> void:
 	for hand in view_hands:
 		view_release_start.append(hand.position)
 
+func _rebound_in_flight() -> bool:
+	if session != null and not session.hosting:
+		return net_rebound
+	return owner_index < 0 and flight_kind in ["shot", "loose"] and ball_velocity.y < 0.0 and ball.position.y > 0.75
+
+func _airborne_rebound(index: int) -> bool:
+	return _rebound_in_flight() and roster[index].position.y > 0.12
+
+func _receive_surface(side: float, rebound: bool) -> Vector3:
+	return Vector3(side * 0.52, -0.80, 0.30).normalized() if rebound else _chest_pass_surface(side)
+
 func _receive_weight(index: int) -> float:
 	if owner_index >= 0 or opening_tip or index == pass_thrower or _ball_in_basket():
 		return 0.0
-	if index != pass_target and not catch_attempts.has(index):
+	var rebound := _airborne_rebound(index)
+	if index != pass_target and not catch_attempts.has(index) and not rebound:
 		return 0.0
 	var actor := roster[index]
 	# LAN interpolation trails the snapshot and can hide the entire anticipation on a fast pass.
 	var incoming := to_global(net_ball) if session != null and not session.hosting else ball.global_position
 	var center := actor.to_local(incoming)
 	var toward := (actor.global_position + Vector3.UP * clampf(center.y, 0.65, 1.35)) - incoming
+	if rebound:
+		return (1.0 - smoothstep(0.42, 1.15, Vector2(center.x, center.z).length())) * smoothstep(0.65, 1.2, center.y) * (1.0 - smoothstep(1.65, 2.1, center.y))
 	if ball_velocity.dot(toward) <= 0.0:
 		return 0.0
 	return smoothstep(0.08, 0.36, -center.z) * (1.0 - smoothstep(0.65, 2.35, toward.length()))
@@ -1297,12 +1388,92 @@ func _update_receive_carry(dt: float) -> void:
 	ball_visual.global_position = ball.global_position.lerp(receive_carry_from, blend)
 	receive_carry_left = maxf(receive_carry_left - dt, 0.0)
 
+## The streak behind a ball in flight: small glowing beads left in the world
+## where the ball passed, fading out (mecanicas_1p.gd trail_time).
+func _build_ball_trail() -> void:
+	ball_trail = CPUParticles3D.new()
+	ball_trail.local_coords = false
+	ball_trail.emitting = false
+	ball_trail.amount = 48
+	ball_trail.lifetime = MEC.trail_time()
+	ball_trail.direction = Vector3.ZERO
+	ball_trail.spread = 0.0
+	ball_trail.gravity = Vector3.ZERO
+	ball_trail.initial_velocity_min = 0.0
+	ball_trail.initial_velocity_max = 0.0
+	var bead := SphereMesh.new()
+	bead.radius = BALL_RADIUS * 0.36
+	bead.height = BALL_RADIUS * 0.72
+	bead.radial_segments = 8
+	bead.rings = 4
+	ball_trail.mesh = bead
+	ball_trail_paint = StandardMaterial3D.new()
+	ball_trail_paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ball_trail_paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ball_trail_paint.vertex_color_use_as_albedo = true
+	ball_trail.material_override = ball_trail_paint
+	var fade := Gradient.new()
+	fade.set_color(0, Color(1, 1, 1, 0.5))
+	fade.set_color(1, Color(1, 1, 1, 0.0))
+	ball_trail.color_ramp = fade
+	var shrink := Curve.new()
+	shrink.add_point(Vector2(0.0, 1.0))
+	shrink.add_point(Vector2(1.0, 0.15))
+	ball_trail.scale_amount_curve = shrink
+	add_child(ball_trail)
+
+## The ball as it looks in flight, on every screen: it spins (backspin in a
+## shot or pass, rolling on the floor) and leaves a streak.
+func _update_ball_look(dt: float) -> void:
+	var host_side: bool = session == null or session.hosting
+	var kind: String = flight_kind if host_side else court_release_kind
+	var loose := owner_index < 0 and not _ball_in_basket()
+	var velocity := ball_velocity
+	var on_floor := ball.position.y <= BALL_RADIUS + 0.03
+	var target := Vector3.ZERO
+	if loose and on_floor:
+		target = MEC.spin(velocity, "roll", BALL_RADIUS)
+	elif loose and kind in ["shot", "pass"]:
+		target = MEC.spin(velocity, kind, BALL_RADIUS)
+	elif loose:
+		target = ball_spin * 0.98
+	ball_spin = ball_spin.lerp(target, 1.0 - exp(-14.0 * dt))
+	var turn := ball_spin.length() * dt
+	if turn > 0.0001:
+		ball_visual.global_basis = (Basis(ball_spin.normalized(), turn) * ball_visual.global_basis).orthonormalized()
+	# The streak trails a little behind the ball. Close by and flying straight
+	# away from the eyes (the player's own shot) it would sit between the eyes
+	# and the ball, covering it: it waits until the ball is farther off.
+	var clear := true
+	if camera != null:
+		var to_ball := ball_visual.global_position - camera.global_position
+		var away := velocity.normalized().dot(to_ball.normalized()) if velocity.length() > 0.1 and to_ball.length() > 0.01 else 0.0
+		# Never right at the eyes (the ball easing out of the hands after a shot).
+		clear = to_ball.length() > 1.2 and (to_ball.length() > 3.0 or away < 0.6)
+	var streak := loose and kind in ["shot", "pass"] and not on_floor and clear and velocity.length() >= MEC.trail_min_speed()
+	ball_trail.emitting = streak
+	ball_trail.global_position = ball_visual.global_position - velocity.normalized() * BALL_RADIUS * 1.6
+	ball_trail.color = VISUAL.YELLOW if kind == "shot" else VISUAL.CREAM
+
 func _animate_hands(dt: float) -> void:
+	_update_ball_look(dt)
 	_update_receive_carry(dt)
+	if shot_release_left > 0.0:
+		ball_visual.global_position = ball.global_position.lerp(shot_release_from, smoothstep(0.0, SHOT_RELEASE_EASE, shot_release_left))
+		shot_release_left = maxf(0.0, shot_release_left - dt)
 	release_motion = maxf(release_motion - dt, 0.0)
 	var holding := owner_index == local_slot
 	var dribbling := holding and not protecting and shot_charge < 0.0 and pass_charge < 0.0 and not _air_carry(local_slot) and not _riding_vine(local_slot)
 	var downward_look := smoothstep(0.16, 0.62, -camera.rotation.x)
+	# First person: the dribble is drawn in front of the eyes, low on the
+	# hand's side (it would sit below the view at the hip), the hand pushing
+	# it; others see the real dribble (mecanicas_1p.gd view_dribble). Looking
+	# down, the real one is in view and takes over.
+	var draw_dribble := dribbling and not developer_third_person
+	view_dribble_weight = lerpf(view_dribble_weight, (1.0 - downward_look) if draw_dribble else 0.0, 1.0 - exp(-MEC.view_ease() * dt))
+	if view_dribble_weight > 0.001 and holding:
+		var drawn := camera.to_global(MEC.view_dribble(_dribble(), clampf(visible_hand / DRIBBLE_WIDTH, -1.0, 1.0)))
+		ball_visual.global_position = ball_visual.global_position.lerp(drawn, view_dribble_weight)
 	var velocity: Vector3 = movement_velocity[local_slot]
 	if session != null and not session.hosting and local_slot < net_motion.size():
 		velocity = net_motion[local_slot]
@@ -1311,7 +1482,12 @@ func _animate_hands(dt: float) -> void:
 	var finishing := dunk_actor == local_slot and (dunk_left > 0.0 or (court_release_kind == "dunk" and court_release_left > 0.0))
 	var releasing := release_motion > 0.0 and release_style in ["shot", "pass"]
 	var receiving := _receive_weight(local_slot)
+	var rebound := _airborne_rebound(local_slot)
 	var resting_arms := not holding and not _riding_vine(local_slot) and not finishing and not reaching and not releasing and receiving <= 0.0
+	# Defensive stance: holding Proteger/marcar without the ball opens both
+	# arms wide in front of the eyes (mecanicas_1p.gd view_defense).
+	var stance := resting_arms and bool(lan_input().get("guard", false)) and not developer_third_person
+	view_defense_weight = lerpf(view_defense_weight, 1.0 if stance else 0.0, 1.0 - exp(-MEC.defense_ease() * dt))
 	for i in range(view_hands.size()):
 		var side := -1.0 if i == 0 else 1.0
 		var step := sin(gait_phase[local_slot] * TAU + i * PI)
@@ -1417,6 +1593,14 @@ func _animate_hands(dt: float) -> void:
 				var finger_hint := forward + view_from_body * Vector3.DOWN * push * 0.40
 				grip_axis = finger_hint.slide(palm_normal.normalized()).normalized()
 				fingers = Vector2(lerpf(0.24, 0.08, bounce), 0.74)
+				if view_dribble_weight > 0.001:
+					# Drawn in front of the eyes: the palm on top of the ball, the
+					# fingers reaching forward over it, as the player sees their hand.
+					var over := Vector3(0.0, -1.0, 0.18).normalized()
+					palm_normal = palm_normal.lerp(over, view_dribble_weight).normalized()
+					var reach := Vector3(-side * 0.12, -0.25 * push, -1.0).slide(palm_normal).normalized()
+					grip_axis = grip_axis.lerp(reach, view_dribble_weight).normalized()
+					shoulder_glide = shoulder_glide.lerp(Vector3(side * 0.03, 0.10, -0.20), view_dribble_weight)
 			else:
 				var actor := roster[local_slot]
 				var view_from_body := camera.global_basis.inverse() * actor.global_basis
@@ -1426,6 +1610,15 @@ func _animate_hands(dt: float) -> void:
 				grip_axis = view_from_body * _dribble_support_axis(side)
 				palm_normal = view_from_body * Vector3(-side * 0.12, -0.97, 0.0)
 				fingers = Vector2(0.21, 0.66)
+				if view_dribble_weight > 0.001:
+					# The free arm guards out to its side, palm toward the defense
+					# (the shoulder comes forward so the hand reaches into view).
+					target = target.lerp(MEC.view_guard(side), view_dribble_weight)
+					shoulder_glide = shoulder_glide.lerp(Vector3(side * 0.02, 0.14, -0.24), view_dribble_weight)
+					bend = bend.lerp(Vector3(side * 0.80, -0.45, 0.20), view_dribble_weight)
+					grip_axis = grip_axis.lerp(Vector3(side * 0.15, 1.0, -0.35).normalized(), view_dribble_weight).normalized()
+					palm_normal = palm_normal.lerp(Vector3(side * 0.30, 0.0, -1.0).normalized(), view_dribble_weight).normalized()
+					fingers = fingers.lerp(Vector2(0.14, 0.70), view_dribble_weight)
 		elif steal_attempts.has(local_slot) and side == _steal_side(local_slot):
 			var phase := 1.0 - float(steal_attempts[local_slot]) / SWIPE_TIME
 			var ball_local := camera.to_local(ball.position)
@@ -1447,9 +1640,13 @@ func _animate_hands(dt: float) -> void:
 			palm_normal = target.direction_to(reach)
 			fingers = Vector2(0.13, 0.85)
 		elif receiving > 0.0:
-			var center := camera.to_local(ball.global_position + ball_velocity * 0.025)
-			var surface := _chest_pass_surface(side)
-			target = target.lerp(center + surface * (BALL_RADIUS + 0.045), receiving)
+			var lead := lerpf(0.035, 0.012, receiving) if rebound else 0.025
+			var center := camera.to_local(ball.global_position + ball_velocity * lead)
+			var surface := _receive_surface(side, rebound)
+			if rebound:
+				surface = camera.global_basis.inverse() * (roster[local_slot].global_basis * surface)
+			var palm_clearance := 0.025 if rebound else 0.045
+			target = target.lerp(center + surface * (BALL_RADIUS + palm_clearance), receiving)
 			palm_normal = -surface
 			grip_axis = Vector3.UP.slide(surface).normalized()
 			fingers = Vector2(0.12, 0.82)
@@ -1472,12 +1669,22 @@ func _animate_hands(dt: float) -> void:
 			wrist = Vector3(0, -0.21, -0.07) * push * (1.0 - recover) if is_shot and side == preferred_hand else Vector3.ZERO
 			palm_normal = Vector3.FORWARD.lerp(Vector3.DOWN, push if is_shot and side == preferred_hand else 0.0)
 			fingers = Vector2(lerpf(0.12, 0.24, recover), 0.70)
+		var swiping := steal_attempts.has(local_slot) and side == _steal_side(local_slot)
+		if view_defense_weight > 0.001 and resting_arms and not swiping:
+			# Both arms forward and wide, open palms toward the ball carrier.
+			target = target.lerp(MEC.view_defense(side), view_defense_weight)
+			bend = bend.lerp(Vector3(side * 0.85, -0.40, 0.10), view_defense_weight)
+			grip_axis = grip_axis.lerp(Vector3(side * 0.25, 1.0, -0.25).normalized(), view_defense_weight).normalized()
+			palm_normal = palm_normal.lerp(Vector3(side * 0.20, 0.10, -1.0).normalized(), view_defense_weight).normalized()
+			fingers = fingers.lerp(Vector2(0.06, 0.90), view_defense_weight)
+			shoulder_glide = shoulder_glide.lerp(Vector3(side * 0.04, 0.16, -0.22), view_defense_weight)
 		var hand := view_hands[i] as ATHLETE_HAND
 		hand.pose_fingers(fingers.x, fingers.y)
 		var response := 42.0 if steal_attempts.has(local_slot) and side == _steal_side(local_slot) else 26.0
 		var shoulder := Vector3(side * lerpf(0.29, 0.35, view_arm_weight),
 			lerpf(-0.75, -0.61, view_arm_weight), lerpf(0.13, -0.12, view_arm_weight))
-		var relaxed := resting_arms and (not steal_attempts.has(local_slot) or side != _steal_side(local_slot))
+		var relaxed := resting_arms and (not steal_attempts.has(local_slot) or side != _steal_side(local_slot)) \
+			and view_defense_weight < 0.3
 		if relaxed:
 			var swing := step * running
 			target = Vector3(side * 0.35, -0.65 + swing * 0.13, -0.60 - swing * 0.11)
@@ -1497,17 +1704,22 @@ func _animate_hands(dt: float) -> void:
 		var holding_vine := _riding_vine(local_slot) and i == 1
 		var show_relaxed := downward_look > 0.10 or running > 0.05
 		var show_arm := not developer_third_person and (holding_vine or (not holding and (not relaxed or show_relaxed)))
+		# With the ball (dribbling, holding it up to shoot or pass) the forearm
+		# still shows, joining the hand to the edge of the view; the upper arm
+		# stays out of sight.
+		var holding_forearm := not developer_third_person and holding and not holding_vine and not relaxed \
+			and (not dribbling or active_dribble_hand or view_dribble_weight > 0.4)
 		arm.upper.visible = show_arm and not relaxed
 		arm.sleeve.visible = show_arm and not relaxed and not hand.has_node("ImportedPalm")
-		arm.elbow_joint.visible = show_arm and not relaxed
-		arm.forearm.visible = show_arm and not relaxed
+		arm.elbow_joint.visible = (show_arm and not relaxed) or holding_forearm
+		arm.forearm.visible = (show_arm and not relaxed) or holding_forearm
 		if show_arm and relaxed:
 			arm.show_wrist_segment(hand, lerpf(0.12, 0.20, running))
 		if not developer_third_person and dribbling and downward_look > 0.03:
 			# A short stub tucked under the wrist, so its cut end stays hidden.
 			arm.show_wrist_segment(hand, downward_look * 0.045)
 		hand.visible = not developer_third_person and (not relaxed or show_relaxed) \
-			and (not dribbling or active_dribble_hand or downward_look > 0.03)
+			and (not dribbling or active_dribble_hand or downward_look > 0.03 or view_dribble_weight > 0.4)
 		# The wrist joint sphere exists purely to bridge the hand to whatever
 		# forearm geometry is on screen (even just a short peeking stub), so it
 		# should always track the hand's own visibility instead of the
@@ -1759,6 +1971,7 @@ func _ready() -> void:
 	ball_visual.mesh = sphere
 	ball_visual.material_override = preload("res://game/ui/recanto/sports_props.gd").basketball_material()
 	ball.add_child(ball_visual)
+	_build_ball_trail()
 	possession_marker = _ring(Vector3.ZERO, 0.58, VISUAL.YELLOW)
 	possession_marker.hide()
 	tip_circle = _ring(Vector3(0, 0.045, 0), 1.24, VISUAL.YELLOW)
@@ -1983,6 +2196,13 @@ func _render_lan(dt: float) -> void:
 	protecting = holding and input.guard
 	shot_charge = maxf(shot_charge, 0.0) + dt if holding and input.shoot and not protecting and not shot_cancelled else -1.0
 	pass_charge = maxf(pass_charge, 0.0) + dt if holding and input.pass and not protecting else -1.0
+	# The host charges the guest's jump; the guest draws the same bar.
+	var grounded: bool = local_slot < roster.size() and roster[local_slot].position.y <= 0.02 and not _riding_vine(local_slot)
+	if bool(input.get("cancel_shot", false)):
+		jump_charge_cancelled = true
+	if not bool(input.get("jump", false)):
+		jump_charge_cancelled = false
+	jump_charge = maxf(jump_charge, 0.0) + dt if bool(input.get("jump", false)) and grounded and not jump_charge_cancelled else -1.0
 	_update_view(dt)
 	_animate_hands(dt)
 	_update_court_hands(dt)
@@ -2055,14 +2275,9 @@ func _physics_process(dt: float) -> void:
 		_update_hud()
 		return
 	if finished:
+		# The end screen (fim_de_partida.gd) waits for the player's choice.
 		result_left = maxf(0.0, result_left - dt)
 		_update_hud()
-		if result_left > 0.0:
-			return
-		if session == null:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-			GameConfig.set_meta("basketball_return", "%s venceu!   %02d × %02d" % ["Casa" if score[0] > score[1] else "Visitante", score[0], score[1]])
-			GameConfig.goto_scene("res://game/ui/menu.tscn")
 		return
 	if not opening_tip and not shooting_practice:
 		clock = maxf(0.0, clock - dt)
@@ -2151,9 +2366,12 @@ func _resolve_expired_clock(match_expired: bool) -> void:
 
 
 func _settle_dunk_landing(dt: float) -> void:
-	if dunk_actor < 0 or release_actor != dunk_actor or court_release_kind != "dunk" or roster[dunk_actor].position.y <= 0.0:
+	if dunk_actor < 0 or release_actor != dunk_actor or court_release_kind != "dunk":
 		return
 	var actor := roster[dunk_actor]
+	if actor.position.y <= 0.0:
+		_pose_athlete(dunk_actor, Vector3.ZERO, dt)
+		return
 	var speed := jump_speed if dunk_actor == 0 else float(air_speed[dunk_actor])
 	speed = minf(speed, -1.8) - _jump_gravity() * dt
 	actor.position.y = maxf(0.0, actor.position.y + speed * dt)
@@ -2335,6 +2553,12 @@ func _request_boost_support(index: int) -> void:
 		movement_velocity[helper] = Vector3.ZERO
 		message = "Pesinho pronto · pule perto do aliado"
 
+## Takeoff speed of a person's jump held [param seconds]: the charge scales
+## the jump, except a teammate's boost, which sets its own height.
+func _charged_takeoff(index: int, seconds: float) -> float:
+	var takeoff := _jump_with_support(index)
+	return takeoff if boosted_jump[index] else takeoff * MEC.jump_factor(seconds)
+
 func _jump_with_support(index: int) -> float:
 	boosted_jump[index] = false
 	# Alcance raises the jump: height grows with the multiplier (speed with its root).
@@ -2432,13 +2656,20 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	var rig := rigs[index]
 	_turn_body(index, velocity, dt)
 	var speed := Vector2(velocity.x, velocity.z).length()
-	var grounded := roster[index].position.y <= 0.04
+	var grounded: bool = roster[index].position.y <= 0.04
 	if not locomotion_states.has(index):
 		locomotion_states[index] = LOCOMOTION.new()
 	var locomotion: LOCOMOTION = locomotion_states[index]
 	locomotion.update(dt, speed, grounded, velocity.y, _bot_defending(index) or _defending(index))
 	var weight := 1.0 - exp(-16.0 * dt)
 	var air_pitch := clampf(-velocity.y * 0.016, -0.14, 0.14)
+	var rebound_reach := _receive_weight(index) if not grounded and _airborne_rebound(index) else 0.0
+	var lean_to_ball := Vector3.ZERO
+	if rebound_reach > 0.0:
+		var horizontal := ball.global_position - roster[index].global_position
+		var local := Basis(Vector3.UP, rig.global_rotation.y).inverse() * Vector3(horizontal.x, 0.0, horizontal.z)
+		lean_to_ball = local.limit_length(0.55) * rebound_reach * 0.52
+		air_pitch = lerpf(air_pitch, lean_to_ball.z, rebound_reach)
 	rig.rotation.x = lerpf(rig.rotation.x, 0.0 if grounded else air_pitch, weight)
 	var tuning := DRIBBLE_PATH.tuning()
 	var gait := gaits.get(index) as GAIT
@@ -2452,7 +2683,7 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	# the athlete to its right, so a left turn takes a negative tilt).
 	var limit := float(tuning.get("inclinacao_curva_max", 0.16))
 	var corner_lean := -clampf(corner * float(tuning.get("inclinacao_curva", 0.012)), -limit, limit) if grounded else 0.0
-	rig.rotation.z = lerpf(rig.rotation.z, swipe_lean + corner_lean, weight)
+	rig.rotation.z = lerpf(rig.rotation.z, swipe_lean + corner_lean - lean_to_ball.x, weight)
 	var supporting := boost_support[index] > 0.0
 	# Braking and stepping into the stance keep a quick rhythm (a standing
 	# cycle would take most of a second to place the feet).
@@ -2469,8 +2700,8 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		phase = 0.56
 	elif release_actor == index and court_release_left > 0.0:
 		if court_release_kind == "dunk":
-			clip = "spike"
-			phase = clampf(1.0 - court_release_left / 0.64, 0.0, 1.0)
+			clip = "idle" if grounded else "spike"
+			phase = 0.0 if grounded else clampf(1.0 - court_release_left / 0.64, 0.0, 1.0)
 		elif court_release_kind == "shot" and grounded:
 			# Jump shot: straight legs, toes down, in a small hop (lift below).
 			# The jump_rise clip tucks the knees back, unlike a real shooter.
@@ -2487,7 +2718,12 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		clip = "idle"
 		phase = 0.0
 	elif not grounded:
-		clip = "jump_rise" if velocity.y >= 0.0 else "jump_fall"
+		if rebound_reach > 0.0:
+			# Keep the chest tall so the reach starts from the shoulders at the apex.
+			clip = "idle"
+			phase = 0.0
+		else:
+			clip = "jump_rise" if velocity.y >= 0.0 else "jump_fall"
 	elif _charging_shot(index) or (_is_guarding(index) and speed <= 0.18):
 		# Keep the torso composed; apply the triple-threat body pose procedurally.
 		# Guarding the ball on the move steps (a slide sideways) instead.
@@ -2557,6 +2793,43 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		rig.position.y = SHOT_HOP * sin(hop * PI)
 	else:
 		rig.position.y = lerpf(rig.position.y, 0.0, weight)
+
+	if grounded and index == dunk_actor and court_release_kind == "dunk" and basket_display_left > 0.0 and dunk_landing_age < 0.24:
+		_support_dunk_landing(index, animator)
+		dunk_landing_age += dt
+
+func _support_dunk_landing(index: int, motion: MOTION) -> void:
+	var skeleton := motion.experimental_skeleton
+	if skeleton == null:
+		return
+	var feet := {}
+	for side in [-1.0, 1.0]:
+		if not motion.pose_ankles.has(side):
+			continue
+		var bone := skeleton.find_bone("Foot.R" if side > 0.0 else "Foot.L")
+		if bone < 0:
+			continue
+		var ankle: Vector3 = motion.pose_ankles[side]
+		var rest := skeleton.to_global(skeleton.get_bone_global_rest(bone).origin)
+		if not dunk_landing_anchors.has(side):
+			dunk_landing_anchors[side] = Vector2(ankle.x, ankle.z)
+		var anchor: Vector2 = dunk_landing_anchors[side]
+		var current := Vector2(ankle.x, ankle.z)
+		var support := 1.0 - smoothstep(0.15, 0.24, dunk_landing_age)
+		# Keep the foot where it touched down while the torso settles.
+		# Give the authored stance back as the recovery ends.
+		var horizontal := current.lerp(anchor, support)
+		ankle = Vector3(horizontal.x, lerpf(ankle.y, rest.y, support), horizontal.y)
+		feet[side] = {"ankle": ankle, "pitch": 0.0}
+	var body_basis := body_frames[index].global_basis
+	motion.gait_feet = feet
+	motion.gait_knees = -body_basis.z.normalized()
+	motion.gait_right = body_basis.x.normalized()
+	motion.gait_knees_out = 0.0
+	motion.gait_weight = 1.0
+	motion._apply_gait_legs()
+	motion._sync_leg_supports()
+	motion.gait_weight = 0.0
 
 ## Turns athlete [param index]'s drawn body (hips, trunk, arms, ball) toward
 ## where it moves when [param allowed] and faster than a slide; otherwise back
@@ -2796,6 +3069,8 @@ func _shoot(index: int, duration: float, aim: Vector3) -> void:
 		shot_team = _team(index)
 		shot_value = 2
 		dunk_actor = index
+		dunk_landing_anchors.clear()
+		dunk_landing_age = 0.0
 		dunk_from = from
 		_launch_ball(from, Vector3.ZERO, "dunk_reach")
 		dunk_left = DUNK_REACH_TIME
@@ -2810,36 +3085,61 @@ func _shoot(index: int, duration: float, aim: Vector3) -> void:
 	var base_flight := clampf(1.04 + distance * 0.050, 1.08, 2.15)
 	var duration_flight := 0.40 if dunk else base_flight * lerpf(1.17, 0.80, force)
 	if _human_slot(index) and not dunk:
-		var launch_speed := lerpf(6.2, 14.5, force)
-		var lift := lerpf(0.20, 0.35, force)
-		if _air_carry(index):
-			lift *= 0.78
-		var arc_direction := (aim.normalized() + Vector3.UP * lift).normalized()
-		var momentum: Vector3 = movement_velocity[index]
-		var supported := smoothstep(0.12, 0.34, duration)
-		var toward := rim - from
-		var flat_direction := Vector3(arc_direction.x, 0, arc_direction.z).normalized()
-		if flat_direction.dot(Vector3(toward.x, 0, toward.z).normalized()) > 0.985 and not _air_carry(index):
-			var t := clampf(distance / maxf(launch_speed * Vector2(arc_direction.x, arc_direction.z).length(), 1.0), 0.3, 2.0)
-			var ideal := (toward + Vector3.UP * (0.5 * _gravity() * t * t)).normalized()
-			# Técnica pulls the shot toward the ideal arc (0.15 at the base);
-			# on threes Força (Canhão) helps too.
-			var assist := 0.15 + (_attr(index, "tecnica") - 1.0) * 2.0
-			if shot_value == 3:
-				assist += (_attr(index, "forca", "saque") - 1.0) * 1.0
-			arc_direction = arc_direction.slerp(ideal, clampf(assist, 0.0, 0.5))
-		var airborne := _air_carry(index)
-		var carry := lerpf(0.30, 0.04, supported)
-		if airborne:
+		# The ball heads where the crosshair points; let go inside the arc
+		# meter's green band, it flies with the power that reaches the rim as
+		# aimed (mecanicas_1p.gd shot_zone).
+		if index == local_slot and not developer_third_person:
+			# The view draws the ball low (clear of the crosshair); it leaves
+			# from the set point over the forehead, where everyone else sees
+			# it, and the drawing slides onto its path (_animate_hands).
+			shot_release_from = ball_visual.global_position
+			shot_release_left = SHOT_RELEASE_EASE
+			from = _shot_release_point(index)
+		aim = _aim_through_crosshair(index, from, aim, rim)
+		var zone := _shot_zone(index, from, aim, rim)
+		var held := MEC.snap_power(clampf(duration / SHOT_FULL_CHARGE, 0.0, 1.0), zone) * SHOT_FULL_CHARGE
+		_launch_ball(from, _human_shot_velocity(index, from, aim, held, rim), "shot")
+	else:
+		_begin_flight(from, target, duration_flight, "shot")
+	message = "Arremesso de %d pontos" % shot_value
+
+## Launch velocity of a person's jump shot from [param from] along
+## [param aim], held [param duration] seconds, at [param rim]: the power sets
+## the pace and the arc, técnica (and Canhão on threes) pulls a shot aimed at
+## the rim toward the ideal arc, the run carries into it and, in the air,
+## the rise shakes it ([param steady] leaves that shake out: the arc meter
+## asks this with it). The arc meter (_update_shot_meter) asks the same, so
+## its window is the shot's own.
+func _human_shot_velocity(index: int, from: Vector3, aim: Vector3, duration: float, rim: Vector3, steady := false) -> Vector3:
+	var force := clampf(duration / SHOT_FULL_CHARGE, 0.0, 1.0)
+	var distance := _flat_distance(from, rim)
+	var launch_speed := lerpf(6.2, 14.5, force)
+	var lift := MEC.shot_lift(force)
+	if _air_carry(index):
+		lift *= 0.78
+	var arc_direction := (aim.normalized() + Vector3.UP * lift).normalized()
+	var momentum: Vector3 = movement_velocity[index]
+	var supported := smoothstep(0.12, 0.34, duration)
+	var toward := rim - from
+	var flat_direction := Vector3(arc_direction.x, 0, arc_direction.z).normalized()
+	if flat_direction.dot(Vector3(toward.x, 0, toward.z).normalized()) > 0.985 and not _air_carry(index):
+		var t := clampf(distance / maxf(launch_speed * Vector2(arc_direction.x, arc_direction.z).length(), 1.0), 0.3, 2.0)
+		var ideal := (toward + Vector3.UP * (0.5 * _gravity() * t * t)).normalized()
+		# Técnica pulls the shot toward the ideal arc (0.15 at the base);
+		# on threes Força (Canhão) helps too.
+		var assist := 0.15 + (_attr(index, "tecnica") - 1.0) * 2.0
+		if _is_three_point(roster[index].position, rim):
+			assist += (_attr(index, "forca", "saque") - 1.0) * 1.0
+		arc_direction = arc_direction.slerp(ideal, clampf(assist, 0.0, 0.5))
+	var carry := lerpf(0.30, 0.04, supported)
+	if _air_carry(index):
+		if not steady:
 			var rise := jump_speed if index == 0 else float(air_speed[index])
 			var lateral := arc_direction.cross(Vector3.UP).normalized()
 			var wobble := sin(elapsed * 13.0 + index) * lerpf(0.028, 0.075, clampf(absf(rise) / 6.0, 0.0, 1.0))
 			arc_direction = (arc_direction + lateral * wobble).normalized()
-			carry = maxf(carry, 0.20)
-		_launch_ball(from, arc_direction * launch_speed + momentum * carry, "shot")
-	else:
-		_begin_flight(from, target, duration_flight, "shot")
-	message = "Arremesso de %d pontos" % shot_value
+		carry = maxf(carry, 0.20)
+	return arc_direction * launch_speed + momentum * carry
 
 func _release_pass_or_dunk(index: int, charge: float, aim: Vector3) -> void:
 	if _can_dunk(index):
@@ -2869,7 +3169,8 @@ func _manual_pass(index: int, charge: float, direction: Vector3) -> void:
 	pass_thrower = index
 	aerial_target = -1
 	pass_window = 1.05
-	var speed := lerpf(7.0, 13.0, clampf(charge / 0.72, 0.0, 1.0))
+	# Quick and flat (mecanicas_1p.gd pass_speed): the receiver gets it fast.
+	var speed := MEC.pass_speed(charge)
 	var offset := roster[mate].position + Vector3.UP * 1.2 - from
 	if roster[mate].position.y > 0.35 and not _riding_vine(mate) and aim.dot(offset.normalized()) > 0.82:
 		var travel := clampf(offset.length() / speed, 0.18, 0.62)
@@ -2936,6 +3237,7 @@ func _update_court_hands(dt: float) -> void:
 	court_release_left = maxf(0.0, court_release_left - dt)
 	for i in roster.size():
 		var receiving := _receive_weight(i)
+		var rebound := _airborne_rebound(i)
 		var carry := smoothstep(0.0, RECEIVE_CARRY_TIME, receive_carry_left) if owner_index == i else 0.0
 		var shot_animator := MOTION.from_rig(rigs[i]) as MOTION
 		if shot_animator != null:
@@ -2993,8 +3295,9 @@ func _update_court_hands(dt: float) -> void:
 				bend = Vector3(side * lerpf(0.48, 0.34, smoothstep(0.18, 0.72, phase)), -0.76, 0.12)
 				wrist = Vector3(0.0, -0.10, -0.04) * smoothstep(0.36, 0.68, phase)
 			elif receiving > 0.0:
-				var center := body_frames[i].to_local(ball.global_position + ball_velocity * 0.025)
-				var surface := _chest_pass_surface(side)
+				var lead := lerpf(0.035, 0.012, receiving) if rebound else 0.025
+				var center := body_frames[i].to_local(ball.global_position + ball_velocity * lead)
+				var surface := _receive_surface(side, rebound)
 				palm_normal = -surface
 				grip_axis = Vector3.UP.slide(surface).normalized()
 				var to_palm := shot_animator.palm_offset(_rig_hand_side(side), grip_axis, palm_normal) if shot_animator != null else Vector3.ZERO
@@ -3117,10 +3420,15 @@ func _update_court_hands(dt: float) -> void:
 				if side < 0.0:
 					var push := smoothstep(0.55, 1.0, 1.0 - dunk_left / DUNK_REACH_TIME)
 					contact = true
-					target = body_frames[i].to_local(ball.global_position) + Vector3(0.08, lerpf(-0.17, 0.12, push), 0.21)
-					palm_normal = target.direction_to(body_frames[i].to_local(ball.global_position))
-					wrist = Vector3.DOWN * push * 0.23
-					hand.pose_fingers(lerpf(0.44, 0.14, push), 0.64)
+					var center := body_frames[i].to_local(ball_visual.global_position)
+					var surface := Vector3(-0.43, lerpf(-0.82, 0.70, push), 0.48).normalized()
+					palm_normal = -surface
+					grip_axis = Vector3.UP.lerp(Vector3(0.28, -0.50, -0.82), push).slide(surface).normalized()
+					var offset := shot_animator.palm_offset(_rig_hand_side(side), grip_axis, palm_normal) if shot_animator != null else Vector3.ZERO
+					target = center + surface * (BALL_RADIUS + PALM_GAP) - offset + grip_axis * 0.04
+					wrap_ball = true
+					wrap_curl = Vector2(lerpf(0.44, 0.14, push), 0.22)
+					hand.pose_fingers(wrap_curl.x, 0.64)
 				else:
 					target = Vector3(0.46, 1.20, -0.13)
 			elif release_actor == i and court_release_left > 0.0:
@@ -3295,10 +3603,12 @@ func _swipe_hand(index: int, phase: float) -> Vector3:
 	var recoil := Vector3(side * 0.33, 0.83, -0.10)
 	return _tap_trajectory(phase, rest, windup, contact, recoil)
 
-func _swipe_camera_hand(phase: float, ball_local: Vector3, side: float) -> Vector3:
+func _swipe_camera_hand(phase: float, _ball_local: Vector3, side: float) -> Vector3:
 	var rest := Vector3(side * 0.36, -0.60, -0.62)
 	var windup := Vector3(side * 0.49, -0.43, -0.51)
-	var contact := Vector3(clampf(ball_local.x, -0.48, 0.48), clampf(ball_local.y + 0.10, -0.42, 0.10), -0.92)
+	# The poke jabs where the player aims (the middle of the view), not at
+	# the ball: it only touches the ball when the aim is on it.
+	var contact := Vector3(side * 0.05, -0.10, -0.95)
 	var recoil := Vector3(side * 0.39, -0.54, -0.64)
 	return _tap_trajectory(phase, rest, windup, contact, recoil)
 
@@ -3343,6 +3653,12 @@ func _tick_steal_attempts(dt: float) -> void:
 			continue
 		if not _can_reach_dribble(index):
 			continue
+		# A person's poke goes where they aim: it only touches the ball when
+		# the aim is on it (mecanicas_1p.gd poke_aimed); bots keep their reach.
+		if _human_slot(index) and not _raised_block(index):
+			var look := _aim_of(index)
+			if not MEC.poke_aimed(look[0], look[1], ball.position):
+				continue
 		var athlete := roster[index]
 		var airborne := _raised_block(index)
 		var side := _steal_side(index)
@@ -3356,7 +3672,11 @@ func _tick_steal_attempts(dt: float) -> void:
 		if not airborne:
 			# A successful grounded steal controls the exposed ball. Leaving it
 			# loose lets the bot's automatic pickup immediately undo the contact.
+			# It is seen flying off the handler into the thief's hands, with a
+			# flash where the hand struck it.
+			_poke_flash(ball.global_position)
 			_take(index)
+			_begin_receive_carry()
 			ball_gathered = false
 			dribble_actor = -1
 			_basket_sound(STEAL_AUDIO)
@@ -3374,6 +3694,48 @@ func _tick_steal_attempts(dt: float) -> void:
 		ball_velocity = Vector3(push.x, 0.0, push.z).limit_length(3.4) + Vector3.DOWN * 2.4
 		_basket_sound(STEAL_AUDIO)
 		message = "Bola desviada! Dispute a posse."
+
+## Where a person looks from and along: [eye, aim]. The local player's
+## camera, a guest's sent yaw and pitch from the eyes.
+func _aim_of(index: int) -> Array:
+	if index == local_slot and camera != null and not developer_third_person:
+		return [camera.global_position, -camera.global_basis.z]
+	var controls: Dictionary = remote_controls.get(index, {})
+	var yaw := float(controls.get("yaw", roster[index].rotation.y))
+	var pitch := clampf(float(controls.get("pitch", 0.0)), -LOOK_LIMIT, LOOK_LIMIT)
+	if index == local_slot:
+		yaw = view_yaw
+		pitch = view_pitch
+	var eye := roster[index].position + Vector3.UP * _eye_height(index)
+	return [eye, Vector3(0, sin(pitch), -cos(pitch)).rotated(Vector3.UP, yaw)]
+
+## A short burst of sparks where a poke struck the ball.
+func _poke_flash(at: Vector3) -> void:
+	var burst := CPUParticles3D.new()
+	burst.one_shot = true
+	burst.amount = 18
+	burst.lifetime = 0.32
+	burst.explosiveness = 1.0
+	burst.spread = 180.0
+	burst.initial_velocity_min = 2.0
+	burst.initial_velocity_max = 4.0
+	burst.gravity = Vector3.ZERO
+	burst.scale_amount_min = 0.6
+	burst.scale_amount_max = 1.2
+	var spark := SphereMesh.new()
+	spark.radius = 0.035
+	spark.height = 0.07
+	spark.radial_segments = 6
+	spark.rings = 3
+	burst.mesh = spark
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.albedo_color = VISUAL.YELLOW
+	burst.material_override = glow
+	add_child(burst)
+	burst.global_position = at
+	burst.emitting = true
+	burst.finished.connect(burst.queue_free)
 
 func _faces(index: int, point: Vector3) -> bool:
 	var offset := point - roster[index].position
@@ -3500,6 +3862,7 @@ func _step_ball(dt: float, wait_for_bounce := false) -> void:
 		ball.position = _held_position() if owner_index == local_slot else actor.to_global(offset)
 		return
 	flight_time += dt
+	var displayed_before_step := ball_visual.global_position
 	var steps := maxi(1, ceili(ball_velocity.length() * dt / 0.045))
 	var step := dt / steps
 	for _slice in steps:
@@ -3564,7 +3927,10 @@ func _step_ball(dt: float, wait_for_bounce := false) -> void:
 			reach = distance
 	if closest >= 0:
 		var caught_air := flight_kind == "pass" and closest == aerial_target and roster[closest].position.y > 0.35
+		var caught_rebound := _rebound_in_flight() and roster[closest].position.y > 0.12
 		_take(closest)
+		if caught_rebound and receive_carry_left > 0.0:
+			receive_carry_from = displayed_before_step
 		if caught_air:
 			aerial_finish = closest
 			message = KEYS.fill("basquete", "Recepção aérea! {passar} para enterrar.")
@@ -3816,7 +4182,7 @@ func _bounce_off(contact: Vector3, radius: float, bounce: float, friction: float
 	if normal_speed >= 0.0:
 		return
 	var tangent := ball_velocity - normal * normal_speed
-	var rebound := -normal_speed * bounce if normal_speed < -0.32 else 0.0
+	var rebound := -normal_speed * bounce * MEC.rim_bounce_scale() if normal_speed < -0.32 else 0.0
 	ball_velocity = tangent * friction + normal * rebound
 	if normal_speed < -1.0 and hoop_sound_cooldown <= 0.0:
 		hoop_sound_cooldown = 0.12
@@ -3930,7 +4296,7 @@ func _block_shot(previous: Vector3) -> bool:
 func _take(index: int, restart := false) -> void:
 	if not restart and _ball_in_basket():
 		return
-	if not restart and flight_kind == "pass" and index == pass_target:
+	if not restart and ((flight_kind == "pass" and index == pass_target) or (_rebound_in_flight() and roster[index].position.y > 0.12)):
 		_begin_receive_carry()
 	else:
 		receive_carry_left = 0.0
@@ -4122,6 +4488,12 @@ func _build_match_overlays(layer: CanvasLayer) -> void:
 	charge_meter = CHARGE_BOLT.new()
 	layer.add_child(charge_meter)
 	charge_meter.hide()
+	shot_arc = ARC_METER.new()
+	layer.add_child(shot_arc)
+	shot_arc.hide()
+	jump_bar = ARC_METER.new()
+	layer.add_child(jump_bar)
+	jump_bar.hide()
 
 	result_card = VISUAL.hud_panel(VISUAL.CORAL, 22)
 	layer.add_child(result_card)
@@ -4143,6 +4515,24 @@ func _build_match_overlays(layer: CanvasLayer) -> void:
 	result.add_child(result_score)
 	result_card.hide()
 
+## The end screen every sport shares (game/ui/recanto/fim_de_partida.gd).
+## "Jogar de novo": a fresh court here (same settings), or on LAN the host
+## takes everyone back to the room's lobby with the same teams.
+func _show_end_screen(mine: int) -> void:
+	var again := Callable()
+	var back := func():
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		if session == null:
+			GameConfig.set_meta("basketball_return", "%s venceu!   %02d × %02d" % ["Casa" if score[0] > score[1] else "Visitante", score[0], score[1]])
+		GameConfig.goto_scene("res://game/ui/menu.tscn")
+	if session == null:
+		again = func(): get_tree().reload_current_scene()
+	elif session.hosting:
+		again = func(): session.rematch()
+	END_SCREEN.show_end(self, {"sport": "basquete", "outcome": "win" if score[mine] > score[1 - mine] else "loss",
+		"score": "CASA  %02d × %02d  VISITANTE" % [score[0], score[1]], "reward": match_reward,
+		"again": again, "waiting": session != null and not session.hosting, "back": back})
+
 func _corner_meter(layer: CanvasLayer, right: float) -> RADIAL_METER:
 	var meter := RADIAL_METER.new()
 	layer.add_child(meter)
@@ -4154,12 +4544,14 @@ func _corner_meter(layer: CanvasLayer, right: float) -> RADIAL_METER:
 	return meter
 
 func _update_hud() -> void:
-	result_card.visible = finished
+	# The old result card gave way to the shared end screen.
+	result_card.visible = false
 	if finished and not match_rewarded and not shooting_practice:
 		match_rewarded = true
 		var mine := _team(local_slot)
 		match_reward = PROGRESS.finish_match(score[mine] > score[1 - mine],
 			{"sport": "basquete", "mine": score[mine], "theirs": score[1 - mine], "unit": "pontos"})
+		_show_end_screen(mine)
 	if finished:
 		var winner := "CASA" if score[0] > score[1] else "VISITANTE"
 		result_overlay.text = "%s VENCEU!" % winner
@@ -4200,7 +4592,7 @@ func _update_hud() -> void:
 	if not opening_tip and not finished and not steal_attempts.has(local_slot) \
 		and cooldown[local_slot] <= 0.0 and knock_time[local_slot] <= 0.0 \
 		and stamina[local_slot] >= STEAL_ENERGY and _can_reach_dribble(local_slot):
-		hint = KEYS.fill("basquete", "{roubar} · Dê o bote na bola")
+		hint = KEYS.fill("basquete", "Mire na bola e {roubar} · Dê o bote")
 	if opening_tip:
 		hint = "Corra para o círculo central" if tip_hold > 0.0 or ball_velocity.y > 0.0 else KEYS.fill("basquete", "Bola descendo · {pular} para pular + {roubar} para pegar")
 	if finished:
@@ -4218,6 +4610,11 @@ func _update_hud() -> void:
 		var accent := VISUAL.YELLOW if free_shot else (VISUAL.MINT if good else (VISUAL.CORAL if held > ideal else VISUAL.YELLOW))
 		charge_meter.display(force, "SOLTE" if good and not free_shot else "%d%%" % roundi(force * 100), accent)
 		_position_charge_bolt()
+		# A free jump shot in first person shows the arc beside the rim instead.
+		if free_shot and not developer_third_person:
+			charge_meter.visible = false
+	_update_shot_meter()
+	_update_jump_bar()
 	if possession_guard > 0.0 and owner_index == local_slot and not finished:
 		hint += "  ·  Posse protegida"
 	if arena_kind == "jungle" and not finished:
@@ -4232,6 +4629,79 @@ func _update_hud() -> void:
 	feedback.text = message
 	feedback_hint.text = hint
 	feedback_hint.visible = GameConfig.show_control_hints
+
+## Where a meter goes on screen: beside the rim the player attacks
+## ([param side] +1 right, -1 left), or at the screen's side when the rim is
+## behind or off the screen.
+func _beside_rim(meter: Control, side: float) -> void:
+	var screen := get_viewport().get_visible_rect().size
+	var rim := to_global(_hoop(_team(local_slot)))
+	var at := screen * Vector2(0.5 + side * 0.22, 0.42)
+	if not camera.is_position_behind(rim):
+		var projected := camera.unproject_position(rim)
+		if Rect2(Vector2.ZERO, screen).grow(-40.0).has_point(projected):
+			at = projected + Vector2(side * 70.0, -10.0)
+	var origin := at - Vector2(0.0 if side > 0.0 else meter.size.x, meter.size.y * 0.5)
+	meter.position = origin.clamp(Vector2.ZERO, screen - meter.size)
+
+## The shot's power arc while the local player charges a free shot in first
+## person: the fill is the power held now, the green band the power that
+## reaches the rim from here as aimed (mecanicas_1p.gd shot_window, the
+## shot's own launch, _human_shot_velocity).
+func _update_shot_meter() -> void:
+	var showing := shot_charge >= 0.0 and owner_index == local_slot and not finished \
+		and not developer_third_person and not _can_dunk(local_slot)
+	shot_arc.visible = showing
+	if not showing:
+		return
+	var rim := _hoop(_team(local_slot))
+	var from := _shot_release_point(local_slot)
+	var aim := _aim_through_crosshair(local_slot, from, -camera.global_basis.z, rim)
+	var span := _shot_zone(local_slot, from, aim, rim)
+	var aim_hint := ""
+	if span.is_empty():
+		# Even the softest shot flies long: aim lower; otherwise the arc is
+		# too flat to come down into the rim: aim higher.
+		var softest := _human_shot_velocity(local_slot, from, aim, 0.0, rim, true)
+		aim_hint = "MIRE MAIS BAIXO" if MEC.landing_error(from, softest, rim, _gravity()) > 0.0 else "MIRE MAIS ALTO"
+	shot_arc.display_arc(clampf(shot_charge / SHOT_FULL_CHARGE, 0.0, 1.0), float(span.get("lo", -1.0)), float(span.get("hi", -1.0)), aim_hint)
+	_beside_rim(shot_arc, 1.0)
+
+## Where a first-person jump shot leaves: the set point over the forehead on
+## the shooting side (_shot_ball at full lift), as the others see it.
+func _shot_release_point(index: int) -> Vector3:
+	var hand := preferred_hand if index == local_slot else float(remote_controls.get(index, {}).get("hand", 1.0))
+	var yaw := view_yaw if index == local_slot else roster[index].rotation.y
+	return roster[index].position + _shot_ball(hand, 1.0).rotated(Vector3.UP, yaw)
+
+## [param aim] (where the eyes look) turned to leave the ball at
+## [param from] toward the point the crosshair covers at the rim's distance:
+## the ball sits low on the hand's side, so without this a shot aimed at the
+## rim would fly parallel to the aim, wide of it by the hand's offset.
+func _aim_through_crosshair(index: int, from: Vector3, aim: Vector3, rim: Vector3) -> Vector3:
+	var eye: Vector3 = _aim_of(index)[0]
+	var flat := Vector2(aim.x, aim.z).length()
+	if flat < 0.05:
+		return aim
+	var point := eye + aim * (Vector2(rim.x - eye.x, rim.z - eye.z).length() / flat)
+	var turned := point - from
+	return turned.normalized() if turned.length() > 0.1 else aim
+
+## The arc meter's green band for [param index] shooting from [param from]
+## along [param aim] at [param rim] (mecanicas_1p.gd shot_zone over the
+## shot's own launch): {best, lo, hi} or {}.
+func _shot_zone(index: int, from: Vector3, aim: Vector3, rim: Vector3) -> Dictionary:
+	var launch := func(power: float) -> Vector3:
+		return _human_shot_velocity(index, from, aim, power * SHOT_FULL_CHARGE, rim, true)
+	return MEC.shot_zone(launch, from, rim, _gravity(), _attr(index, "tecnica"))
+
+## The jump's charge bar, on the rim's other side, while the jump is held.
+func _update_jump_bar() -> void:
+	var showing := jump_charge >= 0.0 and not finished and not developer_third_person
+	jump_bar.visible = showing
+	if showing:
+		jump_bar.display_bar(jump_charge / MEC.jump_full_charge())
+		_beside_rim(jump_bar, -1.0)
 
 func _position_charge_bolt() -> void:
 	var screen := get_viewport().get_visible_rect().size

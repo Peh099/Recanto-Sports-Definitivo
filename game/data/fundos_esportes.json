@@ -1,0 +1,182 @@
+{
+	"basquete": {
+		"imagem": "res://game/ui/recanto/fundos/basquete.png",
+		"camera": [
+			4.6,
+			1.35,
+			-2.4
+		],
+		"alvo": [
+			-1.4,
+			2.1,
+			-10.4
+		],
+		"fov": 50.0,
+		"atleta": [
+			3.573,
+			0.0,
+			-6.266
+		],
+		"giro": 0.818034174282045,
+		"objeto": "bola_basquete",
+		"sol": {
+			"direcao": [
+				0.366,
+				-0.682,
+				-0.633
+			],
+			"cor": "ffd09b",
+			"energia": 0.819999992847443
+		}
+	},
+	"tenis": {
+		"imagem": "res://game/ui/recanto/fundos/tenis.png",
+		"camera": [
+			4.4,
+			1.4,
+			16.2
+		],
+		"alvo": [
+			-1.6,
+			1.0,
+			0.0
+		],
+		"fov": 50.0,
+		"atleta": [
+			4.517,
+			0.0,
+			12.202
+		],
+		"giro": 0.529238495442417,
+		"objeto": "raquete",
+		"sol": {
+			"direcao": [
+				0.366,
+				-0.682,
+				-0.633
+			],
+			"cor": "dcecff",
+			"energia": 0.699999988079071
+		}
+	},
+	"volei": {
+		"imagem": "res://game/ui/recanto/fundos/volei.png",
+		"camera": [
+			4.4,
+			1.35,
+			6.4
+		],
+		"alvo": [
+			-1.2,
+			2.0,
+			-2.0
+		],
+		"fov": 50.0,
+		"atleta": [
+			3.59,
+			0.0,
+			2.483
+		],
+		"giro": 0.762535550832949,
+		"objeto": "bola_volei",
+		"sol": {
+			"direcao": [
+				0.321,
+				-0.766,
+				-0.557
+			],
+			"cor": "e3eaff",
+			"energia": 0.550000011920929
+		}
+	},
+	"futebol": {
+		"imagem": "res://game/ui/recanto/fundos/futebol.png",
+		"camera": [
+			-3.0,
+			1.35,
+			8.2
+		],
+		"alvo": [
+			10.0,
+			1.1,
+			0.0
+		],
+		"fov": 50.0,
+		"atleta": [
+			0.936,
+			0.0,
+			7.489
+		],
+		"giro": -0.833526230090109,
+		"objeto": "bola_futebol",
+		"sol": {
+			"direcao": [
+				0.287,
+				-0.819,
+				-0.497
+			],
+			"cor": "ffe8d0",
+			"energia": 1.04999995231628
+		}
+	},
+	"sinuca": {
+		"imagem": "res://game/ui/recanto/fundos/sinuca.png",
+		"camera": [
+			1.35,
+			1.3,
+			2.45
+		],
+		"alvo": [
+			-0.4,
+			0.78,
+			-0.35
+		],
+		"fov": 50.0,
+		"atleta": [
+			0.655,
+			0.0,
+			-1.489
+		],
+		"giro": 0.733132214976699,
+		"objeto": "taco_sinuca",
+		"sol": {
+			"direcao": [
+				0.281,
+				-0.848,
+				-0.449
+			],
+			"cor": "ffffff",
+			"energia": 0.800000011920929
+		}
+	},
+	"golfe": {
+		"imagem": "res://game/ui/recanto/fundos/golfe.png",
+		"camera": [
+			9.14,
+			1.782,
+			-188.5
+		],
+		"alvo": [
+			3.892,
+			0.9,
+			-200.166
+		],
+		"fov": 50.0,
+		"atleta": [
+			8.985,
+			0.197,
+			-192.497
+		],
+		"giro": 0.597259334888893,
+		"objeto": "taco_golfe",
+		"sol": {
+			"direcao": [
+				-0.406,
+				-0.643,
+				-0.65
+			],
+			"cor": "fff0d5",
+			"energia": 1.36000001430511
+		}
+	}
+}

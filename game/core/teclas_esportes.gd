@@ -33,7 +33,7 @@ const COMMANDS := {
 		["correr", "Correr", {"t": "key", "c": KEY_CTRL}, {"t": "joya", "c": JOY_AXIS_TRIGGER_RIGHT}],
 		["arremessar", "Arremessar", {"t": "mouse", "c": MOUSE_BUTTON_LEFT}, {"t": "joyb", "c": JOY_BUTTON_X}],
 		["passar", "Passar ou enterrar", {"t": "mouse", "c": MOUSE_BUTTON_RIGHT}, {"t": "joyb", "c": JOY_BUTTON_B}],
-		["pular", "Pular", {"t": "key", "c": KEY_SPACE}, {"t": "joyb", "c": JOY_BUTTON_A}],
+		["pular", "Pular (segure para pular mais alto)", {"t": "key", "c": KEY_SPACE}, {"t": "joyb", "c": JOY_BUTTON_A}],
 		["cipo", "Pegar o cipó (Selva)", {"t": "key", "c": KEY_SHIFT}, {"t": "joya", "c": JOY_AXIS_TRIGGER_LEFT}],
 		["roubar", "Pegar, receber, roubar ou dar toco", {"t": "key", "c": KEY_E}, {"t": "joyb", "c": JOY_BUTTON_Y}],
 		["proteger", "Proteger a bola ou marcar", {"t": "key", "c": KEY_Q}, {"t": "joyb", "c": JOY_BUTTON_LEFT_SHOULDER}],
@@ -95,6 +95,9 @@ const COMMANDS := {
 		["passar", "Passar", {"t": "mouse", "c": MOUSE_BUTTON_RIGHT}, {"t": "joyb", "c": JOY_BUTTON_B}],
 		["carrinho", "Carrinho", {"t": "key", "c": KEY_SHIFT}, {"t": "joya", "c": JOY_AXIS_TRIGGER_LEFT}],
 		["trocar", "Trocar de jogador", {"t": "key", "c": KEY_Q}, {"t": "joyb", "c": JOY_BUTTON_LEFT_SHOULDER}],
+		["poder1", "Poder 1 (Futebol Caos)", {"t": "key", "c": KEY_1}, {"t": "joyb", "c": JOY_BUTTON_RIGHT_SHOULDER}],
+		["poder2", "Poder 2 (Futebol Caos)", {"t": "key", "c": KEY_2}, {"t": "joyb", "c": JOY_BUTTON_Y}],
+		["especial", "Especial (Futebol Caos: super chute no gol)", {"t": "key", "c": KEY_E}, {"t": "joyb", "c": JOY_BUTTON_DPAD_UP}],
 	],
 	# Golf: left/right aim, forward/back are the spin held during the swing.
 	"golfe": [

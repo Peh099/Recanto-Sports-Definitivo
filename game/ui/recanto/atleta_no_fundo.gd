@@ -1,0 +1,284 @@
+extends SubViewport
+## The player's own avatar, drawn live over a sport's menu background (the
+## visual identity's "fundos de quadra": the arena shot from the game itself
+## by tools/captura_fundos_esportes.gd). A transparent view seen from the
+## very camera of that shot (game/data/fundos_esportes.json), lit by the
+## scene's sun, the avatar standing where the shot left room for it and
+## holding the sport's object: dribbling the basketball, a volleyball at the
+## hip, the football at the feet, the racket, the golf club or the cue.
+## The menu lays its texture over the background, in step with it
+## (menu_fx.gd LiveBackdrop.figure).
+
+const DATA := "res://game/data/fundos_esportes.json"
+const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+const LOOK := preload("res://game/avatar/avatar_look.gd")
+const MOTION := preload("res://game/avatar/athlete_motion.gd")
+const ARM := preload("res://game/avatar/athlete_arm.gd")
+const HAND := preload("res://game/avatar/athlete_hand.gd")
+const PROPS := preload("res://game/ui/recanto/sports_props.gd")
+## The hand that holds things, in athlete space (facing +Z): -X is the right.
+const MAIN_SIDE := -1.0
+const BALL_RADIUS := 0.23
+const FOOTBALL_RADIUS := 0.127
+const DRIBBLE_PERIOD := 0.54
+## The dribbling hand stays this clear of the ball (as on the loading screen).
+const PALM_CLEARANCE := 0.035
+
+static var _data: Dictionary = {}
+
+var sport := ""
+var _camera: Camera3D
+var _sun: DirectionalLight3D
+var _actor: Node3D
+var _motion: MOTION
+var _look: Dictionary = {}
+var _hands: Array = []
+var _arms: Array = []
+var _prop: Node3D
+var _time := 0.0
+
+## Every sport's background: image, camera, the avatar's place, its object.
+static func data() -> Dictionary:
+	if _data.is_empty():
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(DATA))
+		_data = parsed if parsed is Dictionary else {}
+	return _data
+
+## The background image of [param name] (a sport: basquete, tenis, volei,
+## futebol, sinuca, golfe), or null.
+static func background(name: String) -> Texture2D:
+	var info: Dictionary = data().get(name, {})
+	var path := String(info.get("imagem", ""))
+	return load(path) as Texture2D if path != "" and ResourceLoader.exists(path) else null
+
+func _init() -> void:
+	transparent_bg = true
+	own_world_3d = true
+	msaa_3d = Viewport.MSAA_4X
+	size = Vector2i(1600, 900)
+	render_target_update_mode = SubViewport.UPDATE_DISABLED
+
+## Shows the player in [param name]'s arena ("" hides and stops drawing).
+func show_sport(name: String) -> void:
+	if name == sport:
+		return
+	sport = name
+	for child in get_children():
+		child.queue_free()
+	_actor = null
+	_motion = null
+	_hands.clear()
+	_arms.clear()
+	_prop = null
+	var info: Dictionary = data().get(name, {})
+	if info.is_empty():
+		render_target_update_mode = SubViewport.UPDATE_DISABLED
+		return
+	render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_build(info)
+
+func _vec(value: Variant) -> Vector3:
+	var a: Array = value if value is Array else []
+	return Vector3(float(a[0]), float(a[1]), float(a[2])) if a.size() == 3 else Vector3.ZERO
+
+func _build(info: Dictionary) -> void:
+	var stage := Node3D.new()
+	add_child(stage)
+	var world := WorldEnvironment.new()
+	world.environment = Environment.new()
+	world.environment.background_mode = Environment.BG_CLEAR_COLOR
+	world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	world.environment.ambient_light_color = VISUAL.CREAM
+	world.environment.ambient_light_energy = 0.62
+	stage.add_child(world)
+	_camera = Camera3D.new()
+	_camera.fov = float(info.get("fov", 50.0))
+	_camera.near = 0.05
+	stage.add_child(_camera)
+	_camera.position = _vec(info.camera)
+	_camera.look_at(_vec(info.alvo), Vector3.UP)
+	_camera.current = true
+	var sol: Dictionary = info.get("sol", {})
+	_sun = DirectionalLight3D.new()
+	_sun.light_color = Color(String(sol.get("cor", "fff3da")))
+	_sun.light_energy = float(sol.get("energia", 1.0)) * 1.15
+	stage.add_child(_sun)
+	var toward := _vec(sol.get("direcao", [-0.4, -0.8, -0.4])).normalized()
+	_sun.look_at(_sun.position + toward, Vector3.UP if absf(toward.y) < 0.98 else Vector3.FORWARD)
+	# A soft fill from the camera side, so the face never sinks into shadow.
+	var fill := DirectionalLight3D.new()
+	fill.light_color = VISUAL.LAVENDER
+	fill.light_energy = 0.35
+	stage.add_child(fill)
+	fill.look_at(fill.position + (_vec(info.atleta) - _camera.position).normalized(), Vector3.UP)
+	_actor = Node3D.new()
+	stage.add_child(_actor)
+	_actor.position = _vec(info.atleta)
+	_actor.rotation.y = float(info.get("giro", 0.0))
+	_shadow_blob()
+	_look = LOOK.local_look()
+	var avatar := LOOK.attach(_actor, _look, true)
+	if avatar == null:
+		return
+	_motion = avatar.get_meta("motion") as MOTION
+	for side in [-1.0, 1.0]:
+		var hand := HAND.new()
+		_actor.add_child(hand)
+		var skin := StandardMaterial3D.new()
+		skin.albedo_color = _look.skin
+		hand.setup(side, 0.068, skin)
+		LOOK.add_wristwear(hand, _look)
+		_hands.append(hand)
+		var arm := ARM.new(_actor, hand, LOOK.shirt_color(_look))
+		arm.model_motion = _motion
+		arm.wrist_offset = 0.046
+		arm.cover_shoulder(_actor)
+		_arms.append(arm)
+	_prop = _build_prop(String(info.get("objeto", "")))
+	if _prop != null:
+		_actor.add_child(_prop)
+
+## A soft dark disc under the feet: the avatar stands on the photographed
+## ground (it casts no real shadow there).
+func _shadow_blob() -> void:
+	var disc := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.1, 1.1)
+	quad.orientation = PlaneMesh.FACE_Y
+	disc.mesh = quad
+	var paint := StandardMaterial3D.new()
+	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var spot := GradientTexture2D.new()
+	spot.fill = GradientTexture2D.FILL_RADIAL
+	spot.fill_from = Vector2(0.5, 0.5)
+	spot.fill_to = Vector2(1.0, 0.5)
+	var fade := Gradient.new()
+	fade.set_color(0, Color(0, 0, 0, 0.45))
+	fade.set_color(1, Color(0, 0, 0, 0.0))
+	spot.gradient = fade
+	paint.albedo_texture = spot
+	disc.material_override = paint
+	disc.position.y = 0.01
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_actor.add_child(disc)
+
+func _sphere(radius: float, material: Material) -> MeshInstance3D:
+	var ball := MeshInstance3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = radius
+	mesh.height = radius * 2.0
+	ball.mesh = mesh
+	ball.material_override = material
+	return ball
+
+func _stick(length: float, radius: float, tint: Color, tip: Color) -> Node3D:
+	var stick := Node3D.new()
+	var body := MeshInstance3D.new()
+	var tube := CylinderMesh.new()
+	tube.top_radius = radius * 0.7
+	tube.bottom_radius = radius
+	tube.height = length
+	body.mesh = tube
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = tint
+	paint.roughness = 0.45
+	body.material_override = paint
+	body.position.y = length * 0.5
+	stick.add_child(body)
+	var end := MeshInstance3D.new()
+	var cap := BoxMesh.new()
+	cap.size = Vector3(radius * 4.0, radius * 3.0, radius * 6.0)
+	end.mesh = cap
+	var end_paint := StandardMaterial3D.new()
+	end_paint.albedo_color = tip
+	end_paint.metallic = 0.5
+	end_paint.roughness = 0.35
+	end.material_override = end_paint
+	stick.add_child(end)
+	return stick
+
+func _build_prop(kind: String) -> Node3D:
+	match kind:
+		"bola_basquete":
+			return _sphere(BALL_RADIUS, PROPS.basketball_material())
+		"bola_volei":
+			return _sphere(BALL_RADIUS, PROPS.volleyball_material())
+		"bola_futebol":
+			var white := StandardMaterial3D.new()
+			white.albedo_color = Color("#fbfbf6")
+			white.roughness = 0.45
+			var ball := _sphere(FOOTBALL_RADIUS, white)
+			ball.position = Vector3(0.20 * MAIN_SIDE, FOOTBALL_RADIUS, 0.42)
+			return ball
+		"raquete":
+			return PROPS.tennis_racket(0.05)
+		"taco_golfe":
+			return _stick(0.98, 0.012, Color("#c9ccd3"), Color("#3b4170"))
+		"taco_sinuca":
+			return _stick(1.45, 0.016, Color("#c49a6c"), Color("#f2f2ee"))
+	return null
+
+func _process(delta: float) -> void:
+	if _actor == null or _motion == null or render_target_update_mode == SubViewport.UPDATE_DISABLED:
+		return
+	_time += delta
+	_motion.animate("idle", delta, 1.0, false, -1.0, true)
+	var kind := String(data().get(sport, {}).get("objeto", ""))
+	for i in _arms.size():
+		var side := -1.0 if i == 0 else 1.0
+		var main := side == MAIN_SIDE
+		var target := Vector3(side * 0.29, 0.80, 0.18)
+		var palm := Vector3.DOWN
+		var contact := false
+		if main:
+			match kind:
+				"bola_basquete":
+					var bounce := 1.0 - pow(absf(fposmod(_time / DRIBBLE_PERIOD + 0.5, 1.0) * 2.0 - 1.0), 2.0)
+					_prop.position = Vector3(0.34 * MAIN_SIDE, lerpf(0.24, 0.58, bounce), 0.30)
+					target = _prop.position + Vector3(0, BALL_RADIUS + 0.02, 0)
+					contact = true
+				"bola_volei":
+					# Held against the hip, the hand over its outside.
+					_prop.position = Vector3(0.36 * MAIN_SIDE, 0.70, 0.12)
+					target = _prop.position + Vector3(0.10 * MAIN_SIDE, BALL_RADIUS * 0.75, 0.0)
+					palm = Vector3(-MAIN_SIDE * 0.6, -0.8, 0.0).normalized()
+					contact = true
+				"raquete", "taco_golfe", "taco_sinuca":
+					target = Vector3(0.36 * MAIN_SIDE, 0.86 if kind != "taco_sinuca" else 0.98, 0.22)
+					palm = Vector3(-MAIN_SIDE, 0, 0)
+		var shoulder := ARM.shoulder(_actor, _actor, side, _look.height, _look.weight)
+		_arms[i].pose(_hands[i], shoulder, target, Vector3(side * 0.64, -0.76, -0.1),
+			1.31, delta, Vector3.ZERO, Vector3.BACK, Vector3.ZERO, Vector3.BACK, palm, 0.50, contact)
+	if _prop == null:
+		return
+	var hand := _hands[0 if MAIN_SIDE < 0.0 else 1] as Node3D
+	match kind:
+		"bola_basquete", "bola_volei":
+			_keep_ball_off_hand()
+		"raquete":
+			# Grip in the hand, the head up and a little forward.
+			_prop.position = hand.position + Vector3(0, -0.06, 0)
+			_prop.rotation = Vector3(0.35, 0.0, 0.18 * MAIN_SIDE)
+		"taco_golfe", "taco_sinuca":
+			# Standing on its end beside the foot, the hand round the top.
+			var foot := Vector3(0.42 * MAIN_SIDE, 0.0, 0.30)
+			var up := (hand.position - foot)
+			_prop.position = foot
+			_prop.basis = Basis(Quaternion(Vector3.UP, up.normalized())) if up.length() > 0.1 else Basis()
+
+## A ball in hand never lets the palm or fingers sink into it (the hand eases
+## to its target a little late): it gives way, a palm's clearance off.
+func _keep_ball_off_hand() -> void:
+	if _motion.experimental_skeleton == null:
+		return
+	var surface: Array = _motion.palm_surface(MAIN_SIDE)
+	var palm: Vector3 = surface[0]
+	var fingers: Vector3 = palm + (surface[2] as Vector3).normalized() * 0.07 if surface.size() > 2 else palm
+	var radius := BALL_RADIUS + PALM_CLEARANCE
+	for point in [palm, fingers]:
+		var gap: Vector3 = _prop.global_position - point
+		if gap.length() < radius:
+			var level := Vector2(gap.x, gap.z).length()
+			var below := sqrt(maxf(radius * radius - level * level, 0.0))
+			_prop.global_position.y = minf(_prop.global_position.y, point.y - below)

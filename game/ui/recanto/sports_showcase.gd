@@ -23,10 +23,14 @@ const MENU := "res://game/ui/menu.tscn"
 const LOGO_CUE := preload("res://game/ui/boot/recanto_logo_intro.ogg")
 const LOGO_CUE_AT := 1.75
 const FX := preload("res://game/ui/recanto/menu_fx.gd")
+## Each sport's arena shot from the game (tools/captura_fundos_esportes.gd).
+const FIGURE := preload("res://game/ui/recanto/atleta_no_fundo.gd")
 const IMPACT_SOUND := preload("res://game/sfx/hits/impactPlate_heavy_004.ogg")
 const CHEER_SOUND := preload("res://game/sfx/Crowd/crowd_cheer.wav")
 ## Seconds after the logo impact before "press to start" may leave the intro.
 const PRESS_READY := 0.45
+## Every sport of the game, as the opening and the first loading screen name them.
+const ALL_SPORTS := "BASQUETE  /  TÊNIS  /  VÔLEI  /  FUTEBOL  /  SINUCA  /  GOLFE"
 
 @export var intro := false
 var tennis := false
@@ -130,7 +134,7 @@ func _build_ui() -> void:
 		tennis_art.anchor_right = 1.0
 		tennis_art.offset_left = 0.0
 		tennis_art.offset_right = 0.0
-		tennis_art.texture = preload("res://game/ui/recanto/tenis.png")
+		tennis_art.texture = FIGURE.background("tenis")
 		_art.modulate = Color(0.90, 0.60, 0.56, 0.65)
 		tennis_art.modulate = Color(0.59, 0.80, 0.84, 0.65)
 
@@ -351,14 +355,11 @@ func _sphere(parent: Node3D, radius: float, tint: Color) -> MeshInstance3D:
 
 func _set_sport(use_tennis: bool) -> void:
 	tennis = use_tennis
-	_sport_label.text = "BASQUETE  /  TÊNIS  /  VÔLEI  /  FUTEBOL" if startup_loading or intro else ("FUTEBOL" if soccer else ("VÔLEI" if volleyball else ("TÊNIS" if tennis else "BASQUETE")))
+	_sport_label.text = ALL_SPORTS if startup_loading or intro else ("FUTEBOL" if soccer else ("VÔLEI" if volleyball else ("TÊNIS" if tennis else "BASQUETE")))
 	var accent := VISUAL.YELLOW if soccer else (VISUAL.LAVENDER if volleyball else (VISUAL.MINT if tennis else VISUAL.CORAL))
 	_sport_label.add_theme_color_override("font_color", accent)
-	_art.texture = preload("res://game/ui/recanto/tenis.png") if tennis else preload("res://game/ui/recanto/basquete.png")
-	if volleyball:
-		_art.texture = preload("res://game/ui/recanto/volei.png")
-	if soccer and ResourceLoader.exists("res://game/ui/recanto/futebol.png"):
-		_art.texture = load("res://game/ui/recanto/futebol.png")
+	# The sport's own arena, shot from the game (docs/identidade-visual).
+	_art.texture = FIGURE.background("futebol" if soccer else ("volei" if volleyball else ("tenis" if tennis else "basquete")))
 	if soccer:
 		var white := StandardMaterial3D.new()
 		white.albedo_color = Color("#fbfbf6")
@@ -415,11 +416,36 @@ func _animate_warmup(delta: float) -> void:
 		var palm := Vector3.DOWN if not tennis else Vector3(side, 0, 0)
 		_arms[i].pose(_hands[i], shoulder, target, Vector3(side * 0.64, -0.76, -0.1),
 			1.31, delta, Vector3.ZERO, Vector3.BACK, Vector3.ZERO, Vector3.BACK, palm, 0.50, dribbling)
+		if dribbling:
+			_keep_ball_off_hand(side)
 	if _hands.size() > 1:
 		_racket.position = _hands[main_index].position
 		# Mirroring across X flips the y and z turns.
 		_racket.rotation = Vector3(-0.35 + swing * 0.62, 0.14 * MAIN_SIDE, (-0.35 - swing * 0.38 + recovery * 0.32) * MAIN_SIDE)
 
+
+## The dribbling hand follows the bounce a little late (the arm eases to its
+## target), so on the way down the fingers would sink into the ball: the
+## ball gives way, kept a palm's clearance below the hand drawn on
+## [param side] (athlete space, -X the right hand).
+const DRIBBLE_PALM_CLEARANCE := 0.035
+const DRIBBLE_FINGER_REACH := 0.07
+func _keep_ball_off_hand(side: float) -> void:
+	if _motion == null or _motion.experimental_skeleton == null:
+		return
+	# palm_surface takes the same side as this athlete space (measured: the
+	# dribbling hand at -X is palm_surface(-1)).
+	var surface: Array = _motion.palm_surface(side)
+	var palm: Vector3 = surface[0]
+	var fingers: Vector3 = palm + (surface[2] as Vector3).normalized() * DRIBBLE_FINGER_REACH if surface.size() > 2 else palm
+	var radius := 0.23 + DRIBBLE_PALM_CLEARANCE
+	for point in [palm, fingers]:
+		var gap: Vector3 = _basket.global_position - point
+		if gap.length() < radius:
+			# Push the ball straight down (the way the dribble goes) until clear.
+			var level := Vector2(gap.x, gap.z).length()
+			var below := sqrt(maxf(radius * radius - level * level, 0.0))
+			_basket.global_position.y = minf(_basket.global_position.y, point.y - below)
 
 ## Keepy-uppy: the ball pops off the right foot and drops back onto it, the
 ## arms out for balance.
