@@ -2902,11 +2902,13 @@ func _forehand_anticipation(actor: int) -> Dictionary:
 		return {}
 	return {"point": world_point, "weight": 1.0 - smoothstep(0.0, 0.16, arrival)}
 
-func _fit_forehand_contact(actor: int) -> void:
+func _fit_forehand_contact(actor: int, repeat_smash := false) -> void:
 	if forehand_contact_event.get("actor", -1) != actor or float(swing_time[actor]) <= 0.0:
 		return
 	var serial := int(forehand_contact_event.get("serial", -1))
-	if serial <= _seen_forehand_serial:
+	if serial <= _seen_forehand_serial and not (
+		repeat_smash and serial == _seen_forehand_serial and bool(forehand_contact_event.get("overhead", false))
+	):
 		return
 	var at: Vector3 = forehand_contact_event.get("at", Vector3.INF)
 	if not at.is_finite():

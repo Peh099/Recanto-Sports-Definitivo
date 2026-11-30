@@ -841,6 +841,9 @@ func render_client(delta: float) -> void:
 		court._ball_to_server()
 	elif smash_frame and contact.get("at", Vector3.INF) is Vector3 and contact.has("at"):
 		# Keep both on the impact point if a rendered frame runs several physics steps.
+		var actor := int(contact.get("actor", -1))
+		if not new_smash and actor >= 0 and actor < court.player_count:
+			court._fit_forehand_contact(actor, true)
 		court.ball.global_position = contact.at
 		court.ball.reset_physics_interpolation()
 	elif court.state == "rally" and bool(contact.get("overhead", false)) and int(contact.get("serial", -1)) == court._seen_forehand_serial:
