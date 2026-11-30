@@ -419,11 +419,22 @@ func _check_dribble(out: String) -> void:
 		court.ball.position = player.node.position + Vector3(0.42, court.BALL_R, 0)
 		var peak_gap := 0.0
 		var contacts := 0
+		var smallest_shin_gap := INF
+		var closest_shin_frame := -1
 		for frame in 110:
 			var before := floori(player.touch - court.DRIBBLE_CONTACT_PHASE)
 			player.node.position += player.velocity / 60.0
 			court._step_ball(1.0 / 60.0)
 			court._animate_all(1.0 / 60.0)
+			var skeleton: Skeleton3D = player.motion.experimental_skeleton
+			for side in [".L", ".R"]:
+				var knee := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Shin" + side)).origin)
+				var ankle := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Foot" + side)).origin)
+				var axis := Geometry3D.get_closest_point_to_segment(court.ball.position, knee, ankle)
+				var shin_gap: float = court.ball.position.distance_to(axis) - court.BALL_R
+				if shin_gap < smallest_shin_gap:
+					smallest_shin_gap = shin_gap
+					closest_shin_frame = frame
 			if "--sequencia" in OS.get_cmdline_user_args() and DisplayServer.get_name() != "headless" and frame <= 36 and frame % 3 == 0:
 				var focus: Vector3 = player.node.position + Vector3.UP * 0.66
 				camera.look_at_from_position(focus + Vector3(0.6, 0.6, 2.8), focus)
@@ -431,9 +442,14 @@ func _check_dribble(out: String) -> void:
 				await RenderingServer.frame_post_draw
 				_check(root.get_texture().get_image().save_png(out.path_join("conducao-%d-%03d.png" % [speed, frame])) == OK,
 					"captura da sequência de condução")
+				if speed == 8.0 and frame == 27:
+					camera.look_at_from_position(focus + Vector3(2.6, 0.9, -1.4), focus)
+					await RenderingServer.frame_post_draw
+					await RenderingServer.frame_post_draw
+					_check(root.get_texture().get_image().save_png(out.path_join("conducao-8-027-obliqua.png")) == OK,
+						"captura oblíqua da condução")
 			if floori(player.touch - court.DRIBBLE_CONTACT_PHASE) <= before:
 				continue
-			var skeleton: Skeleton3D = player.motion.experimental_skeleton
 			var gap := INF
 			for side in [".L", ".R"]:
 				var ankle := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Foot" + side)).origin)
@@ -449,6 +465,8 @@ func _check_dribble(out: String) -> void:
 				await RenderingServer.frame_post_draw
 				root.get_texture().get_image().save_png(out.path_join("conducao-%d.png" % speed))
 		_check(contacts >= 3 and is_finite(peak_gap), "condução %.1f m/s: %d toques, maior folga %.3f m" % [speed, contacts, peak_gap])
+		print("FUTEBOL_CONDUCAO velocidade=%.1f menor_folga_eixo_canela_m=%.4f quadro=%d" %
+			[speed, smallest_shin_gap, closest_shin_frame])
 
 func _finalize() -> void:
 	load("res://tools/save_seguro.gd").restore(BACKUP)
