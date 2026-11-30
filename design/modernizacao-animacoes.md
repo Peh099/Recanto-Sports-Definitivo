@@ -58,3 +58,14 @@ Godot 4.7.2, D3D12 Forward+, RTX 3050, janela de 960 × 540, VSync desativado. D
 | Base B | 2484 | 4,8 ms | 9,0 ms | 10,8 ms | 21,0 ms | 4,6 ms |
 
 Nenhum quadro passou de 33 ms. A primeira comparação foi próxima; a segunda mostrou piora na integração, com variação também entre as execuções da base. O teste mede o quadro completo e não isola o custo de CPU da animação. Ainda faltam repetições controladas e medições nos demais esportes.
+
+#### CPU da atualização de pose no golfe
+
+O modo `--poses` de `tools/medir_golfe_quadros.gd` usa a mesma cena e os mesmos dois atletas em modo headless. Mede o tempo de parede da chamada síncrona de `_animate` com passo fixo de 1/120 s e 1200 amostras por clipe após 240 de aquecimento. A física da partida e a renderização ficam fora do trecho. A atualização de pose, apoio, taco, bola visual e objetos móveis permanece dentro da medida.
+
+| Clipe | Média base, duas execuções | Média integração, duas execuções | p95 base | p95 integração |
+|---|---:|---:|---:|---:|
+| Swing | 3,742–3,790 ms | 3,690–3,853 ms | 5,307–5,366 ms | 5,417–5,426 ms |
+| Putt | 3,458–3,671 ms | 3,702–3,727 ms | 5,200–5,316 ms | 5,252–5,284 ms |
+
+A diferença entre as médias combinadas das duas execuções foi de cerca de +0,006 ms no swing e +0,150 ms no putt. Esse ensaio ainda não separa o custo de cada etapa interna da pose e não caracteriza desempenho em outras modalidades ou campos.
