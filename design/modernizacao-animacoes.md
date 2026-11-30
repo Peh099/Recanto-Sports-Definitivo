@@ -162,3 +162,7 @@ Reduzir a elevação do pé livre no recuo de 35 para 23 mm eliminou os 41 quadr
 ### Basquete LAN na integração
 
 Versão 439330ff, Godot 4.7.2 com dois processos locais a 60 FPS e renderização no convidado. Passaram os cenários de enterrada, rebote e passe, com confirmações de anfitrião e convidado. Na enterrada, o convidado recebeu a subida, a cesta de dois pontos e o apoio dos pés no chão. No rebote e no passe, recebeu a ação de alcance e a mudança de posse. A câmera de evidência da enterrada passou a usar o enquadramento imediatamente após reposicionar. Assim foi possível conferir o atleta inteiro nas capturas de subida e pouso. Os testes usam jogadas preparadas em sessão LAN e não simulam latência de rede.
+
+### Impacto do smash no convidado da integração
+
+O teste LAN do smash registrou a bola desenhada 316 mm adiante no primeiro quadro em que o convidado reconheceu o impacto. A pose já usava o ponto correto. A bola agora fica nesse ponto durante todos os passos físicos do mesmo quadro de processamento, com a interpolação visual reiniciada no contato. Em loopback a 60 e 30 FPS no convidado, a diferença foi 0 mm no quadro capturado, e a bola depois avançou na direção de saída. Anfitrião e convidado passaram nos dois ensaios. A captura do convidado a 30 FPS foi conferida. A medida ainda não inclui latência ou perda real de pacote.

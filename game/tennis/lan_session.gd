@@ -37,6 +37,7 @@ var slot_types := [0, 0, 1, 1] # 0 reserved human, 1 bot; alternating teams.
 var target_positions: Array = []
 var target_ball := Vector3.ZERO
 var snapshot_age := 0.0
+var smash_contact_frame := -1
 var roll_visuals: Dictionary = {}
 var last_ball := Vector3.ZERO
 var update_clock := 0.0
@@ -823,20 +824,24 @@ func render_client(delta: float) -> void:
 		court._update_racket(slot, delta)
 	var ball_goal := target_ball
 	var contact: Dictionary = court.forehand_contact_event
-	var smash_frame: bool = (
+	var new_smash: bool = (
 		court.state == "rally" and court._seen_forehand_serial > prior_contact
 		and int(contact.get("serial", -1)) == court._seen_forehand_serial
 		and bool(contact.get("overhead", false))
 	)
+	if new_smash:
+		smash_contact_frame = Engine.get_process_frames()
+	var smash_frame := new_smash or smash_contact_frame == Engine.get_process_frames()
 	if court.state == "rally" and court.zone_owner < 0 and not court.pause and target_ball.y > 0.4:
 		var lead: float = minf(snapshot_age, SNAPSHOT_INTERVAL) * court.special_slow_scale
 		ball_goal += court.velocity * lead + Vector3.DOWN * 0.5 * court.G * lead * lead
 		ball_goal.y = maxf(ball_goal.y, court.R)
 	if court.state == "serve":
 		court._ball_to_server()
-	elif smash_frame:
-		# The same host event drives the racket and ball for this impact frame.
+	elif smash_frame and contact.get("at", Vector3.INF) is Vector3 and contact.has("at"):
+		# Keep both on the impact point if a rendered frame runs several physics steps.
 		court.ball.global_position = contact.at
+		court.ball.reset_physics_interpolation()
 	else:
 		court.ball.position = ball_goal if court.ball.position.distance_squared_to(ball_goal) > 16.0 else court.ball.position.lerp(ball_goal, blend)
 	court.shadow.position = Vector3(court.ball.position.x, 0.045, court.ball.position.z)
