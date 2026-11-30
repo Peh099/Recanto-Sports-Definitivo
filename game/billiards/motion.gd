@@ -109,6 +109,7 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 	desired.y = 0
 	if desired.length_squared() > 0.0001: root.rotation.y = lerp_angle(root.rotation.y,atan2(desired.x,desired.z),1-exp(-dt*7))
 	stance = move_toward(stance,1.0 if active and absf(difference) < 0.08 and chalking <= 0 else 0.0,dt*2.5)
+	var stance_weight := smoothstep(0.0, 1.0, stance)
 	animator.alive = 0.12
 	var sk := animator.experimental_skeleton
 	_update_walk(sk, (root.position - old) / maxf(dt, 0.001), dt)
@@ -116,7 +117,7 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 	if sk != null:
 		for entry in [["Spine",0.36],["Chest",0.40],["Neck",-0.30]]:
 			var bone := sk.find_bone(entry[0])
-			if bone >= 0: sk.set_bone_pose_rotation(bone,sk.get_bone_pose_rotation(bone)*Quaternion(Vector3.RIGHT,float(entry[1])*stance))
+			if bone >= 0: sk.set_bone_pose_rotation(bone,sk.get_bone_pose_rotation(bone)*Quaternion(Vector3.RIGHT,float(entry[1]) * stance_weight))
 		animator._sync_neck_support()
 		animator._sync_leg_supports()
 		for suffix in [".R",".L"]: animator._place_arm_joints(suffix,1.0)
@@ -125,21 +126,28 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 	var right := direction.cross(Vector3.UP)
 	var retract := cue_retraction(stroke, 0.04)
 	var tip := white+back*(TABLE.P.R+retract)+Vector3.UP*0.003
-	if stance > 0.05:
+	if stance_weight > 0.0:
 		var shoulder := animator.experimental_shoulder(1)
 		var grip_length := clampf((shoulder-tip).dot(back)-0.20,0.40,1.12)
-		var weight := smoothstep(0.0,1.0,stance)
 		var carry_tip: Vector3 = cue.position
-		var carry := Basis.looking_at(Vector3.UP,Vector3.FORWARD,true).get_rotation_quaternion()
-		cue.position = carry_tip.lerp(tip,weight)
-		cue.quaternion = carry.slerp(Basis.looking_at(direction,Vector3.UP,true).get_rotation_quaternion(),weight)
-		var grip := cue.position-cue.basis.z*lerpf(CARRY_TIP,grip_length,weight)
+		var carry := cue.quaternion
+		cue.position = carry_tip.lerp(tip,stance_weight)
+		cue.quaternion = carry.slerp(Basis.looking_at(direction,Vector3.UP,true).get_rotation_quaternion(),stance_weight)
+		var grip := cue.position-cue.basis.z*lerpf(CARRY_TIP,grip_length,stance_weight)
 		# The cue slides through the bridge. The supporting hand stays
 		# relative to the white ball, independent of the cue's retraction.
 		var bridge := white + back * (TABLE.P.R + 0.26) + right * 0.012 - Vector3.UP * 0.012
-		bridge = (animator.palm_surface(-1)[0] as Vector3).lerp(bridge,weight)
-		_reach(1,grip,root.position+right*0.5+Vector3.UP*0.9,Vector3.DOWN,-right,Vector2(1.1,1.05))
-		_reach(-1,bridge,root.position-right*0.5+Vector3.UP*0.8,direction,Vector3.DOWN,Vector2(0.18,0.35))
+		bridge = (animator.palm_surface(-1)[0] as Vector3).lerp(bridge,stance_weight)
+		var carry_basis := root.global_basis.orthonormalized()
+		var carry_fingers := carry_basis * Vector3(0, -0.2, 1).normalized()
+		var grip_fingers := carry_fingers.slerp(Vector3.DOWN, stance_weight)
+		var grip_normal := (-carry_basis.x).slerp(-right, stance_weight)
+		var bridge_fingers := Vector3.DOWN.slerp(direction, stance_weight)
+		var bridge_normal := carry_basis.z.slerp(Vector3.DOWN, stance_weight)
+		var grip_pole := root.to_global(Vector3(0.44, 0.83, -0.03)).lerp(root.position + right * 0.5 + Vector3.UP * 0.9, stance_weight)
+		var bridge_pole := root.to_global(Vector3(-0.40, 0.8, -0.02)).lerp(root.position - right * 0.5 + Vector3.UP * 0.8, stance_weight)
+		_reach(1, grip, grip_pole, grip_fingers, grip_normal, Vector2(1.0, 1.05).lerp(Vector2(1.1, 1.05), stance_weight))
+		_reach(-1, bridge, bridge_pole, bridge_fingers, bridge_normal, Vector2(0.22, 0.35).lerp(Vector2(0.18, 0.35), stance_weight))
 		last_grip_error = animator.palm_surface(1)[0].distance_to(grip)
 		grip_metrics = {"target":grip,"shoulder":shoulder,"arm":animator.experimental_arm_length(1),"palm":animator.palm_surface(1)[0],"stance":stance}
 	if chalk_weight > 0:
