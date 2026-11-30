@@ -140,3 +140,15 @@ Versão integrada 759c10e2, Godot 4.7.2 com renderização. O verificador comple
 A inspeção dos quadros laterais confirmou a aproximação, o contato e a mudança de posição da raquete no acompanhamento. O atleta começa parado e mantém a base nesse ensaio. As transições com deslocamento, reversão e recuperação para a próxima devolução ainda exigem sequências próprias.
 
 O cenário --forehand-moving percorre 0,35 m de lado na preparação, freia para o contato e volta à posição de partida durante o acompanhamento. Mantém o controlador real de pose e o contato físico da bola, com o deslocamento do atleta programado pelo verificador. Em renderização, passou nas 60 verificações. A sola de apoio ficou a 1 mm do piso nas duas vistas, e a bola mudou de direção no quadro previsto. A inspeção cobriu os quadros frontal e lateral. A trajetória programada não exercita a leitura de entrada da partida.
+
+### Locomoção do basquete acionada pelos controles
+
+Versão integrada ed0d0317, Godot 4.7.2 com renderização, treino na quadra urbana. O medidor de locomoção acionou as teclas de movimento, corrida e defesa e fotografou trechos das sequências em terceira pessoa.
+
+| Cenário | Deslizamento mediano no apoio | Maior deslizamento observado | Quadros sem tornozelo à altura de apoio |
+|---|---:|---:|---:|
+| Corrida, defesa e corrida | 2 mm | 85 mm | 60% |
+| Arranque e parada | 1 mm | 12 mm | 46% |
+| Recuo com bola | abaixo de 1 mm | 38 mm | 71% |
+
+A transição para defesa teve 11 de 24 quadros sem apoio pelo critério de altura do tornozelo. A pose de recuo merece verificação pela sola e pela ponta do tênis: o medidor usa a altura neutra do tornozelo e um calcanhar levantado pode ser contado como pé no ar. O ensaio mantém a posse por script e pode reposicionar o atleta no limite da quadra. Os vídeos são montagens de quadros amostrados; a captura descartou alguns quadros na execução de recuo.
