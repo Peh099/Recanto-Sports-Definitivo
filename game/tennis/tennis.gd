@@ -973,7 +973,16 @@ func _calibrated_serve_toss_height() -> float:
 	var animator := MOTION.from_rig(rigs[server]) as MOTION
 	if animator == null or animator.experimental_skeleton == null:
 		return TOSS_HEIGHT
-	var reach := animator.experimental_shoulder(1.0).y - athletes[server].global_position.y
+	var skeleton := animator.experimental_skeleton
+	var shoulder := skeleton.find_bone("UpperArm.R")
+	if shoulder < 0:
+		return TOSS_HEIGHT
+	# The toss arc depends on the avatar's build, independent of the previous pose.
+	var rig: Node3D = rigs[server]
+	var rest := rig.to_local(skeleton.to_global(skeleton.get_bone_global_rest(shoulder).origin))
+	rest += rig.get_meta("tennis_rest_position", Vector3.ZERO) as Vector3
+	var ready_drop: float = tennis_visuals[server].body.tuning.ready_hip_drop
+	var reach := (rest.y - ready_drop) * rig.global_basis.get_scale().y
 	reach += animator.experimental_arm_length(1.0)
 	return TOSS_HEIGHT + clampf(reach - TOSS_REFERENCE_REACH, -0.15, 0.15)
 
@@ -1383,7 +1392,7 @@ func _target(i: int, kind: int, direction: Vector2) -> Vector3:
 	var x := clampf(athletes[i].position.x * 0.15 + direction.x * (_court_width() - margin), -_court_width() + 0.2, _court_width() - 0.2)
 	return Vector3(x, R, -_side(i) * depth)
 
-func _launch(i: int, kind: int, target: Vector3, charge: float, serving: bool = false, restore_energy: bool = true, floor_contact: bool = false, rally_forehand := false) -> void:
+func _launch(i: int, kind: int, target: Vector3, charge: float, serving: bool = false, restore_energy: bool = true, floor_contact: bool = false, rally_forehand := false, smash := false) -> void:
 	_end_slow(i)
 	stroke_side[i] = 1.0 if (ball.position.x - athletes[i].position.x) * cos(athletes[i].rotation.y) >= 0 else -1.0
 	last_hit = _team(i)
@@ -1427,9 +1436,10 @@ func _launch(i: int, kind: int, target: Vector3, charge: float, serving: bool = 
 	buffer[i] = -10.0
 	swing_time[i] = 0.21
 	forehand_contact_event.clear()
-	if rally_forehand:
-		forehand_contact_event = {"actor": i, "at": ball.global_position, "side": stroke_side[i], "serial": smoke_hits + 1, "time": time}
-		_fit_forehand_contact(i)
+	if rally_forehand or smash:
+		forehand_contact_event = {"actor": i, "at": ball.global_position, "side": stroke_side[i], "serial": smoke_hits + 1, "time": time, "overhead": smash}
+		if not smash:
+			_fit_forehand_contact(i)
 	shown_charge[i] = charge
 	shown_shot[i] = kind
 	charge_display[i] = 0.35
@@ -1765,7 +1775,7 @@ func _try_hit(i: int) -> void:
 		direction = Vector2(-signf(athletes[_opponent(i)].position.x) if absf(athletes[_opponent(i)].position.x) > 1 else rng.randf_range(-0.95, 0.95), rng.randf_range(-0.5, 0.5))
 	var target := _target(i, kind, direction)
 	_launch(i, kind, target, charge, false, not returned_trick, false,
-		not smashing and not returned_trick and incoming_kind < 5 and kind < 5)
+		not smashing and not returned_trick and incoming_kind < 5 and kind < 5, smashing)
 	if notice.text not in ["BLOQUEIO PERFEITO!", "RAQUETE DANIFICADA", "TRICK NO TEMPO!", "TRICK • ENERGIA CONSUMIDA"]:
 		_message("SMASH!" if smashing else SHOTS[kind] + (" • CARGA MÁXIMA" if charge > 0.95 else " • FORTE" if powered[i] else ""))
 
@@ -2165,6 +2175,8 @@ func _update_racket(i: int, delta := 0.0) -> void:
 		"service_follow_through": service_flight and server == i,
 		"charging": charging[i] and held[i], "trick": trick_left[i] > 0.0,
 		"forehand_preview": anticipation,
+		"smash_impact": forehand_contact_event.get("at", Vector3.INF) if forehand_contact_event.get("actor", -1) == i
+			and bool(forehand_contact_event.get("overhead", false)) else Vector3.INF,
 		"smash_preview": state == "rally" and crossed and last_hit != _team(i)
 			and (not charging[i] or shot_kind[i] == 2) and _on_chance(i),
 		"trick_phase": 1.0 - trick_left[i] / maxf(trick_duration[i], 0.001), "trick_side": trick_dir[i].x,
@@ -2172,7 +2184,7 @@ func _update_racket(i: int, delta := 0.0) -> void:
 		"special": zone_owner == i and zone_phase in ["intro", "aim", "windup"],
 	}
 	if tennis_visuals[i].update(athletes[i], rigs[i], rackets[i], ball.position, visual_state, delta):
-		if lan != null and lan.started and not lan.hosting:
+		if bool(forehand_contact_event.get("overhead", false)) or (lan != null and lan.started and not lan.hosting):
 			_fit_forehand_contact(i)
 		if state == "serve" and server == i:
 			_ball_to_server()
@@ -2901,7 +2913,7 @@ func _fit_forehand_contact(actor: int) -> void:
 		return
 	_seen_forehand_serial = serial
 	tennis_visuals[actor].forehand_impact(rigs[actor], rackets[actor], at, R,
-		float(forehand_contact_event.get("side", 1.0)))
+		float(forehand_contact_event.get("side", 1.0)), bool(forehand_contact_event.get("overhead", false)))
 
 func _lan_snapshot() -> Dictionary:
 	var data := {}
