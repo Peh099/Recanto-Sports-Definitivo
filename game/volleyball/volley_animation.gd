@@ -388,9 +388,10 @@ func _reach_arms(s, motion, node: Node3D, clip: String, phase: float, ball: Vect
 	elif toss_time >= 0.0:
 		_toss_arms(motion, basis, node.global_position, ball, ball_velocity, toss_time)
 	elif since >= CONTACT_HOLD and since < PASS_RECOVERY_END and int(contact.get("kind", -1)) == KIND.SET:
-		if not b.airborne:
-			_ready_platform(motion, basis, node.global_position)
-		TOUCH.keep_arms_out(motion, basis)
+		if state.get("pass_ready_clock") != contact.clock:
+			if not b.airborne:
+				_ready_platform(motion, basis, node.global_position)
+			TOUCH.keep_arms_out(motion, basis)
 		_recover_pass(motion, basis, state, contact, smoothstep(CONTACT_HOLD, PASS_RECOVERY_END, since))
 	else:
 		_ready_hands(s, motion, basis, ball, ball_velocity)

@@ -95,3 +95,15 @@ Godot 4.7.2 headless, saída preparada pelo verificador da sinuca com --cpu e pa
 | Recuperação | 31 | 6,261–7,374 ms | 5,483–5,587 ms |
 
 As quatro execuções passaram nas 237 verificações. Na recuperação, as médias diminuíram nas duas repetições. As outras etapas variaram entre rodadas. O ensaio cobre uma saída e não mede o tempo de quadro completo em partida.
+
+### CPU da recuperação do levantamento no vôlei
+
+Godot 4.7.2 headless, Jardim Murado, 3×3. O modo --cpu-passe do medidor de contatos repete a atualização visual dos seis atletas com o relógio do contato preparado, sem simular o rali ou desenhar a cena. Cada execução contém 24 ciclos medidos e seis de aquecimento. Duas execuções por variante.
+
+| Fase | Média base | Integração antes da otimização | Integração otimizada |
+|---|---:|---:|---:|
+| Contato | 8,666–9,526 ms | 10,033–10,289 ms | 9,871–10,839 ms |
+| Recuperação | 4,955–5,792 ms | 6,516–6,613 ms | 5,349–5,969 ms |
+| Retomada do rastreamento | 5,615–6,307 ms | 6,208–6,819 ms | 6,326–6,903 ms |
+
+A recuperação reutiliza agora a pose de espera já calculada. A média das duas execuções caiu de 6,565 para 5,659 ms nessa fase. O custo do contato ainda ficou acima da base nos ensaios. A regressão renderizada do levantamento passou com 25 amostras, deslocamento máximo de 179 mm e captura em replay conferida. Os números são de um cenário preparado.
