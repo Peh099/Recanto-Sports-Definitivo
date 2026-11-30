@@ -82,3 +82,16 @@ Godot 4.7.2 headless, Arena Recanto, oito atletas. O verificador de bola aceita 
 | Carrinho | 1,494–2,044 ms | 1,581–1,623 ms | 2,234–3,053 ms | 2,332–2,337 ms |
 
 Os intervalos se sobrepõem. A primeira rodada favoreceu a integração; a segunda favoreceu a base em três das quatro médias. Os dados não sustentam uma conclusão de ganho ou regressão de desempenho em partida.
+
+### CPU da atualização visual na sinuca
+
+Godot 4.7.2 headless, saída preparada pelo verificador da sinuca com --cpu e passo fixo de 1/60 s. Duas execuções por versão, na ordem base, integração, integração, base. A medida cobre a atualização visual da cena, incluindo personagens, tacos, bolas, câmera e HUD. Física e renderização ficam fora do trecho.
+
+| Etapa | Amostras por execução | Média base | Média integração |
+|---|---:|---:|---:|
+| Posicionamento | 32 | 7,745–8,124 ms | 6,137–8,735 ms |
+| Tacada | 14 | 6,949–8,721 ms | 5,747–7,833 ms |
+| Acompanhamento | 37 | 7,330–8,533 ms | 7,984–8,234 ms |
+| Recuperação | 31 | 6,261–7,374 ms | 5,483–5,587 ms |
+
+As quatro execuções passaram nas 237 verificações. Na recuperação, as médias diminuíram nas duas repetições. As outras etapas variaram entre rodadas. O ensaio cobre uma saída e não mede o tempo de quadro completo em partida.

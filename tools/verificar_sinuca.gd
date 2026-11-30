@@ -4,11 +4,14 @@ var checks := 0
 var failures: Array[String] = []
 var game: Node3D
 var capture := false
+var measure_cpu := false
+var pose_times := {}
 var output := "res://production/qa/evidence/sinuca"
 
 func _initialize() -> void:
 	load("res://tools/janela_oculta.gd").hide_window()
 	capture = "--capture" in OS.get_cmdline_user_args()
+	measure_cpu = "--cpu" in OS.get_cmdline_user_args()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--output="):
 			output = arg.trim_prefix("--output=")
@@ -21,7 +24,21 @@ func check(ok: bool, title: String) -> void:
 func tick(seconds: float) -> void:
 	for i in ceili(seconds*60):
 		game._physics_process(1.0/60)
+		if not measure_cpu:
+			game._process(1.0/60)
+			continue
+		var stage: String = game.state
+		if stage == "rolling":
+			stage = "acompanhamento" if game.stroke_time < 0.85 else "recuperacao"
+			if game.stroke_time > 1.35:
+				stage = ""
+		var start := Time.get_ticks_usec()
 		game._process(1.0/60)
+		var elapsed := Time.get_ticks_usec() - start
+		if stage in ["positioning", "stroke", "acompanhamento", "recuperacao"]:
+			if not pose_times.has(stage):
+				pose_times[stage] = []
+			pose_times[stage].append(elapsed)
 
 func _image(title: String) -> void:
 	if not capture: return
@@ -226,6 +243,14 @@ func _run() -> void:
 	check(shooter.stance < 0.05, "shooter returns to the carry stance after follow-through")
 	check(max_step < deg_to_rad(18), "cue rotates continuously through recovery")
 	print("SINUCA_RECOVERY max_cue_step_deg=", rad_to_deg(max_step))
+	for stage in pose_times:
+		var samples: Array = pose_times[stage]
+		samples.sort()
+		var total := 0.0
+		for value in samples:
+			total += value
+		print("SINUCA_CPU %s · %d amostras · média %.3f ms · p95 %.3f ms" % [
+			stage, samples.size(), total / samples.size() / 1000.0, samples[int(samples.size() * 0.95)] / 1000.0])
 	for i in 2400:
 		tick(1.0/60)
 		if game.state in ["aim","break_choice"]: break
