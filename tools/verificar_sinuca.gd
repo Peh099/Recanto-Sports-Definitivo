@@ -8,6 +8,7 @@ var capture_walk := false
 var measure_cpu := false
 var pose_times := {}
 var closest_positioning := INF
+var closest_cue_axes := INF
 var output := "res://production/qa/evidence/sinuca"
 
 func _initialize() -> void:
@@ -30,11 +31,17 @@ func tick(seconds: float) -> void:
 		if game.state == "positioning":
 			var active: int = game.rules.turn
 			var shooter: Vector3 = game.actors[active].root.position
+			var cue: Node3D = game.actors[active].cue
 			for index in game.actors.size():
 				if index == active:
 					continue
 				var other: Vector3 = game.actors[index].root.position
 				closest_positioning = minf(closest_positioning, Vector2(shooter.x - other.x, shooter.z - other.z).length())
+				var other_cue: Node3D = game.actors[index].cue
+				var axes := Geometry3D.get_closest_points_between_segments(
+					cue.global_position, cue.to_global(Vector3(0, 0, -1.30)),
+					other_cue.global_position, other_cue.to_global(Vector3(0, 0, -1.30)))
+				closest_cue_axes = minf(closest_cue_axes, axes[0].distance_to(axes[1]))
 		if not measure_cpu:
 			game._process(1.0/60)
 			continue
@@ -306,13 +313,14 @@ func _run() -> void:
 					game.shot_white = white
 					game.shot_direction = direction
 					closest_positioning = INF
+					closest_cue_axes = INF
 					for step in 520:
 						tick(1.0 / 60)
 						if game.state != "positioning":
 							break
 					check(game.state == "stroke", "prepared positioning reaches the stroke")
 					print("SINUCA_ROUTE player=", player, " white=", white, " direction=", direction,
-						" nearest_actor_m=", closest_positioning)
+						" nearest_actor_m=", closest_positioning, " nearest_cue_axes_m=", closest_cue_axes)
 	print("SINUCA_VERIFY ",JSON.stringify({"checks":checks,"failures":failures,"impact_metrics":impact_metrics,"impact_grip_m":impact_grip,"recovery_grip_m":game.actors[0].last_grip_error,"snapshot_bytes":game._snapshot().size()}))
 	game.queue_free()
 	await process_frame
