@@ -70,6 +70,7 @@ var flight_time: float = 0.0
 var ball: Node3D
 var ball_visual: MeshInstance3D
 const RECEIVE_CARRY_TIME := 0.14
+var net_rebound := false
 var receive_carry_left := 0.0
 var receive_carry_from := Vector3.ZERO
 var ball_velocity: Vector3
@@ -163,6 +164,8 @@ var release_serial := 0
 var court_release_left := 0.0
 var court_release_kind := ""
 var dunk_actor := -1
+var dunk_landing_anchors := {}
+var dunk_landing_age := 0.0
 var dunk_left := 0.0
 var dunk_from := Vector3.ZERO
 const DUNK_REACH_TIME := 0.46
@@ -507,6 +510,8 @@ func lan_state() -> Dictionary:
 			packet["pc"] = pass_load
 	if owner_index < 0 and flight_kind == "pass" and pass_target >= 0:
 		packet["pt"] = pass_target
+	if _rebound_in_flight():
+		packet["rebound"] = true
 	return packet
 
 func apply_lan_state(data: Dictionary) -> void:
@@ -520,7 +525,10 @@ func apply_lan_state(data: Dictionary) -> void:
 		_show_shot_energy_notice()
 	shot_energy_denials = denials
 	var snap: bool = net_poses.is_empty() or owner_index != data.o
-	var caught_pass := not net_poses.is_empty() and owner_index < 0 and pass_target >= 0 and pass_target == int(data.o)
+	var next_owner := int(data.o)
+	var caught_rebound: bool = net_rebound and next_owner >= 0 and net_poses.size() > next_owner and net_poses[next_owner].y > 0.12
+	var caught_air_ball: bool = not net_poses.is_empty() and owner_index < 0 and (caught_rebound or (pass_target >= 0 and pass_target == next_owner))
+	net_rebound = bool(data.get("rebound", false))
 	net_poses = data.p
 	net_turns = data.r
 	net_motion = data.motion
@@ -558,6 +566,8 @@ func apply_lan_state(data: Dictionary) -> void:
 	elapsed = data.elapsed
 	var received_release := int(data.get("release_id", 0))
 	if received_release != release_serial:
+		dunk_landing_anchors.clear()
+		dunk_landing_age = 0.0
 		release_serial = received_release
 		release_actor = int(data.get("release_actor", -1))
 		court_release_kind = String(data.get("release_kind", ""))
@@ -568,7 +578,7 @@ func apply_lan_state(data: Dictionary) -> void:
 			_start_view_release(court_release_kind)
 	possession_guard = data.guard
 	if snap:
-		if caught_pass:
+		if caught_air_ball:
 			_begin_receive_carry()
 		ball.position = net_ball
 	for i in roster.size():
@@ -1272,16 +1282,30 @@ func _start_view_release(kind: String) -> void:
 	for hand in view_hands:
 		view_release_start.append(hand.position)
 
+func _rebound_in_flight() -> bool:
+	if session != null and not session.hosting:
+		return net_rebound
+	return owner_index < 0 and flight_kind in ["shot", "loose"] and ball_velocity.y < 0.0 and ball.position.y > 0.75
+
+func _airborne_rebound(index: int) -> bool:
+	return _rebound_in_flight() and roster[index].position.y > 0.12
+
+func _receive_surface(side: float, rebound: bool) -> Vector3:
+	return Vector3(side * 0.52, -0.80, 0.30).normalized() if rebound else _chest_pass_surface(side)
+
 func _receive_weight(index: int) -> float:
 	if owner_index >= 0 or opening_tip or index == pass_thrower or _ball_in_basket():
 		return 0.0
-	if index != pass_target and not catch_attempts.has(index):
+	var rebound := _airborne_rebound(index)
+	if index != pass_target and not catch_attempts.has(index) and not rebound:
 		return 0.0
 	var actor := roster[index]
 	# LAN interpolation trails the snapshot and can hide the entire anticipation on a fast pass.
 	var incoming := to_global(net_ball) if session != null and not session.hosting else ball.global_position
 	var center := actor.to_local(incoming)
 	var toward := (actor.global_position + Vector3.UP * clampf(center.y, 0.65, 1.35)) - incoming
+	if rebound:
+		return (1.0 - smoothstep(0.42, 1.15, Vector2(center.x, center.z).length())) * smoothstep(0.65, 1.2, center.y) * (1.0 - smoothstep(1.65, 2.1, center.y))
 	if ball_velocity.dot(toward) <= 0.0:
 		return 0.0
 	return smoothstep(0.08, 0.36, -center.z) * (1.0 - smoothstep(0.65, 2.35, toward.length()))
@@ -1311,6 +1335,7 @@ func _animate_hands(dt: float) -> void:
 	var finishing := dunk_actor == local_slot and (dunk_left > 0.0 or (court_release_kind == "dunk" and court_release_left > 0.0))
 	var releasing := release_motion > 0.0 and release_style in ["shot", "pass"]
 	var receiving := _receive_weight(local_slot)
+	var rebound := _airborne_rebound(local_slot)
 	var resting_arms := not holding and not _riding_vine(local_slot) and not finishing and not reaching and not releasing and receiving <= 0.0
 	for i in range(view_hands.size()):
 		var side := -1.0 if i == 0 else 1.0
@@ -1447,9 +1472,13 @@ func _animate_hands(dt: float) -> void:
 			palm_normal = target.direction_to(reach)
 			fingers = Vector2(0.13, 0.85)
 		elif receiving > 0.0:
-			var center := camera.to_local(ball.global_position + ball_velocity * 0.025)
-			var surface := _chest_pass_surface(side)
-			target = target.lerp(center + surface * (BALL_RADIUS + 0.045), receiving)
+			var lead := lerpf(0.035, 0.012, receiving) if rebound else 0.025
+			var center := camera.to_local(ball.global_position + ball_velocity * lead)
+			var surface := _receive_surface(side, rebound)
+			if rebound:
+				surface = camera.global_basis.inverse() * (roster[local_slot].global_basis * surface)
+			var palm_clearance := 0.025 if rebound else 0.045
+			target = target.lerp(center + surface * (BALL_RADIUS + palm_clearance), receiving)
 			palm_normal = -surface
 			grip_axis = Vector3.UP.slide(surface).normalized()
 			fingers = Vector2(0.12, 0.82)
@@ -2151,9 +2180,12 @@ func _resolve_expired_clock(match_expired: bool) -> void:
 
 
 func _settle_dunk_landing(dt: float) -> void:
-	if dunk_actor < 0 or release_actor != dunk_actor or court_release_kind != "dunk" or roster[dunk_actor].position.y <= 0.0:
+	if dunk_actor < 0 or release_actor != dunk_actor or court_release_kind != "dunk":
 		return
 	var actor := roster[dunk_actor]
+	if actor.position.y <= 0.0:
+		_pose_athlete(dunk_actor, Vector3.ZERO, dt)
+		return
 	var speed := jump_speed if dunk_actor == 0 else float(air_speed[dunk_actor])
 	speed = minf(speed, -1.8) - _jump_gravity() * dt
 	actor.position.y = maxf(0.0, actor.position.y + speed * dt)
@@ -2439,6 +2471,13 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	locomotion.update(dt, speed, grounded, velocity.y, _bot_defending(index) or _defending(index))
 	var weight := 1.0 - exp(-16.0 * dt)
 	var air_pitch := clampf(-velocity.y * 0.016, -0.14, 0.14)
+	var rebound_reach := _receive_weight(index) if not grounded and _airborne_rebound(index) else 0.0
+	var lean_to_ball := Vector3.ZERO
+	if rebound_reach > 0.0:
+		var horizontal := ball.global_position - roster[index].global_position
+		var local := Basis(Vector3.UP, rig.global_rotation.y).inverse() * Vector3(horizontal.x, 0.0, horizontal.z)
+		lean_to_ball = local.limit_length(0.55) * rebound_reach * 0.52
+		air_pitch = lerpf(air_pitch, lean_to_ball.z, rebound_reach)
 	rig.rotation.x = lerpf(rig.rotation.x, 0.0 if grounded else air_pitch, weight)
 	var tuning := DRIBBLE_PATH.tuning()
 	var gait := gaits.get(index) as GAIT
@@ -2452,7 +2491,7 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	# the athlete to its right, so a left turn takes a negative tilt).
 	var limit := float(tuning.get("inclinacao_curva_max", 0.16))
 	var corner_lean := -clampf(corner * float(tuning.get("inclinacao_curva", 0.012)), -limit, limit) if grounded else 0.0
-	rig.rotation.z = lerpf(rig.rotation.z, swipe_lean + corner_lean, weight)
+	rig.rotation.z = lerpf(rig.rotation.z, swipe_lean + corner_lean - lean_to_ball.x, weight)
 	var supporting := boost_support[index] > 0.0
 	# Braking and stepping into the stance keep a quick rhythm (a standing
 	# cycle would take most of a second to place the feet).
@@ -2469,8 +2508,8 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		phase = 0.56
 	elif release_actor == index and court_release_left > 0.0:
 		if court_release_kind == "dunk":
-			clip = "spike"
-			phase = clampf(1.0 - court_release_left / 0.64, 0.0, 1.0)
+			clip = "idle" if grounded else "spike"
+			phase = 0.0 if grounded else clampf(1.0 - court_release_left / 0.64, 0.0, 1.0)
 		elif court_release_kind == "shot" and grounded:
 			# Jump shot: straight legs, toes down, in a small hop (lift below).
 			# The jump_rise clip tucks the knees back, unlike a real shooter.
@@ -2487,7 +2526,12 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		clip = "idle"
 		phase = 0.0
 	elif not grounded:
-		clip = "jump_rise" if velocity.y >= 0.0 else "jump_fall"
+		if rebound_reach > 0.0:
+			# Keep the chest tall so the reach starts from the shoulders at the apex.
+			clip = "idle"
+			phase = 0.0
+		else:
+			clip = "jump_rise" if velocity.y >= 0.0 else "jump_fall"
 	elif _charging_shot(index) or (_is_guarding(index) and speed <= 0.18):
 		# Keep the torso composed; apply the triple-threat body pose procedurally.
 		# Guarding the ball on the move steps (a slide sideways) instead.
@@ -2557,6 +2601,43 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		rig.position.y = SHOT_HOP * sin(hop * PI)
 	else:
 		rig.position.y = lerpf(rig.position.y, 0.0, weight)
+
+	if grounded and index == dunk_actor and court_release_kind == "dunk" and basket_display_left > 0.0 and dunk_landing_age < 0.24:
+		_support_dunk_landing(index, animator)
+		dunk_landing_age += dt
+
+func _support_dunk_landing(index: int, motion: MOTION) -> void:
+	var skeleton := motion.experimental_skeleton
+	if skeleton == null:
+		return
+	var feet := {}
+	for side in [-1.0, 1.0]:
+		if not motion.pose_ankles.has(side):
+			continue
+		var bone := skeleton.find_bone("Foot.R" if side > 0.0 else "Foot.L")
+		if bone < 0:
+			continue
+		var ankle: Vector3 = motion.pose_ankles[side]
+		var rest := skeleton.to_global(skeleton.get_bone_global_rest(bone).origin)
+		if not dunk_landing_anchors.has(side):
+			dunk_landing_anchors[side] = Vector2(ankle.x, ankle.z)
+		var anchor: Vector2 = dunk_landing_anchors[side]
+		var current := Vector2(ankle.x, ankle.z)
+		var support := 1.0 - smoothstep(0.15, 0.24, dunk_landing_age)
+		# Keep the foot where it touched down while the torso settles.
+		# Give the authored stance back as the recovery ends.
+		var horizontal := current.lerp(anchor, support)
+		ankle = Vector3(horizontal.x, lerpf(ankle.y, rest.y, support), horizontal.y)
+		feet[side] = {"ankle": ankle, "pitch": 0.0}
+	var body_basis := body_frames[index].global_basis
+	motion.gait_feet = feet
+	motion.gait_knees = -body_basis.z.normalized()
+	motion.gait_right = body_basis.x.normalized()
+	motion.gait_knees_out = 0.0
+	motion.gait_weight = 1.0
+	motion._apply_gait_legs()
+	motion._sync_leg_supports()
+	motion.gait_weight = 0.0
 
 ## Turns athlete [param index]'s drawn body (hips, trunk, arms, ball) toward
 ## where it moves when [param allowed] and faster than a slide; otherwise back
@@ -2796,6 +2877,8 @@ func _shoot(index: int, duration: float, aim: Vector3) -> void:
 		shot_team = _team(index)
 		shot_value = 2
 		dunk_actor = index
+		dunk_landing_anchors.clear()
+		dunk_landing_age = 0.0
 		dunk_from = from
 		_launch_ball(from, Vector3.ZERO, "dunk_reach")
 		dunk_left = DUNK_REACH_TIME
@@ -2936,6 +3019,7 @@ func _update_court_hands(dt: float) -> void:
 	court_release_left = maxf(0.0, court_release_left - dt)
 	for i in roster.size():
 		var receiving := _receive_weight(i)
+		var rebound := _airborne_rebound(i)
 		var carry := smoothstep(0.0, RECEIVE_CARRY_TIME, receive_carry_left) if owner_index == i else 0.0
 		var shot_animator := MOTION.from_rig(rigs[i]) as MOTION
 		if shot_animator != null:
@@ -2993,8 +3077,9 @@ func _update_court_hands(dt: float) -> void:
 				bend = Vector3(side * lerpf(0.48, 0.34, smoothstep(0.18, 0.72, phase)), -0.76, 0.12)
 				wrist = Vector3(0.0, -0.10, -0.04) * smoothstep(0.36, 0.68, phase)
 			elif receiving > 0.0:
-				var center := body_frames[i].to_local(ball.global_position + ball_velocity * 0.025)
-				var surface := _chest_pass_surface(side)
+				var lead := lerpf(0.035, 0.012, receiving) if rebound else 0.025
+				var center := body_frames[i].to_local(ball.global_position + ball_velocity * lead)
+				var surface := _receive_surface(side, rebound)
 				palm_normal = -surface
 				grip_axis = Vector3.UP.slide(surface).normalized()
 				var to_palm := shot_animator.palm_offset(_rig_hand_side(side), grip_axis, palm_normal) if shot_animator != null else Vector3.ZERO
@@ -3117,10 +3202,15 @@ func _update_court_hands(dt: float) -> void:
 				if side < 0.0:
 					var push := smoothstep(0.55, 1.0, 1.0 - dunk_left / DUNK_REACH_TIME)
 					contact = true
-					target = body_frames[i].to_local(ball.global_position) + Vector3(0.08, lerpf(-0.17, 0.12, push), 0.21)
-					palm_normal = target.direction_to(body_frames[i].to_local(ball.global_position))
-					wrist = Vector3.DOWN * push * 0.23
-					hand.pose_fingers(lerpf(0.44, 0.14, push), 0.64)
+					var center := body_frames[i].to_local(ball_visual.global_position)
+					var surface := Vector3(-0.43, lerpf(-0.82, 0.70, push), 0.48).normalized()
+					palm_normal = -surface
+					grip_axis = Vector3.UP.lerp(Vector3(0.28, -0.50, -0.82), push).slide(surface).normalized()
+					var offset := shot_animator.palm_offset(_rig_hand_side(side), grip_axis, palm_normal) if shot_animator != null else Vector3.ZERO
+					target = center + surface * (BALL_RADIUS + PALM_GAP) - offset + grip_axis * 0.04
+					wrap_ball = true
+					wrap_curl = Vector2(lerpf(0.44, 0.14, push), 0.22)
+					hand.pose_fingers(wrap_curl.x, 0.64)
 				else:
 					target = Vector3(0.46, 1.20, -0.13)
 			elif release_actor == i and court_release_left > 0.0:
@@ -3500,6 +3590,7 @@ func _step_ball(dt: float, wait_for_bounce := false) -> void:
 		ball.position = _held_position() if owner_index == local_slot else actor.to_global(offset)
 		return
 	flight_time += dt
+	var displayed_before_step := ball_visual.global_position
 	var steps := maxi(1, ceili(ball_velocity.length() * dt / 0.045))
 	var step := dt / steps
 	for _slice in steps:
@@ -3564,7 +3655,10 @@ func _step_ball(dt: float, wait_for_bounce := false) -> void:
 			reach = distance
 	if closest >= 0:
 		var caught_air := flight_kind == "pass" and closest == aerial_target and roster[closest].position.y > 0.35
+		var caught_rebound := _rebound_in_flight() and roster[closest].position.y > 0.12
 		_take(closest)
+		if caught_rebound and receive_carry_left > 0.0:
+			receive_carry_from = displayed_before_step
 		if caught_air:
 			aerial_finish = closest
 			message = KEYS.fill("basquete", "Recepção aérea! {passar} para enterrar.")
@@ -3930,7 +4024,7 @@ func _block_shot(previous: Vector3) -> bool:
 func _take(index: int, restart := false) -> void:
 	if not restart and _ball_in_basket():
 		return
-	if not restart and flight_kind == "pass" and index == pass_target:
+	if not restart and ((flight_kind == "pass" and index == pass_target) or (_rebound_in_flight() and roster[index].position.y > 0.12)):
 		_begin_receive_carry()
 	else:
 		receive_carry_left = 0.0

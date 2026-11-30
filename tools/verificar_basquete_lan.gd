@@ -1,6 +1,6 @@
 extends SceneTree
 ## Run two instances with -- anfitriao and -- convidado [pasta-de-capturas].
-## Add --passe to both instances to verify a pass to the guest.
+## Add --passe, --rebote or --enterrada to both instances to select the scenario.
 
 const BACKUP := "user://atleta_inventario.verificar_basquete_lan_%s.cfg"
 
@@ -8,11 +8,15 @@ var _role: String
 var _out: String
 var _session: Node
 var _pass := false
+var _rebound := false
+var _dunk := false
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	_role = args[0] if not args.is_empty() else ""
 	_pass = "--passe" in args
+	_rebound = "--rebote" in args
+	_dunk = "--enterrada" in args
 	for arg in args.slice(1):
 		if not arg.begins_with("--"):
 			_out = arg
@@ -50,7 +54,15 @@ func _run() -> void:
 	if court == null:
 		_finish(false, "quadra ausente")
 		return
-	if _pass and host:
+	if _dunk and host:
+		await _host_dunk(court)
+	elif _dunk:
+		await _observe_dunk(court)
+	elif _rebound and host:
+		await _host_rebound(court)
+	elif _rebound:
+		await _observe_rebound(court)
+	elif _pass and host:
 		await _host_pass(court)
 	elif _pass:
 		await _observe_pass(court)
@@ -58,6 +70,124 @@ func _run() -> void:
 		await _host_shot(court)
 	else:
 		await _observe_shot(court)
+
+func _host_dunk(court: Node) -> void:
+	await create_timer(9.0).timeout
+	var rim: Vector3 = court._hoop(0)
+	var player: Node3D = court.roster[0]
+	court.roster[1].position = Vector3(5, 0, 0)
+	court.opening_tip = false
+	court.owner_index = 0
+	court.boosted_jump[0] = true
+	court.jump_height = 1.46
+	court.jump_speed = sqrt(2.0 * court._jump_gravity() * (2.85 - court.jump_height))
+	court.view_yaw = atan2(0.0, -signf(rim.z))
+	player.rotation.y = court.view_yaw
+	player.position = rim + Vector3(0, court.jump_height - rim.y, -signf(rim.z) * 1.10)
+	var initial_score: int = court.score[0]
+	court._shoot(0, court.DUNK_RELEASE, rim)
+	if court.dunk_left <= 0.0:
+		_finish(false, "enterrada não iniciou")
+		return
+	for frame in 150:
+		await physics_frame
+		if court.score[0] == initial_score + 2 and player.position.y <= 0.001:
+			await create_timer(0.35).timeout
+			_finish(true, "enterrada, cesta e pouso")
+			return
+	_finish(false, "cesta ou pouso ausentes no anfitrião")
+
+func _observe_dunk(court: Node) -> void:
+	court._set_developer_third_person(true)
+	var player: Node3D = court.roster[0]
+	var initial_score: int = court.score[0]
+	var camera := Camera3D.new()
+	camera.fov = 50.0
+	player.get_viewport().add_child(camera)
+	var raised := false
+	for frame in 1020:
+		await physics_frame
+		if not raised and court.dunk_actor == 0 and court.dunk_left > 0.0 and court.dunk_left < 0.22 and player.position.distance_to(court.net_poses[0]) < 1.0:
+			raised = true
+			if not _out.is_empty() and DisplayServer.get_name() != "headless":
+				court.set_physics_process(false)
+				await _capture("enterrada-subida", camera, player)
+				court.set_physics_process(true)
+		if raised and court.score[0] == initial_score + 2 and player.position.y <= 0.04 and court.dunk_landing_age > 0.0:
+			var motion = preload("res://game/avatar/athlete_motion.gd").from_rig(court.rigs[0])
+			var skeleton: Skeleton3D = motion.experimental_skeleton
+			var vertical := 0.0
+			for name in ["Foot.L", "Foot.R"]:
+				var bone := skeleton.find_bone(name)
+				var pose := skeleton.to_global(skeleton.get_bone_global_pose(bone).origin)
+				var rest := skeleton.to_global(skeleton.get_bone_global_rest(bone).origin)
+				vertical = maxf(vertical, absf(pose.y - rest.y))
+			print("BASQUETE_LAN_ENTERRADA desvio do tornozelo=", vertical)
+			if vertical > 0.025:
+				_finish(false, "apoio da enterrada fora da tolerância")
+				return
+			if not _out.is_empty() and DisplayServer.get_name() != "headless":
+				court.set_physics_process(false)
+				await _capture("enterrada-pouso", camera, player)
+			_finish(true, "subida, cesta e pouso sincronizados")
+			return
+	_finish(false, "enterrada não sincronizada, subida=%s" % raised)
+
+func _host_rebound(court: Node) -> void:
+	await create_timer(9.0).timeout
+	if _session.seats.is_empty():
+		_finish(false, "convidado desconectou antes do rebote")
+		return
+	var receiver: int = _session.seats.values()[0]
+	court.set_physics_process(false)
+	court.opening_tip = false
+	court.owner_index = -1
+	court.flight_kind = "loose"
+	court.flight_time = 0.30
+	court.roster[0].position = Vector3(3, 0, 3)
+	var player: Node3D = court.roster[receiver]
+	player.position = Vector3(0, 0.5, 3)
+	court.ball.global_position = player.to_global(Vector3(0, 1.40, -0.4))
+	court.ball_visual.global_position = court.ball.global_position
+	court.ball_velocity = Vector3.DOWN * 3.0
+	for frame in 120:
+		await physics_frame
+		if court.catch_attempts.has(receiver):
+			break
+	court._step_ball(1.0 / 120.0)
+	var caught: bool = court.owner_index == receiver and court.receive_carry_left > 0.0
+	await create_timer(0.5).timeout
+	_finish(caught, "rebote e transição do convidado=%s" % caught)
+
+func _observe_rebound(court: Node) -> void:
+	court._set_developer_third_person(true)
+	var reached := false
+	var receiver: int = court.local_slot
+	for frame in 1020:
+		await physics_frame
+		if not reached and court._receive_weight(receiver) > 0.5 and court.roster[receiver].global_position.y > 0.45:
+			reached = true
+			await create_timer(0.13).timeout
+			var motion = preload("res://game/avatar/athlete_motion.gd").from_rig(court.rigs[receiver])
+			var gap: Array[float] = []
+			for side in [-1.0, 1.0]:
+				var palm: Vector3 = motion.palm_surface(side)[0]
+				gap.append(palm.distance_to(court.ball_visual.global_position) - court.BALL_RADIUS)
+			print("BASQUETE_LAN_PALMAS ", gap)
+			if gap.any(func(value): return value > 0.18 or value < -0.03):
+				_finish(false, "palmas fora da faixa visual de alcance")
+				return
+			if not _out.is_empty() and DisplayServer.get_name() != "headless":
+				court.set_physics_process(false)
+				var athlete: Node3D = court.roster[receiver]
+				await _capture("rebote-alcance", court.camera, athlete)
+				court.set_physics_process(true)
+			_session.request_catch()
+		if reached and court.owner_index == receiver:
+			var carry: bool = court.receive_carry_left > 0.0
+			_finish(carry, "alcance visual e posse sincronizados, transição=%s" % carry)
+			return
+	_finish(false, "rebote não sincronizado, alcance=%s" % reached)
 
 func _host_pass(court: Node) -> void:
 	await create_timer(9.0).timeout
@@ -167,8 +297,14 @@ func _capture(name: String, camera: Camera3D, athlete: Node3D) -> void:
 	if _out.is_empty() or DisplayServer.get_name() == "headless":
 		return
 	DirAccess.make_dir_recursive_absolute(_out)
-	camera.global_position = athlete.to_global(Vector3(2.6, 1.2, -0.55))
-	camera.look_at(athlete.to_global(Vector3(0, 0.95, -0.18)))
+	if _rebound or _dunk:
+		var target := athlete.global_position + Vector3.UP
+		camera.look_at_from_position(target + Vector3(2.4, 0.7, -2.3), target)
+	else:
+		camera.global_position = athlete.to_global(Vector3(2.6, 1.2, -0.55))
+		camera.look_at(athlete.to_global(Vector3(0, 0.95, -0.18)))
+	camera.make_current()
+	await process_frame
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(_out.path_join(name + ".png"))
 
