@@ -74,15 +74,23 @@ func _run() -> void:
 					court.set_physics_process(false)
 					var camera := Camera3D.new()
 					root.add_child(camera)
-					camera.fov = 39.0
+					camera.fov = 48.0
 					var player: Node3D = court.athletes[int(event.actor)]
-					var target := player.global_position + Vector3.UP
-					camera.look_at_from_position(target + player.global_basis * Vector3(3, 0.20, 1), target)
+					var target := player.global_position + Vector3.UP * 1.3
+					camera.look_at_from_position(target + player.global_basis * Vector3(4, 0.20, 1.3), target)
 					camera.make_current()
 					await RenderingServer.frame_post_draw
 					if root.get_texture().get_image().save_png(args[args.find("--capture-output") + 1]) != OK:
 						_fail("could not save client capture")
 						return
+					if "--capture-clean" in args:
+						# Preserve the unmodified capture above; this second view isolates contact.
+						for part in court.trail:
+							part.hide()
+						await RenderingServer.frame_post_draw
+						if root.get_texture().get_image().save_png(args[args.find("--capture-clean") + 1]) != OK:
+							_fail("could not save clean client capture")
+							return
 					court.set_physics_process(true)
 				var origin: Vector3 = event.at
 				var direction: Vector3 = court.velocity.normalized()
