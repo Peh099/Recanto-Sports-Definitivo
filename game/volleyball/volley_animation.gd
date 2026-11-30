@@ -13,6 +13,7 @@ const TOUCH := preload("res://game/avatar/volley_touch.gd")
 const KIND := preload("res://game/volleyball/sim/flight.gd").Kind
 ## After a touch the hands stay on the ball's contact point this long (s).
 const CONTACT_HOLD := 0.16
+const PASS_RECOVERY_END := 0.36
 ## Arms reaching for the ball may stretch this much (cartoon, on top of the
 ## model's arm length, athlete_motion.arm_length_scale()): the game plays a
 ## touch with the ball up to toque.alcance from the chest, farther than the
@@ -385,11 +386,19 @@ func _reach_arms(s, motion, node: Node3D, clip: String, phase: float, ball: Vect
 		_pose_palm(motion, basis, -1.0, head + basis * Vector3(-0.28, -0.5, 0.30), basis.z, Vector3.DOWN)
 	elif toss_time >= 0.0:
 		_toss_arms(motion, basis, node.global_position, ball, ball_velocity, toss_time)
+	elif since >= CONTACT_HOLD and since < PASS_RECOVERY_END and int(contact.get("kind", -1)) in [KIND.SET, KIND.BUMP, KIND.CAROM]:
+		if not b.airborne:
+			_ready_platform(motion, basis, node.global_position)
+		TOUCH.keep_arms_out(motion, basis)
+		_recover_pass(motion, basis, state, contact, smoothstep(CONTACT_HOLD, PASS_RECOVERY_END, since))
 	else:
 		_ready_hands(s, motion, basis, ball, ball_velocity)
-		if _seat_state(s.id).reaching == Vector3.INF and not b.airborne and b.diving <= 0.0 and b.down <= 0.0 and clip in ["idle", "idle_alt", "stop", "charge"]:
+		if _seat_state(s.id).reaching == Vector3.INF and not b.airborne and b.diving <= 0.0 and b.down <= 0.0 and clip in ["idle", "idle_alt", "stop", "charge", "set", "backset", "recieve", "recieve_l", "recieve_r", "recieve_back"]:
 			_ready_platform(motion, basis, node.global_position)
 	TOUCH.keep_arms_out(motion, basis)
+	if since >= 0.0 and since < CONTACT_HOLD and int(contact.get("kind", -1)) in [KIND.SET, KIND.BUMP, KIND.CAROM]:
+		state.pass_clock = contact.clock
+		state.pass_arms = _pass_arm_pose(motion.experimental_skeleton)
 	if b.diving > 0.0 and since >= 0.0 and since < CONTACT_HOLD and int(contact.kind) == KIND.BUMP:
 		var palms := {}
 		for side: float in [-1.0, 1.0]:
@@ -480,6 +489,30 @@ func _contact_hands(motion, basis: Basis, at: Vector3, contact: Dictionary) -> v
 	var way := _serve_direction(motion, basis, safe)
 	motion.stretch_limit = REACH_STRETCH
 	_pose_palm(motion, basis, HIT_SIDE, safe - way * (BALL_RADIUS + TOUCH.SKIN), way, basis.z)
+
+func _pass_arm_pose(rig: Skeleton3D) -> Dictionary:
+	var pose := {}
+	for side in [".L", ".R"]:
+		for name in ["UpperArm", "UpperArmTwist", "Forearm", "ForearmTwist", "Hand"]:
+			var bone := rig.find_bone(name + side)
+			if bone >= 0:
+				pose[bone] = rig.get_bone_pose(bone)
+	return pose
+
+## Blend local joints so the elbow and wrist keep the same arc through release.
+func _recover_pass(motion, basis: Basis, state: Dictionary, contact: Dictionary, progress: float) -> void:
+	var rig: Skeleton3D = motion.experimental_skeleton
+	if state.get("pass_ready_clock") != contact.clock:
+		state.pass_ready = _pass_arm_pose(rig)
+		state.pass_ready_clock = contact.clock
+	var ready: Dictionary = state.pass_ready
+	var from: Dictionary = state.get("pass_arms", {}) if state.get("pass_clock") == contact.clock else {}
+	if from.is_empty():
+		_contact_hands(motion, basis, contact.at, contact)
+		from = _pass_arm_pose(rig)
+	for bone in from:
+		var start: Transform3D = from[bone]
+		rig.set_bone_pose(bone, start.interpolate_with(ready[bone], progress))
 
 func _serve_direction(motion, basis: Basis, ball: Vector3) -> Vector3:
 	var shoulder: Vector3 = motion.experimental_shoulder(HIT_SIDE)
