@@ -130,3 +130,5 @@ Godot 4.7.2 headless, casos do verificador com --smash-only --cpu, passo de 1/12
 | Impacto | 10 | 0,860–1,436 ms | 2,250–2,333 ms |
 
 A versão integrada passou nos dois ensaios e manteve os dez contatos dentro da área útil das cordas. Na base, apenas três de dez contatos ficaram nessa área, e os dois ensaios falharam na regressão. O custo medido subiu principalmente no impacto. Com dez amostras por execução nessa fase, o p95 equivale ao máximo e é sensível a picos isolados.
+
+O ajuste do smash encerra a série de iterações assim que a raquete passa na verificação de folga com a cabeça e o erro em relação ao raio da bola fica em até 2 mm. Com a mudança, as duas médias de impacto foram 2,143 e 2,266 ms. Todas as três execuções do verificador, duas headless e uma renderizada, mantiveram dez impactos dentro das cordas. A diferença de tempo é pequena diante da variação das amostras. A captura lateral do smash próximo foi conferida.

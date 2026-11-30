@@ -484,6 +484,8 @@ func forehand_impact(rig: Node3D, racket: Node3D, ball_center: Vector3, ball_rad
 				for bone in bones:
 					best.append(skeleton.get_bone_pose_rotation(bone))
 				best_roll = motion.last_roll.duplicate()
+				if overhead and best_gap <= 0.002:
+					break
 			wrist += error.limit_length(0.20)
 		if best_gap <= 0.012:
 			break
