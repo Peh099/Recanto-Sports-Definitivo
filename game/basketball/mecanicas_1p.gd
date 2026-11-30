@@ -1,0 +1,185 @@
+extends RefCounted
+## First-person basketball mechanics, as pure rules (no nodes): where the
+## ball and the hands are drawn in the player's own view while dribbling,
+## the charged jump, the window of shot power that reaches the rim from where
+## the player stands and aims (the arc meter beside the rim), and whether a
+## poke is aimed at the ball. basketball.gd plays them;
+## tests/unit/quadra/basquete_mecanicas_1p_test.gd checks them.
+## Numbers: game/data/mecanicas_basquete.json.
+
+const TUNING_PATH := "res://game/data/mecanicas_basquete.json"
+static var _data: Dictionary = {}
+
+static func tuning() -> Dictionary:
+	if _data.is_empty():
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(TUNING_PATH))
+		_data = parsed if parsed is Dictionary else {}
+	return _data
+
+static func _num(section: String, key: String, fallback: float) -> float:
+	return float(tuning().get(section, {}).get(key, fallback))
+
+static func _vec(section: String, key: String, fallback: Vector3) -> Vector3:
+	var raw: Variant = tuning().get(section, {}).get(key, [])
+	if raw is Array and (raw as Array).size() == 3:
+		return Vector3(float(raw[0]), float(raw[1]), float(raw[2]))
+	return fallback
+
+# ---------------------------------------------------------- dribble view ---
+## Where the dribbled ball is drawn in the player's own view (camera space)
+## at [param bounce] (1 at the hand, 0 on the floor) on [param side] (-1..1,
+## the hand; in between while crossing over): low on the hand's side of the
+## screen at the top of the bounce, out below the screen on the floor.
+static func view_dribble(bounce: float, side: float) -> Vector3:
+	var top := _vec("drible_tela", "topo", Vector3(0.26, -0.33, -0.66))
+	var floor := _vec("drible_tela", "chao", Vector3(0.31, -0.98, -0.70))
+	var at := floor.lerp(top, clampf(bounce, 0.0, 1.0))
+	at.x *= side
+	return at
+
+## Where the free hand guards on the other side while dribbling (camera space).
+static func view_guard(side: float) -> Vector3:
+	var guard := _vec("drible_tela", "protecao", Vector3(0.42, -0.50, -0.70))
+	guard.x *= side
+	return guard
+
+## How fast the view eases into and out of the drawn dribble (1/s).
+static func view_ease() -> float:
+	return _num("drible_tela", "suavizar", 12.0)
+
+## Where the ball is held in the view while charging a shot, by [param lift]
+## (0 chest, 1 set point over the forehead), on the shooting [param side]:
+## both hands on it, near the middle of the screen.
+static func view_shot(lift: float, side: float) -> Vector3:
+	var t := clampf(lift, 0.0, 1.0)
+	var xs: Array = tuning().get("arremesso_tela", {}).get("x", [0.15, 0.19])
+	var ys: Array = tuning().get("arremesso_tela", {}).get("y", [-0.46, -0.31])
+	var zs: Array = tuning().get("arremesso_tela", {}).get("z", [-0.70, -0.68])
+	return Vector3(side * lerpf(float(xs[0]), float(xs[1]), t), lerpf(float(ys[0]), float(ys[1]), t), lerpf(float(zs[0]), float(zs[1]), t))
+
+# ----------------------------------------------------------- charged jump ---
+## Seconds of holding the jump for the full jump.
+static func jump_full_charge() -> float:
+	return _num("pulo", "carga_cheia_s", 0.45)
+
+## Takeoff speed multiplier after holding the jump [param seconds]: a tap
+## jumps a little lower than before, a full charge higher.
+static func jump_factor(seconds: float) -> float:
+	var t := smoothstep(0.0, jump_full_charge(), maxf(seconds, 0.0))
+	return lerpf(_num("pulo", "fator_toque", 0.95), _num("pulo", "fator_cheio", 1.10), t)
+
+# ------------------------------------------------------------- shot window ---
+## Signed miss (m) of a ball leaving [param from] at [param velocity] under
+## [param gravity] against [param rim]: where it comes down through the rim's
+## height, measured along the line toward the rim (+ long, - short). A ball
+## that never rises to the rim falls short by the whole distance.
+static func landing_error(from: Vector3, velocity: Vector3, rim: Vector3, gravity: float) -> float:
+	var toward := Vector2(rim.x - from.x, rim.z - from.z)
+	var distance := toward.length()
+	var line := toward / distance if distance > 0.001 else Vector2(0, -1)
+	# y(t) = from.y + vy t - g t² / 2 = rim.y, the later (descending) root.
+	var a := 0.5 * gravity
+	var b := -velocity.y
+	var c := rim.y - from.y
+	var disc := b * b - 4.0 * a * c
+	if disc < 0.0:
+		return -distance
+	var t := (-b + sqrt(disc)) / (2.0 * a)
+	if t <= 0.0:
+		return -distance
+	var travel := Vector2(velocity.x, velocity.z) * t
+	return travel.dot(line) - distance
+
+## Angle (degrees below level) at which a ball leaving [param from] at
+## [param velocity] comes down through the rim's height; 0 when it never
+## comes down there. A flat ball (low angle) clanks off the front rim even
+## when its center would cross the middle: the ball is wider than the gap.
+static func entry_angle(from: Vector3, velocity: Vector3, rim: Vector3, gravity: float) -> float:
+	var a := 0.5 * gravity
+	var b := -velocity.y
+	var c := rim.y - from.y
+	var disc := b * b - 4.0 * a * c
+	if disc < 0.0:
+		return 0.0
+	var t := (-b + sqrt(disc)) / (2.0 * a)
+	if t <= 0.0:
+		return 0.0
+	var falling := gravity * t - velocity.y
+	return rad_to_deg(atan2(falling, Vector2(velocity.x, velocity.z).length()))
+
+## Steepest-enough descent for a shot to drop through the rim (degrees).
+static func min_entry_angle() -> float:
+	return _num("faixa_arremesso", "angulo_entrada_min", 38.0)
+
+## The span of shot power (0..1) that lands within [param slack] meters of
+## the rim coming down steeply enough (min_entry_angle), for [param launch]
+## (power -> launch velocity, as the game throws it) from [param from]:
+## {lo, hi, best}, or {} when no power gets there.
+static func shot_window(launch: Callable, from: Vector3, rim: Vector3, gravity: float, slack: float) -> Dictionary:
+	var steps := int(_num("faixa_arremesso", "passos", 100.0))
+	var lo := -1.0
+	var hi := -1.0
+	var best := -1.0
+	var best_miss := INF
+	var steep := min_entry_angle()
+	for k in steps + 1:
+		var power := float(k) / float(steps)
+		var velocity: Vector3 = launch.call(power)
+		if entry_angle(from, velocity, rim, gravity) < steep:
+			continue
+		var miss := absf(landing_error(from, velocity, rim, gravity))
+		if miss < best_miss:
+			best_miss = miss
+			best = power
+		if miss <= slack:
+			lo = power if lo < 0.0 else lo
+			hi = power
+	if lo < 0.0:
+		return {}
+	return {"lo": lo, "hi": hi, "best": best}
+
+## Meters a shot may land off the rim and still count in the window, wider
+## with the shooter's técnica multiplier.
+static func shot_slack(tecnica: float) -> float:
+	return _num("faixa_arremesso", "folga_m", 0.2) * clampf(tecnica, 0.6, 1.6)
+
+## The green band of the arc meter: the power that reaches the rim as aimed
+## (shot_window's best) give or take half a band, wider with técnica.
+## {best, lo, hi}, or {} when the aim reaches no rim at any power. A shot let
+## go inside the band flies with the best power (snap_power): the timing
+## counts, as long as the aim is good.
+static func shot_zone(launch: Callable, from: Vector3, rim: Vector3, gravity: float, tecnica: float) -> Dictionary:
+	var window := shot_window(launch, from, rim, gravity, shot_slack(tecnica))
+	if window.is_empty():
+		return {}
+	var half := _num("faixa_arremesso", "meia_faixa", 0.06) * clampf(tecnica, 0.6, 1.6)
+	var best := float(window.best)
+	return {"best": best, "lo": maxf(0.0, best - half), "hi": minf(1.0, best + half)}
+
+## [param power] as it flies: the zone's best when let go inside the zone.
+static func snap_power(power: float, zone: Dictionary) -> float:
+	if zone.is_empty() or power < float(zone.lo) or power > float(zone.hi):
+		return power
+	return float(zone.best)
+
+# ------------------------------------------------------------------ poke ---
+## Whether a poke from [param eye] looking along [param aim] is aimed at the
+## ball at [param ball]: inside the poke's cone, or (up close, where a
+## dribble sweeps across much of the view) the aim passing within the hand's
+## reach of the ball.
+static func poke_aimed(eye: Vector3, aim: Vector3, ball: Vector3) -> bool:
+	var to_ball := ball - eye
+	if to_ball.length() < 0.05 or aim.length() < 0.05:
+		return true
+	var look := aim.normalized()
+	if rad_to_deg(look.angle_to(to_ball.normalized())) <= _num("roubo", "cone_graus", 15.0):
+		return true
+	var along := to_ball.dot(look)
+	return along > 0.0 and (to_ball - look * along).length() <= _num("roubo", "raio_m", 0.35)
+
+## How far above the aim a person's shot leaves (added to the aim before
+## normalizing) at [param power] 0..1: the arc the game gives a shot aimed
+## near the rim (mecanicas_basquete.json faixa_arremesso.elevacao).
+static func shot_lift(power: float) -> float:
+	var span: Array = tuning().get("faixa_arremesso", {}).get("elevacao", [1.25, 1.4])
+	return lerpf(float(span[0]), float(span[1]), clampf(power, 0.0, 1.0))
