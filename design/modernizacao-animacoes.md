@@ -107,3 +107,14 @@ Godot 4.7.2 headless, Jardim Murado, 3×3. O modo --cpu-passe do medidor de cont
 | Retomada do rastreamento | 5,615–6,307 ms | 6,208–6,819 ms | 6,326–6,903 ms |
 
 A recuperação reutiliza agora a pose de espera já calculada. A média das duas execuções caiu de 6,565 para 5,659 ms nessa fase. O custo do contato ainda ficou acima da base nos ensaios. A regressão renderizada do levantamento passou com 25 amostras, deslocamento máximo de 179 mm e captura em replay conferida. Os números são de um cenário preparado.
+
+### CPU da enterrada no basquete
+
+Godot 4.7.2 headless, treino da quadra urbana, enterrada assistida do verificador com --cpu e passo de 1/120 s. Duas execuções por versão em ordem base, integração, integração, base. A subida mede apenas a pose do atleta e a atualização das mãos. O apoio mede o passo físico inteiro, que também inclui a animação e a simulação.
+
+| Trecho | Amostras por execução | Média base | Média integração |
+|---|---:|---:|---:|
+| Pose e mãos durante a subida | 46 | 0,391–0,457 ms | 0,454–0,650 ms |
+| Passo físico no apoio após a cesta | 18 | 0,622–0,638 ms | 1,295–1,597 ms |
+
+As duas execuções integradas passaram. Ambas as versões soltaram a bola, marcaram a cesta e pousaram. A base falhou nos limites de contato e apoio, com 155,7 mm de folga média entre palma e bola e desvio vertical de 136,5 mm no tornozelo. A integração mediu 13,1 mm e 1,1 mm, respectivamente. O custo adicional no apoio foi de aproximadamente 0,7–1,0 ms nas repetições. O ensaio não atribui esse custo a uma função específica nem caracteriza partida completa.
