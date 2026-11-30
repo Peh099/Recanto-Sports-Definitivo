@@ -1,6 +1,6 @@
 extends SceneTree
 ## Run a host with --lan-host and a guest with --lan-join 127.0.0.1.
-## Both processes take --lan-test and the same --lan-port.
+## Both processes take --lan-test. With a proxy, the guest uses its listen port.
 
 const VISUAL := preload("res://game/tennis/athlete_visual.gd")
 const DT := 1.0 / 120.0
@@ -15,9 +15,11 @@ func _run() -> void:
 	var deadline := Time.get_ticks_msec() + 30000
 	while not court.lan.started:
 		if Time.get_ticks_msec() >= deadline:
-			_fail("lobby handshake")
+			_fail("lobby handshake (active=%s, connected=%s, peers=%d, status=%s)" % [
+				court.lan.active, court.lan.connected, court.lan.api.get_peers().size(), court.lan.status.text])
 			return
 		await process_frame
+	deadline = Time.get_ticks_msec() + 30000
 	if hosting:
 		court.lan.auto_test = false
 		await create_timer(6.0).timeout
