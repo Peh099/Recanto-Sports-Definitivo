@@ -104,10 +104,15 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 	chalk_weight = move_toward(chalk_weight,1.0 if chalking > 0 else 0.0,dt*5)
 	if chalking > 0: chalk_phase = chalking
 	var difference := wrapf(goal-track,-PERIMETER*0.5,PERIMETER*0.5)
-	var step := clampf(difference,-0.75*dt,0.75*dt)
+	var lane_goal := WAITING_LANE if waiting_lane else 0.0
+	var lane_step := clampf(lane_goal - lane_offset, -0.75 * dt, 0.75 * dt)
+	var step := clampf(difference, -0.75 * dt, 0.75 * dt)
+	# Share one walking speed budget between following the rail and changing lanes.
+	var step_scale := minf(1.0, 0.75 * dt / maxf(Vector2(step, lane_step).length(), 0.000001))
+	step *= step_scale
 	track = fposmod(track+step,PERIMETER)
 	var old := root.position
-	lane_offset = move_toward(lane_offset, WAITING_LANE if waiting_lane else 0.0, 0.95 * dt)
+	lane_offset += lane_step * step_scale
 	root.position = _lane_position()
 	var moving := root.position.distance_to(old) > dt*0.03
 	walk_weight = move_toward(walk_weight,1.0 if moving else 0.0,dt*4)
