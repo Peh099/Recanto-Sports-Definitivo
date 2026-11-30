@@ -833,8 +833,10 @@ func render_client(delta: float) -> void:
 	if new_smash:
 		smash_contact_frame = Engine.get_process_frames()
 	var smash_frame := new_smash or smash_contact_frame == Engine.get_process_frames()
+	var smash_in_flight: bool = court.state == "rally" and bool(contact.get("overhead", false)) and int(contact.get("serial", -1)) == court._seen_forehand_serial
 	if court.state == "rally" and court.zone_owner < 0 and not court.pause and target_ball.y > 0.4:
-		var lead: float = minf(snapshot_age, SNAPSHOT_INTERVAL) * court.special_slow_scale
+		var prediction_limit := SNAPSHOT_INTERVAL * (3.0 if smash_in_flight else 1.0)
+		var lead: float = minf(snapshot_age, prediction_limit) * court.special_slow_scale
 		ball_goal += court.velocity * lead + Vector3.DOWN * 0.5 * court.G * lead * lead
 		ball_goal.y = maxf(ball_goal.y, court.R)
 	if court.state == "serve":
@@ -846,10 +848,14 @@ func render_client(delta: float) -> void:
 			court._fit_forehand_contact(actor, true)
 		court.ball.global_position = contact.at
 		court.ball.reset_physics_interpolation()
-	elif court.state == "rally" and bool(contact.get("overhead", false)) and int(contact.get("serial", -1)) == court._seen_forehand_serial:
+	elif smash_in_flight:
 		# The newest snapshot may already be several steps beyond the impact.
 		# Close that gap gradually while keeping the host's trajectory as the target.
 		var max_step: float = maxf(court.velocity.length(), 1.0) * delta * 1.25
+		# An arriving packet can be behind the last prediction along the flight path.
+		var forward := Vector3(court.velocity.x, 0.0, court.velocity.z).normalized()
+		var backward := minf(0.0, (ball_goal - court.ball.position).dot(forward))
+		ball_goal -= forward * backward
 		court.ball.position = court.ball.position.move_toward(ball_goal, max_step)
 	else:
 		court.ball.position = ball_goal if court.ball.position.distance_squared_to(ball_goal) > 16.0 else court.ball.position.lerp(ball_goal, blend)
