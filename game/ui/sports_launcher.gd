@@ -1,14 +1,22 @@
 extends Control
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
-const BASKET_ART := preload("res://game/ui/recanto/basquete.png")
-const TENNIS_ART := preload("res://game/ui/recanto/tenis.png")
-## Volleyball key art (tools/render_arte_volei.gd), in the cards' style.
-const VOLLEYBALL_ART := preload("res://game/ui/recanto/volei.png")
-## Futebol card art (tools/captura_futebol.gd renders it from the pitch).
-var SOCCER_ART: Texture2D = load("res://game/ui/recanto/futebol.png") if ResourceLoader.exists("res://game/ui/recanto/futebol.png") else null
-## Golfe card art (tools/verificar_golfe.gd --arte renders it from the course).
-var GOLF_ART: Texture2D = load("res://game/ui/recanto/golfe.png") if ResourceLoader.exists("res://game/ui/recanto/golfe.png") else null
+## Every sport's art is its own arena shot from the game
+## (tools/captura_fundos_esportes.gd, game/data/fundos_esportes.json): the
+## cards show it, the backgrounds show it with the player's avatar drawn live
+## in it (atleta_no_fundo.gd). docs/identidade-visual, "Fundos de quadra".
+const FIGURE := preload("res://game/ui/recanto/atleta_no_fundo.gd")
+var BASKET_ART: Texture2D = FIGURE.background("basquete")
+var TENNIS_ART: Texture2D = FIGURE.background("tenis")
+var VOLLEYBALL_ART: Texture2D = FIGURE.background("volei")
+var SOCCER_ART: Texture2D = FIGURE.background("futebol")
+var GOLF_ART: Texture2D = FIGURE.background("golfe")
+var SINUCA_ART: Texture2D = FIGURE.background("sinuca")
+## The player's avatar in the arena of the page shown (atleta_no_fundo.gd).
+var _figure_view: SubViewport
+## The basketball court picked on its page (0 is the Rio street court, the
+## one the basketball background shows).
+var _basketball_map_index := 0
 const GOLF_GREEN := Color("#8fdc6a")
 const FRIENDS := preload("res://game/core/bots_amigos.gd")
 const WARDROBE := preload("res://game/avatar/wardrobe.tscn")
@@ -399,11 +407,11 @@ func _build_sport_cards() -> void:
 		VISUAL.MINT, func(): _show(_tennis_modes))
 	_sport_card(cards, "VÔLEI", VOLLEYBALL_ART,
 		VISUAL.LAVENDER, func(): _show(_volleyball_modes))
-	_sport_card(cards, "FUTEBOL", SOCCER_ART if SOCCER_ART != null else BASKET_ART,
+	_sport_card(cards, "FUTEBOL", SOCCER_ART,
 		VISUAL.YELLOW, func(): _show(_soccer_modes))
-	_sport_card(cards, "SINUCA", load("res://game/ui/recanto/sinuca.svg"),
+	_sport_card(cards, "SINUCA", SINUCA_ART,
 		VISUAL.MINT, func(): _wipe_to("res://game/billiards/menu.tscn"))
-	_sport_card(cards, "GOLFE", GOLF_ART if GOLF_ART != null else BASKET_ART,
+	_sport_card(cards, "GOLFE", GOLF_ART,
 		GOLF_GREEN, func(): _show(_golf_modes))
 	_sport_choose.set_meta("focus", first)
 
@@ -417,9 +425,9 @@ func _sport_art(sport: String) -> Texture2D:
 	match sport:
 		"tenis": return TENNIS_ART
 		"volei": return VOLLEYBALL_ART
-		"futebol": return SOCCER_ART if SOCCER_ART != null else BASKET_ART
-		"sinuca": return load("res://game/ui/recanto/sinuca.svg")
-		"golfe": return GOLF_ART if GOLF_ART != null else BASKET_ART
+		"futebol": return SOCCER_ART
+		"sinuca": return SINUCA_ART
+		"golfe": return GOLF_ART
 	return BASKET_ART
 
 func _build_play_choose() -> void:
@@ -588,15 +596,26 @@ func _apply_page(page: Control, focus := true) -> void:
 			_daily.refresh()
 	_pick_page_music(page)
 	# One texture change per page: the backdrop crossfades from the old art.
-	var art: Texture2D = _basketball_map_art if page == _basketball_page else (TENNIS_ART if tennis else BASKET_ART)
-	if volleyball:
-		art = VOLLEYBALL_ART
-	if page in [_soccer_modes, _soccer_setup, _soccer_join] and SOCCER_ART != null:
-		art = SOCCER_ART
-	if page in [_golf_modes, _golf_setup, _golf_join] and GOLF_ART != null:
-		art = GOLF_ART
+	# Each sport's pages show its arena with the player in it; the other
+	# pages the basketball court. The other basketball courts keep their own
+	# previews (another camera: no avatar over them).
+	var sport := "tenis" if tennis else ("volei" if volleyball else "basquete")
+	if page in [_soccer_modes, _soccer_setup, _soccer_join]:
+		sport = "futebol"
+	if page in [_golf_modes, _golf_setup, _golf_join]:
+		sport = "golfe"
+	var art: Texture2D = FIGURE.background(sport)
+	# The avatar stands in its sport's pages (room on the right); the main
+	# menus keep their panels there, so they show the court alone.
+	var with_avatar := tennis or volleyball or basketball or sport in ["futebol", "golfe"]
+	if page == _basketball_page and _basketball_map_index != 0:
+		art = _basketball_map_art
+		with_avatar = false
 	_backdrop.texture = art
-	_backdrop.modulate = Color.WHITE if page == _home else Color("#69718c")
+	_show_figure(sport if with_avatar else "")
+	# Pages dim the art; less where the player stands in it (the left-hand
+	# shade keeps the text readable).
+	_backdrop.modulate = Color.WHITE if page == _home else (Color("#a3a8bf") if with_avatar else Color("#69718c"))
 	# The page's items come in one after the other.
 	if page.has_meta("content"):
 		FX.stagger_in(_box(page))
@@ -985,9 +1004,19 @@ func _restore_basketball() -> void:
 	_open_basketball_setup("host" if settings.get("network", "") == "host" else "")
 
 func _basketball_preview(index: int) -> void:
+	_basketball_map_index = index
 	_basketball_map_art = load(BASKETBALL_PREVIEWS[index]) as Texture2D
 	if _visible_page == _basketball_page:
-		_backdrop.texture = _basketball_map_art
+		_backdrop.texture = FIGURE.background("basquete") if index == 0 else _basketball_map_art
+		_show_figure("basquete" if index == 0 else "")
+
+## The player's avatar over the background, in [param sport]'s arena ("": none).
+func _show_figure(sport: String) -> void:
+	if _figure_view == null:
+		_figure_view = FIGURE.new()
+		add_child(_figure_view)
+	_figure_view.show_sport(sport)
+	_backdrop.figure = _figure_view.get_texture() if sport != "" else null
 
 func _basketball_rebuild_roster() -> void:
 	var previous: Array[int] = []

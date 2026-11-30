@@ -267,20 +267,43 @@ class LiveBackdrop extends Control:
 			_swap(value)
 		get:
 			return _now.texture
+	## Drawn over the art in step with it (the same zoom and drift): the
+	## player's avatar in a sport's arena (atleta_no_fundo.gd), or null.
+	var figure: Texture2D:
+		set(value):
+			_set_figure(value)
+		get:
+			return _figure.texture
 	var _now := TextureRect.new()
 	var _old := TextureRect.new()
+	var _figure := TextureRect.new()
 	var _time := randf() * 100.0
 	var _fade: Tween
+	var _figure_fade: Tween
 
 	func _init() -> void:
 		mouse_filter = MOUSE_FILTER_IGNORE
 		clip_contents = true
-		for layer in [_now, _old]:
+		for layer in [_now, _old, _figure]:
 			layer.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			layer.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 			layer.mouse_filter = MOUSE_FILTER_IGNORE
 			add_child(layer)
 		_old.modulate.a = 0.0
+		_figure.modulate.a = 0.0
+
+	func _set_figure(value: Texture2D) -> void:
+		if value == _figure.texture and (value == null or _figure.modulate.a > 0.0):
+			return
+		if _figure_fade != null:
+			_figure_fade.kill()
+		if value != null:
+			_figure.texture = value
+		if not is_inside_tree():
+			_figure.modulate.a = 1.0 if value != null else 0.0
+			return
+		_figure_fade = create_tween()
+		_figure_fade.tween_property(_figure, "modulate:a", 1.0 if value != null else 0.0, 0.5).set_trans(Tween.TRANS_SINE)
 
 	func _swap(value: Texture2D) -> void:
 		if value == _now.texture:
@@ -300,7 +323,7 @@ class LiveBackdrop extends Control:
 			_time += delta
 		var zoom := 1.0 if still else 1.07 + 0.035 * sin(_time * 0.11)
 		var drift := Vector2.ZERO if still else Vector2(sin(_time * 0.07), cos(_time * 0.053)) * size * 0.012
-		for layer in [_now, _old]:
+		for layer in [_now, _old, _figure]:
 			layer.size = size * zoom
 			layer.position = (size - layer.size) * 0.5 + drift
 
