@@ -19,7 +19,10 @@ const BALL_STATES := ["parada", "voo", "rolando", "buraco", "agua", "fora"]
 ## The host's round now.
 static func pack(court: Node) -> Dictionary:
 	var golfers: Array = []
+	var swing_targets := {}
 	for g in court.golfers:
+		if g.anim in ["golfe_swing", "golfe_putt"] and g.swing_target.is_finite():
+			swing_targets[golfers.size()] = g.swing_target
 		golfers.append([g.ball.pos, g.ball.vel, String(g.ball.state), String(g.ball.lie), g.strokes, g.scores.duplicate(),
 			g.holed, g.club, g.anim, g.anim_t, g.node.position, g.node.rotation.y, g.node.visible, g.bot])
 	var data := {
@@ -27,6 +30,8 @@ static func pack(court: Node) -> Dictionary:
 		"mark": court.mark, "power": court.power_mark, "wind": court.wind, "golfers": golfers,
 		"clock": court.COURSE.clock,
 	}
+	if not swing_targets.is_empty():
+		data["swing_targets"] = swing_targets
 	if court.race:
 		var racers: Array = []
 		for g in court.golfers:
@@ -78,6 +83,7 @@ static func apply(court: Node, data: Dictionary) -> void:
 	if clock is float and is_finite(clock) and absf(float(clock) - court.COURSE.clock) > 0.2:
 		court.COURSE.clock = float(clock)
 	var rows: Array = data.golfers
+	var swing_targets: Variant = data.get("swing_targets")
 	for i in rows.size():
 		var row: Array = rows[i]
 		var g = court.golfers[i]
@@ -94,6 +100,8 @@ static func apply(court: Node, data: Dictionary) -> void:
 		if anim != g.anim or absf(float(row[9]) - g.anim_t) > 0.25:
 			g.anim_t = float(row[9])
 		g.anim = anim
+		var target: Variant = swing_targets.get(i) if swing_targets is Dictionary else null
+		g.swing_target = target if target is Vector3 and target.is_finite() else Vector3.INF
 		g.node.position = row[10]
 		g.node.rotation.y = float(row[11])
 		g.node.visible = bool(row[12])

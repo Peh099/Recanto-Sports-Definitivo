@@ -28,8 +28,10 @@ var _role := ""
 var _out := ""
 var _chaos := false
 var _race := false
+var _recovery := false
 
 func _initialize() -> void:
+	_recovery = "--recuperacao" in OS.get_cmdline_user_args()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--papel="):
 			_role = arg.trim_prefix("--papel=")
@@ -96,6 +98,16 @@ func _host(session: Node) -> void:
 	var course: Node = session.course
 	if course == null or not session.started:
 		_end(false, "a rodada não começou")
+		return
+	if _recovery:
+		await _wait(2.5)
+		if course.current != 0:
+			_end(false, "o anfitrião não abriu a rodada")
+			return
+		var player = course.golfers[0]
+		course._start_swing(player, course.RULES.swing(0.7, 0.0, 1.0), Vector2.ZERO)
+		await _wait(4.5)
+		_end(player.strokes > 0, "swing do anfitrião enviado")
 		return
 	course.autoplay = true
 	var guest = course.golfers[1]
@@ -177,6 +189,9 @@ func _guest(session: Node) -> void:
 	var course: Node = session.course
 	if course == null:
 		_end(false, "a rodada não começou")
+		return
+	if _recovery:
+		await _observe_recovery(course)
 		return
 	var shot_holes := {}
 	var step := ""
@@ -293,3 +308,40 @@ func _power_wanted(course: Node) -> float:
 
 func _finalize() -> void:
 	load("res://tools/save_seguro.gd").restore(BACKUP % _role)
+
+func _observe_recovery(course: Node) -> void:
+	var golfer = course.golfers[0]
+	var impact_target := Vector3.INF
+	var recovery_seen := false
+	var max_step := 0.0
+	var previous := Quaternion.IDENTITY
+	var camera: Camera3D
+	for frame in 720:
+		await physics_frame
+		if golfer.anim != "golfe_swing":
+			if recovery_seen and golfer.anim == "golfe_postura":
+				_end(max_step < 0.30, "recuperação remota; maior giro %.2f graus" % rad_to_deg(max_step))
+				return
+			continue
+		if not golfer.swing_target.is_finite():
+			_end(false, "o convidado não recebeu o alvo do taco")
+			return
+		if not impact_target.is_finite():
+			impact_target = golfer.swing_target
+		elif not impact_target.is_equal_approx(golfer.swing_target):
+			_end(false, "o alvo do taco mudou durante o swing")
+			return
+		if golfer.anim_t > 1.4:
+			var angle: Quaternion = golfer.club_mesh.quaternion
+			if recovery_seen:
+				max_step = maxf(max_step, previous.angle_to(angle))
+			previous = angle
+			if not recovery_seen and DisplayServer.get_name() != "headless" and not _out.is_empty():
+				camera = Camera3D.new()
+				root.add_child(camera)
+				var focus: Vector3 = golfer.node.position + Vector3.UP * 0.7
+				camera.look_at_from_position(focus + Vector3(-1.4, 0.8, 2.1), focus)
+				camera.make_current()
+				await _shot("golfe_lan_recuperacao")
+			recovery_seen = true
+	_end(false, "a recuperação remota não terminou")
