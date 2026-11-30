@@ -70,6 +70,41 @@ func _run() -> void:
 					_fail("client drew the ball away from the racket on the impact frame")
 					return
 				var args := OS.get_cmdline_user_args()
+				if "--capture-live-sequence" in args and DisplayServer.get_name() != "headless":
+					var diagnostic_camera := Camera3D.new()
+					root.add_child(diagnostic_camera)
+					diagnostic_camera.fov = 48.0
+					var player: Node3D = court.athletes[int(event.actor)]
+					var target := player.global_position + Vector3.UP * 1.3
+					diagnostic_camera.look_at_from_position(target + player.global_basis * Vector3(4, 0.20, 1.3), target)
+					# The match restores its own camera in physics; select this one after that.
+					var select_camera := func(): diagnostic_camera.make_current()
+					RenderingServer.frame_pre_draw.connect(select_camera)
+					var frames: Array[Image] = []
+					var samples: Array = []
+					for tick in 12:
+						await RenderingServer.frame_post_draw
+						frames.append(root.get_texture().get_image())
+						samples.append({"time_ms": Time.get_ticks_msec(), "ball": court.ball.global_position})
+					RenderingServer.frame_pre_draw.disconnect(select_camera)
+					var direction: Vector3 = court.velocity.normalized()
+					var largest_step := 0.0
+					for tick in range(1, samples.size()):
+						var displacement: Vector3 = samples[tick].ball - samples[tick - 1].ball
+						largest_step = maxf(largest_step, displacement.length())
+						if displacement.dot(direction) < -0.025:
+							_fail("client ball moved backward in the live sequence")
+							return
+					print("TENNIS_SMASH_LAN live largest step=", largest_step)
+					var directory := args[args.find("--capture-live-sequence") + 1]
+					DirAccess.make_dir_recursive_absolute(directory)
+					for tick in frames.size():
+						if frames[tick].save_png(directory.path_join("frame-%02d.png" % tick)) != OK:
+							_fail("could not save live sequence")
+							return
+					print("TENNIS_SMASH_LAN live samples=", samples)
+					quit()
+					return
 				if "--capture-output" in args and DisplayServer.get_name() != "headless":
 					court.set_physics_process(false)
 					var camera := Camera3D.new()
