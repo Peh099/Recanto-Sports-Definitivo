@@ -133,7 +133,7 @@ func _run() -> void:
 				var previous := origin
 				var previous_usec := Time.get_ticks_usec()
 				var largest_step := 0.0
-				for tick in 8:
+				for tick in 40:
 					await physics_frame
 					var drawn: Vector3 = court.ball.global_position
 					if (drawn - previous).dot(direction) < -0.025:

@@ -38,7 +38,6 @@ var target_positions: Array = []
 var target_ball := Vector3.ZERO
 var snapshot_age := 0.0
 var smash_contact_frame := -1
-var smash_recovery_left := 0.0
 var roll_visuals: Dictionary = {}
 var last_ball := Vector3.ZERO
 var update_clock := 0.0
@@ -594,7 +593,6 @@ func _begin_match(data: Dictionary) -> void:
 	test_started = Time.get_ticks_msec()
 	received_sequence = -1
 	smash_contact_frame = -1
-	smash_recovery_left = 0.0
 	moves.clear()
 	held_keys.clear()
 	court._prepare_players(int(settings.count))
@@ -834,9 +832,6 @@ func render_client(delta: float) -> void:
 	)
 	if new_smash:
 		smash_contact_frame = Engine.get_process_frames()
-		smash_recovery_left = 0.25
-	elif court.state != "rally" or not bool(contact.get("overhead", false)):
-		smash_recovery_left = 0.0
 	var smash_frame := new_smash or smash_contact_frame == Engine.get_process_frames()
 	if court.state == "rally" and court.zone_owner < 0 and not court.pause and target_ball.y > 0.4:
 		var lead: float = minf(snapshot_age, SNAPSHOT_INTERVAL) * court.special_slow_scale
@@ -848,12 +843,11 @@ func render_client(delta: float) -> void:
 		# Keep both on the impact point if a rendered frame runs several physics steps.
 		court.ball.global_position = contact.at
 		court.ball.reset_physics_interpolation()
-	elif smash_recovery_left > 0.0:
+	elif court.state == "rally" and bool(contact.get("overhead", false)) and int(contact.get("serial", -1)) == court._seen_forehand_serial:
 		# The newest snapshot may already be several steps beyond the impact.
 		# Close that gap gradually while keeping the host's trajectory as the target.
 		var max_step: float = maxf(court.velocity.length(), 1.0) * delta * 1.25
 		court.ball.position = court.ball.position.move_toward(ball_goal, max_step)
-		smash_recovery_left = maxf(0.0, smash_recovery_left - delta)
 	else:
 		court.ball.position = ball_goal if court.ball.position.distance_squared_to(ball_goal) > 16.0 else court.ball.position.lerp(ball_goal, blend)
 	court.shadow.position = Vector3(court.ball.position.x, 0.045, court.ball.position.z)
