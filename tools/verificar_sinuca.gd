@@ -296,6 +296,23 @@ func _run() -> void:
 	check(game._accept_command(0,{"action":"restart"}),"host may restart completed match")
 	check(game.rules.team_size == 2 and game.physics.balls.all(func(b): return b.live),"restart preserves 2v2 and all eight balls")
 	print("SINUCA_POSITIONING nearest_actor_m=", closest_positioning)
+	if "--positioning-matrix" in OS.get_cmdline_user_args():
+		for player in game.actors.size():
+			game.rules.turn = player
+			for white in [Vector3(-0.58, 0.8, -0.95), Vector3(0.58, 0.8, 0.95)]:
+				for direction in [Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT, Vector2.UP]:
+					game.actors[player].stance = 0.0
+					game.state = "positioning"
+					game.shot_white = white
+					game.shot_direction = direction
+					closest_positioning = INF
+					for step in 520:
+						tick(1.0 / 60)
+						if game.state != "positioning":
+							break
+					check(game.state == "stroke", "prepared positioning reaches the stroke")
+					print("SINUCA_ROUTE player=", player, " white=", white, " direction=", direction,
+						" nearest_actor_m=", closest_positioning)
 	print("SINUCA_VERIFY ",JSON.stringify({"checks":checks,"failures":failures,"impact_metrics":impact_metrics,"impact_grip_m":impact_grip,"recovery_grip_m":game.actors[0].last_grip_error,"snapshot_bytes":game._snapshot().size()}))
 	game.queue_free()
 	await process_frame
