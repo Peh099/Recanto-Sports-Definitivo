@@ -225,6 +225,11 @@ func _run() -> void:
 	while court.presenting:
 		await _wait(0.2)
 	var args := OS.get_cmdline_user_args()
+	if "--poses" in args:
+		_measure_poses()
+		_finalize()
+		quit(0)
+		return
 	if "--comemoracao" in args:
 		court.set_physics_process(false)
 		await _check_knee_celebration(args[1] if args.size() > 1 else "user://captura_comemoracao")
@@ -440,3 +445,30 @@ func _check_dribble(out: String) -> void:
 
 func _finalize() -> void:
 	load("res://tools/save_seguro.gd").restore(BACKUP)
+
+## Samples only the synchronous pose update at fixed phases.
+func _measure_poses() -> void:
+	court.set_physics_process(false)
+	var carrier = court.athletes[court.human_index]
+	const DT := 1.0 / 120.0
+	const WARMUP := 120
+	const SAMPLES := 480
+	for action in ["conducao", "fut_passe", "fut_chute", "fut_carrinho"]:
+		var times := PackedFloat64Array()
+		court.owner_index = carrier.index if action == "conducao" else -1
+		carrier.velocity = carrier.facing * 4.0 if action == "conducao" else Vector3.ZERO
+		carrier.anim = action
+		carrier.anim_len = carrier.motion.clip_length(action)
+		for frame in WARMUP + SAMPLES:
+			carrier.touch = float(frame) * 0.03
+			carrier.anim_t = carrier.anim_len * (1.0 - float(frame % 120) / 120.0)
+			var begin := Time.get_ticks_usec()
+			court._animate_all(DT)
+			if frame >= WARMUP:
+				times.push_back(float(Time.get_ticks_usec() - begin))
+		var total := 0.0
+		for value in times:
+			total += value
+		times.sort()
+		print("FUTEBOL_CPU %s · %d atletas · %d amostras · média %.3f ms · p95 %.3f ms" % [
+			action, court.athletes.size(), times.size(), total / times.size() / 1000.0, times[int(times.size() * 0.95)] / 1000.0])

@@ -69,3 +69,16 @@ O modo `--poses` de `tools/medir_golfe_quadros.gd` usa a mesma cena e os mesmos 
 | Putt | 3,458–3,671 ms | 3,702–3,727 ms | 5,200–5,316 ms | 5,252–5,284 ms |
 
 A diferença entre as médias combinadas das duas execuções foi de cerca de +0,006 ms no swing e +0,150 ms no putt. Esse ensaio ainda não separa o custo de cada etapa interna da pose e não caracteriza desempenho em outras modalidades ou campos.
+
+### CPU da atualização de pose no futebol
+
+Godot 4.7.2 headless, Arena Recanto, oito atletas. O verificador de bola aceita --poses e cronometra a chamada síncrona de atualização visual da formação. Um atleta executa a ação indicada enquanto os demais mantêm a pose do cenário. A física da partida, a IA e a renderização ficam fora do trecho medido. Foram duas execuções por versão, com 480 amostras de cada ação após 120 de aquecimento, em ordem base, integração, integração, base.
+
+| Ação | Média base | Média integração | p95 base | p95 integração |
+|---|---:|---:|---:|---:|
+| Condução | 1,648–1,933 ms | 1,699–1,785 ms | 2,584–2,762 ms | 2,390–2,734 ms |
+| Passe | 1,527–2,131 ms | 1,689–1,758 ms | 2,356–3,095 ms | 2,543–2,954 ms |
+| Chute | 1,680–2,161 ms | 1,628–1,823 ms | 2,404–3,004 ms | 2,554–2,603 ms |
+| Carrinho | 1,494–2,044 ms | 1,581–1,623 ms | 2,234–3,053 ms | 2,332–2,337 ms |
+
+Os intervalos se sobrepõem. A primeira rodada favoreceu a integração; a segunda favoreceu a base em três das quatro médias. Os dados não sustentam uma conclusão de ganho ou regressão de desempenho em partida.
