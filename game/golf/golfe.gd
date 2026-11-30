@@ -1459,12 +1459,15 @@ func _animate(dt: float) -> void:
 			continue
 		g.anim_t += dt
 		var length: float = {"golfe_swing": 1.15, "golfe_putt": 0.9, "golfe_comemora": 0.9}.get(g.anim, 1.0)
-		if g.anim in ["golfe_swing", "golfe_putt"] and g.anim_t > length + 0.6:
+		if g.anim in ["golfe_swing", "golfe_putt"] and g.anim_t > length + MOVES.RECOVERY_END:
 			g.anim = "golfe_postura"
 		var looping: bool = g.anim in ["golfe_postura", "golfe_comemora"]
 		var phase := -1.0 if looping else clampf(g.anim_t / length, 0.0, 1.0)
 		if looping:
 			g.motion.animate(g.anim, dt, 1.0, true, -1.0, true)
+		elif g.anim in ["golfe_swing", "golfe_putt"] and g.anim_t > length + MOVES.RECOVERY_DELAY:
+			var recovery := smoothstep(length + MOVES.RECOVERY_DELAY, length + MOVES.RECOVERY_END, g.anim_t)
+			g.motion.animate(g.anim + "_recupera", dt, 1.0, false, recovery, true)
 		else:
 			g.motion.animate_action(g.anim, dt, phase, float(MOVES.CONTACT.get(g.anim, -1.0)))
 		if g.anim in ["golfe_postura", "golfe_swing", "golfe_putt"]:
