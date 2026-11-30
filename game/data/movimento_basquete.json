@@ -198,7 +198,7 @@
 	],
 	"recuo_contato": 0.45,
 	"recuo_meia_largura": 0.11,
-	"recuo_altura_pe": 0.035,
+	"recuo_altura_pe": 0.023,
 	"passada_entrar": 30.0,
 	"passada_sair": 10.0,
 	"frenagem_de": 1.8,

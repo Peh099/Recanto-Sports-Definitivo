@@ -64,6 +64,9 @@ var _sole_airborne := 0
 var _sole_low := INF
 var _sole_high := -INF
 var _sole_points := {}
+var _toe_anchors := {}
+var _toe_support_samples := 0
+var _toe_support_drift := 0.0
 var _transition_support := {}
 var _only_mode := ""
 var _counted := 0
@@ -154,6 +157,7 @@ func _physics_process(_delta: float) -> bool:
 		_court.dribble_from += shift
 		_last_pos = Vector3.INF
 		_plant.clear()
+		_toe_anchors.clear()
 	_court.stamina[0] = 1.0
 	if MODES[_mode][2]:
 		_court.owner_index = 0
@@ -199,6 +203,20 @@ func _measure(actor: Node3D) -> void:
 			sole = minf(sole, (shoe * point).y)
 			neutral = minf(neutral, (rest * point).y)
 		lowest_sole = minf(lowest_sole, sole - neutral)
+		if MODES[_mode][0] == "recuo-com-bola" and _court.gaits.has(0):
+			var side := 1.0 if suffix == ".R" else -1.0
+			var support: Dictionary = _court.gaits[0]._feet[side]
+			if support.planted:
+				var points: Array = _sole_points[suffix]
+				var local_toe: Vector3 = (points[1] + points[3]) * 0.5
+				var toe := shoe * local_toe
+				var flat := Vector2(toe.x, toe.z)
+				if not _toe_anchors.has(side):
+					_toe_anchors[side] = flat
+				_toe_support_drift = maxf(_toe_support_drift, flat.distance_to(_toe_anchors[side]))
+				_toe_support_samples += 1
+			else:
+				_toe_anchors.erase(side)
 		var ankle := shoe.origin
 		var height: float = ankle.y - actor.global_position.y - rest_ankle
 		var on_floor: bool = height < FLAT or (_down.get(suffix, false) and height < LIFTED)
@@ -283,6 +301,8 @@ func _finish_mode() -> void:
 		_report.append("corrida-defesa-corrida, quadros sem apoio/total: %s" % str(_transition_support))
 	_report.append("BASQUETE_SOLA %s · %d/%d quadros sem apoio · menor sola de %+.3f a %+.3f m em relação à pose neutra" % [
 		MODES[_mode][0], _sole_airborne, _counted, _sole_low, _sole_high])
+	if _toe_support_samples > 0:
+		_report.append("BASQUETE_PONTA %d amostras em apoio · deslizamento máximo %.3f m" % [_toe_support_samples, _toe_support_drift])
 	var seconds := _counted / float(Engine.physics_ticks_per_second)
 	var cadence := _strikes / maxf(seconds, 0.001)
 	var speed := _travel / maxf(seconds, 0.001)
@@ -326,6 +346,9 @@ func _reset_counts() -> void:
 	_plant.clear()
 	_skates.clear()
 	_airborne = 0
+	_toe_anchors.clear()
+	_toe_support_samples = 0
+	_toe_support_drift = 0.0
 	_sole_airborne = 0
 	_sole_low = INF
 	_sole_high = -INF
