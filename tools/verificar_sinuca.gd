@@ -4,6 +4,7 @@ var checks := 0
 var failures: Array[String] = []
 var game: Node3D
 var capture := false
+var capture_walk := false
 var measure_cpu := false
 var pose_times := {}
 var output := "res://production/qa/evidence/sinuca"
@@ -11,6 +12,7 @@ var output := "res://production/qa/evidence/sinuca"
 func _initialize() -> void:
 	load("res://tools/janela_oculta.gd").hide_window()
 	capture = "--capture" in OS.get_cmdline_user_args()
+	capture_walk = capture and "--capture-walk" in OS.get_cmdline_user_args()
 	measure_cpu = "--cpu" in OS.get_cmdline_user_args()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--output="):
@@ -99,6 +101,10 @@ func _walk_corner(index: int) -> void:
 			var focus: Vector3 = actor.root.position + Vector3.UP * 0.62
 			camera.look_at_from_position(focus - Vector3(1.9, -0.47, 1.8), focus)
 			await _image("01c-passada-curva-%d" % index)
+		if capture_walk and index == 1 and frame in [0, 12, 24, 36, 48, 60, 72, 96, 120, 180]:
+			var focus: Vector3 = actor.root.position + Vector3.UP * 0.62
+			camera.look_at_from_position(focus - Vector3(1.9, -0.47, 1.8), focus)
+			await _image("caminhada-%03d" % frame)
 	check(both_down > 0, "cue-carrying walk has double support")
 	check(actor.walk_weight <= 0.01, "walk settles after reaching the cueing spot")
 	print("SINUCA_WALK avatar=%d double_support_samples=%d flat_ankle_slide_m=%.3f" % [index, both_down, max_slide])
