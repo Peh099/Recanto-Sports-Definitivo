@@ -424,6 +424,13 @@ func _check_dribble(out: String) -> void:
 			player.node.position += player.velocity / 60.0
 			court._step_ball(1.0 / 60.0)
 			court._animate_all(1.0 / 60.0)
+			if "--sequencia" in OS.get_cmdline_user_args() and DisplayServer.get_name() != "headless" and frame <= 36 and frame % 3 == 0:
+				var focus: Vector3 = player.node.position + Vector3.UP * 0.66
+				camera.look_at_from_position(focus + Vector3(0.6, 0.6, 2.8), focus)
+				await RenderingServer.frame_post_draw
+				await RenderingServer.frame_post_draw
+				_check(root.get_texture().get_image().save_png(out.path_join("conducao-%d-%03d.png" % [speed, frame])) == OK,
+					"captura da sequência de condução")
 			if floori(player.touch - court.DRIBBLE_CONTACT_PHASE) <= before:
 				continue
 			var skeleton: Skeleton3D = player.motion.experimental_skeleton
