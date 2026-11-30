@@ -45,3 +45,16 @@ Base: `52d6f4df` (`main`). Integração das seis modalidades: `aab1764b`.
 - Sinuca: 237 verificações, sem falhas. A mão de ponte variou 7,8 mm durante a tacada. A captura mostra a volta à postura de espera com o taco recolhido.
 - Golfe: putt no green do Mirante. A cabeça e a haste ficaram acima do terreno nas amostras, com folgas mínimas de 31 e 88 mm. Captura conferida durante a recuperação.
 - Vôlei: a retomada do rastreamento da bola depois do levantamento produziu um salto de 225 mm na palma. A transição adicional passou na repetição, com máximo de 180 mm em 14 amostras e captura em replay. A jogada preparada não cobre todas as situações de recepção.
+
+### Tempo de quadro no golfe
+
+Godot 4.7.2, D3D12 Forward+, RTX 3050, janela de 960 × 540, VSync desativado. Duas execuções de 12 s por versão, com jogo automático no Morro do Recanto e ordem base, integração, integração, base. Cenário de `tools/medir_golfe_quadros.gd`. A base dos scripts de animação foi `52d6f4df`; demais recursos e configurações vieram da mesma cópia integrada.
+
+| Execução | Quadros | Média | p95 | p99 | Maior quadro | Média durante a tacada |
+|---|---:|---:|---:|---:|---:|---:|
+| Base A | 2841 | 4,2 ms | 7,2 ms | 7,8 ms | 13,2 ms | 4,5 ms |
+| Integração A | 2814 | 4,3 ms | 7,2 ms | 7,9 ms | 12,2 ms | 4,5 ms |
+| Integração B | 2089 | 5,7 ms | 10,9 ms | 12,1 ms | 15,6 ms | 5,8 ms |
+| Base B | 2484 | 4,8 ms | 9,0 ms | 10,8 ms | 21,0 ms | 4,6 ms |
+
+Nenhum quadro passou de 33 ms. A primeira comparação foi próxima; a segunda mostrou piora na integração, com variação também entre as execuções da base. O teste mede o quadro completo e não isola o custo de CPU da animação. Ainda faltam repetições controladas e medições nos demais esportes.
