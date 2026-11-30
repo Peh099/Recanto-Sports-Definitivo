@@ -386,17 +386,17 @@ func _reach_arms(s, motion, node: Node3D, clip: String, phase: float, ball: Vect
 		_pose_palm(motion, basis, -1.0, head + basis * Vector3(-0.28, -0.5, 0.30), basis.z, Vector3.DOWN)
 	elif toss_time >= 0.0:
 		_toss_arms(motion, basis, node.global_position, ball, ball_velocity, toss_time)
-	elif since >= CONTACT_HOLD and since < PASS_RECOVERY_END and int(contact.get("kind", -1)) in [KIND.SET, KIND.BUMP, KIND.CAROM]:
+	elif since >= CONTACT_HOLD and since < PASS_RECOVERY_END and int(contact.get("kind", -1)) == KIND.SET:
 		if not b.airborne:
 			_ready_platform(motion, basis, node.global_position)
 		TOUCH.keep_arms_out(motion, basis)
 		_recover_pass(motion, basis, state, contact, smoothstep(CONTACT_HOLD, PASS_RECOVERY_END, since))
 	else:
 		_ready_hands(s, motion, basis, ball, ball_velocity)
-		if _seat_state(s.id).reaching == Vector3.INF and not b.airborne and b.diving <= 0.0 and b.down <= 0.0 and clip in ["idle", "idle_alt", "stop", "charge", "set", "backset", "recieve", "recieve_l", "recieve_r", "recieve_back"]:
+		if _seat_state(s.id).reaching == Vector3.INF and not b.airborne and b.diving <= 0.0 and b.down <= 0.0 and clip in ["idle", "idle_alt", "stop", "charge", "set", "backset"]:
 			_ready_platform(motion, basis, node.global_position)
 	TOUCH.keep_arms_out(motion, basis)
-	if since >= 0.0 and since < CONTACT_HOLD and int(contact.get("kind", -1)) in [KIND.SET, KIND.BUMP, KIND.CAROM]:
+	if since >= 0.0 and since < CONTACT_HOLD and int(contact.get("kind", -1)) == KIND.SET:
 		state.pass_clock = contact.clock
 		state.pass_arms = _pass_arm_pose(motion.experimental_skeleton)
 	if b.diving > 0.0 and since >= 0.0 and since < CONTACT_HOLD and int(contact.kind) == KIND.BUMP:
