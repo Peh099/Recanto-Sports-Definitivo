@@ -152,3 +152,7 @@ Versão integrada ed0d0317, Godot 4.7.2 com renderização, treino na quadra urb
 | Recuo com bola | abaixo de 1 mm | 38 mm | 71% |
 
 A transição para defesa teve 11 de 24 quadros sem apoio pelo critério de altura do tornozelo. A pose de recuo merece verificação pela sola e pela ponta do tênis: o medidor usa a altura neutra do tornozelo e um calcanhar levantado pode ser contado como pé no ar. O ensaio mantém a posse por script e pode reposicionar o atleta no limite da quadra. Os vídeos são montagens de quadros amostrados; a captura descartou alguns quadros na execução de recuo.
+
+O medidor agora também projeta os quatro cantos da sola do avatar, usando a geometria medida no tênis e a pose neutra de cada pé como referência. Com tolerância de 12 mm, o recuo teve 41/141 quadros sem apoio da sola (29%), contra 71% pela altura do tornozelo. A corrida, defesa e corrida teve 74/141 (52%) e o arranque e parada, 64/181 (35%). A menor altura relativa no recuo variou de -15 a +15 mm. Trata-se de uma aproximação da malha dos tênis, sensível ao calçado e à calibração neutra.
+
+Testar aumento da fase de apoio do recuo de 45% para 53% elevou o resultado para 48/141 quadros sem apoio e a maior folga a 40 mm. A configuração anterior foi preservada.
