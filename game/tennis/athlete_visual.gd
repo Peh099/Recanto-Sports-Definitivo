@@ -171,11 +171,15 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 	var preparation := float(preview.get("weight", 0.0)) if preparing else 0.0
 	var smash_load_twist := SMASH_LOAD_TWIST
 	var smash_short_reach := 0.0
+	var smash_arm_limited := 0.0
 	if smash_preview or overhead > 0.0:
 		var avatar_model := rig.get_node_or_null("SportsAvatar") as Node3D
 		if avatar_model != null:
 			# A compact turn keeps the hitting shoulder within reach on shorter rigs.
 			smash_short_reach = smoothstep(0.0, 0.082, 0.82 - avatar_model.scale.y)
+			var arm_length := motion.experimental_arm_length(1.0)
+			smash_arm_limited = maxf(0.0, 1.0 - smoothstep(0.27, 0.30, arm_length) - smash_short_reach)
+			smash_short_reach += smash_arm_limited
 			smash_load_twist = lerpf(SMASH_LOAD_TWIST, -0.10, smash_short_reach)
 	var fitted_stroke := stroking and not _forehand_contact.is_empty()
 	if charging and swing <= 0.0 and not stroking and absf(to_ball.x) > 0.12:
@@ -231,6 +235,7 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 		_smash_target_local = Vector3(0.32, 1.68, 0.30)
 	body_state.smash_target_local = _smash_target_local
 	body_state.smash_short_reach = smash_short_reach
+	body_state.smash_arm_limited = smash_arm_limited
 	if float(body_state.smash_extension) > 0.0:
 		var arm_length := motion.experimental_arm_length(1.0)
 		var reach_roll := clampf((_smash_target_local.y - 1.68 + _smash_target_local.x - 0.32) * 0.4, -0.12, 0.12)

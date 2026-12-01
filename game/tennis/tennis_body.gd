@@ -126,6 +126,8 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	var smash_target: Vector3 = state.get("smash_target_local", Vector3(0.32, 1.68, 0.30))
 	var short_reach := float(state.get("smash_short_reach", 0.0))
 	var high_reach := short_reach * smoothstep(1.68, 1.78, smash_target.y)
+	var forward_reach := smoothstep(0.30, 0.44, smash_target.z)
+	var arm_limited := float(state.get("smash_arm_limited", 0.0))
 	var rise := clampf((smash_target.y - 1.68) * 0.95 + short_reach * 0.07, 0.0, 0.095)
 	depth = lerpf(depth, 0.008 - rise, smash_extension)
 	depth *= anatomy
@@ -145,7 +147,7 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	shift += clampf(0.055 + (smash_target.x - 0.32) * 0.69, 0.02, 0.14) * anatomy * smash_extension
 	var stroke_forward := clampf((smash_target.z - 0.30) * 0.90, -0.025, 0.126) * anatomy * smash_extension
 	shift += 0.04 * smoothstep(0.32, 0.46, smash_target.x) * short_reach * anatomy * smash_extension
-	stroke_forward += 0.007 * smoothstep(0.30, 0.44, smash_target.z) * short_reach * anatomy * smash_extension
+	stroke_forward += (0.007 * short_reach - 0.025 * arm_limited) * forward_reach * anatomy * smash_extension
 	if grounded and stroke_phase >= 0.0:
 		# Let the planted stance receive the weight after contact, then
 		# return the pelvis to center before handing control back to gait.
