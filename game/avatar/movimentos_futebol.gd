@@ -23,10 +23,10 @@ const FPS := 30.0
 
 ## When the foot meets the ball (fraction of the clip), for shot and pass;
 ## the throw's release. soccer.gd launches the ball then.
-const CONTACT := {"fut_chute": 0.42, "fut_passe": 0.45, "fut_lancamento": 0.55}
+const CONTACT := {"fut_chute": 0.42, "fut_passe": 0.45, "fut_lancamento": 0.55, "fut_carrinho": 0.20}
 
 ## Clips that loop (the celebrations).
-const LOOPING := ["fut_comemora_aviao", "fut_comemora_soco", "fut_comemora_joelho"]
+const LOOPING := ["fut_comemora_aviao", "fut_comemora_soco"]
 
 static var _built := {}
 
@@ -149,7 +149,7 @@ static func _tackled() -> Array:
 static func _dive_right() -> Array:
 	var reach := [_d(-1, 0.18, 0.2), _d(-1, 0.1, 0.25)]
 	return [
-		{"t": 0.0, "spine": _d(0, 1, 0.15), "root": Vector3(0, -0.12, 0),
+		{"t": 0.0, "spine": _d(-0.38, 0.92, 0.19), "root": Vector3(0.08, -0.04, 0),
 			"ll": [_d(0.3, -0.92, 0.25), _d(0.15, -0.95, -0.25), _d(0.1, -0.5, 0.86)],
 			"rl": [_d(-0.3, -0.92, 0.25), _d(-0.15, -0.95, -0.25), _d(-0.1, -0.5, 0.86)],
 			"la": [_d(0.35, -0.45, 0.8), _d(0.15, 0, 1)], "ra": [_d(-0.35, -0.45, 0.8), _d(-0.15, 0, 1)]},
@@ -165,10 +165,16 @@ static func _dive_right() -> Array:
 			"ll": [_d(0.95, -0.25, 0.15), _d(0.85, -0.5, -0.1), _d(0.5, -0.6, 0.6)],
 			"rl": [_d(0.8, -0.45, 0.4), _d(0.7, -0.7, -0.15), _d(0.4, -0.6, 0.7)],
 			"la": reach, "ra": [_d(-1, 0.05, 0.3), _d(-1, 0, 0.3)]},
-		{"t": 1.0, "spine": _d(-0.95, 0.15, 0.3), "root": Vector3(-0.2, -0.3, 0),
+		{"t": 0.72, "spine": _d(-0.95, 0.15, 0.3), "root": Vector3(-0.2, -0.3, 0),
 			"ll": [_d(0.8, -0.35, 0.5), _d(0.6, -0.7, -0.35), _d(0.4, -0.6, 0.7)],
 			"rl": [_d(0.75, -0.4, 0.55), _d(0.6, -0.75, -0.3), _d(0.4, -0.6, 0.7)],
 			"la": [_d(-0.6, -0.2, 0.75), _d(0.3, 0.1, 0.95)], "ra": [_d(-0.8, -0.3, 0.5), _d(0.1, -0.1, 1)]},
+		{"t": 0.86, "spine": _d(-0.38, 0.88, 0.3), "root": Vector3(-0.08, -0.22, 0),
+			"ll": [_d(0.4, -0.87, 0.28), _d(0.05, -0.86, -0.5), _d(0, -0.5, 0.86)],
+			"rl": [_d(-0.25, -0.91, 0.33), _d(-0.1, -0.94, -0.34), _d(0, -0.5, 0.86)],
+			"la": [_d(0.34, -0.65, 0.67), _d(0.12, 0.1, 0.99)],
+			"ra": [_d(-0.38, -0.72, 0.58), _d(-0.12, 0.1, 0.99)]},
+		{"t": 1.0},
 	]
 
 static func _catch(height := 0.0) -> Array:
@@ -229,7 +235,10 @@ static func _knee_slide() -> Array:
 		return {"spine": _d(0, 1, -back), "root": Vector3(0, -0.5, 0), "ll": kneel_l, "rl": kneel_r,
 			"la": [_d(spread, 0.8, -0.1), _d(spread * 0.8, 0.95, -0.05)],
 			"ra": [_d(-spread, 0.8, -0.1), _d(-spread * 0.8, 0.95, -0.05)]}
-	return [shout.call(0.65, 0.35).merged({"t": 0.0}), shout.call(0.4, 0.55).merged({"t": 0.5}), shout.call(0.65, 0.35).merged({"t": 1.0})]
+	var stand := {"t": 0.0}
+	return [stand, shout.call(0.7, 0.22).merged({"t": 0.22}),
+		shout.call(0.4, 0.48).merged({"t": 0.48}),
+		shout.call(0.72, 0.18).merged({"t": 0.65}), {"t": 1.0}]
 
 # ---------------------------------------------------------------- builder ---
 ## Every football clip: {name: {length, frames, air}}, frames in the joint
@@ -243,6 +252,7 @@ static func clips(rest: PackedVector3Array) -> Dictionary:
 		"fut_passe": [0.46, _pass()],
 		"fut_carrinho": [0.72, _slide()],
 		"fut_derrubado": [0.9, _tackled()],
+		"fut_defesa_centro": [0.82, _catch()],
 		"fut_defesa_r": [0.82, dive],
 		"fut_defesa_l": [0.82, dive.map(func(key: Dictionary) -> Dictionary: return _mirror(key))],
 		"fut_encaixe": [0.5, _catch()],
@@ -251,7 +261,7 @@ static func clips(rest: PackedVector3Array) -> Dictionary:
 		"fut_lancamento": [0.7, _throw()],
 		"fut_comemora_aviao": [1.6, _airplane()],
 		"fut_comemora_soco": [0.8, _fist_pump()],
-		"fut_comemora_joelho": [1.1, _knee_slide()],
+		"fut_comemora_joelho": [1.8, _knee_slide()],
 	}
 	for name in authored:
 		var entry: Array = authored[name]

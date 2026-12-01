@@ -8,7 +8,7 @@ const GOLF := preload("res://game/avatar/movimentos_golfe.gd")
 const POINTS := 16
 const BODY_SCALE := 0.55
 const LOOPS := ["idle", "idle_alt", "jog", "sprint", "run_back", "strafe_fwd", "strafe_left", "strafe_right", "charge",
-	"fut_comemora_aviao", "fut_comemora_soco", "fut_comemora_joelho"]
+	"fut_comemora_aviao", "fut_comemora_soco"]
 const PUMP_CLIPS := ["jog", "sprint", "sprint_start", "run_back", "strafe_fwd", "strafe_left", "strafe_right"]
 # Degrees. The source clips fold shins flat against thighs and lock elbows straight.
 const KNEE_LIMIT := Vector2(1.5, 146.0)

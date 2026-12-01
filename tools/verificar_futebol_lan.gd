@@ -19,9 +19,15 @@ const BACKUP := "user://atleta_inventario.verificar_futebol_lan_%s.cfg"
 const DRIBBLE_SEED := 4.37
 var _role := ""
 var _out := ""
+var _feint := false
+var _slide := false
+var _kneel := false
 var _chaos := false
 
 func _initialize() -> void:
+	_kneel = "--comemoracao" in OS.get_cmdline_user_args()
+	_feint = "--finta" in OS.get_cmdline_user_args()
+	_slide = "--carrinho" in OS.get_cmdline_user_args()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--papel="):
 			_role = arg.trim_prefix("--papel=")
@@ -89,6 +95,21 @@ func _host(session: Node) -> void:
 		return
 	# Skip the presentation on the host (the guest's stays on screen).
 	court.presenting = false
+	if _kneel:
+		await _wait(7.0)
+		var scorer = court.athletes[court.local_seat]
+		var previous_score: int = court.score[scorer.team]
+		court.last_kicker = scorer.index
+		court._in_net = 1.0 if scorer.team == 0 else -1.0
+		court.ball.position = Vector3(court._in_net * (court.HALF_LENGTH + 0.5), court.BALL_R, 0)
+		court._check_goal()
+		scorer.celebrate_clip = "fut_comemora_joelho"
+		if court.score[scorer.team] != previous_score + 1 or scorer.celebration_left <= 0.0:
+			_end(false, "gol não iniciou comemoração")
+			return
+		await _wait(3.0)
+		_end(true, "gol processado e comemoração enviada")
+		return
 	if _chaos:
 		court.athletes[guest_seat].powers = ["raio", "gelo"]
 	var names: Array = court.athletes.map(func(a): return a.name)
@@ -107,12 +128,41 @@ func _host(session: Node) -> void:
 			carrier.touch = DRIBBLE_SEED
 			court.owner_index = carrier.index
 			court.ball.position = carrier.node.position + carrier.facing * 0.42 + Vector3.UP * court.BALL_R
+			if _feint:
+				var challenger = court.athletes[court.local_seat]
+				challenger.node.global_position = carrier.node.to_global(Vector3.LEFT * 0.6)
+				carrier.anim_t = 0.0
+				carrier.pending.clear()
+				court._show_feint(carrier, challenger)
 			staged_dribble = true
 	var guest_athlete: int = int(court.controllers.get(guest_seat, guest_seat))
 	var moved: float = start_x - court.athletes[guest_seat].node.position.x
 	print("FUTEBOL LAN convidado andou %.1f m para o gol da casa; controla %d; passes %d" % [moved, guest_athlete, court.stats.passes])
 	# Exercise an authoritative kick even when the guest never gains possession.
 	var passer = court.athletes[court.local_seat]
+	if _slide:
+		var carrier = court.athletes[guest_seat]
+		var from: Vector3 = passer.node.position
+		passer.facing = Vector3.RIGHT
+		passer.intent = Vector3.RIGHT
+		passer.tackle_cool = 0.0
+		passer.stamina = 1.0
+		carrier.node.position = from + Vector3(0.66, 0, 0.20)
+		court.owner_index = carrier.index
+		court.ball.position = from + Vector3(0.55, court.BALL_R, 0.18)
+		var random_state: int = court._rng.state
+		while true:
+			var trial_state: int = court._rng.state
+			if court._rng.randf() < 0.30:
+				court._rng.state = trial_state
+				break
+		court._tackle(passer)
+		court._tackle_contact(passer)
+		court._rng.state = random_state
+		if court.owner_index >= 0 or passer.anim != "fut_carrinho":
+			_end(false, "o anfitrião não desarmou o portador")
+			return
+		await _wait(0.35)
 	court.owner_index = passer.index
 	court._kick(passer, Vector3.RIGHT * 12.0 + Vector3.UP * 1.2, false)
 	var waited_leave := 0.0
@@ -120,10 +170,10 @@ func _host(session: Node) -> void:
 		await _wait(0.25)
 		waited_leave += 0.25
 	var bot_took_over: bool = not court.controllers.has(guest_seat) and not court.athletes[guest_seat].human
+	print("FUTEBOL LAN depois da saída: controles %s" % [court.controllers])
 	# Caos: the guest's Poder 1 (raio) was used on the host, gelo left.
 	var remote_power: bool = not _chaos or (court.chaos and court.stats.poderes > 0 and not court.athletes[guest_seat].powers.is_empty() \
 		and court.athletes[guest_seat].powers[0] == "gelo")
-	print("FUTEBOL LAN depois da saída: controles %s" % [court.controllers])
 	var ok: bool = friends_only and court.athletes[guest_seat].name != "" and moved > 3.0 and bot_took_over and remote_power
 	_end(ok, "bots amigos %s · convidado andou %.1f m · bot assumiu %s · poder do convidado %s" % [friends_only, moved, bot_took_over, remote_power])
 
@@ -149,6 +199,9 @@ func _guest(session: Node) -> void:
 	while court.presenting and waited < 12.0:
 		await _wait(0.25)
 		waited += 0.25
+	if _kneel:
+		await _check_remote_kneel(court)
+		return
 	# Run toward the home goal (-x), sprinting, pressing pass now and then.
 	var t := 0.0
 	var clock_start := -1.0
@@ -157,6 +210,8 @@ func _guest(session: Node) -> void:
 	var dribble_start := -1.0
 	var dribble_advance := 0.0
 	var captured_dribble := false
+	var saw_feint := false
+	var saw_slide := false
 	while t < 4.0:
 		session.test_input = {"x": -1.0, "z": 0.0, "sprint": true, "pass": dribble_advance > 0.25 and int(t * 2.0) % 2 == 1,
 			"power1": _chaos and t > 0.5 and t < 0.8}
@@ -164,6 +219,21 @@ func _guest(session: Node) -> void:
 		t += 0.1
 		saw_pass = saw_pass or _sees_pass(court)
 		saw_chaos = saw_chaos or (court.chaos and court.athletes.any(func(a): return not a.powers.is_empty()))
+		if _slide and not saw_slide and court.owner_index < 0:
+			for athlete in court.athletes:
+				if athlete.anim == "fut_carrinho" and athlete.anim_t > 0.0:
+					var phase: float = 1.0 - athlete.anim_t / athlete.anim_len
+					if phase >= 0.19 and phase <= 0.60:
+						saw_slide = true
+						print("FUTEBOL_LAN_CARRINHO fase=", phase, " posse=", court.owner_index)
+						await _shot("lan_carrinho_convidado")
+						break
+		if _feint and not saw_feint:
+			var carrier = court.athletes[court.local_seat]
+			if carrier.anim == "fut_finta_r" and carrier.anim_t > 0.0 and carrier.anim_t < carrier.anim_len:
+				saw_feint = true
+				print("FUTEBOL_LAN_FINTA lado=", carrier.anim, " fase=", 1.0 - carrier.anim_t / carrier.anim_len)
+				await _shot("lan_finta_convidado")
 		if court.owner_index == court.local_seat:
 			var touch: float = court.athletes[court.local_seat].touch
 			if dribble_start < 0.0 and touch >= DRIBBLE_SEED:
@@ -187,8 +257,37 @@ func _guest(session: Node) -> void:
 		snapshots, clock_start, court.match_seconds, court.score, court.local_seat, court.athletes[court.local_seat].name])
 	session.test_input = {}
 	var ok: bool = snapshots > 40 and clock_ran and court.athletes[court.local_seat].own and saw_pass and dribble_advance > 0.25 and saw_chaos
+	if _feint:
+		ok = ok and saw_feint
+	if _slide:
+		ok = ok and saw_slide
 	_end(ok, "%d estados · relógio andou %s · passe %s · avanço do ciclo %.2f · caos chegou %s" %
 		[snapshots, clock_ran, saw_pass, dribble_advance, saw_chaos])
+
+func _check_remote_kneel(court: Node) -> void:
+	var early := INF
+	var lowered := INF
+	var recovered := INF
+	for frame in 900:
+		await physics_frame
+		for athlete in court.athletes:
+			if athlete.own or athlete.celebrate_clip != "fut_comemora_joelho" or athlete.celebration_left <= 0.0:
+				continue
+			var elapsed: float = court.celebration_time - athlete.celebration_left
+			var skeleton: Skeleton3D = athlete.motion.experimental_skeleton
+			var hip := skeleton.find_bone("Hips")
+			var height: float = skeleton.to_global(skeleton.get_bone_global_pose(hip).origin).y - athlete.node.global_position.y
+			if elapsed < 0.16:
+				early = minf(early, height)
+			elif elapsed > 0.65 and elapsed < 1.1 and is_inf(lowered):
+				lowered = height
+				await _shot("lan_comemoracao_joelhos")
+			elif elapsed > 1.9:
+				recovered = minf(recovered, height)
+		if is_finite(recovered) and is_finite(lowered):
+			break
+	var ok := is_finite(early) and early - lowered > 0.12 and absf(recovered - early) < 0.12
+	_end(ok, "altura do quadril no convidado: início %.3f, joelhos %.3f, recuperação %.3f" % [early, lowered, recovered])
 
 func _sees_pass(court: Node) -> bool:
 	for athlete in court.athletes:

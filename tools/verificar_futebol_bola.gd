@@ -93,6 +93,125 @@ func _check_kick_contact(shot: bool) -> void:
 		print("%s %s: distância do eixo do pé à superfície da bola %.3f m · erro frente %.3f, altura %.3f, lado %.3f" %
 			[player.anim, side, error.length() - court.BALL_R, error.dot(direction), error.y, error.dot(direction.cross(Vector3.UP))])
 
+func _check_feint(output: String) -> void:
+	var carrier = court.athletes[court.human_index]
+	var challenger = court.athletes.filter(func(athlete): return athlete.team != carrier.team and not athlete.keeper)[0]
+	carrier.node.position = Vector3.ZERO
+	carrier.velocity = Vector3.FORWARD * 4.5
+	court.owner_index = carrier.index
+	var chest: int = carrier.motion.experimental_skeleton.find_bone("Chest")
+	var camera := Camera3D.new()
+	if DisplayServer.get_name() != "headless":
+		root.add_child(camera)
+		camera.look_at_from_position(Vector3(2.3, 1.3, -2.7), Vector3.UP * 0.8)
+		camera.make_current()
+		DirAccess.make_dir_recursive_absolute(output)
+	for direction in [-1.0, 1.0]:
+		carrier.anim_t = 0.0
+		court._animate_all(1.0 / 120.0)
+		var neutral: Quaternion = carrier.motion.experimental_skeleton.get_bone_pose_rotation(chest)
+		challenger.node.position = Vector3.RIGHT * direction * 0.55
+		challenger.facing = Vector3.LEFT * direction
+		challenger.tackle_t = 0.4
+		# Select a roll above the tackle ceiling, then let the match consume it.
+		var prior_state: int = court._rng.state
+		while true:
+			var roll_state: int = court._rng.state
+			if court._rng.randf() > 0.98:
+				court._rng.state = roll_state
+				break
+		court._tackle_contact(challenger)
+		court._rng.state = prior_state
+		_check(carrier.anim == ("fut_finta_r" if direction < 0.0 else "fut_finta_l") and court.owner_index == carrier.index, "finta conserva posse e reage ao lado %s" % direction)
+		carrier.anim_t = carrier.anim_len * 0.52
+		court._animate_all(1.0 / 120.0)
+		var posed: Quaternion = carrier.motion.experimental_skeleton.get_bone_pose_rotation(chest)
+		var angle := rad_to_deg(neutral.angle_to(posed))
+		_check(angle > 15.0 and angle < 32.0, "rotação do peito na finta %.2f graus" % angle)
+		if camera.is_inside_tree():
+			await process_frame
+			await RenderingServer.frame_post_draw
+			_check(root.get_texture().get_image().save_png(output.path_join("finta-%d.png" % int(direction))) == OK, "captura de finta")
+	if not camera.is_inside_tree():
+		camera.free()
+
+func _check_early_slide(against_carrier := false) -> void:
+	var athlete = court.athletes[court.human_index]
+	court.state = "play"
+	court.owner_index = -1
+	athlete.node.position = Vector3.ZERO
+	athlete.facing = Vector3.RIGHT
+	athlete.intent = Vector3.RIGHT
+	athlete.tackle_cool = 0.0
+	athlete.stamina = 1.0
+	court.ball.position = Vector3(0.55, court.BALL_R, 0.0)
+	court.ball_velocity = Vector3.ZERO
+	var rng_state: int = court._rng.state
+	if against_carrier:
+		var carrier = court.athletes.filter(func(other): return other.team != athlete.team and not other.keeper)[0]
+		carrier.node.position = Vector3(0.68, 0, 0.24)
+		carrier.facing = Vector3.FORWARD
+		carrier.velocity = carrier.facing * 4.0
+		carrier.intent = carrier.facing
+		court.owner_index = carrier.index
+		court.ball.position = Vector3(0.66, court.BALL_R, 0.22)
+		while true:
+			var roll_state: int = court._rng.state
+			if court._rng.randf() < 0.30:
+				court._rng.state = roll_state
+				break
+	court._tackle(athlete)
+	court._step_athletes(1.0 / 120.0, true)
+	court._rng.state = rng_state
+	court._animate_all(1.0 / 120.0)
+	var phase: float = 1.0 - athlete.anim_t / athlete.anim_len
+	_check(court.owner_index == -1 and court.ball_velocity.length() > 1.0 and athlete.anim == "fut_carrinho" and absf(phase - 0.20) < 0.001,
+		"carrinho cedo abre a perna no toque, fase %.3f" % phase)
+	var skeleton: Skeleton3D = athlete.motion.experimental_skeleton
+	var closest := INF
+	for name in ["Toes.L", "Toes.R"]:
+		var toe := skeleton.find_bone(name)
+		var tip := skeleton.to_global(skeleton.get_bone_global_pose(toe).origin)
+		var gap := absf(tip.distance_to(court.ball.global_position) - float(court.BALL_R))
+		closest = minf(closest, gap)
+		print("FUTEBOL_CARRINHO ", name, " à superfície=", gap)
+
+	_check(closest <= 0.075, "ponta do pé chega à bola no carrinho preparado")
+
+func _check_knee_celebration(output: String) -> void:
+	var striker = court.athletes[court.human_index]
+	striker.node.position = Vector3.ZERO
+	striker.anim_t = 0.0
+	court.last_kicker = striker.index
+	court._in_net = 1.0 if striker.team == 0 else -1.0
+	court.ball.position = Vector3(court._in_net * (court.HALF_LENGTH + 0.5), court.BALL_R, 0.0)
+	var prior: int = court.score[striker.team]
+	court._check_goal()
+	_check(court.score[striker.team] == prior + 1 and striker.celebration_left > 0.0, "gol inicia celebração")
+	striker.celebrate_clip = "fut_comemora_joelho"
+	var skeleton: Skeleton3D = striker.motion.experimental_skeleton
+	var hip := skeleton.find_bone("Hips")
+	var height: Array[float] = []
+	var camera := Camera3D.new()
+	if DisplayServer.get_name() != "headless":
+		root.add_child(camera)
+		camera.look_at_from_position(Vector3(2.4, 1.1, 2.1), Vector3.UP * 0.75)
+		camera.make_current()
+		DirAccess.make_dir_recursive_absolute(output)
+	for frame in 125:
+		striker.celebration_left = court.celebration_time - float(frame) / 60.0
+		court._animate_all(1.0 / 60.0)
+		if frame in [0, 52, 124]:
+			height.append(skeleton.to_global(skeleton.get_bone_global_pose(hip).origin).y)
+			if camera.is_inside_tree():
+				await process_frame
+				await RenderingServer.frame_post_draw
+				_check(root.get_texture().get_image().save_png(output.path_join("joelho-%03d.png" % frame)) == OK, "captura da celebração")
+	_check(height[0] - height[1] > 0.12 and absf(height[2] - height[0]) < 0.09,
+		"celebração abaixa e volta a ficar de pé: %s" % [height])
+	if not camera.is_inside_tree():
+		camera.free()
+
 func _run() -> void:
 	root.get_node("GameConfig").set_meta("futebol_settings", {"duration": 600})
 	change_scene_to_file("res://game/soccer/soccer.tscn")
@@ -106,6 +225,32 @@ func _run() -> void:
 	while court.presenting:
 		await _wait(0.2)
 	var args := OS.get_cmdline_user_args()
+	if "--comemoracao" in args:
+		court.set_physics_process(false)
+		await _check_knee_celebration(args[1] if args.size() > 1 else "user://captura_comemoracao")
+		_finalize()
+		quit(1 if _failed else 0)
+		return
+	if "--carrinho" in args or "--carrinho-lateral" in args:
+		court.set_physics_process(false)
+		_check_early_slide("--carrinho-lateral" in args)
+		if args.size() > 1 and DisplayServer.get_name() != "headless":
+			var camera := Camera3D.new()
+			root.add_child(camera)
+			camera.look_at_from_position(Vector3(1.7, 1.05, 2.5), Vector3(0.2, 0.5, 0))
+			camera.make_current()
+			await process_frame
+			await RenderingServer.frame_post_draw
+			_check(root.get_texture().get_image().save_png(args[1]) == OK, "captura de carrinho")
+		_finalize()
+		quit(1 if _failed else 0)
+		return
+	if "--finta" in args:
+		court.set_physics_process(false)
+		await _check_feint(args[1] if args.size() > 1 else "user://captura_finta")
+		_finalize()
+		quit(1 if _failed else 0)
+		return
 	if "--conducao" in args:
 		court.set_physics_process(false)
 		await _check_dribble(args[1] if args.size() > 1 else "user://captura_conducao")
@@ -128,6 +273,7 @@ func _run() -> void:
 	court.set_physics_process(false)
 	_check_kick_contact(false)
 	_check_kick_contact(true)
+	_check_early_slide()
 	for keeper in court.athletes:
 		if not keeper.keeper:
 			continue
@@ -169,20 +315,80 @@ func _run() -> void:
 		court.ball.position = impact
 		court.ball_velocity = -keeper.facing * 18.0
 		court._keeper_parry(keeper)
+		_check(keeper.anim == "fut_defesa_centro" and court.ball_velocity.dot(keeper.facing) > 0.0,
+			"goleiro %d usa defesa central e rebate no evento físico" % keeper.index)
 		var snapshot: Dictionary = court.NET_STATE.pack(court)
 		keeper.parry_point = Vector3.INF
 		_check(court.NET_STATE.apply(court, snapshot) and keeper.parry_point.is_equal_approx(impact),
 			"goleiro %d: ponto do espalmo atravessa o estado LAN" % keeper.index)
+		if args.size() > 1 and "--capturar-goleiro" in args and DisplayServer.get_name() != "headless":
+			var camera := Camera3D.new()
+			root.add_child(camera)
+			var focus: Vector3 = keeper.node.position + Vector3.UP * 0.85
+			camera.look_at_from_position(focus + keeper.facing * 2.4 + Vector3(0, 0.45, 1.9), focus)
+			camera.make_current()
+			court._animate_all(0.0)
+			await process_frame
+			await RenderingServer.frame_post_draw
+			var output := args[1].path_join("goleiro-%d-espalmo.png" % keeper.index)
+			_check(root.get_texture().get_image().save_png(output) == OK, "captura do espalmo")
+			camera.queue_free()
 		court.ball.position += keeper.facing * 0.35
 		court._animate_all(0.0)
 		var nearer := INF
 		for side in [-1.0, 1.0]:
 			var palm: Vector3 = keeper.motion.palm_surface(side)[0]
 			nearer = minf(nearer, absf(palm.distance_to(impact) - court.BALL_R))
-		print("goleiro %d: folga da luva no ponto do espalmo %.3f m" % [keeper.index, nearer])
+		_check(nearer < 0.10, "goleiro %d: folga da luva no ponto do espalmo %.3f m" % [keeper.index, nearer])
+		var output := args[1] if args.size() > 1 and "--capturar-goleiro" in args else ""
+		await _check_lateral_parry(keeper, 0.65, -1.0, output)
+		await _check_lateral_parry(keeper, 1.37, 1.0, output)
 	load("res://tools/save_seguro.gd").restore(BACKUP)
 	print("VERIFICA_BOLA_%s" % ("FALHOU" if _failed else "OK"))
 	quit(1 if _failed else 0)
+
+func _check_lateral_parry(keeper, height: float, side: float, output: String) -> void:
+	var lateral: Vector3 = keeper.facing.cross(Vector3.UP) * side
+	var point: Vector3 = keeper.node.position + keeper.facing * 0.30 + lateral * 0.65 + Vector3.UP * height
+	court.ball.position = point
+	court.ball_velocity = -keeper.facing * 18.0
+	court._keeper_parry(keeper)
+	var expected := "fut_defesa_r" if side > 0 else "fut_defesa_l"
+	_check(keeper.anim == expected and court.ball_velocity.dot(keeper.facing) > 0.0,
+		"espalmo lateral %.2f m usa %s" % [height, expected])
+	var skeleton: Skeleton3D = keeper.motion.experimental_skeleton
+	var hips := skeleton.find_bone("Hips")
+	var chest := skeleton.find_bone("Chest")
+	var camera: Camera3D
+	if not output.is_empty() and DisplayServer.get_name() != "headless":
+		court._message.hide()
+		camera = Camera3D.new()
+		root.add_child(camera)
+		var focus: Vector3 = keeper.node.position + lateral * 0.3 + Vector3.UP * 0.65
+		camera.look_at_from_position(focus + keeper.facing * 3.0 - lateral * 1.3 + Vector3.UP * 0.3, focus)
+		camera.make_current()
+	var recovered := 0.0
+	for frame in 50:
+		keeper.anim_t = maxf(0.001, keeper.anim_len - float(frame) / 60.0)
+		court._animate_all(1.0 / 60.0)
+		if frame == 0:
+			var gap := INF
+			for arm in [-1.0, 1.0]:
+				var palm: Vector3 = keeper.motion.palm_surface(arm)[0]
+				gap = minf(gap, absf(palm.distance_to(point) - court.BALL_R))
+			_check(gap < 0.18, "luva no espalmo lateral a %.3f m da bola" % gap)
+		if frame == 49:
+			recovered = (skeleton.get_bone_global_pose(chest).origin - skeleton.get_bone_global_pose(hips).origin).normalized().dot(Vector3.UP)
+		if camera != null and frame in [0, 30, 49]:
+			await process_frame
+			await RenderingServer.frame_post_draw
+			var filename := "goleiro-%d-%s-%02d.png" % [keeper.index, expected, frame]
+			_check(root.get_texture().get_image().save_png(output.path_join(filename)) == OK, "captura do espalmo lateral")
+		if frame == 0:
+			court.ball.position += keeper.facing * 0.55
+	_check(recovered > 0.85, "goleiro recupera tronco vertical no fim do espalmo: %.2f" % recovered)
+	if camera != null:
+		camera.queue_free()
 
 func _check_dribble(out: String) -> void:
 	var player = court.athletes[court.human_index]

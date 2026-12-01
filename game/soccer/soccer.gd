@@ -1043,9 +1043,12 @@ func _keeper_parry(a: Athlete) -> void:
 	last_touch_team = a.team
 	a.kick_cool = 0.4
 	var right := a.facing.cross(Vector3.UP)
-	var dive_side := signf((ball.position - a.node.position).dot(right))
+	var lateral := (ball.position - a.node.position).dot(right)
+	var centered := absf(lateral) < 0.10
+	var dive_side := signf(lateral)
 	a.velocity = right * dive_side * 5.5
-	_play(a, "fut_defesa_r" if dive_side > 0.0 else "fut_defesa_l", 0.82)
+	var clip := "fut_defesa_r" if dive_side > 0.0 else "fut_defesa_l"
+	_play(a, "fut_defesa_centro" if centered else clip, 0.82)
 	a.parry_point = ball.position
 
 ## [param p] moved back inside the penalty area of [param team] (keepers
@@ -1356,6 +1359,7 @@ func _tackle_contact(a: Athlete) -> void:
 		if _flat(victim.node.position).distance_to(_flat(foot)) < reach:
 			# Caos, super dribble: the carrier skips the slide, the tackler falls.
 			if victim.ginga > 0.0:
+				_show_feint(victim, a)
 				a.tackle_t = 0.0
 				a.stun = CHAOS.fall_time()
 				a.velocity = a.facing * 2.0
@@ -1365,6 +1369,7 @@ func _tackle_contact(a: Athlete) -> void:
 			var odds := RULES.tackle_odds(a.attr.mult("tecnica", "recepcao"), victim.attr.mult("tecnica"), victim.attr.mult("forca"), TUNING.all().get("disputa", {}))
 			a.tackle_t = 0.0
 			if _rng.randf() > odds:
+				_show_feint(victim, a)
 				_show_message("DRIBLOU!", 0.6, VISUAL.LAVENDER)
 				return
 			victim.stun = stun_time
@@ -1374,6 +1379,7 @@ func _tackle_contact(a: Athlete) -> void:
 			owner_index = -1
 			last_touch_team = a.team
 			ball_velocity = _away_from_own_goal(a.team, ball.position, a.facing * 7.5 + Vector3.UP * 1.5)
+			_show_slide_contact(a)
 			a.kick_cool = 0.15
 			stats.carrinhos += 1
 			assist_from = -1
@@ -1383,8 +1389,15 @@ func _tackle_contact(a: Athlete) -> void:
 			_show_message("CARRINHO!", 0.7, VISUAL.CORAL)
 			return
 	if owner_index < 0 and ball_frozen <= 0.0 and fire_ball == CHAOS.FIRE_NONE and _flat(ball.position).distance_to(_flat(foot)) < 0.75 * a.attr.mult("alcance", "bloqueio") and ball.position.y < 0.6:
+		_show_slide_contact(a)
 		ball_velocity = _away_from_own_goal(a.team, ball.position, a.facing * 9.0 + Vector3.UP * 1.0)
 		last_touch_team = a.team
+
+func _show_slide_contact(a: Athlete) -> void:
+	if a.anim != "fut_carrinho":
+		return
+	# An early collision can occur before the authored extension key.
+	a.anim_t = minf(a.anim_t, a.anim_len * (1.0 - float(MOVES.CONTACT.fut_carrinho)))
 
 func _step_ball(dt: float) -> void:
 	if ball_frozen > 0.0:
@@ -1881,15 +1894,45 @@ func _play(a: Athlete, clip: String, seconds: float) -> void:
 	a.anim_t = seconds
 	a.anim_len = seconds
 
+func _show_feint(carrier: Athlete, challenger: Athlete) -> void:
+	if carrier.keeper or carrier.anim_t > 0.0 or not carrier.pending.is_empty():
+		return
+	var local := carrier.node.to_local(challenger.node.global_position)
+	_play(carrier, "fut_finta_r" if local.x < 0.0 else "fut_finta_l", 0.34)
+
+func _pose_feint(a: Athlete) -> void:
+	var rig: Skeleton3D = a.motion.experimental_skeleton
+	if rig == null:
+		return
+	var phase := clampf(1.0 - a.anim_t / a.anim_len, 0.0, 1.0)
+	var side := 1.0 if a.anim.ends_with("_r") else -1.0
+	# Dip toward the challenge, then swing the shoulders away while the feet keep the dribble cadence.
+	var shift := (smoothstep(0.13, 0.42, phase) * (1.0 - smoothstep(0.56, 1.0, phase))
+		- 0.45 * smoothstep(0.0, 0.11, phase) * (1.0 - smoothstep(0.11, 0.32, phase))) * side
+	var chest := rig.find_bone("Chest")
+	if chest >= 0:
+		var rotation := Quaternion(Vector3.UP, shift * 0.38) * Quaternion(Vector3.BACK, shift * 0.14)
+		rig.set_bone_pose_rotation(chest, rig.get_bone_pose_rotation(chest) * rotation)
+
 func _animate_all(dt: float) -> void:
 	for a in athletes:
 		if a.motion == null:
 			continue
-		if a.anim_t > 0.0:
+		var feint := a.anim_t > 0.0 and a.anim.begins_with("fut_finta_")
+		if a.anim_t > 0.0 and not feint:
 			var phase := clampf(1.0 - a.anim_t / maxf(a.anim_len, 0.01), 0.0, 1.0)
-			a.motion.animate_action(a.anim, dt, phase, float(MOVES.CONTACT.get(a.anim, -1.0)))
+			if a.parry_point.is_finite() and a.anim in ["fut_defesa_r", "fut_defesa_l"]:
+				var contact_blend := 0.7 * (1.0 - smoothstep(0.0, 0.14, phase))
+				a.motion.animate(a.anim, dt, 1.0, false, phase, true, Vector2(-1.0, 0.0), false, Vector2(0.0, 1.0), contact_blend)
+			else:
+				a.motion.animate_action(a.anim, dt, phase, float(MOVES.CONTACT.get(a.anim, -1.0)))
 		elif a.celebration_left > 0.0:
-			a.motion.animate(a.celebrate_clip, dt, 1.0, true, -1.0, true)
+			if a.celebrate_clip == "fut_comemora_joelho":
+				var elapsed := celebration_time - a.celebration_left
+				var phase := clampf(elapsed / a.motion.clip_length(a.celebrate_clip), 0.0, 1.0)
+				a.motion.animate(a.celebrate_clip, dt, 1.0, false, phase, true)
+			else:
+				a.motion.animate(a.celebrate_clip, dt, 1.0, true, -1.0, true)
 		else:
 			var speed := _flat(a.velocity).length()
 			if speed > 0.6:
@@ -1906,9 +1949,11 @@ func _animate_all(dt: float) -> void:
 			elif owner_index >= 0 and athletes[owner_index].team != a.team and speed < 3.0 \
 					and _flat(a.node.position).distance_to(_flat(ball.position)) < 3.0:
 				a.motion.apply_basketball_stance(0.6, 0.0, 1.0)
+		if feint:
+			_pose_feint(a)
 		if a.keeper and a.motion.experimental_skeleton != null:
 			if owner_index == a.index and a.pending.is_empty():
-				_pose_keeper_hands(a, 1.0)
+				_pose_keeper_hands(a, ball.position, 1.0)
 			elif a.anim_t > 0.0 and a.anim.begins_with("fut_defesa") and a.parry_point.is_finite():
 				var weight := 1.0 - smoothstep(0.02, 0.16, a.anim_len - a.anim_t)
 				if weight > 0.0:
@@ -1919,21 +1964,21 @@ func _animate_all(dt: float) -> void:
 					var reach: float = 1.15 * a.attr.mult("alcance", "bloqueio")
 					var weight := 1.0 - smoothstep(reach, reach + 0.55, incoming.length())
 					if weight > 0.0:
-						_pose_keeper_hands(a, weight)
+						_pose_keeper_hands(a, ball.position, weight)
 		if chaos and a.keeper:
 			_size_hands(a, CHAOS.hands_scale() if _hands_on(a.team) else 1.0)
 	var me := athletes[human_index]
 	_marker.position = Vector3(me.node.position.x, 0.03, me.node.position.z)
 	_marker.rotation.y += dt * 2.0
 
-func _pose_keeper_hands(a: Athlete, weight: float) -> void:
+func _pose_keeper_hands(a: Athlete, ball_center: Vector3, weight: float) -> void:
 	var right := a.facing.cross(Vector3.UP).normalized()
 	var forward := a.facing.normalized()
 	for side in [-1.0, 1.0]:
 		# Close the gloves from each side and slightly from below, leaving
 		# space in the middle for the ball rather than overlapping palms.
 		var normal: Vector3 = (forward * 0.52 - right * side * 0.78 + Vector3.UP * 0.24).normalized()
-		var target := ball.position - normal * BALL_R
+		var target := ball_center - normal * BALL_R
 		var palm: Vector3 = a.motion.palm_surface(side)[0]
 		target = palm.lerp(target, weight)
 		var fingers := Vector3.UP.slide(normal).normalized()
@@ -1941,6 +1986,9 @@ func _pose_keeper_hands(a: Athlete, weight: float) -> void:
 		a.motion.reach_experimental_arm(side, wrist, right * side + Vector3.DOWN, fingers, normal)
 
 func _pose_keeper_parry(a: Athlete, weight: float) -> void:
+	if a.anim == "fut_defesa_centro":
+		_pose_keeper_hands(a, a.parry_point, weight)
+		return
 	var right_shoulder: Vector3 = a.motion.experimental_shoulder(1.0)
 	var left_shoulder: Vector3 = a.motion.experimental_shoulder(-1.0)
 	var side := 1.0 if right_shoulder.distance_squared_to(a.parry_point) < left_shoulder.distance_squared_to(a.parry_point) else -1.0
