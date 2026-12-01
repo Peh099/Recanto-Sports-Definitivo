@@ -1561,7 +1561,8 @@ func _animate_all(dt: float) -> void:
 				var clip := "sprint" if speed > 6.9 else "jog"
 				# Align the forward foot of the running clip with the ball's touch phase.
 				var carrying := owner_index == a.index and not a.keeper
-				var phase := fposmod(a.touch - DRIBBLE_CONTACT_PHASE + DRIBBLE_STRIDE_CONTACT, 1.0) if carrying else -1.0
+				var stride_contact := 0.18 if clip == "sprint" else DRIBBLE_STRIDE_CONTACT
+				var phase := fposmod(a.touch - DRIBBLE_CONTACT_PHASE + stride_contact, 1.0) if carrying else -1.0
 				a.motion.animate(clip, dt, clampf(speed / (7.6 if clip == "sprint" else 5.0), 0.6, 1.5), true, phase, true)
 			else:
 				a.motion.animate("idle", dt, 1.0, true, -1.0, true)
