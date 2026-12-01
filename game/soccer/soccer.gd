@@ -112,6 +112,8 @@ class Athlete:
 	var anim_len := 1.0
 	var touch := 0.0
 	var dribble_facing := Vector3.ZERO
+	var entry_phase_offset := INF
+	var entry_phase_elapsed := 0.0
 	## On a LAN guest: 1 on fire, 2 comeback (the host's card state).
 	var mood := 0
 	## Kick waiting for the foot to meet the ball: {velocity, left, shot}.
@@ -1332,11 +1334,13 @@ func _step_ball(dt: float) -> void:
 			lead += 0.22 * sprint_touch * (1.0 - smoothstep(0.10, DRIBBLE_CONTACT_PHASE, o.touch))
 			# Preserve the initial clearance, then bring the ball in on the first touch.
 			var first_touch := smoothstep(0.13, 0.21, o.touch) * (1.0 - smoothstep(0.23, 0.34, o.touch))
-			lead -= 0.28 * sprint_touch * first_touch
+			lead -= 0.12 * sprint_touch * first_touch
+			lead += 0.20 * sprint_touch * smoothstep(0.12, 0.22, o.touch) * (1.0 - smoothstep(0.28, 0.46, o.touch))
 			hold = o.node.position + predicted_facing * lead + Vector3.UP * (BALL_R + 0.03 * absf(sin(o.touch * PI)))
 			# Compensate for the distance the carrier travels while the ball smooths toward its target.
 			hold += _flat(o.velocity) * (0.55 * maxf(0.0, 1.0 / 16.0 - dt))
-			hold += predicted_facing.cross(Vector3.UP) * (0.16 * outside_touch - 0.16 * sprint_touch)
+			var first_stride_width := 0.10 * (1.0 - smoothstep(0.25, 0.45, o.touch))
+			hold += predicted_facing.cross(Vector3.UP) * (0.16 * outside_touch - (0.16 + first_stride_width) * sprint_touch)
 			# A dribble never carries the ball behind the goal line or the boards:
 			# a goal needs a kick through the mouth.
 			hold.x = clampf(hold.x, -HALF_LENGTH + BALL_R, HALF_LENGTH - BALL_R)
@@ -1548,6 +1552,10 @@ func _animate_all(dt: float) -> void:
 	for a in athletes:
 		if a.motion == null:
 			continue
+		var carrying := owner_index == a.index and not a.keeper
+		if not carrying:
+			a.entry_phase_offset = INF
+			a.entry_phase_elapsed = 0.0
 		var feint := a.anim_t > 0.0 and a.anim.begins_with("fut_finta_")
 		if a.anim_t > 0.0 and not feint:
 			var phase := clampf(1.0 - a.anim_t / maxf(a.anim_len, 0.01), 0.0, 1.0)
@@ -1568,11 +1576,19 @@ func _animate_all(dt: float) -> void:
 			if speed > 0.6:
 				var clip := "sprint" if speed > 6.9 else "jog"
 				# Align the forward foot of the running clip with the ball's touch phase.
-				var carrying := owner_index == a.index and not a.keeper
 				var stride_contact := 0.18 if clip == "sprint" else DRIBBLE_STRIDE_CONTACT
 				if carrying and clip == "sprint":
 					stride_contact -= 0.10 * smoothstep(0.0, 0.18, a.touch) * (1.0 - smoothstep(0.23, 0.48, a.touch))
-				var phase := fposmod(a.touch - DRIBBLE_CONTACT_PHASE + stride_contact, 1.0) if carrying else -1.0
+				var phase := -1.0
+				if carrying:
+					phase = a.touch - DRIBBLE_CONTACT_PHASE + stride_contact
+					if not is_finite(a.entry_phase_offset):
+						var previous_phase: float = a.motion.loop_phase(clip)
+						a.entry_phase_offset = wrapf(previous_phase - phase, -0.5, 0.5) if previous_phase >= 0.0 else 0.0
+					# Absorb a positive offset slowly so the running cycle keeps moving forward.
+					var correction_end := 0.46 if a.entry_phase_offset > 0.0 else 0.16
+					phase = fposmod(phase + a.entry_phase_offset * (1.0 - smoothstep(0.05, correction_end, a.entry_phase_elapsed)), 1.0)
+					a.entry_phase_elapsed += dt
 				a.motion.animate(clip, dt, clampf(speed / (7.6 if clip == "sprint" else 5.0), 0.6, 1.5), true, phase, true)
 			else:
 				a.motion.animate("idle", dt, 1.0, true, -1.0, true)

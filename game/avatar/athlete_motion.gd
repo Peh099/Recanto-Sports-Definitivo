@@ -301,6 +301,10 @@ func bind(height: float) -> void:
 func clip_length(clip: String) -> float:
 	return float(_clips[clip].length) if _clips.has(clip) else 0.0
 
+func loop_phase(clip: String) -> float:
+	var length := clip_length(clip)
+	return fposmod(_time / length, 1.0) if _clip == clip and length > 0.0 else -1.0
+
 ## Play a grounded action from the sport's clock. Blend into the clip at
 ## the start, then sample its authored phase directly at and after contact.
 func animate_action(clip: String, delta: float, phase: float, contact: float) -> void:
