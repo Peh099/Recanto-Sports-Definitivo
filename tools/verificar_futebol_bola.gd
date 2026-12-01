@@ -455,12 +455,13 @@ func _check_dribble(out: String) -> void:
 				player.node.position += player.velocity / 60.0
 			court._step_ball(1.0 / 60.0)
 			court._animate_all(1.0 / 60.0)
+			var touching := floori(player.touch - court.DRIBBLE_CONTACT_PHASE) > before
 			if sample_mesh:
 				# Advance rendering at the same cadence for a point sample and a full sweep.
 				player.motion.experimental_skeleton.force_update_all_bone_transforms()
 				await RenderingServer.frame_post_draw
 				if mesh_sweep or frame == (11 if speed == 5.0 else 2):
-					_measure_dribble_mesh(player.node, speed, frame)
+					_measure_dribble_mesh(player.node, speed, frame, touching)
 			var skeleton: Skeleton3D = player.motion.experimental_skeleton
 			for side in [".L", ".R"]:
 				var knee := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Shin" + side)).origin)
@@ -483,7 +484,7 @@ func _check_dribble(out: String) -> void:
 					await RenderingServer.frame_post_draw
 					_check(root.get_texture().get_image().save_png(out.path_join("conducao-8-027-obliqua.png")) == OK,
 						"captura oblíqua da condução")
-			if floori(player.touch - court.DRIBBLE_CONTACT_PHASE) <= before:
+			if not touching:
 				continue
 			var gap := INF
 			for side in [".L", ".R"]:
@@ -507,8 +508,9 @@ func _check_dribble(out: String) -> void:
 				"controle conclui a curva com posse")
 			print("FUTEBOL_CONTROLE sprint=", speed == 8.0, " pico_m_s=", top_speed)
 
-func _measure_dribble_mesh(athlete: Node3D, speed: float, frame: int) -> void:
+func _measure_dribble_mesh(athlete: Node3D, speed: float, frame: int, touching: bool) -> void:
 	var closest := INF
+	var closest_shoe := INF
 	var closest_mesh := NodePath()
 	var closest_point := Vector3.INF
 	var vertices := 0
@@ -519,6 +521,7 @@ func _measure_dribble_mesh(athlete: Node3D, speed: float, frame: int) -> void:
 		var baked := instance.bake_mesh_from_current_skeleton_pose()
 		if baked == null:
 			continue
+		var shoe := String(instance.name).begins_with("Item__shoes_")
 		for surface in baked.get_surface_count():
 			var points: PackedVector3Array = baked.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
 			for point in points:
@@ -527,6 +530,8 @@ func _measure_dribble_mesh(athlete: Node3D, speed: float, frame: int) -> void:
 					continue
 				vertices += 1
 				var gap: float = world.distance_to(court.ball.global_position) - court.BALL_R
+				if shoe:
+					closest_shoe = minf(closest_shoe, gap)
 				if gap < closest:
 					closest = gap
 					closest_mesh = athlete.get_path_to(instance)
@@ -535,6 +540,10 @@ func _measure_dribble_mesh(athlete: Node3D, speed: float, frame: int) -> void:
 	print("FUTEBOL_MALHA velocidade=%.1f quadro=%d vertices=%d distancia_m=%.4f" %
 		[speed, frame, vertices, closest])
 	print("FUTEBOL_MALHA_PECA ", closest_mesh, " ponto_local=", closest_point)
+	if touching:
+		_check(is_finite(closest_shoe), "amostra de vértices do calçado no toque")
+		print("FUTEBOL_MALHA_TOQUE velocidade=%.1f quadro=%d folga_calcado_m=%.4f" %
+			[speed, frame, closest_shoe])
 
 func _finalize() -> void:
 	load("res://tools/save_seguro.gd").restore(BACKUP)

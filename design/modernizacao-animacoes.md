@@ -272,3 +272,11 @@ Para altura e porte -1, o diagnóstico mediu de 0,971 a 0,995 m entre o ombro e 
 ### Smash LAN com perfis padrão isolados
 
 Na revisão e1024eb0, anfitrião e convidado usaram dados temporários separados. Com GL Compatibility a 960 × 540 no convidado, atraso de 40 a 80 ms por sentido e 33 descartes após a abertura da sala, ambos retornaram código zero. A distância às cordas foi de 118,5 mm no anfitrião e 120,2 mm no convidado, para raio de 120 mm. A posição da bola coincidiu com a do evento no convidado. Entre 12 amostras de saída, o maior avanço foi 0,585 m e houve duas posições consecutivas idênticas separadas por 8 ms. Os quadros 00, 05 e 11 em production/qa/evidence/modernizacao-smash-lan-atraso/perda-perfis-padrao/ mostram a saída contínua em direção à quadra, mas a sobreposição do rastro impede confirmar visualmente o instante do contato. A configuração de avatares baixos continua aberta. Uma busca ampliada de inclinações da raquete combinada com pequena elevação da pose manteve o apoio medido, mas falhou nos dez contatos de cada porte extremo e foi retirada.
+
+### Regressão integrada e medição do calçado
+
+Na revisão 4752ffb5, o gdUnit4 em Godot 4.7.2, com dados de usuário temporários e modo headless, executou 448 de 448 casos em 53 suítes, em 31,999 s. O relatório registrou zero erros, falhas, casos instáveis, ignorados ou objetos órfãos. A regressão geral não substitui os verificadores renderizados.
+
+Em uma curva de futebol acionada pela interface de controle, a nova leitura de vértices do calçado mediu folga de 0,123 a 0,138 m nos quatro toques do trote e de 0,162 a 0,204 m nos cinco toques do sprint. Os dois ensaios terminaram com a posse preservada. A medição cobre o vértice mais próximo da esfera e aponta que o ajuste restante precisa aproximar o calçado durante o toque.
+
+No ensaio local do smash dos avatares baixos, aumentar a rotação do peito e ampliar a distância de busca permitiu examinar candidatos adicionais. Nenhum candidato das vinte amostras projetou a bola dentro da área útil das cordas antes do teste de folga da cabeça. A tentativa foi retirada.
