@@ -895,7 +895,9 @@ func _sinuca() -> bool:
 		var down := Vector3(-shooter.x, 0.0, -shooter.z).normalized()  # toward the rack
 		var side := down.cross(Vector3.UP)  # the breaker's right
 		var push: float = clampf(float(game.state_time) / 1.2, 0.0, 1.0) if shot.has("done") else 0.0
-		var eye := shooter - down * 0.1 + side * 1.9 + Vector3.UP * (surface + 0.8)
+		# Farther out than for the small athlete: the pool players are drawn
+		# 1.5x (billiards/motion.gd ATHLETE_SCALE).
+		var eye := shooter - down * 0.3 + side * 2.6 + Vector3.UP * (surface + 1.1)
 		eye += down * push * 0.3
 		var look := shooter + down * lerpf(0.8, 1.4, push) + Vector3.UP * (surface - 0.05)
 		_aim(eye, look, 46.0)

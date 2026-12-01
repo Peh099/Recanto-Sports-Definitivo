@@ -149,7 +149,7 @@ func _run() -> void:
 	check(point.distance_to(chalking_actor.cue.position) < 0.001,"avatar chalk face meets the tip")
 	var chalk_gap: float = chalking_actor.chalk_mesh.position.distance_to(chalking_actor.animator.palm_surface(chalking_actor.FREE_HAND)[0])
 	check(chalk_gap < 0.08,"chalk remains in reach of the supporting hand (%.3f m)" % chalk_gap)
-	check((chalking_actor.cue.position - chalking_actor.cue.basis.z * 1.3).y > 0.0,"cue butt clears the floor during chalking")
+	check((chalking_actor.cue.position - chalking_actor.cue.basis.z * chalking_actor.CUE_LENGTH).y > 0.0,"cue butt clears the floor during chalking")
 	if capture:
 		var focus: Vector3 = chalking_actor.cue.position - Vector3.UP * 0.20
 		var side: Vector3 = chalking_actor.root.global_basis.x

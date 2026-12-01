@@ -52,9 +52,18 @@ const ARM_BONES := ["UpperArm", "Forearm", "Hand", "WristBlend", "ElbowBlend", "
 
 # --- Shapes ----------------------------------------------------------------
 
-## Head sphere radius (m) for the current head scale.
-static func head_radius() -> float:
-	return HEAD_RADIUS * MOTION.head_scale() / HEAD_SIZES_AT
+## How much bigger than usual [param motion]'s athlete is drawn (its avatar's
+## "physics_scale" meta, 1 when unset): every body solid scales with it. Only
+## a sport that resizes its athletes sets it (billiards).
+static func body_scale(motion: MOTION) -> float:
+	if motion == null or motion._avatar == null:
+		return 1.0
+	return float(motion._avatar.get_meta("physics_scale", 1.0))
+
+## Head sphere radius (m) for the current head scale (and [param motion]'s
+## body_scale(), when given).
+static func head_radius(motion: MOTION = null) -> float:
+	return HEAD_RADIUS * MOTION.head_scale() / HEAD_SIZES_AT * body_scale(motion)
 
 ## World position of [param bone] (name), or INF when the rig lacks it.
 static func bone(motion: MOTION, name: String) -> Vector3:
@@ -68,7 +77,7 @@ static func bone(motion: MOTION, name: String) -> Vector3:
 static func head_center(motion: MOTION) -> Vector3:
 	var rig := motion.experimental_skeleton
 	var head := rig.global_transform * rig.get_bone_global_pose(rig.find_bone("Head"))
-	return head.origin + head.basis.y.normalized() * HEAD_RISE * MOTION.head_scale() / HEAD_SIZES_AT
+	return head.origin + head.basis.y.normalized() * HEAD_RISE * MOTION.head_scale() / HEAD_SIZES_AT * body_scale(motion)
 
 ## A sphere shape (world).
 static func sphere(center: Vector3, radius: float, name := "") -> Dictionary:
@@ -90,22 +99,23 @@ static func body_shapes(motion: MOTION) -> Array:
 	var rig := motion.experimental_skeleton
 	var hips := bone(motion, "Hips")
 	var neck := bone(motion, "Head")
+	var k := body_scale(motion)
 	var shapes: Array = [
-		{"kind": "head", "c": head_center(motion), "r": head_radius(), "neck_y": neck.y, "name": "cabeça"},
-		{"kind": "trunk", "a": hips, "b": neck, "basis": rig.global_basis.orthonormalized(), "name": "barriga/tronco"},
+		{"kind": "head", "c": head_center(motion), "r": head_radius(motion), "neck_y": neck.y, "name": "cabeça"},
+		{"kind": "trunk", "a": hips, "b": neck, "basis": rig.global_basis.orthonormalized(), "rx": TORSO_RADIUS * k, "rz": TORSO_DEPTH * k, "name": "barriga/tronco"},
 	]
 	var thigh_l := bone(motion, "Thigh.L")
 	var thigh_r := bone(motion, "Thigh.R")
 	if thigh_l.is_finite() and thigh_r.is_finite():
-		shapes.append(capsule(thigh_l, thigh_r, PELVIS_RADIUS, "quadril"))
+		shapes.append(capsule(thigh_l, thigh_r, PELVIS_RADIUS * k, "quadril"))
 	for suffix in [".L", ".R"]:
 		var thigh := bone(motion, "Thigh" + suffix)
 		var shin := bone(motion, "Shin" + suffix)
 		var foot := bone(motion, "Foot" + suffix)
 		if thigh.is_finite() and shin.is_finite():
-			shapes.append(capsule(thigh, shin, THIGH_RADIUS, "coxa" + suffix))
+			shapes.append(capsule(thigh, shin, THIGH_RADIUS * k, "coxa" + suffix))
 		if shin.is_finite() and foot.is_finite():
-			shapes.append(capsule(shin, foot, SHIN_RADIUS, "canela" + suffix))
+			shapes.append(capsule(shin, foot, SHIN_RADIUS * k, "canela" + suffix))
 	return shapes
 
 ## Signed gap from [param point] to [param shape] (below 0 = inside) and the
@@ -130,10 +140,12 @@ static func gap_to(shape: Dictionary, point: Vector3) -> Array:
 			var basis: Basis = shape.basis
 			var across := off.dot(basis.x)
 			var depth := off.dot(basis.z)
-			var scaled := Vector2(absf(across) / TORSO_RADIUS, absf(depth) / TORSO_DEPTH).length()
-			var gap := (scaled - 1.0) * (TORSO_DEPTH if absf(depth) > absf(across) else TORSO_RADIUS) if scaled > 0.0 else -TORSO_DEPTH
+			var rx: float = shape.get("rx", TORSO_RADIUS)
+			var rz: float = shape.get("rz", TORSO_DEPTH)
+			var scaled := Vector2(absf(across) / rx, absf(depth) / rz).length()
+			var gap := (scaled - 1.0) * (rz if absf(depth) > absf(across) else rx) if scaled > 0.0 else -rz
 			# Out of an ellipse: the gradient of (x/a)² + (z/b)².
-			var normal := basis.x * across / (TORSO_RADIUS * TORSO_RADIUS) + basis.z * depth / (TORSO_DEPTH * TORSO_DEPTH)
+			var normal := basis.x * across / (rx * rx) + basis.z * depth / (rz * rz)
 			return [gap, _dir(normal, basis.z)]
 		"box":
 			var xf: Transform3D = shape.xf
@@ -184,13 +196,14 @@ static func arm_gap(motion: MOTION, side: float, body: Array, obstacles := []) -
 	var worst := [INF, Vector3.UP, -1, ""]
 	var other_elbow := bone(motion, "Forearm" + _suffix(-side))
 	var other_wrist := bone(motion, "Hand" + _suffix(-side))
-	var cross := capsule(other_elbow, other_wrist, FOREARM_CROSS_RADIUS * 2.0, "antebraço" + _suffix(-side))
+	var k := body_scale(motion)
+	var cross := capsule(other_elbow, other_wrist, FOREARM_CROSS_RADIUS * 2.0 * k, "antebraço" + _suffix(-side))
 	var together := (motion.palm_surface(side)[0] as Vector3).distance_to(motion.palm_surface(-side)[0]) < HANDS_TOGETHER
 	for sample in arm_samples(motion, side):
 		var point: Vector3 = sample[0]
 		var part: int = sample[1]
 		for shape in body:
-			var radius: float = PART_RADII[part] if String(shape.kind) == "capsule" else 0.0
+			var radius: float = float(PART_RADII[part]) * k if String(shape.kind) == "capsule" else 0.0
 			var hit := gap_to(shape, point)
 			var gap: float = float(hit[0]) - radius
 			if gap < float(worst[0]):
@@ -201,7 +214,7 @@ static func arm_gap(motion: MOTION, side: float, body: Array, obstacles := []) -
 				worst = [float(hit[0]), hit[1], part, "%s%s no %s" % [ARM_PARTS[part], _suffix(side), cross.name]]
 		for shape in obstacles:
 			var hit := gap_to(shape, point)
-			var gap: float = float(hit[0]) - float(PART_RADII[part])
+			var gap: float = float(hit[0]) - float(PART_RADII[part]) * k
 			if gap < float(worst[0]):
 				worst = [gap, hit[1], part, "%s%s em %s" % [ARM_PARTS[part], _suffix(side), shape.get("name", "objeto")]]
 	return worst
@@ -428,16 +441,17 @@ static func push_out(motion: MOTION, root: Node3D, obstacles: Array, margin := 0
 static func body_samples(motion: MOTION) -> Array:
 	var hips := bone(motion, "Hips")
 	var neck := bone(motion, "Head")
-	var out: Array = [[head_center(motion), head_radius()]]
+	var k := body_scale(motion)
+	var out: Array = [[head_center(motion), head_radius(motion)]]
 	for i in 4:
-		out.append([hips.lerp(neck, float(i) / 3.0), TORSO_DEPTH])
+		out.append([hips.lerp(neck, float(i) / 3.0), TORSO_DEPTH * k])
 	for suffix in [".L", ".R"]:
 		var thigh := bone(motion, "Thigh" + suffix)
 		var shin := bone(motion, "Shin" + suffix)
 		var foot := bone(motion, "Foot" + suffix)
 		if thigh.is_finite() and shin.is_finite() and foot.is_finite():
-			out.append([thigh, PELVIS_RADIUS])
-			out.append([thigh.lerp(shin, 0.5), THIGH_RADIUS])
-			out.append([shin, SHIN_RADIUS])
-			out.append([shin.lerp(foot, 0.5), SHIN_RADIUS])
+			out.append([thigh, PELVIS_RADIUS * k])
+			out.append([thigh.lerp(shin, 0.5), THIGH_RADIUS * k])
+			out.append([shin, SHIN_RADIUS * k])
+			out.append([shin.lerp(foot, 0.5), SHIN_RADIUS * k])
 	return out

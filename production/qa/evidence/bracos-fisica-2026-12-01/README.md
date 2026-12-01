@@ -59,3 +59,19 @@ Atleta isolado (`atleta/`, `tools/captura_braco_longo.gd`): ombro→punho 0,443 
 - **Vôlei na intro:** a câmera fica na lateral do lado direito do atleta. O braço direito que corta fica à frente; antes, a câmera via o lado esquerdo.
 - **Golfe:** na pose final, as mãos ficam à frente, na altura do ombro, e a haste é inclinada para fora da cabeça sempre que passaria por ela (`golfe.gd`, `CLUB_HEAD_CLEAR`). `VERIFICAR_GOLFE_OK`.
 - Refilmados: tênis, sinuca, golfe e vôlei. Basquete e futebol mantêm os mesmos quadros. Vídeo da intro como roda no jogo, já com o atleta: `intro/intro_no_jogo.mp4` (gerado com `tools/captura_intro_esportes.gd --video`). Suíte: 516/516.
+
+## Sinuca: quinta rodada (postura real, canhoto)
+- **Atletas 1,5× maiores, só na sinuca** (`ATHLETE_SCALE`). A mesa chegava no peito do chibi (ombros a 0,77 m, taco a 0,81 m). A física do corpo cresce junto, pela meta `physics_scale` do avatar (`body_collider.gd`); nos outros esportes nada muda.
+- **Postura da foto de referência:**
+  - Corpo curvado o máximo que a cabeça permite (escolhido uma vez por tacada) e girado de lado para o taco.
+  - Braço da frente esticado até a ponte aberta no pano, com o taco no "V".
+  - Braço do taco com cotovelo alto e antebraço caído até a pegada, atrás do ombro, ao alcance do braço (`GRIP_REACH`).
+  - Taco de 1,45 m.
+- **Canhoto, só na sinuca:** a pedido, o taco fica na mão esquerda e a ponte na direita (`CUE_HAND`/`FREE_HAND`/`CUE_SIDE`). Na câmera da intro, o corpo fica entre a câmera e o taco.
+- **Taco fora do corpo:**
+  - O atleta fica ao lado da linha do taco, acompanhando a descida.
+  - O taco gira em torno da mão (antes girava em torno da ponta e varria o corpo).
+  - O taco é sólido contra o corpo na transição.
+  - Resultado: a sobreposição taco-corpo caiu de 22 cm para 0,1 cm.
+- **Sem trancos:** o afastamento da mesa é suavizado (perto da quina, o atleta pulava 16 cm). Braço de apoio: no máximo 6 cm por quadro.
+- Verificação: 239/239. Suíte: 516/516. Intro refilmada só na sinuca; `intro/intro_no_jogo.mp4` atualizado.
