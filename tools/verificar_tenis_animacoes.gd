@@ -436,7 +436,8 @@ func _verify_smash() -> void:
 			for frame in 24:
 				_timed_racket(actor, DT, measure_cpu, preparation)
 			var early_gap := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact)
-			_check(early_gap < 0.36, "smash preparation raises the racket before the player charges")
+			_check(early_gap < 0.36, "smash preparation on court side %d (%s): %.1f mm from the strings" %
+				[actor, sample, early_gap * 1000.0])
 			court.charging[actor] = true
 			court.held[actor] = true
 			court.shot_kind[actor] = 2
