@@ -1319,7 +1319,12 @@ func _step_ball(dt: float) -> void:
 			o.dribble_facing = o.facing
 			o.touch += speed * dt / DRIBBLE_STEP_DISTANCE
 			var outside_touch := smoothstep(0.6, 5.0, speed) * (1.0 - smoothstep(5.0, 6.9, speed))
-			var lead := 0.42 + 0.34 * fmod(o.touch, 1.0) * clampf(speed / run_pace, 0.0, 1.0)
+			var touch_phase := fmod(o.touch, 1.0)
+			var lead := 0.42 + 0.34 * touch_phase * clampf(speed / run_pace, 0.0, 1.0)
+			# After the first stride, let the rolling ball come within reach
+			# just before the next push. Begin early to account for smoothing.
+			var approach := smoothstep(0.0, 0.09, touch_phase) * (1.0 - smoothstep(0.13, 0.34, touch_phase))
+			lead -= 0.10 * approach * smoothstep(0.6, 5.0, speed) * smoothstep(0.55, 1.0, o.touch)
 			lead += 0.07 * smoothstep(0.6, 5.0, speed)
 			lead += absf(turn_prediction) * 0.45 * outside_touch
 			# Give the first sprint stride room before the regular touch cadence takes over.
