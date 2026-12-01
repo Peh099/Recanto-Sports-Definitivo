@@ -1,37 +1,34 @@
 extends CanvasLayer
 ## Startup only decodes the finished film; no sports simulation is loaded.
 ##
-## A game HUD plays over the film, synced to its cuts: a stage banner per sport
-## ("FASE 1 · BASQUETE"), a stage tracker, flash and speed lines on each cut,
-## points pops on the big plays and a score that adds them up. The title card
-## then slams in (shake, shockwave, confetti) with every sport of the game
-## and a pulsing start button.
+## The film ("SEIS ESPORTES", tools/cinema/render_intro_esportes.ps1) is shot
+## inside the six games and plays clean, with no HUD over it: basketball,
+## tennis, football, pool, golf and, last, the volleyball spike the title
+## card continues on the beach, two seconds each, cut on the
+## bar of the track. On the next downbeat the title card slams in (shake,
+## shockwave, confetti) with every sport of the game and a pulsing start
+## button, while the film's last bars ring out under it.
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const FX := preload("res://game/ui/recanto/menu_fx.gd")
 const VIDEO := "res://game/ui/boot/films/recanto_sports_intro.ogv"
-const TITLE_AT := 7.33
+## Six cuts of 58 frames at 30 fps (render_intro_esportes.ps1): the title
+## lands on the downbeat right after the golf drive.
+const TITLE_AT := 6 * 58 / 30.0
 const MENU := "res://game/ui/menu.tscn"
-## The film is authored at 1920x1080; HUD sizes below are in those pixels.
+## The film is authored at 1920x1080; sizes below are in those pixels.
 const FILM := Vector2(1920, 1080)
-## Sports on the title card besides the film's three (no footage of them).
-const EXTRA_SPORTS := [
+const FILM_FPS := 30.0
+const ATHLETE := preload("res://game/ui/recanto/intro_atleta.gd")
+const CARD_TRACK := "res://game/ui/boot/films/recanto_intro_final_atleta.res"
+## Every sport of the game, in the film's order, in the identity's colors
+## (docs/identidade-visual/tokens.json).
+const SPORTS := [
+	{"name": "BASQUETE", "color": Color("#ff806d")},
+	{"name": "TÊNIS", "color": Color("#60e3bb")},
 	{"name": "FUTEBOL", "color": Color("#ffd45d")},
 	{"name": "SINUCA", "color": Color("#60e3bb")},
 	{"name": "GOLFE", "color": Color("#8fdc6a")},
-]
-
-## Film cues, in seconds of recanto_sports_intro.ogv (measured from its cuts:
-## basketball 0-3.6 s, tennis 3.6-6.0 s, volleyball from 6.0 s).
-var stages := [
-	{"at": 0.15, "name": "BASQUETE", "color": VISUAL.CORAL},
-	{"at": 3.62, "name": "TÊNIS", "color": VISUAL.MINT},
-	{"at": 6.02, "name": "VÔLEI", "color": VISUAL.LAVENDER},
-]
-var cuts := [3.6, 6.0]
-var pops := [
-	{"at": 2.3, "text": "CESTA!", "points": 300, "where": Vector2(0.69, 0.2), "color": VISUAL.CORAL},
-	{"at": 4.85, "text": "WINNER!", "points": 500, "where": Vector2(0.5, 0.2), "color": VISUAL.MINT},
-	{"at": 6.45, "text": "LEVANTADA!", "points": 200, "where": Vector2(0.62, 0.16), "color": VISUAL.LAVENDER},
+	{"name": "VÔLEI", "color": Color("#b7a2ff")},
 ]
 
 var _video: VideoStreamPlayer
@@ -44,22 +41,18 @@ var _brand: VBoxContainer
 var _mark: TextureRect
 var _play: Button
 var _sports: HBoxContainer
+## Flash and speed lines of the title's impact, over the film.
 var _hud: Control
-var _tracker: HBoxContainer
-var _progress: ProgressBar
-var _score_box: VBoxContainer
-var _score_label: Label
+## The player's athlete over the film.
+var _athlete: Control
+## The player's athlete on the title card's beach.
+var _card_athlete: Control
 var _flash: ColorRect
 var _streaks: Control
 var _leaving := false
 var _ready_for_input := false
 var _finished := false
 var _title_shown := false
-var _stage := -1
-var _next_stage := 0
-var _next_cut := 0
-var _next_pop := 0
-var _score := 0
 var _streak_power := 0.0
 var _k := 1.0
 
@@ -78,6 +71,10 @@ func _ready() -> void:
 	_video.expand = true
 	_video.bus = "sfx"
 	_root.add_child(_video)
+	# The player's own athlete, drawn live over the film (intro_atleta.gd).
+	_athlete = ATHLETE.new()
+	_athlete.visible = false
+	_root.add_child(_athlete)
 	_video.finished.connect(_end_film)
 	_root.resized.connect(_fit_video)
 	_build_hud()
@@ -122,20 +119,12 @@ func _process(delta: float) -> void:
 	if _streak_power > 0.0:
 		_streak_power = maxf(0.0, _streak_power - delta * 3.2)
 		_streaks.queue_redraw()
+	if _athlete != null and _video.is_playing() and _cover.color.a < 1.0:
+		_athlete.show_frame(floori(_video.stream_position * FILM_FPS))
+		_athlete.visible = _athlete.ready_to_play()
 	if _leaving or _title_shown or not _video.is_playing():
 		return
-	var t := _video.stream_position
-	_progress.value = clampf(t / TITLE_AT, 0.0, 1.0)
-	if _next_stage < stages.size() and t >= float(stages[_next_stage].at):
-		_enter_stage(_next_stage)
-		_next_stage += 1
-	if _next_cut < cuts.size() and t >= float(cuts[_next_cut]):
-		_next_cut += 1
-		_cut_flash()
-	if _next_pop < pops.size() and t >= float(pops[_next_pop].at):
-		_points_pop(pops[_next_pop])
-		_next_pop += 1
-	if t >= TITLE_AT:
+	if _video.stream_position >= TITLE_AT:
 		_show_title()
 
 ## Pixels of the 1920x1080 film at the current video size.
@@ -152,10 +141,14 @@ func _fit_video() -> void:
 	if _hud != null:
 		_hud.position = _video.position
 		_hud.size = _video.size
-		_layout_hud()
+	if _athlete != null:
+		_athlete.position = _video.position
+		_athlete.size = _video.size
 	if _title_layout == null: return
 	_title_layout.position = _video.position
 	_title_layout.size = _video.size
+	_card_athlete.position = _video.position
+	_card_athlete.size = _video.size
 	var width := _video.size.x
 	var title_size := clampi(roundi(width * 0.058), 19, 110)
 	for title in _brand.get_children():
@@ -169,13 +162,13 @@ func _fit_video() -> void:
 		var label := chip.get_child(0) as Label
 		label.add_theme_font_size_override("font_size", clampi(roundi(width * 0.0115), 9, 22))
 
-# ------------------------------------------------------------------ HUD ---
+# ---------------------------------------------------- title impact layer ---
 func _build_hud() -> void:
 	_hud = Control.new()
 	_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud.clip_contents = true
 	_root.add_child(_hud)
-	# Speed lines that burst from the center on each cut.
+	# Speed lines that burst from the center when the title lands.
 	_streaks = Control.new()
 	_streaks.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_streaks.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -186,145 +179,6 @@ func _build_hud() -> void:
 	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_hud.add_child(_flash)
-	# Stage tracker: one slanted chip per sport and the film's progress below.
-	var top := VBoxContainer.new()
-	top.name = "Tracker"
-	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud.add_child(top)
-	_tracker = HBoxContainer.new()
-	_tracker.alignment = BoxContainer.ALIGNMENT_CENTER
-	top.add_child(_tracker)
-	for i in stages.size():
-		_tracker.add_child(_chip("%d  %s" % [i + 1, stages[i].name], stages[i].color, false))
-	_progress = ProgressBar.new()
-	top.add_child(_progress)
-	# Score, arcade style.
-	_score_box = VBoxContainer.new()
-	_score_box.name = "Score"
-	_score_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_score_box.add_theme_constant_override("separation", 0)
-	_hud.add_child(_score_box)
-	var caption := VISUAL.label("PONTOS", 20, VISUAL.CREAM, VISUAL.DISPLAY)
-	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_score_box.add_child(caption)
-	_score_label = VISUAL.label("000000", 40, VISUAL.YELLOW, VISUAL.NUMBERS)
-	_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_score_box.add_child(_score_label)
-	for label in [caption, _score_label]:
-		label.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
-		label.add_theme_constant_override("outline_size", 8)
-	_score_box.modulate.a = 0.0
-	top.modulate.a = 0.0
-
-func _layout_hud() -> void:
-	var top := _tracker.get_parent() as VBoxContainer
-	top.add_theme_constant_override("separation", _px(8))
-	_tracker.add_theme_constant_override("separation", _px(10))
-	for i in _tracker.get_child_count():
-		_paint_chip(_tracker.get_child(i), stages[i].color, i == _stage, i < _stage)
-	VISUAL.meter(_progress, VISUAL.YELLOW, _px(8))
-	_progress.max_value = 1.0
-	_progress.custom_minimum_size.x = _px(560)
-	_progress.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	top.reset_size()
-	top.position = Vector2((_hud.size.x - top.get_combined_minimum_size().x) * 0.5, _px(28))
-	_score_box.get_child(0).add_theme_font_size_override("font_size", _px(22))
-	_score_label.add_theme_font_size_override("font_size", _px(44))
-	_score_box.reset_size()
-	_score_box.position = Vector2(_hud.size.x - _score_box.get_combined_minimum_size().x - _px(40), _px(22))
-
-func _chip(text: String, color: Color, solid: bool) -> PanelContainer:
-	var chip := PanelContainer.new()
-	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var label := VISUAL.label(text, 22, VISUAL.NIGHT if solid else VISUAL.CREAM, VISUAL.DISPLAY)
-	chip.add_child(label)
-	_paint_chip(chip, color, solid, false)
-	return chip
-
-func _paint_chip(chip: PanelContainer, color: Color, active: bool, done: bool) -> void:
-	var style := StyleBoxFlat.new()
-	style.skew = Vector2(-0.2, 0)
-	style.set_corner_radius_all(_px(5))
-	style.content_margin_left = _px(18)
-	style.content_margin_right = _px(18)
-	style.content_margin_top = _px(3)
-	style.content_margin_bottom = _px(3)
-	style.border_width_bottom = _px(4)
-	if active:
-		style.bg_color = color
-		style.border_color = color.darkened(0.45)
-		style.shadow_color = Color(color, 0.5)
-		style.shadow_size = _px(12)
-	elif done:
-		style.bg_color = Color(color.darkened(0.35), 0.85)
-		style.border_color = color.darkened(0.6)
-	else:
-		style.bg_color = Color(VISUAL.NIGHT, 0.72)
-		style.border_color = Color(color, 0.7)
-	chip.add_theme_stylebox_override("panel", style)
-	var label := chip.get_child(0) as Label
-	label.add_theme_font_size_override("font_size", _px(26 if active else 22))
-	label.add_theme_color_override("font_color", VISUAL.NIGHT if active else (VISUAL.CREAM if not done else Color(VISUAL.CREAM, 0.7)))
-
-func _enter_stage(index: int) -> void:
-	var first := _stage < 0
-	_stage = index
-	_layout_hud()
-	var chip: Control = _tracker.get_child(index)
-	chip.pivot_offset = chip.size * 0.5
-	chip.scale = Vector2.ONE * 1.35
-	chip.create_tween().tween_property(chip, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	if first:
-		var show := create_tween().set_parallel(true)
-		show.tween_property(_tracker.get_parent(), "modulate:a", 1.0, 0.3)
-		show.tween_property(_score_box, "modulate:a", 1.0, 0.3)
-	_stage_banner(index)
-
-## "FASE 2 · TÊNIS": a slanted banner that slides in at the lower left.
-func _stage_banner(index: int) -> void:
-	var stage: Dictionary = stages[index]
-	var color: Color = stage.color
-	var banner := PanelContainer.new()
-	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var style := StyleBoxFlat.new()
-	style.skew = Vector2(-0.22, 0)
-	style.bg_color = color
-	style.border_width_bottom = _px(8)
-	style.border_color = color.darkened(0.45)
-	style.shadow_color = Color(Color.BLACK, 0.35)
-	style.shadow_size = _px(10)
-	style.shadow_offset = Vector2(_px(6), _px(6))
-	style.content_margin_left = _px(44)
-	style.content_margin_right = _px(54)
-	style.content_margin_top = _px(6)
-	style.content_margin_bottom = _px(10)
-	banner.add_theme_stylebox_override("panel", style)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", _px(18))
-	banner.add_child(row)
-	var phase := VISUAL.label("FASE %d/%d" % [index + 1, stages.size()], _px(30), Color(VISUAL.NIGHT, 0.75), VISUAL.DISPLAY)
-	phase.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(phase)
-	var name := VISUAL.label(String(stage.name), _px(76), VISUAL.NIGHT, VISUAL.DISPLAY)
-	row.add_child(name)
-	_hud.add_child(banner)
-	_hud.move_child(banner, _flash.get_index())
-	banner.add_to_group(&"intro_stage_banner")
-	banner.reset_size()
-	var rest := Vector2(_px(-20), _hud.size.y * 0.66)
-	banner.position = Vector2(-banner.size.x - _px(40), rest.y)
-	var slide := banner.create_tween()
-	slide.tween_property(banner, "position:x", rest.x + _px(30), 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	slide.tween_property(banner, "position:x", rest.x, 0.12)
-	slide.tween_interval(1.25)
-	slide.tween_property(banner, "position:x", -banner.size.x - _px(40), 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-	slide.tween_callback(banner.queue_free)
-	FX.play(self, FX.SFX_WHOOSH, -14.0, 1.1)
-
-func _cut_flash() -> void:
-	_flash.color = Color(1, 1, 1, 0.55)
-	create_tween().tween_property(_flash, "color:a", 0.0, 0.28)
-	_streak_power = 1.0
 
 func _draw_streaks() -> void:
 	if _streak_power <= 0.0:
@@ -332,7 +186,7 @@ func _draw_streaks() -> void:
 	var area := _streaks.size
 	var c := area * 0.5
 	var reach := area.length() * 0.6
-	# Fixed pseudo-random spokes, so every cut draws the same burst.
+	# Fixed pseudo-random spokes, so every title draws the same burst.
 	var r := 7
 	for i in 46:
 		r = (r * 1103515245 + 12345) & 0x7fffffff
@@ -340,64 +194,6 @@ func _draw_streaks() -> void:
 		var inner := reach * (0.42 + 0.3 * float((r >> 10) % 100) / 100.0)
 		var width := float(_px(3 + (r >> 4) % 6))
 		_streaks.draw_line(c + dir * inner, c + dir * reach, Color(1, 1, 1, 0.5 * _streak_power), width, true)
-
-## Big play: a word slams in, a ring bursts and the points fly to the score.
-func _points_pop(pop: Dictionary) -> void:
-	var color: Color = pop.color
-	var at: Vector2 = _hud.size * Vector2(pop.where)
-	var holder := Control.new()
-	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	holder.position = at
-	_hud.add_child(holder)
-	_hud.move_child(holder, _flash.get_index())
-	var ring := Control.new()
-	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ring.set_meta("t", 0.0)
-	ring.draw.connect(func():
-		var t := float(ring.get_meta("t"))
-		ring.draw_arc(Vector2.ZERO, _px(40) + _px(170) * t, 0.0, TAU, 48, Color(color, 0.8 * (1.0 - t)), _px(12) * (1.0 - t) + 1.0, true))
-	holder.add_child(ring)
-	ring.create_tween().tween_method(func(v: float):
-		ring.set_meta("t", v)
-		ring.queue_redraw(), 0.0, 1.0, 0.45).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	var word := VISUAL.label(String(pop.text), _px(84), color, VISUAL.DISPLAY)
-	word.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
-	word.add_theme_constant_override("outline_size", _px(18))
-	holder.add_child(word)
-	word.reset_size()
-	word.position = -word.size * 0.5
-	word.pivot_offset = word.size * 0.5
-	word.rotation = -0.12
-	word.scale = Vector2.ONE * 0.2
-	var points := VISUAL.label("+%d" % int(pop.points), _px(44), VISUAL.YELLOW, VISUAL.NUMBERS)
-	points.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
-	points.add_theme_constant_override("outline_size", _px(12))
-	holder.add_child(points)
-	points.reset_size()
-	points.position = Vector2(-points.size.x * 0.5, word.size.y * 0.42)
-	points.modulate.a = 0.0
-	var tween := holder.create_tween()
-	tween.tween_property(word, "scale", Vector2.ONE * 1.15, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tween.tween_property(word, "scale", Vector2.ONE, 0.1)
-	tween.parallel().tween_property(points, "modulate:a", 1.0, 0.1)
-	tween.tween_interval(0.35)
-	# The points fly into the score box, which then counts up.
-	var target := _score_box.position + Vector2(_score_box.size.x * 0.4, _score_box.size.y * 0.6) - at
-	tween.tween_property(points, "position", target, 0.32).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-	tween.parallel().tween_property(points, "scale", Vector2.ONE * 0.6, 0.32)
-	tween.parallel().tween_property(word, "modulate:a", 0.0, 0.25)
-	tween.tween_callback(func(): _add_score(int(pop.points)))
-	tween.tween_callback(holder.queue_free)
-	FX.play(self, FX.SFX_REWARD, -15.0, 1.15)
-
-func _add_score(points: int) -> void:
-	var before := _score
-	_score += points
-	FX.count_up(_score_label, before, _score, 0.35, "%06d")
-	_score_label.pivot_offset = _score_label.size * Vector2(1.0, 0.5)
-	var bump := _score_label.create_tween()
-	_score_label.scale = Vector2.ONE * 1.25
-	bump.tween_property(_score_label, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 # ----------------------------------------------------------- title card ---
 func _build_end_card() -> void:
@@ -411,6 +207,11 @@ func _build_end_card() -> void:
 	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_end_card.add_child(background)
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# The beach is rendered without its spiker: the player's own athlete is
+	# drawn over it in the spike (tools/cinema/titulo_still.gd atleta).
+	_card_athlete = ATHLETE.new()
+	_card_athlete.track_path = CARD_TRACK
+	_end_card.add_child(_card_athlete)
 
 	_title_layout = Control.new()
 	_end_card.add_child(_title_layout)
@@ -456,13 +257,11 @@ func _build_end_card() -> void:
 		title.add_theme_constant_override("outline_size", 10)
 		_brand.add_child(title)
 
-	# The four sports, as stage chips (the film shows three; futebol joins them).
+	# The six sports of the film, as chips, in its order.
 	_sports = HBoxContainer.new()
 	_sports.alignment = BoxContainer.ALIGNMENT_CENTER
 	_sports.add_theme_constant_override("separation", 8)
-	# Every sport of the game: the film's three, then the ones it has no
-	# footage of.
-	for stage in stages + EXTRA_SPORTS:
+	for stage in SPORTS:
 		var chip := PanelContainer.new()
 		var style := StyleBoxFlat.new()
 		style.skew = Vector2(-0.2, 0)
@@ -496,18 +295,10 @@ func _show_title() -> void:
 	if _title_shown: return
 	_title_shown = true
 	_skip.hide()
-	_progress.value = 1.0
-	_stage = stages.size()
-	_layout_hud()
-	create_tween().tween_property(_tracker.get_parent(), "modulate:a", 0.0, 0.3)
-	# A stage banner still on screen leaves before the title lands.
-	for banner in get_tree().get_nodes_in_group(&"intro_stage_banner"):
-		banner.remove_from_group(&"intro_stage_banner")
-		var out := create_tween()
-		out.tween_property(banner, "position:x", -banner.size.x - _px(40), 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-		out.tween_callback(banner.queue_free)
 	_end_card.modulate.a = 0
 	_end_card.show()
+	_card_athlete.show_frame(0)
+	_athlete.hide()
 	_end_card.move_to_front()
 	_hud.move_to_front()
 	_cover.move_to_front()
@@ -541,8 +332,7 @@ func _show_title() -> void:
 			chip.pivot_offset = chip.size * 0.5
 			chip.scale = Vector2.ONE * 1.6
 			chip.modulate.a = 1.0
-			chip.create_tween().tween_property(chip, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-			FX.play(self, FX.SFX_HOVER, -10.0, 1.0 + 0.15 * chip.get_index()))
+			chip.create_tween().tween_property(chip, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT))
 		tween.tween_interval(0.09)
 	tween.tween_property(_play, "modulate:a", 1.0, 0.2)
 	tween.tween_callback(_pulse_play)
@@ -575,7 +365,7 @@ func _title_impact() -> void:
 		var power := (7 - i) * 2.4 * _k + 1.0
 		shake.tween_property(_title_layout, "position", _video.position + Vector2(randf_range(-power, power), randf_range(-power, power)), 0.035)
 	shake.tween_callback(_fit_video)
-	FX.play(self, FX.SFX_LEVEL, -9.0)
+	# Silent: the film's voice says "Recanto Sports" on this very beat.
 
 ## The start button breathes and the logo glints until the player starts.
 func _pulse_play() -> void:

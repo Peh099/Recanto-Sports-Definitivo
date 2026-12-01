@@ -1,4 +1,33 @@
-# Da quadra à praia
+# Seis esportes (abertura atual)
+
+O filme de abertura do jogo (`game/ui/boot/films/recanto_sports_intro.ogv`, tocado por `game/ui/recanto/film_intro.gd`) é filmado **dentro dos próprios jogos**: cada arena real é aberta, o HUD, os nomes e as ajudas de mira são escondidos, e um lance é encenado com o código do jogo, com o avatar do jogador em quadra.
+
+| Esporte | Arena | Lance | Como acontece |
+|---|---|---|---|
+| Basquete | Quadra Urbana | corrida e enterrada | encenada passo a passo, como em `tools/verificar_basquete_enterrada.gd` |
+| Tênis | Quadra Recanto | direita no rali | o computador joga pelos dois lados (`smoke`) |
+| Vôlei | Praia do Pôr do Sol | cortada | todos os assentos como bots |
+| Futebol | Estádio | chute e gol | `autoplay` nos dois times |
+| Sinuca | Salão | quebra | a escolha da própria CPU do jogo |
+| Golfe | Morro do Recanto | drive do primeiro tee | `autoplay` |
+
+**O atleta do jogador é desenhado ao vivo.** No vídeo, o avatar do jogador só projeta a sombra (fica invisível). Para cada quadro, `intro_esportes.gd` grava a câmera, a posição do avatar e a pose de cada osso do rig. O resultado vai para `game/ui/boot/films/recanto_sports_intro_atleta.res`, junto com o sol de cada arena. Na abertura, `game/ui/recanto/intro_atleta.gd` cria o avatar com o visual atual do perfil ativo (`avatar_look.gd local_look`) numa view transparente sobre o vídeo e aplica essa pose e essa câmera. Quem troca o visual vê o novo já na próxima abertura, sem regravar nada. Os limites são dois: o atleta fica sempre na frente do cenário e, com proporções muito diferentes, a mão pode não tocar a bola exatamente.
+
+O cartão de título usa a mesma técnica: `titulo_still.gd -- <pasta> atleta view=180,3.6,-0.35,-0.9` renderiza a praia ao pôr do sol sem o atacante (`game/ui/boot/films/recanto_intro_final.png`) e grava a pose da cortada (braço direito batendo a bola de cima para baixo, visto pelo lado direito) em `recanto_intro_final_atleta.res`. O jogo desenha o avatar do jogador por cima.
+
+Tudo é gravado em 1920x1080 a 30 quadros por segundo de tempo de jogo. Cada esporte fica com 58 quadros, que são 4 tempos de `eletrofunk_menu.ogg` a 124 BPM, então os cortes caem no compasso. O título entra em 11,6 s, no tempo forte seguinte, enquanto os dois últimos compassos soam por baixo. O filme não tem HUD por cima.
+
+```powershell
+./tools/cinema/render_intro_esportes.ps1 -Godot 'caminho/Godot_console.exe' -Ffmpeg 'caminho/ffmpeg.exe'
+```
+
+`intro_esportes.gd` grava os quadros e `manifesto.json` em `-Frames` (padrão `%TEMP%/recanto_intro_esportes`). O manifesto traz, por esporte, o quadro onde o corte começa (`LEAD` quadros antes do lance). O áudio é só a trilha `eletrofunk_menu.ogg` e a voz "Recanto Sports... to the game" (`game/ui/boot/recanto_logo_intro.ogg`): "Recanto Sports" cai na entrada do título e a música baixa sob a voz. Não há sons de jogo. `-SkipRender` reaproveita quadros já gravados. A janela do Godot precisa ter pelo menos 1920x1080. Com escala do Windows acima de 100%, a imagem renderizada é maior e é reduzida com Lanczos. O vídeo do jogo só é substituído depois de uma codificação bem-sucedida, e a prévia sai em `%TEMP%/recanto-seis-esportes.mp4`.
+
+Para filmar um esporte só: `godot --path . --windowed --resolution 1920x1080 --fixed-fps 30 -s res://tools/cinema/intro_esportes.gd -- <pasta> golfe`.
+
+`tools/captura_abertura.gd` confere a reprodução (um quadro por esporte, o título e a entrada no menu).
+
+# Da quadra à praia (master anterior)
 
 Master de 30 segundos usando o modelo e o rig do próprio jogo. A direção foi refeita independentemente de `abertura.gd`: preparação e detalhes do atleta, drible, retrato, arremesso, cesta, pegada da raquete, saque, contato nas cordas, levantamento, ataque, bola em suspensão e marca. Sem chegada à quadra, apresentação em fila, legendas dos esportes, HUD ou simulação de uma partida.
 

@@ -510,6 +510,8 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 	_avatar.set_meta("motion_body", _body)
 	if experimental_skeleton != null:
 		_pose_experimental(torso, thighs, shins, shoes, spine_delta.y + correction)
+		if grounded and not contact_gait:
+			_keep_rig_above_floor()
 		return
 	if _gait_mesh != null:
 		_gait_mesh.display(gait_joints)
@@ -528,6 +530,34 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 		if movement != _body:
 			movement.origin.y += correction
 		part.transform = movement * _bind[part]
+
+## Joints that must stay above the floor on a grounded clip, with their
+## clearance as a share of the standing ankle height (the joint's own
+## thickness): the knees of a kneel, the ankles and toes of a crouch.
+const FLOOR_JOINTS := {"Shin.L": 0.45, "Shin.R": 0.45, "Foot.L": 0.4, "Foot.R": 0.4, "Toes.L": 0.12, "Toes.R": 0.12}
+
+## The floor correction above measures the legacy leg chain; the imported
+## rig folds a kneel differently and its knees could sink through the
+## floor (the knee-slide celebration). Lifts the hips just enough that no
+## knee, ankle or toe of the rig is below its clearance over the floor.
+func _keep_rig_above_floor() -> void:
+	var rig := experimental_skeleton
+	var hips := rig.find_bone("Hips")
+	var ankle := rig.find_bone("Foot.L")
+	if hips < 0 or ankle < 0:
+		return
+	var floor_y := _avatar.global_position.y
+	var standing := (rig.global_transform * rig.get_bone_global_rest(ankle).origin).y - floor_y
+	var deficit := 0.0
+	for joint: String in FLOOR_JOINTS:
+		var bone := rig.find_bone(joint)
+		if bone < 0:
+			continue
+		var height := (rig.global_transform * rig.get_bone_global_pose(bone).origin).y - floor_y
+		deficit = maxf(deficit, standing * float(FLOOR_JOINTS[joint]) - height)
+	if deficit > 0.001:
+		var up := rig.global_basis.inverse() * Vector3(0.0, deficit, 0.0)
+		rig.set_bone_pose_position(hips, rig.get_bone_pose_position(hips) + up)
 
 func _leg_chain(hip: Vector3, target: Vector3, upper: float, lower: float) -> PackedVector3Array:
 	var axis := hip.direction_to(target)

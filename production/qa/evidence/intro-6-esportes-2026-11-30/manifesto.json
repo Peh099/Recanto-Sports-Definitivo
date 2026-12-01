@@ -1,0 +1,88 @@
+{
+	"basquete": {
+		"chave": 47.0,
+		"corte": 25.0,
+		"quadros": 84.0,
+		"sons": [
+			{
+				"q": 1.0,
+				"som": "quique"
+			},
+			{
+				"q": 13.0,
+				"som": "quique"
+			},
+			{
+				"q": 33.0,
+				"som": "salto"
+			},
+			{
+				"q": 47.0,
+				"som": "arremesso"
+			},
+			{
+				"q": 77.0,
+				"som": "cesta"
+			}
+		]
+	},
+	"futebol": {
+		"chave": 56.0,
+		"corte": 38.0,
+		"quadros": 102.0,
+		"sons": [
+			{
+				"q": 56.0,
+				"som": "chute"
+			},
+			{
+				"q": 71.0,
+				"som": "gol"
+			}
+		]
+	},
+	"golfe": {
+		"chave": 43.0,
+		"corte": 9.0,
+		"quadros": 78.0,
+		"sons": [
+			{
+				"q": 43.0,
+				"som": "tacada"
+			}
+		]
+	},
+	"sinuca": {
+		"chave": 43,
+		"corte": 17,
+		"quadros": 76,
+		"sons": [
+			{
+				"q": 43,
+				"som": "quebra"
+			}
+		]
+	},
+	"tenis": {
+		"chave": 33.0,
+		"corte": 3.0,
+		"quadros": 74.0,
+		"sons": [
+			{
+				"q": 33.0,
+				"som": "raquetada"
+			}
+		]
+	},
+	"volei": {
+		"chave": 39.0,
+		"corte": 9.0,
+		"quadros": 74.0,
+		"sons": [
+			{
+				"q": 39.0,
+				"som": "cortada"
+			}
+		]
+	}
+}

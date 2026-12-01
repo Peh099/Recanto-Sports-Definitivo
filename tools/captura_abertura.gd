@@ -2,8 +2,9 @@ extends SceneTree
 ## QA: play the compressed film, capture shots and enter the menu.
 ## godot --path . -s res://tools/captura_abertura.gd -- <existing-output-folder>
 const INTRO := "res://game/ui/recanto/sports_intro.tscn"
-## Stage banner, basket pop, tennis cut, tennis pop, volleyball banner, title slam, title.
-const SHOTS := [0.6,2.5,3.68,5.0,6.3,7.45,8.1]
+## One frame in each sport of the film (basquete, tênis, futebol, sinuca,
+## golfe, vôlei: 58 frames each at 30 fps), the title slam and the title.
+const SHOTS := [1.2,3.0,4.9,6.8,8.8,10.6,11.75,12.6]
 func _initialize() -> void:
 	_run.call_deferred()
 func _run() -> void:
@@ -14,7 +15,12 @@ func _run() -> void:
 	var intro := current_scene
 	Engine.max_fps = 60
 	assert(intro != null and intro._video.stream != null, "Movie must be present")
-	assert(intro.find_children("*", "Skeleton3D", true, false).is_empty(), "No live athletes during playback")
+	# The player's own athlete drawn over the film and on the title card,
+	# each with its white twin for
+	# the mask that hides it behind the scenery (intro_atleta.gd): four rigs.
+	assert(intro.find_children("*", "Skeleton3D", true, false).size() == 4, "Only the player's athletes (and their mask twins) are live")
+	assert(intro._card_athlete.ready_to_play(), "The title card's athlete track must be present")
+	assert(intro._athlete.ready_to_play(), "The player's athlete track must be present")
 	var args := OS.get_cmdline_user_args()
 	var output: String = args[0] if not args.is_empty() else OS.get_environment("TEMP")
 	if "--skip" in args:

@@ -86,12 +86,19 @@ func _run() -> void:
 	_camera = _film.get("_camera")
 	_dress()
 	_sunset()
+	if "atleta" in args:
+		await _athlete_card(views[0], u)
+		quit()
+		return
 	var cuts: Array = _film.get_script().get_script_constant_map()["CUTS"]
 	var t := lerpf(float(cuts[SPIKE]), float(cuts[SPIKE + 1]), u)
 	for view in views:
 		for settle in 20:
 			_film.call("_frame", t, 1.0 / 30.0)
-			_right_handed_spike(u)
+			if "golpe" in args:
+				_downward_spike()
+			else:
+				_right_handed_spike(u)
 		_frame_card(view)
 		for i in 3:
 			await RenderingServer.frame_post_draw
@@ -99,6 +106,97 @@ func _run() -> void:
 		viewport.get_texture().get_image().save_png(path)
 		print("TITULO_STILL ", path)
 	quit()
+
+## The game's title card (game/ui/recanto/film_intro.gd), shown with the
+## player's own look: PLATE is the beach set rendered with the spiker only
+## casting its shadow, and ATHLETE_TRACK one frame of the camera (with its
+## framing offsets), the spiker's place and the pose of each bone, and the
+## warm rim light. game/ui/recanto/intro_atleta.gd draws the player's
+## avatar in that pose over the plate.
+const PLATE := "res://game/ui/boot/films/recanto_intro_final.png"
+const ATHLETE_TRACK := "res://game/ui/boot/films/recanto_intro_final_atleta.res"
+const PLATE_SIZE := Vector2i(2560, 1440)
+
+func _athlete_card(view: Array, u: float) -> void:
+	var cuts: Array = _film.get_script().get_script_constant_map()["CUTS"]
+	var t := lerpf(float(cuts[SPIKE]), float(cuts[SPIKE + 1]), u)
+	for settle in 20:
+		_film.call("_frame", t, 1.0 / 30.0)
+		_downward_spike()
+	_frame_card(view)
+	var actor: Node3D = (_film.get("_actors") as Array)[SPIKER]
+	var avatar: Node3D
+	for child in actor.get_children():
+		if child.has_meta("motion"):
+			avatar = child
+	var skeleton: Skeleton3D = avatar.get_meta("motion").experimental_skeleton
+	for mesh in avatar.find_children("*", "GeometryInstance3D", true, false):
+		(mesh as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	var data := PackedFloat32Array()
+	for transform in [_camera.global_transform]:
+		_put(data, transform)
+	data.append(_camera.fov)
+	_put(data, avatar.global_transform)
+	var bones := PackedStringArray()
+	for bone in skeleton.get_bone_count():
+		bones.append(skeleton.get_bone_name(bone))
+		var turn := skeleton.get_bone_pose_rotation(bone)
+		var at := skeleton.get_bone_pose_position(bone)
+		var size := skeleton.get_bone_pose_scale(bone)
+		data.append_array([turn.x, turn.y, turn.z, turn.w, at.x, at.y, at.z, size.x, size.y, size.z])
+	var facing := -_rim.global_basis.z
+	var env: Environment = _film.get("_environment")
+	var light := {"direcao": [facing.x, facing.y, facing.z], "cor": _rim.light_color.to_html(false),
+		"energia": _rim.light_energy, "tom": int(env.tonemap_mode), "exposicao": env.tonemap_exposure,
+		"branco": env.tonemap_white}
+	for i in 3:
+		await RenderingServer.frame_post_draw
+	var viewport: SubViewport = _film.get("_viewport")
+	var image := viewport.get_texture().get_image()
+	image.resize(PLATE_SIZE.x, PLATE_SIZE.y, Image.INTERPOLATE_LANCZOS)
+	image.save_png(ProjectSettings.globalize_path(PLATE))
+	var track := Resource.new()
+	track.set_meta("ossos", bones)
+	track.set_meta("passo", data.size())
+	track.set_meta("quadros", 1)
+	track.set_meta("corte", 1)
+	track.set_meta("dados", data)
+	track.set_meta("luzes", [light])
+	track.set_meta("oclusores", [[]])
+	track.set_meta("deslocamento", Vector2(_camera.h_offset, _camera.v_offset))
+	ResourceSaver.save(track, ATHLETE_TRACK, ResourceSaver.FLAG_COMPRESS)
+	print("TITULO_ATLETA ", PLATE, " ", ATHLETE_TRACK)
+
+## The title card's spike, readable at a glance: the RIGHT arm high and
+## reaching forward, the open palm over the top of the ball driving it
+## down, the ball just under and ahead of the hand, the left arm pulled
+## down. (Model side -1 is this athlete's right; see _right_handed_spike.)
+## Where the hitting wrist goes, from the head's centre in the athlete's
+## space (right, up, front; m), and where the ball is from the palm: below
+## it and a little ahead, on its way down.
+const STRIKE_WRIST := Vector3(-0.14, 0.42, 0.46)
+const STRIKE_BALL := Vector3(0.0, -0.15, 0.14)
+
+func _downward_spike() -> void:
+	var touch: GDScript = load("res://game/avatar/volley_touch.gd")
+	var actor: Node3D = (_film.get("_actors") as Array)[SPIKER]
+	var motion = (_film.get("_motions") as Array)[SPIKER]
+	var basis := actor.global_basis
+	motion.stretch_limit = 1.10
+	motion.measured_palm = true
+	var palm_dir := (basis * Vector3(0.0, -1.0, 0.25)).normalized()
+	var fingers := (basis * Vector3(0.0, -0.25, 1.0)).normalized()
+	var wrist: Vector3 = touch.head_center(motion) + basis * STRIKE_WRIST
+	motion.reach_experimental_arm(-1, wrist, basis * Vector3(-0.6, -0.1, 0.5), fingers, palm_dir)
+	_film.call("_hand", SPIKER, 1.0, Vector3(0.34, 0.55, -0.05))
+	touch.keep_arms_out(motion, basis)
+	var volley: Node3D = _film.get("_volley")
+	var hand: Vector3 = touch.palms(motion, [-1.0])
+	volley.position = hand + basis * STRIKE_BALL
+
+static func _put(data: PackedFloat32Array, t: Transform3D) -> void:
+	for axis in [t.basis.x, t.basis.y, t.basis.z, t.origin]:
+		data.append_array([axis.x, axis.y, axis.z])
 
 ## The film's spike (recanto_film.gd shot 9) hits with model side +1, the
 ## LEFT hand of this athlete model. The card re-poses it right-handed: the same
@@ -114,6 +212,7 @@ func _right_handed_spike(u: float) -> void:
 		return basis * Vector3(-local.x, local.y, local.z)
 	var stroke := smoothstep(0.36, 0.84, u)
 	motion.stretch_limit = 1.10
+	motion.measured_palm = true
 	var wrist: Vector3 = touch.overhead_wrist(motion, basis, -1, 0.26, 0.10 - stroke * 0.32)
 	motion.reach_experimental_arm(-1, wrist, mirror.call(Vector3(0.6, -0.1, 0.5)), Vector3.DOWN, Vector3.DOWN)
 	_film.call("_hand", SPIKER, 1.0, Vector3(0.32, 0.98, 0.35))
