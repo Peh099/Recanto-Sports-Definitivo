@@ -416,6 +416,7 @@ func _check_dribble(out: String) -> void:
 	var mesh_sweep := "--malha-sequencia" in args
 	var curved := "--curva" in args
 	var controlled := "--controles" in args
+	var control_direction := Vector3.RIGHT if "--reta" in args else Vector3.FORWARD
 	var seat: Variant = court.controllers.find_key(player.index)
 	if controlled and seat == null:
 		_check(false, "atleta com controle local")
@@ -443,7 +444,7 @@ func _check_dribble(out: String) -> void:
 		for frame in 110:
 			var before := floori(player.touch - court.DRIBBLE_CONTACT_PHASE)
 			if controlled:
-				var intent := Vector3.RIGHT if frame < 36 else Vector3.FORWARD
+				var intent := Vector3.RIGHT if frame < 36 else control_direction
 				court._control(int(seat), {"x": intent.x, "z": intent.z, "sprint": speed == 8.0}, 1.0 / 60.0)
 				court._step_athletes(1.0 / 60.0, true)
 				top_speed = maxf(top_speed, player.velocity.length())
@@ -491,6 +492,8 @@ func _check_dribble(out: String) -> void:
 						"captura oblíqua da condução")
 			if not touching:
 				continue
+			if controlled:
+				print("FUTEBOL_CONTROLE_TOQUE quadro=", frame, " velocidade_m_s=", player.velocity.length())
 			var gap := INF
 			for side in [".L", ".R"]:
 				var ankle := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Foot" + side)).origin)
@@ -512,8 +515,8 @@ func _check_dribble(out: String) -> void:
 			[speed, smallest_shin_gap, closest_shin_frame])
 		print("FUTEBOL_CONDUCAO velocidade=%.1f menor_avanco_bola_m=%.4f" % [speed, slowest_ball_advance])
 		if controlled:
-			_check(player.facing.dot(Vector3.FORWARD) > 0.95 and court.owner_index == player.index,
-				"controle conclui a curva com posse")
+			_check(player.facing.dot(control_direction) > 0.95 and court.owner_index == player.index,
+				"controle conclui o percurso com posse")
 			print("FUTEBOL_CONTROLE sprint=", speed == 8.0, " pico_m_s=", top_speed)
 
 func _measure_dribble_mesh(athlete: Node3D, speed: float, frame: int, touching: bool) -> void:
