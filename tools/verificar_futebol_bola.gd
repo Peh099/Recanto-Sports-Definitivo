@@ -499,12 +499,14 @@ func _check_dribble(out: String) -> void:
 				gap = minf(gap, court.ball.position.distance_to(axis) - court.BALL_R)
 			peak_gap = maxf(peak_gap, gap)
 			contacts += 1
-			if contacts == 3 and DisplayServer.get_name() != "headless":
+			if (contacts == 3 or (contacts == 1 and mesh_sweep)) and DisplayServer.get_name() != "headless":
 				var focus: Vector3 = player.node.position + Vector3.UP * 0.66
 				camera.look_at_from_position(focus + Vector3(0.6, 0.6, 2.8), focus)
 				await RenderingServer.frame_post_draw
 				await RenderingServer.frame_post_draw
-				root.get_texture().get_image().save_png(out.path_join("conducao-%d.png" % speed))
+				var suffix := "-primeiro-toque" if contacts == 1 else ""
+				_check(root.get_texture().get_image().save_png(out.path_join("conducao-%d%s.png" % [speed, suffix])) == OK,
+					"captura do toque na condução")
 		_check(contacts >= 3 and is_finite(peak_gap), "condução %.1f m/s: %d toques, maior folga %.3f m" % [speed, contacts, peak_gap])
 		print("FUTEBOL_CONDUCAO velocidade=%.1f menor_folga_eixo_canela_m=%.4f quadro=%d" %
 			[speed, smallest_shin_gap, closest_shin_frame])
