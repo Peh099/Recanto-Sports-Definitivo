@@ -51,6 +51,7 @@ const GOAL_DEPTH := 1.4
 const BALL_R := 0.22
 const DRIBBLE_STEP_DISTANCE := 2.4
 const DRIBBLE_CONTACT_PHASE := 0.18
+const DRIBBLE_STRIDE_CONTACT := 0.25
 ## Penalty area (as drawn on the pitch): depth from the goal line and half
 ## width. The keeper uses the hands only inside it and never leaves it.
 const AREA_DEPTH := 4.0
@@ -1542,9 +1543,9 @@ func _animate_all(dt: float) -> void:
 			var speed := _flat(a.velocity).length()
 			if speed > 0.6:
 				var clip := "sprint" if speed > 6.9 else "jog"
-				# The ball takes part of a step to return to the toe after the lead resets.
+				# Align the forward foot of the running clip with the ball's touch phase.
 				var carrying := owner_index == a.index and not a.keeper
-				var phase := fposmod(a.touch - DRIBBLE_CONTACT_PHASE, 1.0) if carrying else -1.0
+				var phase := fposmod(a.touch - DRIBBLE_CONTACT_PHASE + DRIBBLE_STRIDE_CONTACT, 1.0) if carrying else -1.0
 				a.motion.animate(clip, dt, clampf(speed / (7.6 if clip == "sprint" else 5.0), 0.6, 1.5), true, phase, true)
 			else:
 				a.motion.animate("idle", dt, 1.0, true, -1.0, true)
