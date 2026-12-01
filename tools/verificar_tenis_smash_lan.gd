@@ -24,13 +24,16 @@ func _run() -> void:
 			return
 		await process_frame
 	deadline = Time.get_ticks_msec() + 30000
-	if "--verify-short-robust-profile" in OS.get_cmdline_user_args():
+	var args := OS.get_cmdline_user_args()
+	var lean := "--verify-short-lean-profile" in args
+	if lean or "--verify-short-robust-profile" in args:
 		var model := court.rigs[0].get_node_or_null("SportsAvatar") as Node3D
-		if model == null or not model.scale.is_equal_approx(Vector3(1.12, 0.90, 1.12) * 0.82):
-			_fail("the host's short robust profile was not applied to the model (scale=%s)" %
+		var width := 0.88 if lean else 1.12
+		if model == null or not model.scale.is_equal_approx(Vector3(width, 0.90, width) * 0.82):
+			_fail("the host's short profile was not applied to the model (scale=%s)" %
 				[str(model.scale) if model != null else "missing"])
 			return
-		print("TENNIS_SMASH_LAN short robust profile applied")
+		print("TENNIS_SMASH_LAN short profile applied")
 	if "--short-robust" in OS.get_cmdline_user_args():
 		var avatar_look := load("res://game/avatar/avatar_look.gd")
 		var appearance := {"height": -1.0, "weight": 1.0}
@@ -95,7 +98,6 @@ func _run() -> void:
 				if offset > 0.025:
 					_fail("client drew the ball away from the racket on the impact frame")
 					return
-				var args := OS.get_cmdline_user_args()
 				if "--capture-live-sequence" in args and DisplayServer.get_name() != "headless":
 					var diagnostic_camera := Camera3D.new()
 					root.add_child(diagnostic_camera)
