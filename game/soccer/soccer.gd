@@ -1320,6 +1320,7 @@ func _step_ball(dt: float) -> void:
 			o.touch += speed * dt / DRIBBLE_STEP_DISTANCE
 			var outside_touch := smoothstep(0.6, 5.0, speed) * (1.0 - smoothstep(5.0, 6.9, speed))
 			var lead := 0.42 + 0.34 * fmod(o.touch, 1.0) * clampf(speed / run_pace, 0.0, 1.0)
+			lead += 0.07 * smoothstep(0.6, 5.0, speed)
 			lead += absf(turn_prediction) * 0.45 * outside_touch
 			# Give the first sprint stride room before the regular touch cadence takes over.
 			lead += 0.22 * smoothstep(6.9, 8.0, speed) * (1.0 - smoothstep(0.10, DRIBBLE_CONTACT_PHASE, o.touch))
