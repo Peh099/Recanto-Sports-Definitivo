@@ -180,6 +180,10 @@ func _check_contact(court, actor: int, contact: Vector3, role: String) -> bool:
 	print("TENNIS_SMASH_LAN ", role, " gap=", gap, " radius=", court.R)
 	if absf(gap - court.R) <= 0.025:
 		return true
+	var player: Node3D = court.athletes[actor]
+	print("TENNIS_SMASH_LAN ", role, " contact_local=", player.to_local(contact),
+		" serve_pose=", court.serve_pose[actor], " swing=", court.swing_time[actor],
+		" nearest_strings=", VISUAL.forehand_string_gap(court.rackets[actor], contact))
 	_fail(role + " racket missed the ball")
 	return false
 
