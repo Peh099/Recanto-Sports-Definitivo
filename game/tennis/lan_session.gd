@@ -813,6 +813,8 @@ func render_client(delta: float) -> void:
 	var play_smash_contact: bool = court.state == "rally" and bool(contact.get("overhead", false)) and (
 		contact_serial > prior_contact or (contact_serial == prior_contact and smash_contact_frame == Engine.get_process_frames()))
 	var blend := 1.0 - exp(-delta * 48.0)
+	var preview_lead: float = minf(snapshot_age, SNAPSHOT_INTERVAL) * court.special_slow_scale
+	var preview_ball: Vector3 = target_ball + court.velocity * preview_lead + Vector3.DOWN * 0.5 * court.G * preview_lead * preview_lead
 	for slot in range(court.player_count):
 		var position_goal: Vector3 = target_positions[slot]
 		var released_receiver: bool = court.zone_owner >= 0 and court.zone_phase == "windup" and court._team(slot) != court._team(court.zone_owner)
@@ -827,7 +829,7 @@ func render_client(delta: float) -> void:
 		athlete.position = position_goal if locked_receiver or athlete.position.distance_squared_to(position_goal) > 16.0 else athlete.position.lerp(position_goal, blend)
 		var airborne := athlete.position.y > 0.06
 		court.rigs[slot].drive(court.motion[slot].length(), not airborne, 0.0, _client_animation(slot))
-		court._update_racket(slot, delta, play_smash_contact and slot == contact_actor)
+		court._update_racket(slot, delta, play_smash_contact and slot == contact_actor, preview_ball)
 	var ball_goal := target_ball
 	var new_smash: bool = (
 		court.state == "rally" and court._seen_forehand_serial > prior_contact
