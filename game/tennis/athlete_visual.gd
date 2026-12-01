@@ -246,6 +246,16 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 	# A late LAN snapshot can skip the windup. Resolve the body at the same
 	# contact key as the racket before resuming the interpolated follow-through.
 	body.pose(skeleton, rig, velocity, body_state, twist, ball, delta, reset or bool(state.get("smash_contact", false)))
+	# This rig has no clavicle. Lift the shoulder socket for high reaches
+	# while the arm solver keeps the upper arm and forearm lengths fixed.
+	var shoulder_bone := skeleton.find_bone("UpperArm.R")
+	if shoulder_bone >= 0:
+		var arm_length := motion.experimental_arm_length(1.0)
+		var extension := float(body_state.smash_extension) * smash_short_reach * (1.0 - smoothstep(0.27, 0.31, arm_length))
+		extension *= smoothstep(1.68, 1.78, _smash_target_local.y)
+		var chest := skeleton.global_basis * skeleton.get_bone_global_pose(skeleton.get_bone_parent(shoulder_bone)).basis
+		var elevation := actor.global_basis.orthonormalized() * Vector3(0.0, 0.044, 0.018)
+		skeleton.set_bone_pose_position(shoulder_bone, skeleton.get_bone_rest(shoulder_bone).origin + chest.inverse() * elevation * extension)
 	# The imported body's knee/neck blend bones were still carrying the
 	# previous generic pose after the tennis IK changed the main joints.
 	motion.gait_weight = maxf(body.moving_weight, _ready_weight)
