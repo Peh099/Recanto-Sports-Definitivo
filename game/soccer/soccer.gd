@@ -1311,7 +1311,7 @@ func _step_ball(dt: float) -> void:
 			o.touch += speed * dt / DRIBBLE_STEP_DISTANCE
 			var lead := 0.42 + 0.34 * fmod(o.touch, 1.0) * clampf(speed / run_pace, 0.0, 1.0)
 			# Give the first sprint stride room before the regular touch cadence takes over.
-			lead += 0.22 * smoothstep(6.9, 8.0, speed) * (1.0 - smoothstep(0.12, 0.35, o.touch))
+			lead += 0.22 * smoothstep(6.9, 8.0, speed) * (1.0 - smoothstep(0.10, DRIBBLE_CONTACT_PHASE, o.touch))
 			hold = o.node.position + o.facing * lead + Vector3.UP * (BALL_R + 0.03 * absf(sin(o.touch * PI)))
 			# Compensate for the distance the carrier travels while the ball smooths toward its target.
 			hold += _flat(o.velocity) * (0.55 * maxf(0.0, 1.0 / 16.0 - dt))
