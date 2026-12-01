@@ -7,6 +7,8 @@ const EXPERIMENTAL_MODEL := "res://game/avatar/atleta_experimental.glb"
 ## Turn off with the project setting recanto/avatar/corpo to get the old model back.
 const BODY_MODEL := "res://game/avatar/atleta_corpo.scn"
 const MODEL := "res://game/avatar/atleta_base.glb"
+const ARM_LENGTHEN := preload("res://game/avatar/arm_lengthen.gd")
+const BODY_GUARD := preload("res://game/avatar/body_guard.gd")
 const SAVE := "user://atleta_inventario.cfg"
 const START_CREDITS := 500
 const EYE_STYLES := ["Clássico", "Redondo", "Amendoado", "Estreito", "Sonolento", "Arregalado", "Feliz", "Determinado", "Brilhante", "Cílios longos"]
@@ -285,11 +287,15 @@ static func attach(parent: Node3D, source: Dictionary, match_hands := false) -> 
 				candidate.scale = Vector3.ONE * 1.72
 				if use_reference:
 					avatar.set_meta("reference_model", true)
+				# Longer arms baked into the model (recanto/avatar/comprimento_braco).
+				ARM_LENGTHEN.apply(avatar, skeletons[0] as Skeleton3D)
 				var motion := MOTION.new(avatar)
 				motion.experimental_skeleton = skeletons[0] as Skeleton3D
 				motion.apply_head_proportions()
 				avatar.set_meta("motion", motion)
 				apply(avatar, source)
+				# Procedural body physics after every pose (body_guard.gd).
+				BODY_GUARD.install(avatar, motion)
 				return avatar
 			candidate.free()
 	return attach_classic(parent, source, match_hands)
@@ -347,6 +353,7 @@ static func apply(avatar: Node3D, source: Dictionary) -> void:
 	if motion.experimental_skeleton != null:
 		avatar.scale = Vector3(1.0 + look.weight * 0.12, 1.0 + look.height * 0.10, 1.0 + look.weight * 0.12) * 0.82
 		_apply_experimental(avatar, motion.experimental_skeleton, look)
+		ARM_LENGTHEN.bake_meshes(avatar, motion.experimental_skeleton)
 		motion.bind(look.height)
 		return
 	var old := avatar.get_node_or_null("Acessorios")

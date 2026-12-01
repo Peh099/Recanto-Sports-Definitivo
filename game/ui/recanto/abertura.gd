@@ -124,8 +124,9 @@ const SPIKE_THROUGH := Vector3(1.0, -0.7, 0.25)
 ## hitting side (not across the face).
 const SPIKE_OUT := Vector3(1.0, 0.45, 0.35)
 const SPIKE_SHELL := 0.1
-## On top of athlete_motion.arm_length_scale(): total 1.75 (was 2.2).
-const SPIKE_STRETCH := 1.4
+## On top of athlete_motion.arm_length_scale(): total 1.74 on the 1.45 arm
+## (1.75 on the 1.25 arm before).
+const SPIKE_STRETCH := 1.2
 ## The spiked ball: speed (m/s) and direction (athlete space), floor bounce.
 const SPIKE_SPEED := 13.0
 const SPIKE_DIRECTION := Vector3(-0.15, -0.55, 1.0)

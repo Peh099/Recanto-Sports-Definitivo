@@ -18,9 +18,11 @@ const PASS_RECOVERY_END := 0.36
 ## model's arm length, athlete_motion.arm_length_scale()): the game plays a
 ## touch with the ball up to toque.alcance from the chest, farther than the
 ## arm; the body lunges toward it (LUNGE_*) so the arm needs less. Overhead
-## poses stretch less. Totals 1.69 / 1.38 of the sculpted arm (were 2.6 / 1.5).
-const REACH_STRETCH := 1.22
-const POSE_STRETCH := 1.06
+## poses stretch less. With the 1.45 arm baked into the model the totals stay
+## about where they were (1.52 / 1.45 of the sculpted arm; were 1.52 / 1.33
+## on the 1.25 arm): the longer arm reaches more of the ball by itself.
+const REACH_STRETCH := 1.05
+const POSE_STRETCH := 1.0
 ## Hands go to the ball once it is this much past the playing reach.
 const REACH_AHEAD := 0.4
 ## Reaching for the ball, the drawn body also leans out toward it (at most

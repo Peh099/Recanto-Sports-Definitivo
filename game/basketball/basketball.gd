@@ -268,7 +268,11 @@ const BALL_PASS_Y := 0.74
 ## arm (lengthened by athlete_motion.arm_length_scale()) reaches it without
 ## stretching (SHOT_STRETCH 1 = never; it was 1.2 on the shorter arm), and
 ## the athlete hops SHOT_HOP meters on the release.
-const SHOT_DIP := Vector3(0.04, 0.76, -0.45)
+## The dip sits low and forward enough that the ball stays off the chin (at
+## 0.76 m high and 0.45 m ahead it was 8 cm into the head, now 1 cm clear;
+## the 1.45 arm reaches the lower, farther ball with the elbows still down,
+## tools/captura_arremesso.gd).
+const SHOT_DIP := Vector3(0.04, 0.71, -0.53)
 const SHOT_SET := Vector3(0.06, 1.24, -0.42)
 ## SHOT_DIP and SHOT_SET are set for a head at SHOT_HEAD_AT scale; a bigger
 ## head (athlete_motion.head_scale()) moves the ball this much further out

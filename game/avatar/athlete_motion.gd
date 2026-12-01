@@ -1,6 +1,7 @@
 extends RefCounted
 
 const GAIT_MESH := preload("res://game/avatar/athlete_gait_mesh.gd")
+const ARM_LENGTHEN := preload("res://game/avatar/arm_lengthen.gd")
 const DATA := preload("res://game/avatar/movimentos_recanto.res")
 ## Football clips authored in code (fut_*), merged into the same library.
 const FOOTBALL := preload("res://game/avatar/movimentos_futebol.gd")
@@ -46,6 +47,9 @@ var _stance_hinge := 1.0
 ## top of the model's own arm length (arm_length_scale()).
 var stretch_limit := 1.0
 var arm_length_override := -1.0
+## While true, reach_experimental_arm keeps each arm's current stretch (the
+## body physics re-solves an arm without changing its length).
+var freeze_stretch := false
 ## Head tilt back about the neck (radians, 0 = upright, positive = chin up and
 ## head back), e.g. under the ball at a jump shot's set point. Eased per pose call.
 var head_tilt := 0.0
@@ -236,8 +240,12 @@ static func arm_length_scale() -> float:
 ## The imported body's weighted neck stretches with the head offset. Headwear
 ## and facial features still follow the same Head bone. The arms take their
 ## length (arm_length_scale()).
+## The model's arms are baked to arm_length_scale() at attach
+## (arm_lengthen.gd), so this is what is left to apply with the joints: 1
+## on a baked athlete, the whole factor on one that was not baked.
 func current_arm_length_scale() -> float:
-	return arm_length_override if arm_length_override > 0.0 else arm_length_scale()
+	var total := arm_length_override if arm_length_override > 0.0 else arm_length_scale()
+	return total / ARM_LENGTHEN.baked(experimental_skeleton)
 
 func apply_head_proportions() -> void:
 	if experimental_skeleton == null:
@@ -825,7 +833,8 @@ func reach_experimental_arm(side: float, world_target: Vector3, world_pole: Vect
 	var wanted := 1.0
 	if stretch_limit > 1.0:
 		wanted = clampf(start.distance_to(target) / ((a + b) * stretch_fold), 1.0, stretch_limit)
-	var stretch := _set_arm_stretch(suffix, lerpf(float(_stretch.get(suffix, 1.0)), wanted, STRETCH_EASE))
+	var stretch := float(_stretch.get(suffix, 1.0)) if freeze_stretch\
+	else _set_arm_stretch(suffix, lerpf(float(_stretch.get(suffix, 1.0)), wanted, STRETCH_EASE))
 	a *= stretch
 	b *= stretch
 	# Bound the elbow flexion so a wrist target close to the shoulder cannot fold the mesh back on itself.

@@ -5,6 +5,7 @@ extends RefCounted
 ## touches the ball instead of passing near it. Pure helpers, no state.
 
 const MOTION := preload("res://game/avatar/athlete_motion.gd")
+const COLLIDER := preload("res://game/avatar/body_collider.gd")
 ## Gap between the palm surface and the ball (m): the ball sits on the skin.
 const SKIN := 0.012
 ## The chibi's head as a sphere (centre this far up the Head bone, radius)
@@ -20,8 +21,9 @@ const TORSO_RADIUS := 0.14
 ## The trunk is flatter front to back than across (chibi): half-depth (m).
 const TORSO_DEPTH := 0.1
 ## Arms that must reach over the head stretch, cartoon style, up to this
-## (on top of athlete_motion.arm_length_scale(); total 1.5, was 1.6).
-const OVERHEAD_STRETCH := 1.2
+## (on top of athlete_motion.arm_length_scale(); total 1.51 on the 1.45 arm,
+## as on the 1.25 arm before).
+const OVERHEAD_STRETCH := 1.04
 ## Overhead hands sit this far outside the head's surface.
 const OVERHEAD_CLEAR := 0.05
 
@@ -251,3 +253,6 @@ static func keep_arms_out(motion: MOTION, basis: Basis, margin := 0.02) -> void:
 			# the body (e.g. behind the head): the arm goes out to the side.
 			var way := (basis * Vector3(side * 0.75, -0.45, 0.35)).normalized()
 			motion.reach_experimental_arm(side, reach_point(motion, side, way, 0.92), basis * Vector3(side, 0.0, -0.4), way, basis * Vector3(-side, 0.0, 0.3))
+	# The rest of the body (pelvis, legs, the other forearm): the general body
+	# physics, which body_guard.gd also runs after every pose.
+	COLLIDER.solve(motion)
