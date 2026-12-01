@@ -415,6 +415,11 @@ func _check_dribble(out: String) -> void:
 	var args := OS.get_cmdline_user_args()
 	var mesh_sweep := "--malha-sequencia" in args
 	var curved := "--curva" in args
+	var controlled := "--controles" in args
+	var seat: Variant = court.controllers.find_key(player.index)
+	if controlled and seat == null:
+		_check(false, "atleta com controle local")
+		return
 	var sample_mesh := DisplayServer.get_name() != "headless" and (mesh_sweep or "--malha" in args)
 	if sample_mesh:
 		# The verifier advances simulation manually. Sample both objects at that pose.
@@ -422,24 +427,32 @@ func _check_dribble(out: String) -> void:
 		court.ball.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	for speed in [5.0, 8.0]:
 		# Leave room for the curved sprint to finish before reaching the sideline.
-		player.node.position = Vector3(-8, 0, 4.0 if curved else 0.0)
+		player.node.position = Vector3(-8, 0, 4.0 if curved or controlled else 0.0)
 		player.facing = Vector3.RIGHT
 		player.node.rotation.y = PI * 0.5
-		player.velocity = Vector3.RIGHT * speed
+		player.velocity = Vector3.ZERO if controlled else Vector3.RIGHT * speed
+		player.stamina = 1.0
 		player.touch = 0.0
 		court.ball.position = player.node.position + Vector3(0.42, court.BALL_R, 0)
 		var peak_gap := 0.0
 		var contacts := 0
 		var smallest_shin_gap := INF
 		var closest_shin_frame := -1
+		var top_speed := 0.0
 		for frame in 110:
 			var before := floori(player.touch - court.DRIBBLE_CONTACT_PHASE)
-			if curved:
+			if controlled:
+				var intent := Vector3.RIGHT if frame < 36 else Vector3.FORWARD
+				court._control(int(seat), {"x": intent.x, "z": intent.z, "sprint": speed == 8.0}, 1.0 / 60.0)
+				court._step_athletes(1.0 / 60.0, true)
+				top_speed = maxf(top_speed, player.velocity.length())
+			elif curved:
 				var turn := smoothstep(12.0, 36.0, float(frame)) * PI * 0.5
 				player.node.rotation.y = PI * 0.5 + turn
 				player.facing = Vector3.RIGHT.rotated(Vector3.UP, turn)
 				player.velocity = player.facing * speed
-			player.node.position += player.velocity / 60.0
+			if not controlled:
+				player.node.position += player.velocity / 60.0
 			court._step_ball(1.0 / 60.0)
 			court._animate_all(1.0 / 60.0)
 			if sample_mesh:
@@ -489,6 +502,10 @@ func _check_dribble(out: String) -> void:
 		_check(contacts >= 3 and is_finite(peak_gap), "condução %.1f m/s: %d toques, maior folga %.3f m" % [speed, contacts, peak_gap])
 		print("FUTEBOL_CONDUCAO velocidade=%.1f menor_folga_eixo_canela_m=%.4f quadro=%d" %
 			[speed, smallest_shin_gap, closest_shin_frame])
+		if controlled:
+			_check(player.facing.dot(Vector3.FORWARD) > 0.95 and court.owner_index == player.index,
+				"controle conclui a curva com posse")
+			print("FUTEBOL_CONTROLE sprint=", speed == 8.0, " pico_m_s=", top_speed)
 
 func _measure_dribble_mesh(athlete: Node3D, speed: float, frame: int) -> void:
 	var closest := INF
