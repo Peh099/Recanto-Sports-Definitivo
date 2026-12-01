@@ -143,6 +143,8 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	# Move the pelvis toward the hitting shoulder while the feet stay planted.
 	shift += clampf(0.055 + (smash_target.x - 0.32) * 0.69, 0.02, 0.14) * anatomy * smash_extension
 	var stroke_forward := clampf((smash_target.z - 0.30) * 0.90, -0.025, 0.126) * anatomy * smash_extension
+	shift += 0.04 * smoothstep(0.32, 0.46, smash_target.x) * short_reach * anatomy * smash_extension
+	stroke_forward += 0.007 * smoothstep(0.30, 0.44, smash_target.z) * short_reach * anatomy * smash_extension
 	if grounded and stroke_phase >= 0.0:
 		# Let the planted stance receive the weight after contact, then
 		# return the pelvis to center before handing control back to gait.
