@@ -450,6 +450,8 @@ func _verify_smash() -> void:
 			for frame in 12:
 				_timed_racket(actor, DT, measure_cpu, charge)
 			var full_preparation := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact)
+			_check(full_preparation < 0.36, "charged smash preparation on court side %d (%s): %.1f mm from the strings" %
+				[actor, sample, full_preparation * 1000.0])
 			print("SMASH_PREPARATION actor=", actor, " sample=", sample, " before_input=", early_gap, " full=", full_preparation)
 			var serial: int = court.smoke_hits
 			court._try_hit(actor)
