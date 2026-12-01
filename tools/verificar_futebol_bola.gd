@@ -416,6 +416,7 @@ func _check_dribble(out: String) -> void:
 	var mesh_sweep := "--malha-sequencia" in args
 	var curved := "--curva" in args
 	var controlled := "--controles" in args
+	var running_pickup := controlled and "--recepcao-em-corrida" in args
 	var control_direction := Vector3.RIGHT if "--reta" in args else Vector3.FORWARD
 	var seat: Variant = court.controllers.find_key(player.index)
 	if controlled and seat == null:
@@ -434,7 +435,18 @@ func _check_dribble(out: String) -> void:
 		player.velocity = Vector3.ZERO if controlled else Vector3.RIGHT * speed
 		player.stamina = 1.0
 		player.touch = 0.0
+		if running_pickup:
+			court.owner_index = -1
+			for frame in 24:
+				court._control(int(seat), {"x": 1.0, "z": 0.0, "sprint": speed == 8.0}, 1.0 / 60.0)
+				court._step_athletes(1.0 / 60.0, true)
+				court._animate_all(1.0 / 60.0)
 		court.ball.position = player.node.position + Vector3(0.42, court.BALL_R, 0)
+		if running_pickup:
+			court.ball_velocity = player.velocity
+			court._pickups()
+			_check(court.owner_index == player.index, "recepção do atleta em movimento")
+			print("FUTEBOL_RECEPCAO velocidade_m_s=", player.velocity.length())
 		var peak_gap := 0.0
 		var contacts := 0
 		var smallest_shin_gap := INF
