@@ -51,7 +51,7 @@ const GOAL_DEPTH := 1.4
 const BALL_R := 0.22
 const DRIBBLE_STEP_DISTANCE := 2.4
 const DRIBBLE_CONTACT_PHASE := 0.18
-const DRIBBLE_STRIDE_CONTACT := 0.20
+const DRIBBLE_STRIDE_CONTACT := 0.19
 ## Penalty area (as drawn on the pitch): depth from the goal line and half
 ## width. The keeper uses the hands only inside it and never leaves it.
 const AREA_DEPTH := 4.0
