@@ -473,6 +473,8 @@ func _check_dribble(out: String) -> void:
 
 func _measure_dribble_mesh(athlete: Node3D, speed: float, frame: int) -> void:
 	var closest := INF
+	var closest_mesh := NodePath()
+	var closest_point := Vector3.INF
 	var vertices := 0
 	for child in athlete.find_children("*", "MeshInstance3D", true, false):
 		var instance := child as MeshInstance3D
@@ -488,10 +490,15 @@ func _measure_dribble_mesh(athlete: Node3D, speed: float, frame: int) -> void:
 				if world.y > court.ball.global_position.y + court.BALL_R:
 					continue
 				vertices += 1
-				closest = minf(closest, world.distance_to(court.ball.global_position) - court.BALL_R)
+				var gap: float = world.distance_to(court.ball.global_position) - court.BALL_R
+				if gap < closest:
+					closest = gap
+					closest_mesh = athlete.get_path_to(instance)
+					closest_point = athlete.to_local(world)
 	_check(vertices > 0 and is_finite(closest), "amostra de vértices da malha animada")
 	print("FUTEBOL_MALHA velocidade=%.1f quadro=%d vertices=%d distancia_m=%.4f" %
 		[speed, frame, vertices, closest])
+	print("FUTEBOL_MALHA_PECA ", closest_mesh, " ponto_local=", closest_point)
 
 func _finalize() -> void:
 	load("res://tools/save_seguro.gd").restore(BACKUP)
