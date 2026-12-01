@@ -26,11 +26,10 @@ func _run() -> void:
 		return
 	_verify_skin(studio)
 	_verify_roll(studio)
-	_check(is_equal_approx(motion.current_arm_length_scale(), 1.0), "tennis uses authored arm lengths")
-	var other_avatar := Node3D.new()
-	var other_sport = studio.MOTION.new(other_avatar)
-	_check(is_equal_approx(other_sport.current_arm_length_scale(), studio.MOTION.arm_length_scale()), "other sports retain their configured proportions")
-	other_avatar.free()
+	# Every sport now plays the same athlete: the arm length is baked into the
+	# model (arm_lengthen.gd), nothing left to apply with the joints.
+	_check(is_equal_approx(float(skeleton.get_meta("arm_baked", 1.0)), studio.MOTION.arm_length_scale()), "tennis uses the athlete's baked arm length")
+	_check(is_equal_approx(motion.current_arm_length_scale(), 1.0), "no extra joint stretch over the baked arm")
 	# Measure actual posed soles, not the planned IK support flags. Slow
 	# walking must have continuous ground support and double support.
 	studio.selected = 1
@@ -103,8 +102,8 @@ func _run() -> void:
 		_check(is_equal_approx(studio.time, 3.8), "backward frame stepping")
 	studio.selected = 8
 	studio._seek(0.8)
-	var serve_palm: Vector3 = motion.palm_surface(1.0)[0]
-	_check(serve_palm.y > motion.experimental_shoulder(1.0).y + 0.14, "serve raises the hitting hand above the shoulder")
+	var serve_palm: Vector3 = motion.palm_surface(studio.TENNIS.RACKET_SIDE)[0]
+	_check(serve_palm.y > motion.experimental_shoulder(studio.TENNIS.RACKET_SIDE).y + 0.14, "serve raises the hitting hand above the shoulder")
 	var head_pose: Transform3D = skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone("Head"))
 	var bed: Vector3 = studio.racket.to_global(studio.racket.get_meta("head_center"))
 	_check(bed.y > head_pose.origin.y + 0.37, "serve string bed reaches above the head")

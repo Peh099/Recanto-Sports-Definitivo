@@ -192,9 +192,13 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 		var ankle_rest: Vector3 = skeleton.get_bone_global_rest(_bones["Foot" + suffix]).origin
 		var home := actor.to_local(skeleton.global_transform * ankle_rest)
 		home.x += side * anatomy * (float(tuning.get("ready_extra_width", 0.045)) * lerpf(1.0, 0.35, moving_weight) + float(tuning.lateral_extra_width) * lateral * moving_weight)
-		# A staggered service base plants the front foot toward the net.
-		# Reposition only the anchored idle feet; gameplay roots stay fixed.
-		home.z += (0.065 if side > 0.0 else -0.065) * anatomy if serve_stance else 0.0
+		# A staggered service base plants the front foot toward the net: the
+		# foot opposite the racket hand. The pose is computed for the racket
+		# in the ".R" bone and mirrored for the right-handed athlete
+		# (athlete_visual.gd RIGHT_HANDED), so the ".L" foot leads here and the
+		# left foot leads on court. Reposition only the anchored idle feet;
+		# gameplay roots stay fixed.
+		home.z += (-0.065 if side > 0.0 else 0.065) * anatomy if serve_stance else 0.0
 		var p := fposmod(phase + (0.0 if side > 0.0 else 0.5), 1.0)
 		var height := 0.0
 		var pitch := float(state.get("ready_pitch", 0.0))

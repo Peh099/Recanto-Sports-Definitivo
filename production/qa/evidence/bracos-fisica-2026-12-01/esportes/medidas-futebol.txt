@@ -1,0 +1,9 @@
+futebol: 25 s, 32400 poses de atleta conferidas
+  poses corrigidas pela física: 126 (0.4%)
+  pior folga depois da física: -0.004 m (braço.L na barriga/tronco, t 13.9 s)
+  corrigido   41× — onde ficou o pior depois: palma.L na quadril
+  corrigido   27× — onde ficou o pior depois: braço.L na barriga/tronco
+  corrigido   18× — onde ficou o pior depois: punho.L na quadril
+  corrigido   13× — onde ficou o pior depois: punho.R na quadril
+  corrigido   10× — onde ficou o pior depois: braço.L na cabeça
+  corrigido    6× — onde ficou o pior depois: braço.R na barriga/tronco

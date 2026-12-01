@@ -1,0 +1,9 @@
+abertura: 30 s, 34628 poses de atleta conferidas
+  poses corrigidas pela física: 782 (2.3%)
+  pior folga depois da física: -0.008 m (braço.R na barriga/tronco, t 5.7 s)
+  corrigido  246× — onde ficou o pior depois: palma.R na barriga/tronco
+  corrigido  156× — onde ficou o pior depois: punho.R na barriga/tronco
+  corrigido  144× — onde ficou o pior depois: braço.R na barriga/tronco
+  corrigido  114× — onde ficou o pior depois: braço.L na barriga/tronco
+  corrigido   40× — onde ficou o pior depois: palma.L na cabeça
+  corrigido   36× — onde ficou o pior depois: punho.L na cabeça

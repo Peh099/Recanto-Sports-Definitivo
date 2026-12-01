@@ -1,0 +1,4 @@
+golfe: 25 s, 8266 poses de atleta conferidas
+  poses corrigidas pela física: 1020 (12.3%)
+  pior folga depois da física: +0.004 m (braço.L na barriga/tronco, t 23.0 s)
+  corrigido 1020× — onde ficou o pior depois: braço.L na barriga/tronco

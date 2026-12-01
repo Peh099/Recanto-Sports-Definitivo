@@ -7,6 +7,8 @@ const HAND_SKIN := preload("res://game/tennis/hand_skin.gd")
 const RACKET := preload("res://game/tennis/racket.gd")
 const GROUND_ROLL := preload("res://game/tennis/ground_roll.gd")
 const TENNIS_BODY := preload("res://game/tennis/tennis_body.gd")
+const BODY_GUARD := preload("res://game/avatar/body_guard.gd")
+const COLLIDER := preload("res://game/avatar/body_collider.gd")
 const RACKET_SCALE := 0.72
 const GRIP_WRAP := Vector2(1.62, 0.90)
 const GRIP_DEPTH := 0.019
@@ -44,6 +46,21 @@ const STROKE_DURATION := 0.42
 const SMASH_CONTACT := [Vector3(0.25, 1.29, 0.18), Vector3(0.14, 0.98, 0.12), Vector3.BACK]
 const SMASH_LOAD_TWIST := 0.58
 const FOREHAND_CONTACT_PHASE := 0.18
+## The athlete plays right-handed. Every pose below is authored for the
+## racket in the ".R" bone, which on this model is the LEFT hand. So each
+## frame is posed in a mirror world (the court reflected across its centre
+## line: the athlete, the ball and its impact points reflected) and the
+## result is reflected back: the whole skeleton mirrored (".L" and ".R"
+## swapped), the racket in the right hand on the real ball. The mirror plane
+## is fixed in the world, so the feet planted on the court stay put.
+const RIGHT_HANDED := true
+## The hands as seen in the real (reflected back) pose: the racket in the
+## right hand (side -1, the ".L" bone), the ball and the support in the left.
+const RACKET_SIDE := -1.0 if RIGHT_HANDED else 1.0
+const FREE_SIDE := -RACKET_SIDE
+## Reflection across the world plane x = 0 (and, conjugating a transform,
+## across its own local x = 0).
+const MIRROR := Transform3D(Basis(Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1)), Vector3.ZERO)
 
 var body := TENNIS_BODY.new()
 var _last_position := Vector3.ZERO
@@ -80,17 +97,111 @@ var support_target := Vector3.ZERO
 var support_error := 0.0
 var skin_repairs := 0
 var _forehand_contact: Array = []
+## The pose as computed in the mirror world (local poses by bone), restored
+## before each new pose so nothing computed there reads the reflected one.
+var _virtual_pose: Array = []
+var _virtual_skeleton := 0
+## Bones parents first, and each one's mirror partner (".L" ↔ ".R").
+var _bone_order := PackedInt32Array()
+var _bone_partner := PackedInt32Array()
 
 ## Poses the imported athlete and its held racket; returns false for the
 ## legacy, unskinned avatar so the court can use its original fallback.
+## Right-handed: posed in the mirror world, then reflected back (RIGHT_HANDED).
 func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Dictionary, delta: float) -> bool:
+	var motion := MOTION.from_rig(rig) as MOTION
+	if not RIGHT_HANDED or motion == null or motion.experimental_skeleton == null:
+		return _update_posed(actor, rig, racket, ball, state, delta)
+	var real := actor.global_transform
+	_enter_mirror(actor, motion.experimental_skeleton)
+	var done := _update_posed(actor, rig, racket, MIRROR * ball, mirror_state(state), delta)
+	_leave_mirror(actor, rig, racket, motion.experimental_skeleton, real)
+	return done
+
+## [param state] (the court's visual state) seen in the mirror world: the
+## stroke side and the ball's impact points reflected.
+static func mirror_state(state: Dictionary) -> Dictionary:
+	var out := state.duplicate()
+	out.side = -float(state.get("side", 1.0))
+	var preview: Dictionary = state.get("forehand_preview", {})
+	if not preview.is_empty():
+		preview = preview.duplicate()
+		if preview.has("point"):
+			preview.point = MIRROR * (preview.point as Vector3)
+		out.forehand_preview = preview
+	var smash: Vector3 = state.get("smash_impact", Vector3.INF)
+	if smash.is_finite():
+		out.smash_impact = MIRROR * smash
+	var serve: Vector3 = state.get("serve_contact", Vector3.ZERO)
+	if serve != Vector3.ZERO:
+		out.serve_contact = MIRROR * serve
+	out.trick_side = -float(state.get("trick_side", 0.0))
+	var trick: Vector3 = state.get("trick_direction", Vector3.ZERO)
+	out.trick_direction = Vector3(-trick.x, trick.y, trick.z)
+	return out
+
+## Puts [param actor] in the mirror world and the skeleton back in the pose
+## computed there last time.
+func _enter_mirror(actor: Node3D, skeleton: Skeleton3D) -> void:
+	actor.global_transform = MIRROR * actor.global_transform * MIRROR
+	if _virtual_skeleton == skeleton.get_instance_id() and _virtual_pose.size() == skeleton.get_bone_count():
+		for bone in skeleton.get_bone_count():
+			var pose: Array = _virtual_pose[bone]
+			skeleton.set_bone_pose_position(bone, pose[0])
+			skeleton.set_bone_pose_rotation(bone, pose[1])
+			skeleton.set_bone_pose_scale(bone, pose[2])
+
+## Keeps the mirror-world pose, puts [param actor] back at [param real] and
+## reflects the athlete (rig, skeleton) and the racket into the real world.
+func _leave_mirror(actor: Node3D, rig: Node3D, racket: Node3D, skeleton: Skeleton3D, real: Transform3D) -> void:
+	_virtual_skeleton = skeleton.get_instance_id()
+	_virtual_pose.resize(skeleton.get_bone_count())
+	for bone in skeleton.get_bone_count():
+		_virtual_pose[bone] = [skeleton.get_bone_pose_position(bone), skeleton.get_bone_pose_rotation(bone), skeleton.get_bone_pose_scale(bone)]
+	var rig_local := rig.transform
+	var racket_world := racket.global_transform
+	actor.global_transform = real
+	rig.transform = MIRROR * rig_local * MIRROR
+	racket.global_transform = MIRROR * racket_world * MIRROR
+	mirror_skeleton(skeleton)
+
+## Mirrors the skeleton's pose across its own x = 0 plane (the model is
+## symmetric there): each bone takes its partner's pose reflected.
+func mirror_skeleton(skeleton: Skeleton3D) -> void:
+	if _bone_order.size() != skeleton.get_bone_count():
+		_bone_order = PackedInt32Array()
+		_bone_partner = PackedInt32Array()
+		_bone_partner.resize(skeleton.get_bone_count())
+		var stack: Array = Array(skeleton.get_parentless_bones())
+		while not stack.is_empty():
+			var bone: int = stack.pop_front()
+			_bone_order.append(bone)
+			stack.append_array(Array(skeleton.get_bone_children(bone)))
+		for bone in skeleton.get_bone_count():
+			var name := skeleton.get_bone_name(bone)
+			var other := name
+			if name.ends_with(".L"):
+				other = name.trim_suffix(".L") + ".R"
+			elif name.ends_with(".R"):
+				other = name.trim_suffix(".R") + ".L"
+			var partner := skeleton.find_bone(other)
+			_bone_partner[bone] = partner if partner >= 0 else bone
+	var poses: Array[Transform3D] = []
+	for bone in skeleton.get_bone_count():
+		poses.append(skeleton.get_bone_global_pose(bone))
+	for bone in _bone_order:
+		var partner := _bone_partner[bone]
+		var reflected := MIRROR * poses[partner] * MIRROR
+		var rest_reflected := MIRROR * skeleton.get_bone_global_rest(partner) * MIRROR
+		skeleton.set_bone_global_pose(bone, reflected * rest_reflected.affine_inverse() * skeleton.get_bone_global_rest(bone))
+
+func _update_posed(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Dictionary, delta: float) -> bool:
 	var motion := MOTION.from_rig(rig) as MOTION
 	if motion == null or motion.experimental_skeleton == null:
 		return false
 	var skeleton := motion.experimental_skeleton
 	if _skeleton_id != skeleton.get_instance_id():
 		_skeleton_id = skeleton.get_instance_id()
-		motion.arm_length_override = 1.0
 		if not rig.has_meta("tennis_rest_height"):
 			rig.set_meta("tennis_rest_height", rig.position.y)
 		if not rig.has_meta("tennis_rest_position"):
@@ -425,13 +536,40 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 		rig.global_position.y += actor.global_position.y + 0.008 - clearance
 		_grip(racket, motion)
 		roll_clearance = GROUND_ROLL.lowest(skeleton, racket, body) - actor.global_position.y
+	# Body physics (body_guard.gd): the racket never goes into the body; the
+	# second hand moves along when it holds the handle too.
+	var guard := BODY_GUARD.of(rig)
+	if guard != null:
+		guard.hold("raquete", COLLIDER.held(racket, [RACKET_SIDE, FREE_SIDE] if support_active else [RACKET_SIDE], racket_points(racket), 0.012, "raquete"))
 	_initialized = true
 	return true
 
+## Sample points of [param racket] (its local space) for the body physics:
+## the handle from above the hand (grip_max: the part in the fist is the
+## hand's) to the throat, the head's rim and strings.
+static func racket_points(racket: Node3D) -> PackedVector3Array:
+	var head: Vector3 = racket.get_meta("head_center", RACKET.HEAD)
+	var radii: Vector2 = racket.get_meta("head_radius", RACKET.RADII)
+	var points := COLLIDER.rod_points(Vector3.UP * float(racket.get_meta("grip_max", 0.25)), head - Vector3.UP * radii.y, 3)
+	points.append_array(COLLIDER.disc_points(head, radii))
+	return points
+
 ## Fit the real string bed to a forehand impact at the current physics
 ## position. The arm solver keeps the original bone lengths and the racket
-## stays attached to the palm throughout the fit.
+## stays attached to the palm throughout the fit. Right-handed: fitted in the
+## mirror world (as update()).
 func forehand_impact(rig: Node3D, racket: Node3D, ball_center: Vector3, ball_radius: float, side := 1.0, overhead := false) -> bool:
+	var motion := MOTION.from_rig(rig) as MOTION
+	var actor := rig.get_parent() as Node3D
+	if not RIGHT_HANDED or motion == null or motion.experimental_skeleton == null or actor == null:
+		return _forehand_impact_posed(rig, racket, ball_center, ball_radius, side, overhead)
+	var real := actor.global_transform
+	_enter_mirror(actor, motion.experimental_skeleton)
+	var fitted := _forehand_impact_posed(rig, racket, MIRROR * ball_center, ball_radius, -side, overhead)
+	_leave_mirror(actor, rig, racket, motion.experimental_skeleton, real)
+	return fitted
+
+func _forehand_impact_posed(rig: Node3D, racket: Node3D, ball_center: Vector3, ball_radius: float, side := 1.0, overhead := false) -> bool:
 	var motion := MOTION.from_rig(rig) as MOTION
 	if motion == null or motion.experimental_skeleton == null or not _initialized:
 		return false
@@ -461,9 +599,11 @@ func forehand_impact(rig: Node3D, racket: Node3D, ball_center: Vector3, ball_rad
 	var elbow := basis * (Vector3(0.80, 0.55, -0.35) if overhead else (Vector3(0.65, -0.40, -0.14) if side > 0.0 else Vector3(0.05, -0.42, 0.46)))
 	motion.set_hand_wrap(1.0, GRIP_WRAP)
 	var lateral := basis.x * (1.0 if side > 0.0 else -1.0)
+	# The last two cover high balls between those (a high backhand).
 	for handle: Vector3 in [authored_handle, direction_to_ball, direction_to_ball + basis.y * 0.5,
 			direction_to_ball - basis.y * 0.45, lateral + basis.y * 0.7, basis.y,
-			lateral - basis.y * 0.5, basis.y - lateral * 0.5]:
+			lateral - basis.y * 0.5, basis.y - lateral * 0.5,
+			direction_to_ball + basis.y * 0.25, direction_to_ball + lateral * 0.3 + basis.y * 0.3]:
 		handle = handle.normalized()
 		var face := (normal - handle * normal.dot(handle)).normalized()
 		if face.is_zero_approx():

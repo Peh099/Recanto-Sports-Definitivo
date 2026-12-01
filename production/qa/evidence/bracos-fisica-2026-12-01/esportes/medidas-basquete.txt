@@ -1,0 +1,9 @@
+basquete: 25 s, 17755 poses de atleta conferidas
+  poses corrigidas pela física: 67 (0.4%)
+  pior folga depois da física: -0.004 m (cotovelo.L na quadril, t 9.3 s)
+  corrigido   20× — onde ficou o pior depois: palma.L na coxa.L
+  corrigido   13× — onde ficou o pior depois: punho.L na coxa.L
+  corrigido   10× — onde ficou o pior depois: antebraço.L na quadril
+  corrigido    7× — onde ficou o pior depois: palma.R na coxa.R
+  corrigido    5× — onde ficou o pior depois: cotovelo.R na quadril
+  corrigido    5× — onde ficou o pior depois: punho.R na coxa.R

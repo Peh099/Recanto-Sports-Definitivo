@@ -120,7 +120,7 @@ func _run() -> void:
 				var ball_before: Vector3 = court.ball.position
 				court._update_racket(actor, 1.0 / 120.0)
 				_check(player.transform.is_equal_approx(before) and court.ball.position == ball_before, "visual preserves gameplay %d %s %d" % [actor, pose, frame])
-				var surface := motion.palm_surface(1.0)
+				var surface := motion.palm_surface(TENNIS_VISUAL.RACKET_SIDE)
 				var palm_error: Vector3 = court.rackets[actor].global_position - (surface[0] as Vector3)
 				_check(palm_error.is_finite() and palm_error.length() < 0.030 and palm_error.dot(surface[1]) > 0.0,
 					"racket remains in the palm envelope %d %s %d" % [actor, pose, frame])
@@ -158,7 +158,7 @@ func _run() -> void:
 				if _capture and not _sequence and actor == 1:
 					_camera.look_at_from_position(player.global_position + player.global_basis * Vector3(2.4, 1.3, 3.0), player.global_position + Vector3.UP * 0.75)
 					if _hands:
-						var grip_at: Vector3 = motion.palm_surface(1.0)[0]
+						var grip_at: Vector3 = motion.palm_surface(TENNIS_VISUAL.RACKET_SIDE)[0]
 						_camera.fov = 28.0
 						_camera.look_at_from_position(grip_at + player.global_basis * Vector3(0.40, 0.20, 0.60), grip_at)
 					await process_frame
@@ -166,7 +166,7 @@ func _run() -> void:
 						await RenderingServer.frame_post_draw
 						_check(root.get_texture().get_image().save_png(_output.path_join("%s-%02d.png" % [pose, frame])) == OK, "saved close-up %s %d" % [pose, frame])
 						if _hands and frame == 59 and pose in ["pronto", "forehand-carga", "backhand-carga", "saque-contato"]:
-							var palm_frame := motion.palm_surface(1.0)
+							var palm_frame := motion.palm_surface(TENNIS_VISUAL.RACKET_SIDE)
 							var center: Vector3 = palm_frame[0]
 							var normal: Vector3 = palm_frame[1]
 							var fingers: Vector3 = palm_frame[2]
@@ -236,7 +236,7 @@ func _verify_serve_hold() -> void:
 		var animator := MOTION.from_rig(court.rigs[actor]) as MOTION
 		for frame in 90:
 			court._update_racket(actor, 1.0 / 120.0)
-			var palm := animator.palm_surface(-1.0)
+			var palm := animator.palm_surface(TENNIS_VISUAL.FREE_SIDE)
 			var center: Vector3 = palm[0] + palm[1] * court.R
 			_check(court.ball.position.distance_to(center) < 0.0001, "waiting serve ball touches the actual free palm on both court sides")
 		var skeleton := animator.experimental_skeleton
@@ -253,7 +253,7 @@ func _verify_serve_hold() -> void:
 		court.lan.target_positions = court.athletes.map(func(player): return player.position)
 		court.lan.target_ball = court.ball.position + Vector3.UP * 0.5
 		court.lan.render_client(1.0 / 60.0)
-		var client_palm := animator.palm_surface(-1.0)
+		var client_palm := animator.palm_surface(TENNIS_VISUAL.FREE_SIDE)
 		_check(court.ball.position.distance_to(client_palm[0] + client_palm[1] * court.R) < 0.0001, "LAN interpolation cannot detach waiting ball from hand")
 		var held: Vector3 = court.ball.position
 		court._press(actor, 0)
@@ -284,6 +284,12 @@ func _verify_serve_hold() -> void:
 		var last_head := Vector3.INF
 		var max_head_step := 0.0
 		var max_head_frame := -1
+		# A jump is a step much larger than the one before. The authored swing
+		# starts at frame 78 with a change of 0.042 m on the 0.31 m arm (the old
+		# limit was 0.08 m per step); the 1.45 arm reaches a higher contact, so
+		# the same swing is faster: 0.053 m change, 0.10 m step.
+		var last_step := -1.0
+		var max_step_change := 0.0
 		for frame in range(89):
 			court.toss = court.TOSS_PEAK + court.SERVE_CONTACT if frame == 85 else frame / 120.0
 			if frame == 72:
@@ -294,6 +300,9 @@ func _verify_serve_hold() -> void:
 			var head: Vector3 = court.rackets[actor].to_global(court.rackets[actor].get_meta("head_center", Vector3.ZERO))
 			if last_head.is_finite():
 				var head_step := head.distance_to(last_head)
+				if last_step >= 0.0 and frame != 85:
+					max_step_change = maxf(max_step_change, absf(head_step - last_step))
+				last_step = head_step
 				if head_step > max_head_step:
 					max_head_step = head_step
 					max_head_frame = frame
@@ -318,7 +327,7 @@ func _verify_serve_hold() -> void:
 				await RenderingServer.frame_post_draw
 				_check(root.get_texture().get_image().save_png(_output.path_join("saque-impacto-real.png")) == OK,
 					"saved continuous serve impact")
-		_check(max_head_step < 0.08, "serve racket head has no abrupt position jump")
+		_check(max_head_step < 0.12 and max_step_change < 0.06, "serve racket head has no abrupt position jump (step %.3f m at frame %d, change %.3f m)" % [max_head_step, max_head_frame, max_step_change])
 		print("SERVE_HEAD_STEP actor=", actor, " frame=", max_head_frame, " max=", max_head_step)
 		if _capture and actor == 0:
 			var player: Node3D = court.athletes[actor]
@@ -356,7 +365,11 @@ func _verify_forehand_contact() -> void:
 				court.held[actor] = true
 				court.shot_kind[actor] = 0
 				var player: Node3D = court.athletes[actor]
-				var contact_at: Vector3 = player.to_global(Vector3((minf(offsets[sample].x, 0.55) if side < 0.0 else offsets[sample].x) * side, offsets[sample].y, offsets[sample].z))
+				# side > 0 is the forehand: the ball on the racket hand's side (-X for
+				# the right-handed athlete, TENNIS_VISUAL.RACKET_SIDE), which is the
+				# court's stroke side the game reads from the ball.
+				var lateral: float = side * TENNIS_VISUAL.RACKET_SIDE
+				var contact_at: Vector3 = player.to_global(Vector3((minf(offsets[sample].x, 0.55) if side < 0.0 else offsets[sample].x) * lateral, offsets[sample].y, offsets[sample].z))
 				court.ball.global_position = contact_at
 				court.velocity = Vector3(0.0, -0.2, court._side(actor) * 15.0)
 				var incoming: Vector3 = court.velocity
@@ -372,10 +385,10 @@ func _verify_forehand_contact() -> void:
 				var snapshot: Dictionary = court._lan_snapshot()
 				_check(snapshot.forehand_contact.get("serial", -1) == court.smoke_hits
 					and snapshot.forehand_contact.get("at", Vector3.INF).is_equal_approx(contact_at)
-				and float(snapshot.forehand_contact.get("side", 0.0)) == side, "LAN snapshot carries the authoritative contact")
+				and float(snapshot.forehand_contact.get("side", 0.0)) == lateral, "LAN snapshot carries the authoritative contact")
 				court.forehand_contact_event.clear()
 				court._apply_lan_snapshot(snapshot)
-				_check(float(court.forehand_contact_event.get("side", 0.0)) == side,
+				_check(float(court.forehand_contact_event.get("side", 0.0)) == lateral,
 					"LAN restores the stroke side for the remote pose")
 				if _capture and not _sequence and actor == 0:
 					for view: String in ["frente", "lado"]:
@@ -405,7 +418,8 @@ func _verify_smash() -> void:
 			court.chance_owner = court._team(actor)
 			var player: Node3D = court.athletes[actor]
 			court.chance_position = player.position
-			var contact := player.to_global(samples[sample])
+			# Authored toward the racket hand (+X was the left hand's side).
+			var contact := player.to_global(samples[sample] * Vector3(TENNIS_VISUAL.RACKET_SIDE, 1, 1))
 			court.ball.global_position = contact
 			court.velocity = Vector3(0, -2, court._side(actor) * 10.0)
 			for frame in 24:

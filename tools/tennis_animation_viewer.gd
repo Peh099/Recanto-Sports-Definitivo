@@ -319,7 +319,7 @@ func _update_camera() -> void:
 	if grip_view >= 0:
 		var motion := MOTION.from_rig(rig) as MOTION
 		if motion != null:
-			var palm := motion.palm_surface(1.0)
+			var palm := motion.palm_surface(TENNIS.RACKET_SIDE)
 			var normal: Vector3 = palm[1]
 			var fingers: Vector3 = palm[2]
 			var across := fingers.cross(-normal).normalized()
@@ -333,7 +333,7 @@ func _update_camera() -> void:
 	elif focus in [2, 3]:
 		var motion := MOTION.from_rig(rig) as MOTION
 		if motion != null:
-			target = motion.palm_surface(1.0 if focus == 2 else -1.0)[0]
+			target = motion.palm_surface(TENNIS.RACKET_SIDE if focus == 2 else TENNIS.FREE_SIDE)[0]
 	elif focus == 4:
 		target = actor.position + Vector3(0, 0.25, 0)
 	camera.position = target + Vector3(sin(angle) * cos(pitch), sin(pitch), cos(angle) * cos(pitch)) * distance

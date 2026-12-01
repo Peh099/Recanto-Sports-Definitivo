@@ -955,7 +955,8 @@ func _reset_point() -> void:
 func _ball_to_server() -> void:
 	var animator := MOTION.from_rig(rigs[server]) as MOTION
 	if animator != null and animator.experimental_skeleton != null:
-		var palm := animator.palm_surface(-1.0)
+		# The ball waits in the free (left) hand: the racket is in the right.
+		var palm := animator.palm_surface(TENNIS_VISUAL.FREE_SIDE)
 		ball.position = (palm[0] as Vector3) + (palm[1] as Vector3) * R
 	else:
 		ball.position = palms[server][1].global_position + Vector3.UP * R

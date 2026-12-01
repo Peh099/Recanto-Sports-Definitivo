@@ -1,0 +1,41 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+D3D12 12_0 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce RTX 3050 6GB Laptop GPU
+
+WARNING: 2D MSAA is enabled while there is no 2D content. Disable 2D MSAA for better performance.
+   at: _draw_viewport (servers/rendering/renderer_viewport.cpp:756)
+[1-preparacao] cabeça -17° (+ = para trás)
+
+  palma D (-0.074562, 0.579287, -0.51118): folga -0.009 m, voltada para a bola 45°, dedos (-0.22, 0.98, 0.0)
+  palma E (0.120359, 0.609332, -0.424812): folga 0.005 m, voltada para a bola 13°, dedos (0.23, 0.83, 0.51)  giro antebraço [73.0, -100.0]
+  folga bola-cabeça 0.012 m  bola-tronco 0.107 m
+[2-subida] cabeça +2° (+ = para trás)
+
+  palma D (-0.08357, 0.944397, -0.492918): folga 0.036 m, voltada para a bola 12°, dedos (-0.54, 0.71, 0.44)
+  palma E (0.09662, 0.915689, -0.467776): folga 0.039 m, voltada para a bola 9°, dedos (0.02, 0.55, 0.84)  giro antebraço [-11.0, -54.0]
+  folga bola-cabeça 0.102 m  bola-tronco 0.254 m
+[2b-subida] cabeça +14° (+ = para trás)
+
+  palma D (-0.083139, 1.072527, -0.357227): folga 0.051 m, voltada para a bola 14°, dedos (-0.54, 0.71, 0.44)
+  palma E (0.083591, 1.023694, -0.353325): folga 0.057 m, voltada para a bola 7°, dedos (0.0, 0.41, 0.91)  giro antebraço [-45.0, -38.0]
+  folga bola-cabeça 0.085 m  bola-tronco 0.251 m
+[2c-subida] cabeça +16° (+ = para trás)
+
+  palma D (-0.083002, 1.075045, -0.354867): folga 0.051 m, voltada para a bola 14°, dedos (-0.54, 0.71, 0.44)
+  palma E (0.081698, 1.02262, -0.352075): folga 0.059 m, voltada para a bola 7°, dedos (0.0, 0.39, 0.92)  giro antebraço [-45.0, -41.0]
+  folga bola-cabeça 0.089 m  bola-tronco 0.251 m
+[3-ponto-de-arremesso] cabeça +16° (+ = para trás)
+
+  palma D (-0.083002, 1.075046, -0.354867): folga 0.051 m, voltada para a bola 14°, dedos (-0.54, 0.71, 0.44)
+  palma E (0.081698, 1.02262, -0.352076): folga 0.059 m, voltada para a bola 7°, dedos (0.0, 0.39, 0.92)  giro antebraço [-45.0, -41.0]
+  folga bola-cabeça 0.089 m  bola-tronco 0.251 m
+[4-soltura] cabeça +12° (+ = para trás)
+
+  palma D (-0.236728, 1.366052, -0.198201): folga 7.057 m, voltada para a bola 144°, dedos (-0.41, 0.91, -0.01)
+  palma E (0.285938, 1.344517, -0.1413): folga 7.118 m, voltada para a bola 64°, dedos (0.45, 0.89, 0.13)  giro antebraço [110.0, -41.0]
+  folga bola-cabeça 7.062 m  bola-tronco 7.214 m
+[5-acompanhamento] cabeça +12° (+ = para trás)
+
+  palma D (-0.236727, 1.325589, -0.198199): folga 4.911 m, voltada para a bola 173°, dedos (-0.41, 0.91, -0.01)
+  palma E (0.285938, 1.304057, -0.141299): folga 4.977 m, voltada para a bola 50°, dedos (0.45, 0.89, 0.13)  giro antebraço [110.0, -41.0]
+  folga bola-cabeça 4.824 m  bola-tronco 4.848 m
+captura_arremesso: 7 fases em C:/Users/pedro/OneDrive/Documentos/Recanto-Basquete-e-Tenis/production/qa/evidence/bracos-fisica-2026-12-01/arremesso

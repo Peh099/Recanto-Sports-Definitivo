@@ -1,0 +1,3 @@
+tenis: 25 s, 7222 poses de atleta conferidas
+  poses corrigidas pela física: 0 (0.0%)
+  pior folga depois da física: +0.029 m (cotovelo.R na quadril, t 18.9 s)

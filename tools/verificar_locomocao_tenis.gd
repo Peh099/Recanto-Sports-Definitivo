@@ -2,6 +2,7 @@ extends SceneTree
 ## Long-body review: starts, stops, reversals, diagonals and full game speed,
 ## both sides, 60/120Hz. --capture saves front/side/back and renders movement.
 const MOTION := preload("res://game/avatar/athlete_motion.gd")
+const TENNIS_VISUAL := preload("res://game/tennis/athlete_visual.gd")
 const CASES := [
 	["caminhada", Vector3(0, 0, 1), 0.85],
 	["caminhada-1p5", Vector3(0, 0, 1), 1.5],
@@ -148,7 +149,11 @@ func _run() -> void:
 						metrics.sole_height_min = minf(metrics.sole_height_min, sole_height)
 						_check(sole_height >= -0.001, "final shoe sole above floor")
 						var world_foot := skeleton.to_global(joints[2])
-						var planted := bool(body.feet[side].planted)
+						# The body plans the feet in the mirror world of the right-handed
+						# athlete (athlete_visual.gd): this foot's plan is the other side's,
+						# its target reflected.
+						var planned_side: float = -side if TENNIS_VISUAL.RIGHT_HANDED else side
+						var planted := bool(body.feet[planned_side].planted)
 						var actual := planted and sole_height <= 0.020
 						var world_shoe := skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone("Foot" + suffix))
 						var flat := actual and absf(world_shoe.basis.z.normalized().y) < 0.06
@@ -166,9 +171,9 @@ func _run() -> void:
 								if slip > float(support.flat_slip_max_m_s):
 									support.flat_slip_max_m_s = slip
 									support.flat_slip_peak = {"hz": hz, "actor": actor, "time": t, "side": side, "phase": body.phase,
-										"ankle_target_error_m": world_foot.distance_to(body.feet[side].at)}
+										"ankle_target_error_m": world_foot.distance_to((TENNIS_VISUAL.MIRROR * (body.feet[planned_side].at as Vector3)) if TENNIS_VISUAL.RIGHT_HANDED else body.feet[planned_side].at)}
 						if steady and actual:
-							var foot_phase := fposmod(float(body.phase) + (0.0 if side > 0.0 else 0.5), 1.0)
+							var foot_phase := fposmod(float(body.phase) + (0.0 if planned_side > 0.0 else 0.5), 1.0)
 							if absf(foot_phase / float(body.support_share) - 0.5) <= 0.15:
 								support.midstance_knee_sum += knee
 								support.midstance_samples += 1

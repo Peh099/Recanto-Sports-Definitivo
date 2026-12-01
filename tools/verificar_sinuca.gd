@@ -29,11 +29,11 @@ func _image(title: String) -> void:
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(output.path_join(title+".png"))
 
-func _bridge_image(title: String) -> void:
+func _bridge_image(title: String, from_left := false) -> void:
 	if not capture:
 		return
 	var actor = game.actors[0]
-	var bridge: Vector3 = actor.animator.palm_surface(-1)[0]
+	var bridge: Vector3 = actor.animator.palm_surface(actor.FREE_HAND)[0]
 	var direction: Vector3 = actor.cue.global_basis.z
 	var side := direction.cross(Vector3.UP)
 	var camera: Camera3D = game.camera
@@ -44,7 +44,7 @@ func _bridge_image(title: String) -> void:
 	actor.root.show()
 	actor.cue.show()
 	game.view_cue.hide()
-	camera.look_at_from_position(bridge + side * 1.45 + Vector3.UP * 0.75 - direction * 0.55, bridge)
+	camera.look_at_from_position(bridge + side * (-1.45 if from_left else 1.45) + Vector3.UP * 0.75 - direction * 0.55, bridge)
 	await _image(title)
 	camera.global_transform = old
 	actor.root.visible = avatar_was_visible
@@ -147,7 +147,7 @@ func _run() -> void:
 	tick(0.06)
 	point = chalking_actor.chalk_mesh.position - chalking_actor.cue.basis.z * 0.011
 	check(point.distance_to(chalking_actor.cue.position) < 0.001,"avatar chalk face meets the tip")
-	var chalk_gap: float = chalking_actor.chalk_mesh.position.distance_to(chalking_actor.animator.palm_surface(-1)[0])
+	var chalk_gap: float = chalking_actor.chalk_mesh.position.distance_to(chalking_actor.animator.palm_surface(chalking_actor.FREE_HAND)[0])
 	check(chalk_gap < 0.08,"chalk remains in reach of the supporting hand (%.3f m)" % chalk_gap)
 	check((chalking_actor.cue.position - chalking_actor.cue.basis.z * 1.3).y > 0.0,"cue butt clears the floor during chalking")
 	if capture:
@@ -195,8 +195,27 @@ func _run() -> void:
 	for i in 900:
 		tick(1.0/60)
 		if game.state == "stroke" and game.stroke_time >= 0.10 and not bridge_before.is_finite():
-			bridge_before = game.actors[0].animator.palm_surface(-1)[0]
+			bridge_before = game.actors[0].animator.palm_surface(game.actors[0].FREE_HAND)[0]
 			await _bridge_image("03a-ponte-preparo")
+			await _bridge_image("03a-ponte-preparo-esquerda", true)
+			# The bridge arm (the left) stays out of the body and the table.
+			var collider: GDScript = load("res://game/avatar/body_collider.gd")
+			var shooter = game.actors[0]
+			# Measured as drawn in third person (first person hides the shooter,
+			# and the body physics skips an athlete nobody sees).
+			var was_shown: bool = shooter.root.visible
+			shooter.root.show()
+			shooter.guard._process(0.0)
+			shooter.root.visible = was_shown
+			var table: Array = shooter.table_shapes(game.global_transform)
+			var left_arm: Array = collider.arm_gap(shooter.animator, shooter.FREE_HAND, collider.body_shapes(shooter.animator), table)
+			var right_arm: Array = collider.arm_gap(shooter.animator, shooter.CUE_HAND, collider.body_shapes(shooter.animator), table)
+			# The chibi's shoulder is below the rail's top: the bridge forearm comes
+			# up over the rail's edge and rests on it (a rail bridge). Its skin may
+			# touch the edge (the gap counts the limb's 0.035 m radius), its middle
+			# may not go into the table.
+			check(float(left_arm[0]) > -0.035, "bridge arm stays out of the body and the table (%.3f m, %s)" % [left_arm[0], left_arm[3]])
+			check(float(right_arm[0]) > -0.01, "cue arm stays out of the body and the table (%.3f m, %s)" % [right_arm[0], right_arm[3]])
 		if game.state == "rolling":
 			impact = true
 			break
@@ -209,9 +228,9 @@ func _run() -> void:
 	await _bridge_image("03b-ponte-impacto")
 	tick(0.12)
 	await _bridge_image("03c-ponte-acompanhamento")
-	var bridge_after: Vector3 = game.actors[0].animator.palm_surface(-1)[0]
+	var bridge_after: Vector3 = game.actors[0].animator.palm_surface(game.actors[0].FREE_HAND)[0]
 	var bridge_drift := bridge_before.distance_to(bridge_after)
-	check(bridge_before.is_finite() and bridge_drift < 0.02, "bridge hand stays on the same spot through the stroke")
+	check(bridge_before.is_finite() and bridge_drift < 0.02, "bridge hand stays on the same spot through the stroke (%.3f m)" % bridge_drift)
 	print("SINUCA_BRIDGE drift_m=", bridge_drift)
 	var shooter = game.actors[0]
 	var previous_cue: Quaternion = shooter.cue.quaternion

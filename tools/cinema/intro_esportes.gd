@@ -13,6 +13,9 @@ extends SceneTree
 ##   godot --path . --windowed --resolution 1920x1080 --fixed-fps 30 \
 ##     -s res://tools/cinema/intro_esportes.gd -- <saida> [esporte...]
 ## Sports: basquete tenis volei futebol sinuca golfe (none = all, in order).
+## --ver-atleta: a preview, the player's athlete drawn in the frames (it is
+## normally left out and drawn live over the film); the game's film track is
+## not written.
 
 const SIZE := Vector2i(1920, 1080)
 ## The film camera sees this far (m): the golf course's mountains reach past
@@ -35,20 +38,22 @@ const SHOT_SLOW_AFTER := 0.0
 ## Football: the player's shot in slow motion, for this many film frames.
 const KICK_SLOW := 0.4
 const KICK_SLOW_FRAMES := 36
+## Football: the other players are drawn at least this far (m, hips to hips,
+## on the ground; room for an arm swung out) from the player's athlete: a
+## marker glued to the striker went through him. Only the drawing moves, the
+## match is left as it is.
+const SOCCER_APART := 0.75
 ## Tennis: the contact height (m) of a groundstroke, from the waist down
 ## to the knee and up to the chest.
 const TENNIS_CONTACT := Vector2(0.45, 1.3)
 ## Tennis: the side camera stays within this distance of the centre line
 ## (m): inside the boards around the court.
 const TENNIS_CAMERA_X := 5.9
-## Pool: how far the athlete's arms may stretch to reach the cue and cloth.
-const POOL_STRETCH := 1.9
-## Pool: the cue hand holds the cue this far back from its tip (m), at the
-## butt by the hip (the game holds it at the chest).
-const POOL_GRIP := 0.98
-## Pool: the athlete stands this much further from the rail (m) than the
-## game puts it, so the trunk does not sink into the table.
-const POOL_BACK := 0.2
+## Pool: the game's own stance is filmed as it is. With the 1.45 arm the
+## game holds the cue behind the shoulder, keeps the bridge hand on the cloth
+## and the body out of the table (billiards/motion.gd, body_guard.gd); the
+## film's old stretch (1.9), step back and re-reached hands, run after the
+## body physics, sent the bridge arm into the back and the arms into the table.
 ## Frames of each sport in the film: four beats of eletrofunk_menu.ogg
 ## (124 BPM: 4 x 60/124 s = 1.935 s = 58 frames), so every cut is on the bar.
 const CUT_FRAMES := 58
@@ -70,6 +75,8 @@ class Last extends Node:
 		step.call()
 
 var _out := ""
+## Preview (--ver-atleta): the athlete stays visible in the frames.
+var _show_hero := false
 ## What the live recorder prints every 2 s (the game's state, for tuning).
 var _status := Callable()
 var _camera: Camera3D
@@ -200,7 +207,7 @@ func _sample_hero() -> PackedFloat32Array:
 	if _hero == null or _hero_skeleton == null:
 		return data
 	for mesh in _hero_meshes:
-		if is_instance_valid(mesh):
+		if is_instance_valid(mesh) and not _show_hero:
 			(mesh as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	var camera := root.get_camera_3d()
 	_put(data, camera.global_transform)
@@ -300,7 +307,10 @@ func _initialize() -> void:
 	_out = args[0] if args.size() > 0 else OS.get_environment("TEMP").path_join("recanto_intro_esportes")
 	var wanted: Array = []
 	for i in range(1, args.size()):
-		wanted.append(args[i])
+		if args[i] == "--ver-atleta":
+			_show_hero = true
+		else:
+			wanted.append(args[i])
 	if wanted.is_empty():
 		wanted = ORDER.duplicate()
 	load("res://tools/save_seguro.gd").protect(self, BACKUP, 3000.0)
@@ -351,7 +361,8 @@ func _run(sports: Array) -> void:
 		_camera = null
 		await process_frame
 		await process_frame
-	_compose_film_track()
+	if not _show_hero:
+		_compose_film_track()
 	load("res://tools/save_seguro.gd").restore(BACKUP)
 	quit()
 
@@ -691,7 +702,12 @@ func _volei() -> bool:
 		var want := Vector3(ball.x * 0.4, clampf(ball.y * 0.8, 1.3, 2.8), ball.z * 0.75)
 		focus[0] = (focus[0] as Vector3).lerp(want, 0.02 if spike.has("done") else 0.1)
 		var at: Vector3 = focus[0]
-		var eye := Vector3(game.half_width + 4.2, 2.3, at.z * 0.7 + signf(at.z + 0.01) * 1.8)
+		# On the sideline at the athlete's right: the right arm that spikes is
+		# the near one, in front of the body (from the left sideline the near arm
+		# was the left, and the spike read as left-handed).
+		var facing := Vector3(_hero.global_basis.z.x, 0.0, _hero.global_basis.z.z) if _hero != null else Vector3.BACK
+		var right_x := signf(facing.cross(Vector3.UP).x)
+		var eye := Vector3(right_x * (game.half_width + 4.2), 2.3, at.z * 0.7 + signf(at.z + 0.01) * 1.8)
 		_aim(eye, at, 36.0)
 		_spike_arm(game, me, arm, ball)
 	_status = func() -> String:
@@ -750,6 +766,7 @@ func _futebol() -> bool:
 			_set_hero(athlete.node)
 	_film_camera(36.0)
 	var goal := {"chutes": 0, "gols": 0, "lento": 0}
+	var apart := {}
 	var focus := [Vector3.INF]
 	var eye_at := [Vector3.INF]
 	var trigger := func() -> bool:
@@ -794,11 +811,45 @@ func _futebol() -> bool:
 		focus[0] = want if focus[0] == Vector3.INF else (focus[0] as Vector3).lerp(want, rate)
 		eye_at[0] = place if eye_at[0] == Vector3.INF else (eye_at[0] as Vector3).lerp(place, rate)
 		_aim(eye_at[0], focus[0], 40.0)
+		_keep_apart(court, apart)
 	_status = func() -> String:
 		return "estado=%s placar=%s chutes=%d" % [court.state, court.score, court.stats.chutes]
 	var ok := await _live("futebol", trigger, frame, 72, 30, 600.0)
 	Engine.time_scale = 1.0
+	print("INTRO_ESPORTES futebol: menor distância entre o atleta e outro jogador %.2f m (mínimo %.2f)" % [float(apart.get("menor", INF)), SOCCER_APART])
 	return ok
+
+## Draws every other football athlete at least SOCCER_APART from the
+## player's athlete: each one's avatar is shifted sideways, last frame's
+## shift taken off first. [param apart] keeps the
+## shifts by avatar.
+func _keep_apart(court: Node, apart: Dictionary) -> void:
+	if _hero == null or not _hero.has_meta("motion"):
+		return
+	var collider: GDScript = load("res://game/avatar/body_collider.gd")
+	var hero_hips: Vector3 = collider.bone(_hero.get_meta("motion"), "Hips")
+	for athlete in court.athletes:
+		var node: Node3D = athlete.node
+		var avatar := node.find_child("SportsAvatar", true, false) as Node3D
+		if avatar == null or avatar == _hero or not avatar.has_meta("motion"):
+			continue
+		var key := avatar.get_instance_id()
+		var was: Vector3 = apart.get(key, Vector3.ZERO)
+		avatar.global_position -= was
+		var away: Vector3 = collider.bone(avatar.get_meta("motion"), "Hips") - hero_hips
+		away.y = 0.0
+		var want := Vector3.ZERO
+		if away.length() < SOCCER_APART:
+			var out := away.normalized() if away.length() > 0.01 else node.global_basis.x.normalized()
+			want = out * (SOCCER_APART - away.length())
+		# Out at once as they close in (they close in gradually, so it never
+		# pops); back in eased as they part.
+		var now := want if want.length() >= was.length() else was.lerp(want, 0.3)
+		avatar.global_position += now
+		apart[key] = now
+		var drawn: Vector3 = collider.bone(avatar.get_meta("motion"), "Hips") - hero_hips
+		drawn.y = 0.0
+		apart["menor"] = minf(float(apart.get("menor", INF)), drawn.length())
 
 # --- sinuca: the player's break, the rack opening toward the lens ----------
 
@@ -808,21 +859,6 @@ func _sinuca() -> bool:
 	_film_camera(42.0)
 	var surface: float = game.TABLE.H
 	_set_hero(game.actors[0].root)
-	# The game keeps the athlete's short arms unstretched, so both hands stop
-	# together under the chin, short of the cue. In the film they reach the
-	# game's own targets: the bridge hand on the cloth, the cue hand on the
-	# butt (stretched like the other sports' arms).
-	game.actors[0].animator.stretch_limit = POOL_STRETCH
-	# The game stands the athlete against the rail, where the oversized
-	# trunk sinks into the table's corner. A step back, out of it: the
-	# athlete is set in a node moved away from the table, so the game poses
-	# the legs (their feet planted in world space) where it stands.
-	var shooter_root: Node3D = game.actors[0].root
-	var step := Node3D.new()
-	game.add_child(step)
-	var out := Vector3(shooter_root.global_position.x, 0.0, shooter_root.global_position.z).normalized()
-	step.position = out * POOL_BACK
-	shooter_root.reparent(step, false)
 	var shot := {}
 	var trigger := func() -> bool:
 		if game.state == "rolling" and game.rules.turn == 0:  # the player's break
@@ -850,10 +886,6 @@ func _sinuca() -> bool:
 		# takes it here, with the game's own choice (the break first).
 		if game.state == "aim" and game.rules.turn == 0 and not shot.has("done"):
 			game._cpu(DT)
-		# The step back follows the athlete round the table (outward).
-		var at: Vector3 = game.actors[0].root.position
-		step.position = Vector3(at.x, 0.0, at.z).normalized() * POOL_BACK
-		_pool_grip(game, game.actors[0])
 		# From the breaker's right, a little behind and above the table, at
 		# 3/4: the athlete stands outside the head rail, both arms in
 		# sight (the bridge hand on the cloth, the cue arm drawing back), the
@@ -921,21 +953,3 @@ func _golfe() -> bool:
 		return "estado=%s vez=%d" % [game.state, game.current]
 	return await _live("golfe", trigger, frame, 44, 34, 90.0)
 
-## The cue hand on the butt of the cue, by the hip, following the cue as it
-## draws back and drives through: the game's pose holds the cue at the chest
-## (short arms), where from any side the two hands overlap. Only in the film
-## (the athlete is drawn from the recorded pose).
-func _pool_grip(game: Node, actor: Object) -> void:
-	if actor.stance < 0.5 or not actor.cue.visible:
-		return
-	var along: Vector3 = actor.cue.global_basis.z.normalized()
-	var right := along.cross(Vector3.UP).normalized()
-	# The bridge hand flat on the cloth behind the white ball (the game's
-	# own target), the cue hand round the butt by the hip.
-	var white: Vector3 = game.balls[0].global_position
-	var bridge: Vector3 = white - along * (float(game.PHYSICS.R) + 0.26) + right * 0.012 - Vector3.UP * 0.012
-	var bridge_pole: Vector3 = actor.root.global_position - right * 0.5 + Vector3.UP * 0.8
-	actor._reach(-1, bridge, bridge_pole, along, Vector3.DOWN, Vector2(0.18, 0.35))
-	var grip: Vector3 = actor.cue.global_position - along * POOL_GRIP
-	var pole: Vector3 = actor.root.global_position + right * 0.6 + Vector3.UP * 1.1
-	actor._reach(1, grip, pole, Vector3.DOWN, -right, Vector2(1.1, 1.05))

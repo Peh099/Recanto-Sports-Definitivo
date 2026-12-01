@@ -1,0 +1,4 @@
+sinuca: 25 s, 9006 poses de atleta conferidas
+  poses corrigidas pela física: 3002 (33.3%)
+  pior folga depois da física: +0.012 m (palma.R em tabela, t 7.2 s)
+  corrigido 3002× — onde ficou o pior depois: palma.R em tabela

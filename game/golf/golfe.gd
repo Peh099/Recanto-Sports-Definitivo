@@ -39,6 +39,8 @@ const KEYS := preload("res://game/core/teclas_esportes.gd")
 const FRIENDS := preload("res://game/core/bots_amigos.gd")
 const CATALOG := preload("res://game/volleyball/catalog.gd")
 const RULES := preload("res://game/golf/regras_golfe.gd")
+const BODY_GUARD := preload("res://game/avatar/body_guard.gd")
+const COLLIDER := preload("res://game/avatar/body_collider.gd")
 const BALL := preload("res://game/golf/bola_golfe.gd")
 const COURSE := preload("res://game/golf/campo_golfe.gd")
 const MOVES := preload("res://game/avatar/movimentos_golfe.gd")
@@ -112,6 +114,28 @@ const CLUB_ARM_MARGIN := 0.03
 const TOUCH := preload("res://game/avatar/volley_touch.gd")
 ## Clearance for the head box (including when it tilts at impact).
 const CLUB_CLEARANCE := 0.07
+## The drive's finish: the club from the hands toward the target (athlete +X,
+## their left), up and a little in front ((x, up, z) in the athlete's axes).
+const CLUB_FINISH := Vector3(0.75, 0.6, 0.2)
+## Seconds after the contact for the club to reach the finish's direction.
+const CLUB_FINISH_TIME := 0.22
+## The top of the backswing: the club from the hands up and away from the
+## target (athlete axes, as CLUB_FINISH), reached at CLUB_TOP_AT of the
+## swing clip (movimentos_golfe.gd's top), handed over to the hands' line
+## in CLUB_TOP_HANDOFF seconds.
+const CLUB_TOP := Vector3(-0.55, 0.8, 0.1)
+const CLUB_TOP_AT := 0.38
+const CLUB_TOP_HANDOFF := 0.08
+## The shaft keeps this far (m) outside the head sphere.
+const CLUB_HEAD_CLEAR := 0.04
+## The club's samples for the body physics (club space): the shaft below the
+## hands down to the head, and the head's toe and heel.
+static var club_points := _club_points()
+
+static func _club_points() -> PackedVector3Array:
+	var points := COLLIDER.rod_points(Vector3(0, 0, -0.16), Vector3(0, 0, -CLUB_LENGTH), 8)
+	points.append_array(PackedVector3Array([Vector3(0.05, 0, -CLUB_LENGTH), Vector3(-0.05, 0, -CLUB_LENGTH)]))
+	return points
 ## Seconds a result stays on screen, and between holes.
 const RESULT_TIME := 1.7
 const HOLE_END_TIME := 3.2
@@ -145,6 +169,7 @@ class Golfer:
 	var holed := false
 	var safe := Vector3.ZERO      ## where the ball goes back after a penalty
 	var swing_target := Vector3.INF ## visual club head target for the current stroke
+	var club_address := Vector3.ZERO ## the club's direction (hands → head) at address
 	var club := 0
 	var anim := "golfe_postura"
 	var anim_t := 0.0
@@ -1498,14 +1523,15 @@ func _animate(dt: float) -> void:
 			continue
 		g.anim_t += dt
 		var length: float = {"golfe_swing": 1.15, "golfe_putt": 0.9, "golfe_comemora": 0.9}.get(g.anim, 1.0)
-		if g.anim in ["golfe_swing", "golfe_putt"] and g.anim_t > length + MOVES.RECOVERY_END:
+		var back: Vector2 = MOVES.recovery(g.anim)
+		if g.anim in ["golfe_swing", "golfe_putt"] and g.anim_t > length + back.y:
 			g.anim = "golfe_postura"
 		var looping: bool = g.anim in ["golfe_postura", "golfe_comemora"]
 		var phase := -1.0 if looping else clampf(g.anim_t / length, 0.0, 1.0)
 		if looping:
 			g.motion.animate(g.anim, dt, 1.0, true, -1.0, true)
-		elif g.anim in ["golfe_swing", "golfe_putt"] and g.anim_t > length + MOVES.RECOVERY_DELAY:
-			var recovery := smoothstep(length + MOVES.RECOVERY_DELAY, length + MOVES.RECOVERY_END, g.anim_t)
+		elif g.anim in ["golfe_swing", "golfe_putt"] and g.anim_t > length + back.x:
+			var recovery := smoothstep(length + back.x, length + back.y, g.anim_t)
 			g.motion.animate(g.anim + "_recupera", dt, 1.0, false, recovery, true)
 		else:
 			g.motion.animate_action(g.anim, dt, phase, float(MOVES.CONTACT.get(g.anim, -1.0)))
@@ -1621,6 +1647,18 @@ func _hand_onto(g: Golfer, skeleton: Skeleton3D, side: float, target: Vector3, p
 		var palm: Vector3 = g.motion.palm_surface(side)[0]
 		g.motion.reach_experimental_arm(side, target - (palm - wrist), pole, fingers, palm_normal)
 
+## How far (0..1) the club of [param g] follows through toward the finish:
+## from the drive's contact, held, back to 0 as the athlete returns to the
+## stance (MOVES.recovery()).
+func _follow_through(g: Golfer) -> float:
+	if g.anim != "golfe_swing":
+		return 0.0
+	var length := 1.15
+	var contact := float(MOVES.CONTACT.get("golfe_swing", 0.55)) * length
+	var back: Vector2 = MOVES.recovery("golfe_swing")
+	var going := smoothstep(contact, contact + CLUB_FINISH_TIME, g.anim_t)
+	return going * (1.0 - smoothstep(length + back.x, length + back.y, g.anim_t))
+
 ## The club follows the hands: from the chest through the grip.
 func _pose_club(g: Golfer) -> void:
 	var skeleton: Skeleton3D = g.motion.experimental_skeleton if g.motion != null else null
@@ -1642,6 +1680,27 @@ func _pose_club(g: Golfer) -> void:
 		g.motion.set_hand_wrap(side, CLUB_HAND_WRAP)
 	var body := skeleton.global_transform * skeleton.get_bone_global_pose(chest).origin
 	var along := (grip - body).normalized()
+	# Past the ball the drive only goes forward: the club swings on toward the
+	# target and up and stays there through the held finish (chest → hands,
+	# with the hands up by the face, pointed it back over the head), then
+	# comes back to the hands' line as the athlete returns to the stance.
+	var follow := _follow_through(g)
+	if follow > 0.0:
+		var side := g.node.global_basis.orthonormalized()
+		var ahead := (side.x * CLUB_FINISH.x + Vector3.UP * CLUB_FINISH.y + side.z * CLUB_FINISH.z).normalized()
+		along = along.slerp(ahead, follow).normalized()
+	# The backswing starts where the club rests at address (behind the ball)
+	# and goes up away from the target to the top; from there the downswing
+	# follows the hands. (Chest → hands at the start of the clip pointed past
+	# the ball, toward the target: the club jumped there before going back.)
+	if g.anim == "golfe_swing" and g.club_address != Vector3.ZERO:
+		var side := g.node.global_basis.orthonormalized()
+		var top_dir := (side.x * CLUB_TOP.x + Vector3.UP * CLUB_TOP.y + side.z * CLUB_TOP.z).normalized()
+		var top_t := CLUB_TOP_AT * 1.15
+		if g.anim_t < top_t:
+			along = g.club_address.slerp(top_dir, smoothstep(0.0, top_t, g.anim_t)).normalized()
+		elif g.anim_t < top_t + CLUB_TOP_HANDOFF:
+			along = top_dir.slerp(along, smoothstep(top_t, top_t + CLUB_TOP_HANDOFF, g.anim_t)).normalized()
 	var head := grip + along * CLUB_LENGTH
 	var addressing := g.anim == "golfe_postura" and (
 		(race and state == "corrida" and g.race_phase == "mira")
@@ -1660,6 +1719,8 @@ func _pose_club(g: Golfer) -> void:
 		if not addressing and g.swing_target.is_finite():
 			target = g.swing_target
 		head = target if addressing else head.lerp(target, contact_weight)
+	if addressing:
+		g.club_address = (head - grip).normalized()
 	if ground_still.is_valid():
 		# Check the head footprint: an uphill edge can be above its centre.
 		var floor_y := _club_floor(head)
@@ -1670,12 +1731,32 @@ func _pose_club(g: Golfer) -> void:
 			var shaft_point := grip.lerp(head, fraction)
 			var clearance := _club_floor(shaft_point) + 0.014 - shaft_point.y
 			head.y += maxf(clearance, 0.0) / fraction
+	# The shaft never goes through the head: tilted away from it, about the
+	# hands, as far as it takes (the finish carried it across the face).
+	var face_center := COLLIDER.head_center(g.motion)
+	var face_room := COLLIDER.head_radius() + CLUB_HEAD_CLEAR
+	for attempt in 10:
+		var near := Geometry3D.get_closest_point_to_segment(face_center, grip, head)
+		if near.distance_to(face_center) >= face_room or near.is_equal_approx(grip):
+			break
+		var away := (near - face_center).normalized() if near.distance_to(face_center) > 0.001 else g.node.global_basis.z.normalized()
+		var reach := grip.distance_to(head)
+		head = grip + ((head - grip).normalized() + away * 0.35).normalized() * reach
 	g.club_mesh.global_position = grip
 	var shaft := head - grip
 	if shaft.length_squared() > 0.0001:
 		var up := Vector3.FORWARD if absf(shaft.normalized().dot(Vector3.UP)) > 0.99 else Vector3.UP
 		g.club_mesh.look_at(head, up)
 		g.club_mesh.scale = Vector3(1.0, 1.0, shaft.length() / CLUB_LENGTH)
+	# Body physics (body_guard.gd): swinging, the club rides on both hands and
+	# never goes into the body. At address and at the ball the head is on the
+	# ball, so the club is left where the shot needs it.
+	var guard := BODY_GUARD.of(g.node)
+	if guard != null:
+		if addressing or contact_weight > 0.0 or not g.club_mesh.visible:
+			guard.release("taco")
+		else:
+			guard.hold("taco", COLLIDER.held(g.club_mesh, [1.0, -1.0], club_points, 0.02, "taco"))
 
 
 # ---------------------------------------------------------------- camera ---
