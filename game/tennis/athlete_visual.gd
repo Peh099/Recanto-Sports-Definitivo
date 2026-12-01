@@ -169,6 +169,12 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 	var stroking := _stroke_time < STROKE_DURATION and active and not serving and overhead <= 0.0
 	var preparing := not preview.is_empty() and active and not (stroking or serving or holding_ball or special or trick)
 	var preparation := float(preview.get("weight", 0.0)) if preparing else 0.0
+	var smash_load_twist := SMASH_LOAD_TWIST
+	if smash_preview or overhead > 0.0:
+		var avatar_model := rig.get_node_or_null("SportsAvatar") as Node3D
+		if avatar_model != null:
+			# A compact turn keeps the hitting shoulder within reach on shorter rigs.
+			smash_load_twist = lerpf(SMASH_LOAD_TWIST, -0.10, smoothstep(0.0, 0.082, 0.82 - avatar_model.scale.y))
 	var fitted_stroke := stroking and not _forehand_contact.is_empty()
 	if charging and swing <= 0.0 and not stroking and absf(to_ball.x) > 0.12:
 		_side = signf(to_ball.x)
@@ -186,10 +192,10 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 	if serving:
 		twist = lerpf(0.10, 0.78, smoothstep(0.0, 0.6, float(state.toss)))
 	elif overhead > 0.0:
-		var load_twist := 0.78 if bool(state.get("service_follow_through", false)) else SMASH_LOAD_TWIST
+		var load_twist := 0.78 if bool(state.get("service_follow_through", false)) else smash_load_twist
 		twist = lerpf(load_twist, -0.55, smoothstep(0.0, 1.0, 1.0 - clampf(overhead / 0.38, 0.0, 1.0)))
 	elif smash_preview:
-		twist = SMASH_LOAD_TWIST
+		twist = smash_load_twist
 	elif special:
 		twist = -0.16
 	_last_twist = twist

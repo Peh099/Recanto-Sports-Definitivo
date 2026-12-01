@@ -438,6 +438,12 @@ func _verify_smash() -> void:
 			var early_gap := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact)
 			_check(early_gap < 0.36, "smash preparation on court side %d (%s): %.1f mm from the strings" %
 				[actor, sample, early_gap * 1000.0])
+			if _capture and sample == "central":
+				var focus := player.global_position + Vector3.UP * 1.0
+				_camera.look_at_from_position(focus + player.global_basis * Vector3(3.2, 0.15, 0.0), focus)
+				await RenderingServer.frame_post_draw
+				_check(root.get_texture().get_image().save_png(_output.path_join("smash-preparo-%d.png" % actor)) == OK,
+					"save smash preparation")
 			court.charging[actor] = true
 			court.held[actor] = true
 			court.shot_kind[actor] = 2
