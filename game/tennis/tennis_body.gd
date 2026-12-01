@@ -124,7 +124,8 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	# while moving so it cannot override the running support cycle.
 	var smash_extension := float(state.get("smash_extension", 0.0)) * (1.0 - moving_weight)
 	var smash_target: Vector3 = state.get("smash_target_local", Vector3(0.32, 1.68, 0.30))
-	var rise := clampf((smash_target.y - 1.68) * 0.95, 0.0, 0.095)
+	var short_reach := float(state.get("smash_short_reach", 0.0))
+	var rise := clampf((smash_target.y - 1.68) * 0.95 + short_reach * 0.07, 0.0, 0.095)
 	depth = lerpf(depth, 0.008 - rise, smash_extension)
 	depth *= anatomy
 	if not grounded:
