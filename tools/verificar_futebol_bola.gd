@@ -426,6 +426,9 @@ func _check_dribble(out: String) -> void:
 			player.node.position += player.velocity / 60.0
 			court._step_ball(1.0 / 60.0)
 			court._animate_all(1.0 / 60.0)
+			if "--malha" in OS.get_cmdline_user_args() and DisplayServer.get_name() != "headless" and frame == (11 if speed == 5.0 else 2):
+				await RenderingServer.frame_post_draw
+				_measure_dribble_mesh(player.node, speed, frame)
 			var skeleton: Skeleton3D = player.motion.experimental_skeleton
 			for side in [".L", ".R"]:
 				var knee := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Shin" + side)).origin)
@@ -467,6 +470,28 @@ func _check_dribble(out: String) -> void:
 		_check(contacts >= 3 and is_finite(peak_gap), "condução %.1f m/s: %d toques, maior folga %.3f m" % [speed, contacts, peak_gap])
 		print("FUTEBOL_CONDUCAO velocidade=%.1f menor_folga_eixo_canela_m=%.4f quadro=%d" %
 			[speed, smallest_shin_gap, closest_shin_frame])
+
+func _measure_dribble_mesh(athlete: Node3D, speed: float, frame: int) -> void:
+	var closest := INF
+	var vertices := 0
+	for child in athlete.find_children("*", "MeshInstance3D", true, false):
+		var instance := child as MeshInstance3D
+		if not instance.is_visible_in_tree() or instance.skin == null:
+			continue
+		var baked := instance.bake_mesh_from_current_skeleton_pose()
+		if baked == null:
+			continue
+		for surface in baked.get_surface_count():
+			var points: PackedVector3Array = baked.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
+			for point in points:
+				var world := instance.to_global(point)
+				if world.y > court.ball.global_position.y + court.BALL_R:
+					continue
+				vertices += 1
+				closest = minf(closest, world.distance_to(court.ball.global_position) - court.BALL_R)
+	_check(vertices > 0 and is_finite(closest), "amostra de vértices da malha animada")
+	print("FUTEBOL_MALHA velocidade=%.1f quadro=%d vertices=%d distancia_m=%.4f" %
+		[speed, frame, vertices, closest])
 
 func _finalize() -> void:
 	load("res://tools/save_seguro.gd").restore(BACKUP)
