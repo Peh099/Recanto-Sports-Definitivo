@@ -102,6 +102,14 @@ const AIM_FAST := 0.55
 const AIM_RAMP := Vector2(0.35, 1.8)
 const AIM_GREEN := 0.4
 const CLUB_LENGTH := 0.95
+## How far the golfer's fingers (x, radians over the knuckles) and thumbs
+## (y) close round the club's grip (athlete_motion.gd set_hand_wrap).
+const CLUB_HAND_WRAP := Vector2(1.35, 1.05)
+## The lead hand sits this far above the trail hand on the grip (m).
+const CLUB_HANDS_GAP := 0.07
+## Clearance kept between the arms and the trunk or head (m).
+const CLUB_ARM_MARGIN := 0.03
+const TOUCH := preload("res://game/avatar/volley_touch.gd")
 ## Clearance for the head box (including when it tilts at impact).
 const CLUB_CLEARANCE := 0.07
 ## Seconds a result stays on screen, and between holes.
@@ -1586,6 +1594,30 @@ func _club_floor(at: Vector3) -> float:
 		floor_y = maxf(floor_y, COURSE.water_surface(hole_data, at.x, at.z))
 	return floor_y
 
+## Both hands on the grip, as a golfer holds it: the clips move the arms
+## apart at times. The lead (left) hand is brought onto the grip just above
+## the trail (right) hand; the arms are then kept out of the chest and head
+## (volley_touch.gd: the elbow turns out first, the hands move only if they
+## must), and the trail hand comes back just below the lead hand, so both
+## stay together on the shaft. (Model side +1 is ".R", the trail hand.)
+func _hands_together(g: Golfer, skeleton: Skeleton3D, chest: Vector3) -> void:
+	var basis := g.node.global_basis.orthonormalized()
+	var trail: Vector3 = g.motion.palm_surface(1.0)[0]
+	var along := (trail - chest).normalized()
+	_hand_onto(g, skeleton, -1.0, trail - along * CLUB_HANDS_GAP, chest + basis * Vector3(1.0, -0.3, 0.4), along, basis.z)
+	TOUCH.keep_arms_out(g.motion, basis, CLUB_ARM_MARGIN)
+	var lead: Vector3 = g.motion.palm_surface(-1.0)[0]
+	along = (lead - chest).normalized()
+	_hand_onto(g, skeleton, 1.0, lead + along * CLUB_HANDS_GAP, chest + basis * Vector3(-1.0, -0.3, 0.4), along, -basis.z)
+
+## Puts the palm of [param side]'s hand on [param target] (the wrist follows).
+func _hand_onto(g: Golfer, skeleton: Skeleton3D, side: float, target: Vector3, pole: Vector3, fingers: Vector3, palm_normal: Vector3) -> void:
+	var hand := skeleton.find_bone("Hand.R" if side > 0.0 else "Hand.L")
+	for i in 4:
+		var wrist := skeleton.global_transform * skeleton.get_bone_global_pose(hand).origin
+		var palm: Vector3 = g.motion.palm_surface(side)[0]
+		g.motion.reach_experimental_arm(side, target - (palm - wrist), pole, fingers, palm_normal)
+
 ## The club follows the hands: from the chest through the grip.
 func _pose_club(g: Golfer) -> void:
 	var skeleton: Skeleton3D = g.motion.experimental_skeleton if g.motion != null else null
@@ -1598,6 +1630,13 @@ func _pose_club(g: Golfer) -> void:
 	if left < 0 or right < 0 or chest < 0:
 		return
 	var grip := skeleton.global_transform * ((skeleton.get_bone_global_pose(left).origin + skeleton.get_bone_global_pose(right).origin) * 0.5)
+	if g.motion.has_finger_bones(1.0) and g.motion.has_finger_bones(-1.0):
+		_hands_together(g, skeleton, skeleton.global_transform * skeleton.get_bone_global_pose(chest).origin)
+		grip = ((g.motion.palm_surface(-1.0)[0] as Vector3) + (g.motion.palm_surface(1.0)[0] as Vector3)) * 0.5
+	# Both hands closed round the grip, as a real golfer holds it: the
+	# fingers and thumbs wrapped (last: reaching the arms resets them).
+	for side in [-1.0, 1.0]:
+		g.motion.set_hand_wrap(side, CLUB_HAND_WRAP)
 	var body := skeleton.global_transform * skeleton.get_bone_global_pose(chest).origin
 	var along := (grip - body).normalized()
 	var head := grip + along * CLUB_LENGTH

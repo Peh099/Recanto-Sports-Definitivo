@@ -42,23 +42,23 @@
 		]
 	},
 	"golfe": {
-		"chave": 43.0,
-		"corte": 9.0,
-		"quadros": 78.0,
+		"chave": 43,
+		"corte": 9,
+		"quadros": 78,
 		"sons": [
 			{
-				"q": 43.0,
+				"q": 43,
 				"som": "tacada"
 			}
 		]
 	},
 	"sinuca": {
-		"chave": 43,
-		"corte": 17,
-		"quadros": 76,
+		"chave": 43.0,
+		"corte": 17.0,
+		"quadros": 76.0,
 		"sons": [
 			{
-				"q": 43,
+				"q": 43.0,
 				"som": "quebra"
 			}
 		]

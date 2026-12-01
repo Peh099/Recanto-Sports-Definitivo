@@ -46,6 +46,9 @@ const POOL_STRETCH := 1.9
 ## Pool: the cue hand holds the cue this far back from its tip (m), at the
 ## butt by the hip (the game holds it at the chest).
 const POOL_GRIP := 0.98
+## Pool: the athlete stands this much further from the rail (m) than the
+## game puts it, so the trunk does not sink into the table.
+const POOL_BACK := 0.2
 ## Frames of each sport in the film: four beats of eletrofunk_menu.ogg
 ## (124 BPM: 4 x 60/124 s = 1.935 s = 58 frames), so every cut is on the bar.
 const CUT_FRAMES := 58
@@ -810,6 +813,16 @@ func _sinuca() -> bool:
 	# game's own targets: the bridge hand on the cloth, the cue hand on the
 	# butt (stretched like the other sports' arms).
 	game.actors[0].animator.stretch_limit = POOL_STRETCH
+	# The game stands the athlete against the rail, where the oversized
+	# trunk sinks into the table's corner. A step back, out of it: the
+	# athlete is set in a node moved away from the table, so the game poses
+	# the legs (their feet planted in world space) where it stands.
+	var shooter_root: Node3D = game.actors[0].root
+	var step := Node3D.new()
+	game.add_child(step)
+	var out := Vector3(shooter_root.global_position.x, 0.0, shooter_root.global_position.z).normalized()
+	step.position = out * POOL_BACK
+	shooter_root.reparent(step, false)
 	var shot := {}
 	var trigger := func() -> bool:
 		if game.state == "rolling" and game.rules.turn == 0:  # the player's break
@@ -837,7 +850,10 @@ func _sinuca() -> bool:
 		# takes it here, with the game's own choice (the break first).
 		if game.state == "aim" and game.rules.turn == 0 and not shot.has("done"):
 			game._cpu(DT)
-		_pool_grip(game.actors[0])
+		# The step back follows the athlete round the table (outward).
+		var at: Vector3 = game.actors[0].root.position
+		step.position = Vector3(at.x, 0.0, at.z).normalized() * POOL_BACK
+		_pool_grip(game, game.actors[0])
 		# From the breaker's right, a little behind and above the table, at
 		# 3/4: the athlete stands outside the head rail, both arms in
 		# sight (the bridge hand on the cloth, the cue arm drawing back), the
@@ -909,11 +925,17 @@ func _golfe() -> bool:
 ## draws back and drives through: the game's pose holds the cue at the chest
 ## (short arms), where from any side the two hands overlap. Only in the film
 ## (the athlete is drawn from the recorded pose).
-func _pool_grip(actor: Object) -> void:
+func _pool_grip(game: Node, actor: Object) -> void:
 	if actor.stance < 0.5 or not actor.cue.visible:
 		return
 	var along: Vector3 = actor.cue.global_basis.z.normalized()
 	var right := along.cross(Vector3.UP).normalized()
+	# The bridge hand flat on the cloth behind the white ball (the game's
+	# own target), the cue hand round the butt by the hip.
+	var white: Vector3 = game.balls[0].global_position
+	var bridge: Vector3 = white - along * (float(game.PHYSICS.R) + 0.26) + right * 0.012 - Vector3.UP * 0.012
+	var bridge_pole: Vector3 = actor.root.global_position - right * 0.5 + Vector3.UP * 0.8
+	actor._reach(-1, bridge, bridge_pole, along, Vector3.DOWN, Vector2(0.18, 0.35))
 	var grip: Vector3 = actor.cue.global_position - along * POOL_GRIP
 	var pole: Vector3 = actor.root.global_position + right * 0.6 + Vector3.UP * 1.1
 	actor._reach(1, grip, pole, Vector3.DOWN, -right, Vector2(1.1, 1.05))
