@@ -78,10 +78,16 @@ func _run() -> void:
 		await create_timer(1.0).timeout
 	else:
 		court.lan.auto_test = false
+		var record_transition := "--capture-live-sequence" in OS.get_cmdline_user_args()
+		var preparation: Array[Dictionary] = []
+		var previous_racket: Node3D = court.rackets[0]
 		while true:
 			await process_frame
 			var event: Dictionary = court.forehand_contact_event
 			if event.get("overhead", false) and int(event.serial) == court._seen_forehand_serial:
+				if record_transition and int(event.actor) == 0:
+					print("TENNIS_SMASH_LAN preparation samples=", preparation)
+					print("TENNIS_SMASH_LAN contact sample=", _racket_sample(previous_racket))
 				if not _check_contact(court, int(event.actor), event.at, "client"):
 					return
 				var offset: float = court.ball.global_position.distance_to(event.at)
@@ -172,10 +178,18 @@ func _run() -> void:
 					_fail("client ball did not continue along the outgoing trajectory")
 					return
 				break
+			if record_transition:
+				preparation.append(_racket_sample(previous_racket))
+				if preparation.size() > 12:
+					preparation.pop_front()
 			if Time.get_ticks_msec() >= deadline:
 				_fail("client did not render the host impact")
 				return
 	quit()
+
+func _racket_sample(racket: Node3D) -> Dictionary:
+	return {"time_ms": Time.get_ticks_msec(), "racket_grip": racket.global_position,
+		"racket_handle": racket.global_basis.y.normalized()}
 
 func _check_contact(court, actor: int, contact: Vector3, role: String) -> bool:
 	var gap := VISUAL.forehand_string_gap(court.rackets[actor], contact, true)
