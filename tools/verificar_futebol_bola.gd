@@ -439,6 +439,7 @@ func _check_dribble(out: String) -> void:
 		var smallest_shin_gap := INF
 		var closest_shin_frame := -1
 		var top_speed := 0.0
+		var slowest_ball_advance := INF
 		for frame in 110:
 			var before := floori(player.touch - court.DRIBBLE_CONTACT_PHASE)
 			if controlled:
@@ -453,7 +454,11 @@ func _check_dribble(out: String) -> void:
 				player.velocity = player.facing * speed
 			if not controlled:
 				player.node.position += player.velocity / 60.0
+			var previous_ball: Vector3 = court.ball.position
 			court._step_ball(1.0 / 60.0)
+			if contacts > 0:
+				var advance: float = (court.ball.position - previous_ball).dot(player.facing)
+				slowest_ball_advance = minf(slowest_ball_advance, advance)
 			court._animate_all(1.0 / 60.0)
 			var touching := floori(player.touch - court.DRIBBLE_CONTACT_PHASE) > before
 			if sample_mesh:
@@ -503,6 +508,7 @@ func _check_dribble(out: String) -> void:
 		_check(contacts >= 3 and is_finite(peak_gap), "condução %.1f m/s: %d toques, maior folga %.3f m" % [speed, contacts, peak_gap])
 		print("FUTEBOL_CONDUCAO velocidade=%.1f menor_folga_eixo_canela_m=%.4f quadro=%d" %
 			[speed, smallest_shin_gap, closest_shin_frame])
+		print("FUTEBOL_CONDUCAO velocidade=%.1f menor_avanco_bola_m=%.4f" % [speed, slowest_ball_advance])
 		if controlled:
 			_check(player.facing.dot(Vector3.FORWARD) > 0.95 and court.owner_index == player.index,
 				"controle conclui a curva com posse")

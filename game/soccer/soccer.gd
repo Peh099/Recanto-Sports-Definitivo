@@ -1320,19 +1320,19 @@ func _step_ball(dt: float) -> void:
 			o.touch += speed * dt / DRIBBLE_STEP_DISTANCE
 			var outside_touch := smoothstep(0.6, 5.0, speed) * (1.0 - smoothstep(5.0, 6.9, speed))
 			var touch_phase := fmod(o.touch, 1.0)
+			var sprint_touch := smoothstep(6.9, 8.0, speed)
 			var lead := 0.42 + 0.34 * touch_phase * clampf(speed / run_pace, 0.0, 1.0)
 			# After the first stride, let the rolling ball come within reach
 			# just before the next push. Begin early to account for smoothing.
 			var approach := smoothstep(0.0, 0.09, touch_phase) * (1.0 - smoothstep(0.13, 0.34, touch_phase))
-			lead -= 0.10 * approach * smoothstep(0.6, 5.0, speed) * smoothstep(0.55, 1.0, o.touch)
+			lead -= lerpf(0.10, 0.20, sprint_touch) * approach * smoothstep(0.6, 5.0, speed) * smoothstep(0.55, 1.0, o.touch)
 			lead += 0.07 * smoothstep(0.6, 5.0, speed)
 			lead += absf(turn_prediction) * 0.45 * outside_touch
 			# Give the first sprint stride room before the regular touch cadence takes over.
-			lead += 0.22 * smoothstep(6.9, 8.0, speed) * (1.0 - smoothstep(0.10, DRIBBLE_CONTACT_PHASE, o.touch))
+			lead += 0.22 * sprint_touch * (1.0 - smoothstep(0.10, DRIBBLE_CONTACT_PHASE, o.touch))
 			hold = o.node.position + predicted_facing * lead + Vector3.UP * (BALL_R + 0.03 * absf(sin(o.touch * PI)))
 			# Compensate for the distance the carrier travels while the ball smooths toward its target.
 			hold += _flat(o.velocity) * (0.55 * maxf(0.0, 1.0 / 16.0 - dt))
-			var sprint_touch := smoothstep(6.9, 8.0, speed)
 			hold += predicted_facing.cross(Vector3.UP) * (0.16 * outside_touch - 0.16 * sprint_touch)
 			# A dribble never carries the ball behind the goal line or the boards:
 			# a goal needs a kick through the mouth.
