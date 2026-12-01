@@ -102,10 +102,12 @@ func _run() -> void:
 					RenderingServer.frame_pre_draw.connect(select_camera)
 					var frames: Array[Image] = []
 					var samples: Array = []
+					var racket: Node3D = court.rackets[int(event.actor)]
 					for tick in 12:
 						await RenderingServer.frame_post_draw
 						frames.append(root.get_texture().get_image())
-						samples.append({"time_ms": Time.get_ticks_msec(), "ball": court.ball.global_position})
+						samples.append({"time_ms": Time.get_ticks_msec(), "ball": court.ball.global_position,
+							"racket_grip": racket.global_position, "racket_handle": racket.global_basis.y.normalized()})
 					RenderingServer.frame_pre_draw.disconnect(select_camera)
 					var direction: Vector3 = court.velocity.normalized()
 					var largest_step := 0.0
