@@ -24,6 +24,13 @@ func _run() -> void:
 			return
 		await process_frame
 	deadline = Time.get_ticks_msec() + 30000
+	if "--verify-short-robust-profile" in OS.get_cmdline_user_args():
+		var model := court.rigs[0].get_node_or_null("SportsAvatar") as Node3D
+		if model == null or not model.scale.is_equal_approx(Vector3(1.12, 0.90, 1.12) * 0.82):
+			_fail("the host's short robust profile was not applied to the model (scale=%s)" %
+				[str(model.scale) if model != null else "missing"])
+			return
+		print("TENNIS_SMASH_LAN short robust profile applied")
 	if "--short-robust" in OS.get_cmdline_user_args():
 		var avatar_look := load("res://game/avatar/avatar_look.gd")
 		var appearance := {"height": -1.0, "weight": 1.0}
