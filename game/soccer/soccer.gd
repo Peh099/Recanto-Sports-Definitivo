@@ -111,6 +111,7 @@ class Athlete:
 	var anim_t := 0.0
 	var anim_len := 1.0
 	var touch := 0.0
+	var dribble_facing := Vector3.ZERO
 	## On a LAN guest: 1 on fire, 2 comeback (the host's card state).
 	var mood := 0
 	## Kick waiting for the foot to meet the ball: {velocity, left, shot}.
@@ -1308,16 +1309,25 @@ func _step_ball(dt: float) -> void:
 			# Dribbling: a touch every ~2.4 m sends the ball ahead, the athlete
 			# runs onto it; standing still it rests at the foot.
 			var speed := _flat(o.velocity).length()
+			var predicted_facing := o.facing
+			var turn_prediction := 0.0
+			if o.touch > 0.0 and o.dribble_facing != Vector3.ZERO:
+				var turn := o.dribble_facing.signed_angle_to(o.facing, Vector3.UP)
+				var smoothing_delay := maxf(0.0, 1.0 / 16.0 - dt)
+				turn_prediction = clampf(turn * smoothing_delay / maxf(dt, 0.001), -0.24, 0.24)
+				predicted_facing = o.facing.rotated(Vector3.UP, turn_prediction)
+			o.dribble_facing = o.facing
 			o.touch += speed * dt / DRIBBLE_STEP_DISTANCE
+			var outside_touch := smoothstep(0.6, 5.0, speed) * (1.0 - smoothstep(5.0, 6.9, speed))
 			var lead := 0.42 + 0.34 * fmod(o.touch, 1.0) * clampf(speed / run_pace, 0.0, 1.0)
+			lead += absf(turn_prediction) * 0.45 * outside_touch
 			# Give the first sprint stride room before the regular touch cadence takes over.
 			lead += 0.22 * smoothstep(6.9, 8.0, speed) * (1.0 - smoothstep(0.10, DRIBBLE_CONTACT_PHASE, o.touch))
-			hold = o.node.position + o.facing * lead + Vector3.UP * (BALL_R + 0.03 * absf(sin(o.touch * PI)))
+			hold = o.node.position + predicted_facing * lead + Vector3.UP * (BALL_R + 0.03 * absf(sin(o.touch * PI)))
 			# Compensate for the distance the carrier travels while the ball smooths toward its target.
 			hold += _flat(o.velocity) * (0.55 * maxf(0.0, 1.0 / 16.0 - dt))
-			var outside_touch := smoothstep(0.6, 5.0, speed) * (1.0 - smoothstep(5.0, 6.9, speed))
 			var sprint_touch := smoothstep(6.9, 8.0, speed)
-			hold += o.facing.cross(Vector3.UP) * (0.16 * outside_touch - 0.16 * sprint_touch)
+			hold += predicted_facing.cross(Vector3.UP) * (0.16 * outside_touch - 0.16 * sprint_touch)
 			# A dribble never carries the ball behind the goal line or the boards:
 			# a goal needs a kick through the mouth.
 			hold.x = clampf(hold.x, -HALF_LENGTH + BALL_R, HALF_LENGTH - BALL_R)
