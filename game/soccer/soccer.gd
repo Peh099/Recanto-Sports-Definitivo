@@ -1325,14 +1325,14 @@ func _step_ball(dt: float) -> void:
 			# After the first stride, let the rolling ball come within reach
 			# just before the next push. Begin early to account for smoothing.
 			var approach := smoothstep(0.0, 0.09, touch_phase) * (1.0 - smoothstep(0.13, 0.34, touch_phase))
-			lead -= lerpf(0.10, 0.20, sprint_touch) * approach * smoothstep(0.6, 5.0, speed) * smoothstep(0.55, 1.0, o.touch)
+			lead -= lerpf(0.10, 0.18, sprint_touch) * approach * smoothstep(0.6, 5.0, speed) * smoothstep(0.55, 1.0, o.touch)
 			lead += 0.07 * smoothstep(0.6, 5.0, speed)
 			lead += absf(turn_prediction) * 0.45 * outside_touch
 			# Give the first sprint stride room before the regular touch cadence takes over.
 			lead += 0.22 * sprint_touch * (1.0 - smoothstep(0.10, DRIBBLE_CONTACT_PHASE, o.touch))
 			# Preserve the initial clearance, then bring the ball in on the first touch.
-			var first_touch := smoothstep(0.15, 0.21, o.touch) * (1.0 - smoothstep(0.24, 0.40, o.touch))
-			lead -= 0.16 * sprint_touch * first_touch
+			var first_touch := smoothstep(0.13, 0.21, o.touch) * (1.0 - smoothstep(0.23, 0.34, o.touch))
+			lead -= 0.28 * sprint_touch * first_touch
 			hold = o.node.position + predicted_facing * lead + Vector3.UP * (BALL_R + 0.03 * absf(sin(o.touch * PI)))
 			# Compensate for the distance the carrier travels while the ball smooths toward its target.
 			hold += _flat(o.velocity) * (0.55 * maxf(0.0, 1.0 / 16.0 - dt))
