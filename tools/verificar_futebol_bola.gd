@@ -433,10 +433,12 @@ func _check_dribble(out: String) -> void:
 			player.node.position += player.velocity / 60.0
 			court._step_ball(1.0 / 60.0)
 			court._animate_all(1.0 / 60.0)
-			if sample_mesh and (mesh_sweep or frame == (11 if speed == 5.0 else 2)):
+			if sample_mesh:
+				# Advance rendering at the same cadence for a point sample and a full sweep.
 				player.motion.experimental_skeleton.force_update_all_bone_transforms()
 				await RenderingServer.frame_post_draw
-				_measure_dribble_mesh(player.node, speed, frame)
+				if mesh_sweep or frame == (11 if speed == 5.0 else 2):
+					_measure_dribble_mesh(player.node, speed, frame)
 			var skeleton: Skeleton3D = player.motion.experimental_skeleton
 			for side in [".L", ".R"]:
 				var knee := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Shin" + side)).origin)
