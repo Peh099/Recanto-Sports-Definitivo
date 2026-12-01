@@ -66,6 +66,22 @@ func _run() -> void:
 		quit(0 if failures.is_empty() else 1)
 		return
 	if "--smash-only" in OS.get_cmdline_user_args():
+		var args := OS.get_cmdline_user_args()
+		var body_option := args.find("--smash-body")
+		if body_option >= 0:
+			if args.size() <= body_option + 2 or not args[body_option + 1].is_valid_float() or not args[body_option + 2].is_valid_float():
+				printerr("--smash-body requires height and weight in [-1, 1]")
+				quit(2)
+				return
+			var appearance := {"height": float(args[body_option + 1]), "weight": float(args[body_option + 2])}
+			if absf(appearance.height) > 1.0 or absf(appearance.weight) > 1.0:
+				printerr("--smash-body values must be in [-1, 1]")
+				quit(2)
+				return
+			var avatar_look := load("res://game/avatar/avatar_look.gd")
+			for actor in [0, 1]:
+				avatar_look.replace(court.rigs[actor], appearance)
+				court._set_arm_look(actor, appearance)
 		await _verify_smash()
 		quit(0 if failures.is_empty() else 1)
 		return
