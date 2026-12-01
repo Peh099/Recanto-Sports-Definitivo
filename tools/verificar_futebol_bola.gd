@@ -414,13 +414,17 @@ func _check_dribble(out: String) -> void:
 	DirAccess.make_dir_recursive_absolute(out)
 	var args := OS.get_cmdline_user_args()
 	var mesh_sweep := "--malha-sequencia" in args
+	var curved := "--curva" in args
 	var sample_mesh := DisplayServer.get_name() != "headless" and (mesh_sweep or "--malha" in args)
 	if sample_mesh:
 		# The verifier advances simulation manually. Sample both objects at that pose.
 		player.node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		court.ball.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	for speed in [5.0, 8.0]:
-		player.node.position = Vector3(-8, 0, 0)
+		# Leave room for the curved sprint to finish before reaching the sideline.
+		player.node.position = Vector3(-8, 0, 4.0 if curved else 0.0)
+		player.facing = Vector3.RIGHT
+		player.node.rotation.y = PI * 0.5
 		player.velocity = Vector3.RIGHT * speed
 		player.touch = 0.0
 		court.ball.position = player.node.position + Vector3(0.42, court.BALL_R, 0)
@@ -430,6 +434,11 @@ func _check_dribble(out: String) -> void:
 		var closest_shin_frame := -1
 		for frame in 110:
 			var before := floori(player.touch - court.DRIBBLE_CONTACT_PHASE)
+			if curved:
+				var turn := smoothstep(12.0, 36.0, float(frame)) * PI * 0.5
+				player.node.rotation.y = PI * 0.5 + turn
+				player.facing = Vector3.RIGHT.rotated(Vector3.UP, turn)
+				player.velocity = player.facing * speed
 			player.node.position += player.velocity / 60.0
 			court._step_ball(1.0 / 60.0)
 			court._animate_all(1.0 / 60.0)
