@@ -412,6 +412,9 @@ func _check_dribble(out: String) -> void:
 	root.add_child(camera)
 	camera.make_current()
 	DirAccess.make_dir_recursive_absolute(out)
+	var args := OS.get_cmdline_user_args()
+	var mesh_sweep := "--malha-sequencia" in args
+	var sample_mesh := DisplayServer.get_name() != "headless" and (mesh_sweep or "--malha" in args)
 	for speed in [5.0, 8.0]:
 		player.node.position = Vector3(-8, 0, 0)
 		player.velocity = Vector3.RIGHT * speed
@@ -426,7 +429,7 @@ func _check_dribble(out: String) -> void:
 			player.node.position += player.velocity / 60.0
 			court._step_ball(1.0 / 60.0)
 			court._animate_all(1.0 / 60.0)
-			if "--malha" in OS.get_cmdline_user_args() and DisplayServer.get_name() != "headless" and frame == (11 if speed == 5.0 else 2):
+			if sample_mesh and (mesh_sweep or frame == (11 if speed == 5.0 else 2)):
 				await RenderingServer.frame_post_draw
 				_measure_dribble_mesh(player.node, speed, frame)
 			var skeleton: Skeleton3D = player.motion.experimental_skeleton
