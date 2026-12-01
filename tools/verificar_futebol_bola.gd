@@ -479,7 +479,9 @@ func _check_dribble(out: String) -> void:
 				player.motion.experimental_skeleton.force_update_all_bone_transforms()
 				await RenderingServer.frame_post_draw
 				if mesh_sweep or frame == (11 if speed == 5.0 else 2):
-					_measure_dribble_mesh(player.node, speed, frame, touching)
+					var mesh_gap := _measure_dribble_mesh(player.node, speed, frame, touching)
+					if mesh_sweep and mesh_gap < 0.0:
+						_check(false, "bola atravessa a malha no quadro %d, folga %.4f m" % [frame, mesh_gap])
 			var skeleton: Skeleton3D = player.motion.experimental_skeleton
 			for side in [".L", ".R"]:
 				var knee := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Shin" + side)).origin)
@@ -531,7 +533,7 @@ func _check_dribble(out: String) -> void:
 				"controle conclui o percurso com posse")
 			print("FUTEBOL_CONTROLE sprint=", speed == 8.0, " pico_m_s=", top_speed)
 
-func _measure_dribble_mesh(athlete: Node3D, speed: float, frame: int, touching: bool) -> void:
+func _measure_dribble_mesh(athlete: Node3D, speed: float, frame: int, touching: bool) -> float:
 	var closest := INF
 	var closest_shoe := INF
 	var closest_mesh := NodePath()
@@ -567,6 +569,7 @@ func _measure_dribble_mesh(athlete: Node3D, speed: float, frame: int, touching: 
 		_check(is_finite(closest_shoe), "amostra de vértices do calçado no toque")
 		print("FUTEBOL_MALHA_TOQUE velocidade=%.1f quadro=%d folga_calcado_m=%.4f" %
 			[speed, frame, closest_shoe])
+	return closest
 
 func _finalize() -> void:
 	load("res://tools/save_seguro.gd").restore(BACKUP)
