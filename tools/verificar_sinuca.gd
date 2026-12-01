@@ -213,6 +213,19 @@ func _run() -> void:
 	var bridge_drift := bridge_before.distance_to(bridge_after)
 	check(bridge_before.is_finite() and bridge_drift < 0.02, "bridge hand stays on the same spot through the stroke")
 	print("SINUCA_BRIDGE drift_m=", bridge_drift)
+	var shooter = game.actors[0]
+	var previous_cue: Quaternion = shooter.cue.quaternion
+	var max_step := 0.0
+	for frame in 60:
+		tick(1.0 / 60.0)
+		var current: Quaternion = shooter.cue.quaternion
+		max_step = maxf(max_step, previous_cue.angle_to(current))
+		previous_cue = current
+		if frame == 43:
+			await _image("03d-recuperacao")
+	check(shooter.stance < 0.05, "shooter returns to the carry stance after follow-through")
+	check(max_step < deg_to_rad(18), "cue rotates continuously through recovery")
+	print("SINUCA_RECOVERY max_cue_step_deg=", rad_to_deg(max_step))
 	for i in 2400:
 		tick(1.0/60)
 		if game.state in ["aim","break_choice"]: break
