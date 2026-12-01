@@ -238,7 +238,9 @@ func update(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, state: Di
 		body_state.smash_chest_roll += smash_short_reach * lerpf(0.30, 0.60, smoothstep(1.68, 1.78, _smash_target_local.y))
 	body_state.stroke_phase = _stroke_time / STROKE_DURATION if stroking else -1.0
 	body_state.stroke_side = _side
-	body.pose(skeleton, rig, velocity, body_state, twist, ball, delta, reset)
+	# A late LAN snapshot can skip the windup. Resolve the body at the same
+	# contact key as the racket before resuming the interpolated follow-through.
+	body.pose(skeleton, rig, velocity, body_state, twist, ball, delta, reset or bool(state.get("smash_contact", false)))
 	# The imported body's knee/neck blend bones were still carrying the
 	# previous generic pose after the tennis IK changed the main joints.
 	motion.gait_weight = maxf(body.moving_weight, _ready_weight)

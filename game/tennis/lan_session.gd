@@ -807,6 +807,11 @@ func render_client(delta: float) -> void:
 	if target_positions.size() != court.player_count: return
 	snapshot_age += delta
 	var prior_contact: int = court._seen_forehand_serial
+	var contact: Dictionary = court.forehand_contact_event
+	var contact_actor := int(contact.get("actor", -1))
+	var contact_serial := int(contact.get("serial", -1))
+	var play_smash_contact: bool = court.state == "rally" and bool(contact.get("overhead", false)) and (
+		contact_serial > prior_contact or (contact_serial == prior_contact and smash_contact_frame == Engine.get_process_frames()))
 	var blend := 1.0 - exp(-delta * 48.0)
 	for slot in range(court.player_count):
 		var position_goal: Vector3 = target_positions[slot]
@@ -822,9 +827,8 @@ func render_client(delta: float) -> void:
 		athlete.position = position_goal if locked_receiver or athlete.position.distance_squared_to(position_goal) > 16.0 else athlete.position.lerp(position_goal, blend)
 		var airborne := athlete.position.y > 0.06
 		court.rigs[slot].drive(court.motion[slot].length(), not airborne, 0.0, _client_animation(slot))
-		court._update_racket(slot, delta)
+		court._update_racket(slot, delta, play_smash_contact and slot == contact_actor)
 	var ball_goal := target_ball
-	var contact: Dictionary = court.forehand_contact_event
 	var new_smash: bool = (
 		court.state == "rally" and court._seen_forehand_serial > prior_contact
 		and int(contact.get("serial", -1)) == court._seen_forehand_serial
@@ -843,9 +847,6 @@ func render_client(delta: float) -> void:
 		court._ball_to_server()
 	elif smash_frame and contact.get("at", Vector3.INF) is Vector3 and contact.has("at"):
 		# Keep both on the impact point if a rendered frame runs several physics steps.
-		var actor := int(contact.get("actor", -1))
-		if not new_smash and actor >= 0 and actor < court.player_count:
-			court._fit_forehand_contact(actor, true)
 		court.ball.global_position = contact.at
 		court.ball.reset_physics_interpolation()
 	elif smash_in_flight:

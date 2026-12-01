@@ -2162,7 +2162,7 @@ func _update_camera(delta: float) -> void:
 		var time_left := 1.0 - zone_time / SPECIAL_AIM_TIME if aim_view else 0.0
 		special_overlay.update_view(overlay_phase, target_pixel, confirm, target_valid, time_left)
 
-func _update_racket(i: int, delta := 0.0) -> void:
+func _update_racket(i: int, delta := 0.0, smash_contact := false) -> void:
 	var anticipation := _forehand_anticipation(i)
 	var visual_state := {
 		"active": state not in ["setup", "finished"],
@@ -2171,7 +2171,8 @@ func _update_racket(i: int, delta := 0.0) -> void:
 		"toss": toss, "serve_pending": serve_pending, "hit_at": serve_hit_at,
 		"serve_contact": _toss_position(serve_hit_at) if state == "toss" and server == i and serve_pending else Vector3.ZERO,
 		"serve_radius": R,
-		"overhead": serve_pose[i], "swing": swing_time[i], "side": stroke_side[i],
+		"overhead": 0.38 if smash_contact else serve_pose[i], "swing": swing_time[i], "side": stroke_side[i],
+		"smash_contact": smash_contact,
 		"service_follow_through": service_flight and server == i,
 		"charging": charging[i] and held[i], "trick": trick_left[i] > 0.0,
 		"forehand_preview": anticipation,
@@ -2185,7 +2186,7 @@ func _update_racket(i: int, delta := 0.0) -> void:
 	}
 	if tennis_visuals[i].update(athletes[i], rigs[i], rackets[i], ball.position, visual_state, delta):
 		if bool(forehand_contact_event.get("overhead", false)) or (lan != null and lan.started and not lan.hosting):
-			_fit_forehand_contact(i)
+			_fit_forehand_contact(i, smash_contact)
 		if state == "serve" and server == i:
 			_ball_to_server()
 		# These are legacy pose anchors; the imported body supplies its real
