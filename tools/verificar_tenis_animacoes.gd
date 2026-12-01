@@ -471,8 +471,8 @@ func _verify_smash() -> void:
 			print("SMASH_REACH actor=", actor, " sample=", sample,
 				" shoulder_to_ball=", motion.experimental_shoulder(1.0).distance_to(contact),
 				" upper_and_forearm=", motion.experimental_arm_length(1.0))
-			var left: float = body.sole_height(motion.experimental_skeleton, court.rigs[actor], -1.0)
-			var right: float = body.sole_height(motion.experimental_skeleton, court.rigs[actor], 1.0)
+			var left: float = body.sole_height(motion.experimental_skeleton, player, -1.0)
+			var right: float = body.sole_height(motion.experimental_skeleton, player, 1.0)
 			_check(minf(left, right) >= -0.005 and minf(left, right) <= 0.020,
 				"smash retains foot support on court side %d (%s)" % [actor, sample])
 			print("SMASH_SOLE actor=", actor, " sample=", sample, " left=", left, " right=", right)
