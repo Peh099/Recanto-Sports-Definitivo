@@ -1335,7 +1335,7 @@ func _step_ball(dt: float) -> void:
 			# Preserve the initial clearance, then bring the ball in on the first touch.
 			var first_touch := smoothstep(0.13, 0.21, o.touch) * (1.0 - smoothstep(0.23, 0.34, o.touch))
 			lead -= 0.12 * sprint_touch * first_touch
-			lead += 0.20 * sprint_touch * smoothstep(0.12, 0.22, o.touch) * (1.0 - smoothstep(0.28, 0.46, o.touch))
+			lead += 0.07 * sprint_touch * smoothstep(0.12, 0.22, o.touch) * (1.0 - smoothstep(0.28, 0.46, o.touch))
 			hold = o.node.position + predicted_facing * lead + Vector3.UP * (BALL_R + 0.03 * absf(sin(o.touch * PI)))
 			# Compensate for the distance the carrier travels while the ball smooths toward its target.
 			hold += _flat(o.velocity) * (0.55 * maxf(0.0, 1.0 / 16.0 - dt))
