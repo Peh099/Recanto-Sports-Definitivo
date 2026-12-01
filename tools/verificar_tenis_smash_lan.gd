@@ -24,6 +24,12 @@ func _run() -> void:
 			return
 		await process_frame
 	deadline = Time.get_ticks_msec() + 30000
+	if "--short-robust" in OS.get_cmdline_user_args():
+		var avatar_look := load("res://game/avatar/avatar_look.gd")
+		var appearance := {"height": -1.0, "weight": 1.0}
+		for slot in court.player_count:
+			avatar_look.replace(court.rigs[slot], appearance)
+			court._set_arm_look(slot, appearance)
 	if hosting:
 		court.lan.auto_test = false
 		await create_timer(6.0).timeout
