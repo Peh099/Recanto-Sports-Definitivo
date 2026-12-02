@@ -6,10 +6,12 @@ extends Node
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const TUNING := preload("res://game/volleyball/sim/tuning.gd")
 const KIND := preload("res://game/volleyball/sim/flight.gd").Kind
-const SOUND_HIT := preload("res://game/basketball/audio/pass.ogg")
-const SOUND_HARD := preload("res://game/basketball/audio/score.ogg")
-const SOUND_BOUNCE := preload("res://game/basketball/audio/bounce.ogg")
-const SOUND_WHISTLE := preload("res://game/basketball/audio/steal.ogg")
+## Volleyball's own sounds (tools/audio/gerar_sfx.py): a touch, a spike, the
+## ball on the floor and the referee's whistle.
+const SOUND_HIT := preload("res://game/audio/sfx/volei/toque.wav")
+const SOUND_HARD := preload("res://game/audio/sfx/volei/cortada.wav")
+const SOUND_BOUNCE := preload("res://game/audio/sfx/volei/quique.wav")
+const SOUND_WHISTLE := preload("res://game/audio/sfx/comum/apito.wav")
 const AIM := preload("res://game/volleyball/aim_marker.gd")
 const ANIMATOR := preload("res://game/volleyball/volley_animation.gd")
 const CALLOUTS := ["Minha!", "Sua!", "Levanta!", "Pra cima!", "Cuidado!", "Boa!", "Um toque!"]
@@ -688,12 +690,14 @@ func combo(team: int, touches: int, kind: int) -> void:
 func contact_sound(kind: int, power: float) -> void:
 	_network_event("contact_sound", [kind, power])
 	var hard := kind == KIND.SPIKE and power > 0.7
-	_play(SOUND_HARD if hard else SOUND_HIT, lerpf(-8.0, 0.0, clampf(power, 0.0, 1.0)), 0.8 if hard else 1.0)
+	# A set is lighter than a pass; a soft spike is a lighter slap.
+	var pitch := 1.12 if kind == KIND.SET else (0.92 if kind == KIND.SPIKE else 1.0)
+	_play(SOUND_HARD if hard else SOUND_HIT, lerpf(-8.0, 0.0, clampf(power, 0.0, 1.0)), 1.0 if hard else pitch)
 
 func whistle(notify := true) -> void:
 	if notify:
 		_network_event("whistle", [])
-	_play(SOUND_WHISTLE, -6.0, 1.6)
+	_play(SOUND_WHISTLE, -6.0)
 
 func crowd(_kind: String) -> void:
 	pass

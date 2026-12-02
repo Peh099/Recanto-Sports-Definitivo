@@ -54,16 +54,21 @@ const CARD_HOLD := 2.4
 const CARD_BIG := 0.88
 const CARD_SMALL := 0.4
 const PAUSE_SCENE := preload("res://game/ui/pause_menu.tscn")
-const SOUND_HIT := preload("res://game/basketball/audio/pass.ogg")
-const SOUND_BOUNCE := preload("res://game/basketball/audio/bounce.ogg")
-const SOUND_CHEER := preload("res://game/sfx/Crowd/crowd_cheer.wav")
-## What the ball meets, by ground (steps on each surface, as impacts).
+## Golf's own sounds (tools/audio/gerar_sfx.py): a club's drive and a putt,
+## the hard "tic" of the ball on what is not ground (a pin, a ball, a cart),
+## the crowd and the boom of a quake or a bomb.
+const SOUND_HIT := preload("res://game/audio/sfx/golfe/tacada_drive.wav")
+const SOUND_PUTT := preload("res://game/audio/sfx/golfe/tacada_putt.wav")
+const SOUND_BOUNCE := preload("res://game/audio/sfx/golfe/quique.wav")
+const SOUND_CHEER := preload("res://game/audio/sfx/comum/torcida_vibra.wav")
+const SOUND_BOOM := preload("res://game/audio/sfx/comum/impacto.wav")
+## What the ball meets, by ground.
 const GROUND_SOUNDS := {
-	"grass": preload("res://game/sfx/Footsteps/NA_Character Footsteps (Dirt & Grass) - Pack 1/Run/Grass/GRASS - Run Short 8.wav"),
-	"sand": preload("res://game/sfx/Footsteps/CHP/Steps_snow-003.ogg"),
-	"water": preload("res://game/sfx/Footsteps/CHP/Steps_water-002.ogg"),
-	"floor": preload("res://game/sfx/Footsteps/CHP/Steps_floor-013.ogg"),
-	"dirt": preload("res://game/sfx/Footsteps/CHP/Steps_dirt-002.ogg"),
+	"grass": preload("res://game/audio/sfx/golfe/chao_grama.wav"),
+	"sand": preload("res://game/audio/sfx/golfe/chao_areia.wav"),
+	"water": preload("res://game/audio/sfx/golfe/chao_agua.wav"),
+	"floor": preload("res://game/audio/sfx/golfe/chao_piso.wav"),
+	"dirt": preload("res://game/audio/sfx/golfe/chao_terra.wav"),
 }
 ## How each ground feels: how deep a ball at rest sits in it (m, of the
 ## shown radius BALL_SHOWN), the colour and amount of what a shot or a
@@ -1006,7 +1011,7 @@ func network_event(kind: String, args: Array) -> void:
 				_quake_fx(args[0])
 				_shake = 0.7
 		"sound":
-			var streams := {"hit": SOUND_HIT, "bounce": SOUND_BOUNCE, "cheer": SOUND_CHEER}
+			var streams := {"hit": SOUND_HIT, "putt": SOUND_PUTT, "bounce": SOUND_BOUNCE, "cheer": SOUND_CHEER, "boom": SOUND_BOOM}
 			if streams.has(args[0]):
 				_sound(streams[args[0]], float(args[1]), float(args[2]))
 
@@ -1229,7 +1234,10 @@ func _launch_ball(g: Golfer, launch: Dictionary) -> void:
 	g.strokes += 1
 	g.fuse += 1
 	if not race or g.own:
-		_sound(SOUND_HIT, -2.0, 0.9 if String(RULES.club(g.club).id) == RULES.PUTTER else 0.7)
+		if String(RULES.club(g.club).id) == RULES.PUTTER:
+			_sound(SOUND_PUTT, -2.0)
+		else:
+			_sound(SOUND_HIT, -2.0, randf_range(0.96, 1.04))
 
 func _fly(dt: float) -> void:
 	var g := golfers[current]
@@ -1248,7 +1256,9 @@ func _fly(dt: float) -> void:
 			if g.ball.stuck and not _quaked:
 				_quake(g)
 	if g.ball.bounces > bounces_before and g.ball.bounces <= 2:
-		_sound(SOUND_BOUNCE, -12.0, 1.2)
+		# Bouncing on: the ground it bounces on, softer than the landing.
+		var bounce_sound: Array = GROUND_FEEL.get(String(g.ball.lie), GROUND_FEEL.fairway).sound
+		_sound(GROUND_SOUNDS[bounce_sound[0]], float(bounce_sound[1]) - 6.0, float(bounce_sound[2]))
 	if bounces_before == 0 and g.ball.bounces > 0:
 		# The first landing: what the ground throws up.
 		_ground_fx(g.ball.pos, String(g.ball.lie), 0.7)
@@ -1279,7 +1289,7 @@ func _fly(dt: float) -> void:
 ## wobbles away from the ball (more the harder the hit) and settles back, and
 ## a word on screen.
 func _pin_hit(ball: BALL) -> void:
-	_sound(SOUND_BOUNCE, -4.0, 1.9)
+	_sound(SOUND_BOUNCE, -4.0, 1.3)
 	_show_message("NA BANDEIRA!", 1.0, VISUAL.CREAM)
 	var flag := hole_node.get_node_or_null("Bandeira") as Node3D if hole_node != null else null
 	if flag == null:
@@ -2307,7 +2317,7 @@ func _on_attribute_trigger(kind: String, g: Golfer) -> void:
 
 func _sound(stream: AudioStream, volume_db := 0.0, pitch := 1.0) -> void:
 	if is_lan_host():
-		var key: String = {SOUND_HIT: "hit", SOUND_BOUNCE: "bounce", SOUND_CHEER: "cheer"}.get(stream, "")
+		var key: String = {SOUND_HIT: "hit", SOUND_PUTT: "putt", SOUND_BOUNCE: "bounce", SOUND_CHEER: "cheer", SOUND_BOOM: "boom"}.get(stream, "")
 		if not key.is_empty():
 			lan.call("broadcast_event", "sound", [key, volume_db, pitch])
 	if DisplayServer.get_name() == "headless":
@@ -2881,7 +2891,7 @@ func _take_boxes() -> void:
 			(box.node as Node3D).visible = false
 			g.item = CHAOS.draw_item(_rng)
 			_show_message("%s PEGOU: %s" % ["VOCÊ" if g.own else g.name.to_upper(), CHAOS.ITEM_NAMES[g.item]], 1.6, VISUAL.MINT)
-			_sound(SOUND_CHEER, -10.0, 1.4)
+			_sound(SOUND_CHEER, -10.0, 1.1)
 			if _map != null:
 				_map.set("boxes", _box_spots())
 			break
@@ -3196,8 +3206,7 @@ func _quake(g: Golfer) -> void:
 		if push.is_finite():
 			_knock(other, push, 1)
 	_show_message("TERREMOTO!", 1.6, VISUAL.CORAL)
-	_sound(SOUND_BOUNCE, 2.0, 0.45)
-	_sound(SOUND_HIT, 0.0, 0.4)
+	_sound(SOUND_BOOM, 0.0, 0.8)
 	_shake = 0.7
 	_quake_fx(centre)
 	if is_lan_host():
@@ -3270,7 +3279,7 @@ func _chaos_after_shot(g: Golfer) -> void:
 		g.bombed = true
 		_quake_fx(g.ball.pos)
 		_shake = 0.5
-		_sound(SOUND_BOUNCE, 2.0, 0.35)
+		_sound(SOUND_BOOM, -2.0)
 		# Back where the last swing was played from (the tee was too harsh
 		# on a par 5: nobody finished), one stroke more.
 		g.strokes += RULES.penalty()

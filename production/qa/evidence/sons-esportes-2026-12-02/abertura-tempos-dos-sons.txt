@@ -1,0 +1,16 @@
+SOM 1.49 s (quadro 45): whoosh.wav
+SOM 1.60 s (quadro 48): score.ogg
+SOM 2.96 s (quadro 89): raquetada.wav
+SOM 3.43 s (quadro 103): whoosh.wav
+SOM 4.74 s (quadro 142): chute.wav
+SOM 5.26 s (quadro 158): rede.wav
+SOM 5.31 s (quadro 159): torcida_vibra.wav
+SOM 5.37 s (quadro 161): whoosh.wav
+SOM 6.87 s (quadro 206): taco.wav
+SOM 7.02 s (quadro 211): quebra.wav
+SOM 7.31 s (quadro 219): whoosh.wav
+SOM 8.90 s (quadro 267): tacada_drive.wav
+SOM 9.23 s (quadro 277): whoosh.wav
+SOM 10.18 s (quadro 306): toque.wav
+SOM 10.74 s (quadro 322): cortada.wav
+SOM 12.09 s (quadro 363): impacto.wav

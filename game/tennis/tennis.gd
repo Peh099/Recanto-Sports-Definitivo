@@ -239,8 +239,8 @@ var cpu_choice: OptionButton
 var length_choice: OptionButton
 var audio: AudioStreamPlayer
 var previous_physics_ticks := -1
-var sound_hit: AudioStream = preload("res://game/basketball/audio/pass.ogg")
-var sound_point: AudioStream = preload("res://game/basketball/audio/score.ogg")
+var sound_hit: AudioStream = preload("res://game/audio/sfx/tenis/raquetada.wav")
+var sound_point: AudioStream = preload("res://game/audio/sfx/tenis/ponto.wav")
 var rng := RandomNumberGenerator.new()
 var smoke := false
 var smoke_hits := 0

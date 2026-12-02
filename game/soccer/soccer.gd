@@ -39,13 +39,16 @@ const CHAOS_FX := preload("res://game/soccer/efeitos_caos_futebol.gd")
 const KEYS := preload("res://game/core/teclas_esportes.gd")
 const FRIENDS := preload("res://game/volleyball/catalog.gd")
 const FRIEND_BOTS := preload("res://game/core/bots_amigos.gd")
-const SOUND_KICK := preload("res://game/basketball/audio/pass.ogg")
-const SOUND_BOUNCE := preload("res://game/basketball/audio/bounce.ogg")
-const SOUND_WHISTLE := preload("res://game/basketball/audio/steal.ogg")
-const SOUND_CHEER := preload("res://game/sfx/Crowd/crowd_cheer.wav")
-const SOUND_CROWD := preload("res://game/sfx/Ambiance/freesound_community-audience-77867.mp3")
+## Football's own sounds (tools/audio/gerar_sfx.py): kick, bounce, the ball
+## in the net, the referee's whistle, the crowd's cheer and its murmur.
+const SOUND_KICK := preload("res://game/audio/sfx/futebol/chute.wav")
+const SOUND_BOUNCE := preload("res://game/audio/sfx/futebol/quique.wav")
+const SOUND_NET := preload("res://game/audio/sfx/futebol/rede.wav")
+const SOUND_WHISTLE := preload("res://game/audio/sfx/comum/apito.wav")
+const SOUND_CHEER := preload("res://game/audio/sfx/comum/torcida_vibra.wav")
+const SOUND_CROWD := preload("res://game/audio/sfx/comum/torcida_ambiente.wav")
 ## Sounds a LAN host tells the guests to play, by name.
-const SOUNDS := {"kick": SOUND_KICK, "bounce": SOUND_BOUNCE, "whistle": SOUND_WHISTLE, "cheer": SOUND_CHEER}
+const SOUNDS := {"kick": SOUND_KICK, "bounce": SOUND_BOUNCE, "net": SOUND_NET, "whistle": SOUND_WHISTLE, "cheer": SOUND_CHEER}
 
 const HALF_LENGTH := 17.0
 const HALF_WIDTH := 10.5
@@ -756,7 +759,7 @@ func _physics_process(dt: float) -> void:
 		"kickoff":
 			if state_time >= 1.0:
 				state = "play"
-				_sound(SOUND_WHISTLE, -6.0, 1.3)
+				_sound(SOUND_WHISTLE, -6.0)
 				_show_message("VALENDO!", 0.8, VISUAL.YELLOW)
 		"goal":
 			for a in athletes:
@@ -775,7 +778,7 @@ func _physics_process(dt: float) -> void:
 				match RULES.verdict(settings, score, match_seconds, golden_goal):
 					"golden":
 						golden_goal = true
-						_sound(SOUND_WHISTLE, -6.0, 1.1)
+						_sound(SOUND_WHISTLE, -6.0)
 						_show_message("GOL DE OURO!", 2.0, VISUAL.YELLOW)
 					"finish":
 						_finish()
@@ -1563,8 +1566,9 @@ func _check_goal() -> void:
 				a.attr.team_lost_point()
 		_crowd_jump = celebration_time
 		_shake = 0.45
+		_sound(SOUND_NET, -2.0)
 		_sound(SOUND_CHEER, -2.0)
-		_sound(SOUND_WHISTLE, -8.0, 1.2)
+		_sound(SOUND_WHISTLE, -8.0)
 		_show_message("GOOOL!" if striker == null else "GOOOL DE %s!" % striker.name.to_upper(), celebration_time, TEAM_COLORS[scorer])
 		_goal_burst(scorer)
 
@@ -1672,7 +1676,7 @@ func _chaos_step(dt: float) -> void:
 			if CHAOS.picks_box(a.node.position, boxes[id][1]) and CHAOS.keep(a.powers, power):
 				boxes.erase(id)
 				stats.caixas += 1
-				_sound(SOUND_WHISTLE, -14.0, 1.8)
+				_sound(SOUND_WHISTLE, -14.0, 1.2)
 				if a.human:
 					_show_message("PEGOU: %s" % CHAOS.NAMES[power], 0.9, CHAOS_FX.COLORS[power])
 				break
@@ -2218,7 +2222,7 @@ func _finish() -> void:
 		return
 	_finished = true
 	state = "over"
-	_sound(SOUND_WHISTLE, -4.0, 0.9)
+	_sound(SOUND_WHISTLE, -4.0, 0.95)
 	var mine: int = score[human_team]
 	var theirs: int = score[1 - human_team]
 	var won := mine > theirs

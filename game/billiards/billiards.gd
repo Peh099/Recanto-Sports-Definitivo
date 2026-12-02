@@ -150,11 +150,11 @@ func _build_room() -> void:
 	ghost.material_override = gm
 	add_child(ghost)
 	cue_audio = AudioStreamPlayer.new()
-	cue_audio.stream = preload("res://game/billiards/sound.gd").impact(true)
+	cue_audio.stream = preload("res://game/audio/sfx/sinuca/taco.wav")
 	cue_audio.volume_db = -15
 	add_child(cue_audio)
 	collision_audio = AudioStreamPlayer.new()
-	collision_audio.stream = preload("res://game/billiards/sound.gd").impact()
+	collision_audio.stream = preload("res://game/audio/sfx/sinuca/bolas.wav")
 	add_child(collision_audio)
 
 func _build_actors(count: int) -> void:
@@ -651,7 +651,8 @@ func _play_contacts() -> void:
 	last_event = physics.events.size()
 	if volume > 0.08 and not collision_audio.playing:
 		collision_audio.volume_db = clampf(-20+linear_to_db(volume),-35,-8)
-		collision_audio.pitch_scale = 1.6
+		# Each knock a little different (tools/audio/gerar_sfx.py sinuca/bolas).
+		collision_audio.pitch_scale = randf_range(0.94, 1.08)
 		collision_audio.play()
 
 func _reward() -> void:

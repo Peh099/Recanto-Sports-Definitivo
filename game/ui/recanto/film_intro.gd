@@ -20,6 +20,31 @@ const FILM := Vector2(1920, 1080)
 const FILM_FPS := 30.0
 const ATHLETE := preload("res://game/ui/recanto/intro_atleta.gd")
 const CARD_TRACK := "res://game/ui/boot/films/recanto_intro_final_atleta.res"
+## Sounds over the film (its own audio is the track and the voice): each
+## sport's play at the film frame it happens (30 fps, measured on the frames
+## of recanto_sports_intro.ogv) as [frame, sound, dB]. Basketball keeps its
+## recorded sounds; the others are game/audio/sfx (tools/audio/gerar_sfx.py).
+const CUES := [
+	[47, "res://game/basketball/audio/score.ogg", -3.0],
+	[88, "res://game/audio/sfx/tenis/raquetada.wav", -2.0],
+	[141, "res://game/audio/sfx/futebol/chute.wav", -1.0],
+	[157, "res://game/audio/sfx/futebol/rede.wav", -3.0],
+	[158, "res://game/audio/sfx/comum/torcida_vibra.wav", -12.0],
+	[205, "res://game/audio/sfx/sinuca/taco.wav", -4.0],
+	[209, "res://game/audio/sfx/sinuca/quebra.wav", -2.0],
+	[266, "res://game/audio/sfx/golfe/tacada_drive.wav", -2.0],
+	[304, "res://game/audio/sfx/volei/toque.wav", -8.0],
+	[320, "res://game/audio/sfx/volei/cortada.wav", 0.0],
+]
+## A whoosh on every white cut between sports (each CUT_FRAMES), its loudest
+## WHOOSH_PEAK seconds after it starts, right on the cut.
+const CUT_FRAMES := 58
+const WHOOSH := "res://game/audio/sfx/intro/whoosh.wav"
+const WHOOSH_PEAK := 0.47
+const WHOOSH_DB := -9.0
+const TITLE_BOOM := "res://game/audio/sfx/comum/impacto.wav"
+## A cue more than this late (s) is skipped instead of played out of sync.
+const CUE_LATE := 0.25
 ## Every sport of the game, in the film's order, in the identity's colors
 ## (docs/identidade-visual/tokens.json).
 const SPORTS := [
@@ -55,6 +80,10 @@ var _finished := false
 var _title_shown := false
 var _streak_power := 0.0
 var _k := 1.0
+## The film's cues as [seconds, stream, dB], in time order, and the next one.
+var _cues: Array = []
+var _next_cue := 0
+var _cue_voices: Array[AudioStreamPlayer] = []
 
 func _ready() -> void:
 	layer = 115
@@ -124,8 +153,44 @@ func _process(delta: float) -> void:
 		_athlete.visible = _athlete.ready_to_play()
 	if _leaving or _title_shown or not _video.is_playing():
 		return
+	_play_cues(_video.stream_position)
 	if _video.stream_position >= TITLE_AT:
 		_show_title()
+
+## The film's cues in time order: CUES and a whoosh into every cut.
+static func cue_times() -> Array:
+	var cues: Array = []
+	for cue in CUES:
+		cues.append([float(cue[0]) / FILM_FPS, String(cue[1]), float(cue[2])])
+	for cut in range(1, SPORTS.size()):
+		cues.append([cut * CUT_FRAMES / FILM_FPS - WHOOSH_PEAK, WHOOSH, WHOOSH_DB])
+	cues.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+	return cues
+
+## Plays every cue reached by the film at [param at] (s) once; one
+## already more than CUE_LATE behind is passed over.
+func _play_cues(at: float) -> void:
+	if _cues.is_empty():
+		_cues = cue_times()
+	while _next_cue < _cues.size() and float(_cues[_next_cue][0]) <= at:
+		var cue: Array = _cues[_next_cue]
+		_next_cue += 1
+		if at - float(cue[0]) <= CUE_LATE:
+			_play_cue(load(String(cue[1])), float(cue[2]))
+
+func _play_cue(stream: AudioStream, volume_db: float) -> void:
+	if stream == null or DisplayServer.get_name() == "headless":
+		return
+	var voice := AudioStreamPlayer.new()
+	voice.stream = stream
+	voice.volume_db = volume_db
+	voice.bus = "sfx" if AudioServer.get_bus_index("sfx") >= 0 else "Master"
+	add_child(voice)
+	_cue_voices.append(voice)
+	voice.finished.connect(func():
+		_cue_voices.erase(voice)
+		voice.queue_free())
+	voice.play()
 
 ## Pixels of the 1920x1080 film at the current video size.
 func _px(value: float) -> int:
@@ -340,6 +405,7 @@ func _show_title() -> void:
 		button.grab_focus.call_deferred()
 
 func _title_impact() -> void:
+	_play_cue(load(TITLE_BOOM), -4.0)
 	_flash.color = Color(1, 1, 1, 0.6)
 	create_tween().tween_property(_flash, "color:a", 0.0, 0.3)
 	_streak_power = 1.0
@@ -398,6 +464,8 @@ func _leave() -> void:
 	var fade := create_tween().set_parallel(true)
 	fade.tween_property(_cover, "color:a", 1.0, 0.28)
 	fade.tween_property(_video, "volume_db", -80.0, 0.25)
+	for voice in _cue_voices:
+		fade.tween_property(voice, "volume_db", -80.0, 0.25)
 	await fade.finished
 	_video.stop()
 	Engine.set_meta("recanto_entered", true)
