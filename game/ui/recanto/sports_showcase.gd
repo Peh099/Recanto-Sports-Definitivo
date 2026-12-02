@@ -18,6 +18,8 @@ const RACKET_HANDLE := 0.045
 ## toward the body from the ball's centre line (measured, the palm otherwise
 ## sits 5 cm outside it), palm down (actor space).
 const DRIBBLE_PALM_IN := 0.05
+const DRIBBLE_PERIOD := 0.60
+const BASKET_RADIUS := 0.23
 ## The serve, in a loop of SERVE_PERIOD s (times in s): the other hand holds
 ## the ball at SERVE_HOLD (actor space) and tosses it at SERVE_TOSS; it meets
 ## the strings at SERVE_HIT where the racket really is (measured each loop,
@@ -61,6 +63,11 @@ var startup_loading := false
 var volleyball := false
 ## Loading into futebol: the athlete juggles a football.
 var soccer := false
+var billiards := false
+var golf := false
+var _stick: Node3D
+var _object_ball: MeshInstance3D
+var _target_ball: MeshInstance3D
 var _surface: Control
 var _art: TextureRect
 var _viewport: SubViewport
@@ -121,6 +128,13 @@ class Burst extends Control:
 func _ready() -> void:
 	layer = 115
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	if startup_loading:
+		var sport: String = ["basquete", "tenis", "volei", "futebol", "sinuca", "golfe"].pick_random()
+		tennis = sport == "tenis"
+		volleyball = sport == "volei"
+		soccer = sport == "futebol"
+		billiards = sport == "sinuca"
+		golf = sport == "golfe"
 	_build_ui()
 	_build_stage()
 	_set_sport(tennis)
@@ -182,7 +196,7 @@ func _build_ui() -> void:
 	_viewport.transparent_bg = true
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_viewport.own_world_3d = true
-	_viewport.msaa_3d = Viewport.MSAA_2X
+	_viewport.msaa_3d = Viewport.MSAA_4X
 	container.add_child(_viewport)
 
 	if intro:
@@ -282,18 +296,18 @@ func _build_stage() -> void:
 	world.environment = Environment.new()
 	world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	world.environment.ambient_light_color = VISUAL.CREAM
-	world.environment.ambient_light_energy = 0.73
+	world.environment.ambient_light_energy = 0.56
 	stage.add_child(world)
 	var key := DirectionalLight3D.new()
 	key.rotation_degrees = Vector3(-48, -37, 0)
 	key.light_color = VISUAL.CREAM
-	key.light_energy = 1.35
+	key.light_energy = 1.25
 	key.shadow_enabled = true
 	stage.add_child(key)
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-18, 150, 0)
 	fill.light_color = VISUAL.LAVENDER
-	fill.light_energy = 0.75
+	fill.light_energy = 0.65
 	stage.add_child(fill)
 
 	var podium := CylinderMesh.new()
@@ -333,14 +347,16 @@ func _build_stage() -> void:
 			arm.cover_shoulder(_actor)
 			_arms.append(arm)
 
-	_basket = _sphere(stage, 0.23, VISUAL.CORAL)
+	_basket = _sphere(stage, BASKET_RADIUS, VISUAL.CORAL)
 	_basket.material_override = PROPS.volleyball_material() if volleyball else PROPS.basketball_material()
 	_tennis_ball = _sphere(stage, 0.085, Color("#eaff5b"))
 	_racket = PROPS.tennis_racket(RACKET_HANDLE)
 	_actor.add_child(_racket)
+	if billiards or golf:
+		_build_stick_stage(stage)
 	_camera = Camera3D.new()
 	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	_camera.size = 3.65
+	_camera.size = 3.65 if intro else 3.1
 	stage.add_child(_camera)
 	_camera.position = Vector3(0, 1.08, 7.0) if intro else Vector3(1.45, 2.25, 5.1)
 	_camera.look_at(Vector3(0, 1.08, 0) if intro else Vector3(0.06, 1.03, 0))
@@ -388,18 +404,21 @@ func _sphere(parent: Node3D, radius: float, tint: Color) -> MeshInstance3D:
 
 func _set_sport(use_tennis: bool) -> void:
 	tennis = use_tennis
-	_sport_label.text = ALL_SPORTS if startup_loading or intro else ("FUTEBOL" if soccer else ("VÔLEI" if volleyball else ("TÊNIS" if tennis else "BASQUETE")))
-	var accent := VISUAL.YELLOW if soccer else (VISUAL.LAVENDER if volleyball else (VISUAL.MINT if tennis else VISUAL.CORAL))
+	var sport := "sinuca" if billiards else ("golfe" if golf else ("futebol" if soccer else ("volei" if volleyball else ("tenis" if tennis else "basquete"))))
+	var labels := {"basquete": "BASQUETE", "tenis": "TÊNIS", "volei": "VÔLEI", "futebol": "FUTEBOL", "sinuca": "SINUCA", "golfe": "GOLFE"}
+	var accents := {"basquete": VISUAL.CORAL, "tenis": VISUAL.MINT, "volei": VISUAL.LAVENDER,
+		"futebol": VISUAL.YELLOW, "sinuca": VISUAL.MINT, "golfe": VISUAL.YELLOW}
+	_sport_label.text = ALL_SPORTS if intro else labels[sport]
+	var accent: Color = accents[sport]
 	_sport_label.add_theme_color_override("font_color", accent)
-	# The sport's own arena, shot from the game (docs/identidade-visual).
-	_art.texture = FIGURE.background("futebol" if soccer else ("volei" if volleyball else ("tenis" if tennis else "basquete")))
+	_art.texture = FIGURE.background(sport)
 	if soccer:
 		var white := StandardMaterial3D.new()
 		white.albedo_color = Color("#fbfbf6")
 		_basket.material_override = white
 		_basket.scale = Vector3.ONE * 0.55
 	(_platform.material_override as StandardMaterial3D).albedo_color = accent.darkened(0.38)
-	_basket.visible = not tennis
+	_basket.visible = not (tennis or golf or billiards)
 	_tennis_ball.visible = tennis
 	_racket.visible = tennis
 
@@ -415,6 +434,9 @@ func _process(delta: float) -> void:
 
 
 func _animate_warmup(delta: float) -> void:
+	if billiards or golf:
+		_animate_stick(delta)
+		return
 	var phase := fposmod(_time, SERVE_PERIOD)
 	_actor.rotation.y = lerpf(_actor.rotation.y, -0.25 + sin(_time * 1.25) * 0.23, 1.0 - exp(-7.0 * delta))
 	if _motion != null:
@@ -428,10 +450,11 @@ func _animate_warmup(delta: float) -> void:
 	if soccer:
 		_soccer_juggle(delta)
 		return
-	var bounce := 1.0 - pow(absf(fposmod(_time / 0.54 + 0.5, 1.0) * 2.0 - 1.0), 2.0)
+	var dribble_phase := fposmod(_time / DRIBBLE_PERIOD, 1.0)
+	var bounce := 1.0 - pow(2.0 * dribble_phase - 1.0, 2.0)
 	# Dribble at the side of the hip, peaking at the waist of the athlete body.
 	# Every x below was written for the +X hand and is mirrored by MAIN_SIDE.
-	_basket.position = _actor.to_global(Vector3(0.34 * MAIN_SIDE, lerpf(0.24, 0.58, bounce), 0.30))
+	_basket.position = _actor.to_global(Vector3(0.34 * MAIN_SIDE, lerpf(BASKET_RADIUS, 0.60, bounce), 0.30))
 	_basket.rotate_x(delta * 3.1)
 	var swing := smoothstep(0.48, 0.78, phase)
 	var recovery := smoothstep(0.91, 1.55, phase)
@@ -466,7 +489,9 @@ func _animate_warmup(delta: float) -> void:
 				holds_ball = phase > SERVE_BACK - 0.05
 		if i == main_index:
 			# The dribbling palm rides the very top of the ball, facing down.
-			var ball_top := _actor.to_local(_basket.global_position) + Vector3(-DRIBBLE_PALM_IN * MAIN_SIDE, 0.25, 0)
+			var ball_top := _actor.to_local(_basket.global_position) + Vector3(-DRIBBLE_PALM_IN * MAIN_SIDE, BASKET_RADIUS + 0.02, 0)
+			# Release during the low part of the bounce, then meet the top as it rises.
+			ball_top.y = maxf(0.69, ball_top.y)
 			target = serve_hand if tennis else ball_top
 			if tennis:
 				var hold := POSES.racket_hand(serve_turn.y, serve_turn.z, MAIN_SIDE)
@@ -518,14 +543,15 @@ func _keep_ball_off_hand(side: float) -> void:
 	var surface: Array = _motion.palm_surface(side)
 	var palm: Vector3 = surface[0]
 	var fingers: Vector3 = palm + (surface[2] as Vector3).normalized() * DRIBBLE_FINGER_REACH if surface.size() > 2 else palm
-	var radius := 0.23 + DRIBBLE_PALM_CLEARANCE
+	var radius := BASKET_RADIUS + DRIBBLE_PALM_CLEARANCE
 	for point in [palm, fingers]:
 		var gap: Vector3 = _basket.global_position - point
 		if gap.length() < radius:
 			# Push the ball straight down (the way the dribble goes) until clear.
 			var level := Vector2(gap.x, gap.z).length()
 			var below := sqrt(maxf(radius * radius - level * level, 0.0))
-			_basket.global_position.y = minf(_basket.global_position.y, point.y - below)
+			var floor_y := _actor.to_global(Vector3.UP * BASKET_RADIUS).y
+			_basket.global_position.y = maxf(floor_y, minf(_basket.global_position.y, point.y - below))
 
 ## Keepy-uppy: the ball pops off the right foot and drops back onto it, the
 ## arms out for balance.
@@ -563,6 +589,71 @@ func _volleyball_sets(delta: float) -> void:
 	var held := TOUCH.ball_on_palms(_motion, [-1.0, 1.0], out, 0.23)
 	var v := float(cycle.flight)
 	_basket.global_position = held + Vector3.UP * SET_RISE * 4.0 * v * (1.0 - v)
+
+
+## Compact props keep both shots legible inside the loading stage.
+func _build_stick_stage(stage: Node3D) -> void:
+	_stick = Node3D.new()
+	_actor.add_child(_stick)
+	var shaft := CylinderMesh.new()
+	shaft.top_radius = 0.017
+	shaft.bottom_radius = 0.010
+	shaft.height = 0.90 if billiards else 0.66
+	_mesh(_stick, shaft, Vector3.DOWN * (0.24 if billiards else 0.33), Color("#bd9060") if billiards else Color("#b8c9df"))
+	_object_ball = _sphere(_actor, 0.058 if billiards else 0.045, VISUAL.CREAM)
+	if billiards:
+		var table := BoxMesh.new()
+		table.size = Vector3(1.52, 0.10, 0.55)
+		_mesh(_actor, table, Vector3(0.25, 0.62, 0.64), VISUAL.MINT.darkened(0.53))
+		var leg := BoxMesh.new()
+		leg.size = Vector3(0.11, 0.58, 0.11)
+		for x in [-0.42, 0.92]:
+			for z in [0.42, 0.86]:
+				_mesh(_actor, leg, Vector3(x, 0.29, z), VISUAL.CORAL.darkened(0.62))
+		_target_ball = _sphere(_actor, 0.058, VISUAL.CORAL)
+		var rail := BoxMesh.new()
+		rail.size = Vector3(1.59, 0.04, 0.055)
+		_mesh(_actor, rail, Vector3(0.25, 0.68, 0.92), VISUAL.CORAL.darkened(0.62))
+		_mesh(_actor, rail, Vector3(0.25, 0.68, 0.36), VISUAL.CORAL.darkened(0.62))
+	else:
+		var head := BoxMesh.new()
+		head.size = Vector3(0.085, 0.055, 0.15)
+		_mesh(_stick, head, Vector3.DOWN * 0.66, VISUAL.NIGHT.lightened(0.32))
+
+
+func _animate_stick(delta: float) -> void:
+	var phase := fposmod(_time / 2.25, 1.0)
+	var load_stroke := smoothstep(0.08, 0.35, phase) - smoothstep(0.35, 0.50, phase)
+	var follow := smoothstep(0.50, 0.62, phase) - smoothstep(0.64, 0.95, phase)
+	if _motion != null:
+		_motion.animate("golfe_putt" if golf else "idle", delta, 1.0, false, minf(phase, 0.97) if golf else -1.0, true)
+	var grip := Vector3(-0.43 - 0.14 * load_stroke + 0.075 * follow, 0.728, 0.64)
+	var bridge := Vector3(-0.10, 0.70, 0.64)
+	var fingers := Vector3.RIGHT
+	if golf:
+		_stick.basis = Basis(Vector3.BACK, -0.28 * load_stroke + 0.30 * follow)
+		grip = Vector3(-0.25, 0.69, 0.43)
+		bridge = grip - _stick.basis.y * 0.12
+		fingers = -_stick.basis.y
+	else:
+		_stick.basis = Basis(Vector3.BACK, PI * 0.5)
+	_stick.position = grip
+	for i in _hands.size():
+		var side := -1.0 if i == 0 else 1.0
+		var holding := side == MAIN_SIDE
+		var shoulder := ARM.shoulder(_actor, _actor, side, _look.height, _look.weight)
+		_arms[i].pose(_hands[i], shoulder, grip if holding else bridge, Vector3(side * 0.65, -0.6, 0.15),
+			1.31, delta, Vector3.ZERO, Vector3.BACK, Vector3.ZERO, fingers, Vector3.DOWN if billiards and not holding else Vector3.FORWARD, 0.50, true)
+	var roll := 1.0 - pow(1.0 - smoothstep(0.50, 0.87, phase), 2.0)
+	if billiards:
+		var cue_roll := smoothstep(0.50, 0.66, phase)
+		var target_roll := smoothstep(0.66, 0.9, phase)
+		_object_ball.position = Vector3(0.32 + 0.26 * cue_roll, 0.728, 0.64)
+		_target_ball.position = Vector3(0.696 + 0.26 * target_roll, 0.728, 0.64)
+		_target_ball.visible = phase < 0.91 or phase >= 0.98
+	else:
+		_object_ball.position = Vector3(-0.16 + 0.93 * roll, 0.045, 0.43)
+	_object_ball.visible = phase < 0.91 or phase >= 0.98
 
 func _play_opening(delta: float) -> void:
 	if not _impacted and _time >= LOGO_CUE_AT:

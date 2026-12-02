@@ -603,6 +603,8 @@ func _do_scene_change(path: String) -> void:
 	cover.tennis = sport_path.begins_with("res://game/tennis/")
 	cover.volleyball = sport_path.begins_with("res://game/volleyball/")
 	cover.soccer = sport_path.begins_with("res://game/soccer/")
+	cover.billiards = sport_path.begins_with("res://game/billiards/")
+	cover.golf = sport_path.begins_with("res://game/golf/")
 	startup_loading = startup
 	cover.startup_loading = startup
 	tree.root.add_child(cover)
@@ -625,7 +627,8 @@ func _do_scene_change(path: String) -> void:
 
 func _recanto_sport_scene(path: String) -> bool:
 	return path.begins_with("res://game/basketball/") or path.begins_with("res://game/tennis/") \
-		or path.begins_with("res://game/volleyball/") or path.begins_with("res://game/soccer/")
+		or path.begins_with("res://game/volleyball/") or path.begins_with("res://game/soccer/") \
+		or path.begins_with("res://game/billiards/") or path.begins_with("res://game/golf/")
 
 
 func goto_packed(ps: PackedScene) -> void :

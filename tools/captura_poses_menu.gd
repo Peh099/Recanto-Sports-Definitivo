@@ -21,6 +21,8 @@ var _cases := [
 	["carregamento_futebol", "showcase", "soccer"],
 	["carregamento_tenis", "showcase", "tennis"],
 	["carregamento_volei", "showcase", "volley"],
+	["carregamento_sinuca", "showcase", "billiards"],
+	["carregamento_golfe", "showcase", "golf"],
 	["apresentacao_basquete", "figure", "basquete"],
 	["apresentacao_futebol", "figure", "futebol"],
 	["apresentacao_tenis", "figure", "tenis"],
@@ -44,6 +46,8 @@ func _begin(case: Array) -> void:
 		cover.tennis = case[2] == "tennis"
 		cover.soccer = case[2] == "soccer"
 		cover.volleyball = case[2] == "volley"
+		cover.billiards = case[2] == "billiards"
+		cover.golf = case[2] == "golf"
 		_node = cover
 		root.add_child(cover)
 	else:

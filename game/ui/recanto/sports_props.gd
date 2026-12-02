@@ -10,8 +10,8 @@ static func tennis_racket(handle_width := 0.0) -> Node3D:
 	var rim := TorusMesh.new()
 	rim.inner_radius = 0.275
 	rim.outer_radius = 0.325
-	rim.rings = 20
-	rim.ring_segments = 8
+	rim.rings = 40
+	rim.ring_segments = 12
 	_mesh(racket, rim, Vector3(0, 0.48, 0), VISUAL.YELLOW).rotation_degrees.x = 90.0
 	for j in range(-2, 3):
 		_box(racket, Vector3(j * 0.085, 0.48, 0), Vector3(0.008, 0.48, 0.008), Color.WHITE)
@@ -59,8 +59,13 @@ void fragment() {
 	vec3 p = normalize(ball_point);
 	float arc = 0.46 * (1.0 - p.y * p.y);
 	float seam = min(min(abs(p.y), abs(p.x)), min(abs(p.z - arc), abs(p.z + arc)));
-	float stripe = 1.0 - smoothstep(0.018, 0.032, seam);
-	ALBEDO = mix(vec3(0.91, 0.34, 0.085), vec3(0.038, 0.022, 0.016), stripe);
+	float edge = max(fwidth(seam), 0.004);
+	float stripe = 1.0 - smoothstep(0.024 - edge, 0.024 + edge, seam);
+	vec3 grain = sin(p * 128.0);
+	float pebble = abs(grain.x * grain.y * grain.z);
+	float detail = 1.0 - smoothstep(0.006, 0.016, length(fwidth(p)));
+	vec3 leather = vec3(0.91, 0.34, 0.085) * (1.0 - pebble * 0.12 * detail);
+	ALBEDO = mix(leather, vec3(0.038, 0.022, 0.016), stripe);
 	ROUGHNESS = 0.82;
 }
 """
@@ -80,7 +85,10 @@ void vertex() {
 void fragment() {
 	float phase = atan(ball_direction.z, ball_direction.x) + ball_direction.y * 1.8;
 	float panel = sin(phase * 3.0);
-	ALBEDO = mix(vec3(0.96, 0.88, 0.67), vec3(0.10, 0.40, 0.64), smoothstep(-0.08, 0.08, panel));
+	float edge = max(fwidth(panel), 0.025);
+	vec3 color = mix(vec3(0.96, 0.88, 0.67), vec3(0.10, 0.40, 0.64), smoothstep(-edge, edge, panel));
+	float seam = 1.0 - smoothstep(0.025, 0.025 + edge, abs(panel));
+	ALBEDO = color * (1.0 - seam * 0.28);
 	ROUGHNESS = 0.72;
 }
 """
