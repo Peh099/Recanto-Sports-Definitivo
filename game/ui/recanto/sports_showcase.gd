@@ -20,6 +20,8 @@ const RACKET_HANDLE := 0.045
 const DRIBBLE_PALM_IN := 0.05
 const DRIBBLE_PERIOD := 0.60
 const BASKET_RADIUS := 0.23
+const GOLF_HAND_WRAP := Vector2(1.35, 1.05)
+const GOLF_BALL_START := Vector3(-0.10, 0.045, 0.39)
 ## The serve, in a loop of SERVE_PERIOD s (times in s): the other hand holds
 ## the ball at SERVE_HOLD (actor space) and tosses it at SERVE_TOSS; it meets
 ## the strings at SERVE_HIT where the racket really is (measured each loop,
@@ -65,6 +67,7 @@ var volleyball := false
 var soccer := false
 var billiards := false
 var golf := false
+var _stick_stage: Node3D
 var _stick: Node3D
 var _object_ball: MeshInstance3D
 var _target_ball: MeshInstance3D
@@ -333,7 +336,8 @@ func _build_stage() -> void:
 		# with the side of the hand.
 		_motion.measured_palm = true
 		_motion.wrist_limit = 65.0
-		for side in [-1.0, 1.0]:
+		# Golf poses the skinned hands directly.
+		for side in ([] if golf else [-1.0, 1.0]):
 			var hand := HAND.new()
 			_actor.add_child(hand)
 			var skin := StandardMaterial3D.new()
@@ -353,13 +357,16 @@ func _build_stage() -> void:
 	_racket = PROPS.tennis_racket(RACKET_HANDLE)
 	_actor.add_child(_racket)
 	if billiards or golf:
-		_build_stick_stage(stage)
+		_build_stick_stage()
 	_camera = Camera3D.new()
 	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_camera.size = 3.65 if intro else 3.1
 	stage.add_child(_camera)
 	_camera.position = Vector3(0, 1.08, 7.0) if intro else Vector3(1.45, 2.25, 5.1)
 	_camera.look_at(Vector3(0, 1.08, 0) if intro else Vector3(0.06, 1.03, 0))
+	if billiards:
+		_camera.position = Vector3(0.0, 2.75, 5.1)
+		_camera.look_at(Vector3(0.0, 0.97, 0.28))
 	_camera.make_current()
 
 
@@ -592,30 +599,46 @@ func _volleyball_sets(delta: float) -> void:
 
 
 ## Compact props keep both shots legible inside the loading stage.
-func _build_stick_stage(stage: Node3D) -> void:
+func _build_stick_stage() -> void:
+	_stick_stage = Node3D.new()
+	if billiards:
+		_actor.get_parent().add_child(_stick_stage)
+		# Keep the cue, table and balls on one axis facing the viewer.
+		_stick_stage.rotation.y = -PI * 0.5
+		_stick_stage.position = Vector3(0.44, 0.0, 0.57)
+	else:
+		_actor.add_child(_stick_stage)
 	_stick = Node3D.new()
-	_actor.add_child(_stick)
+	_stick_stage.add_child(_stick)
 	var shaft := CylinderMesh.new()
 	shaft.top_radius = 0.017
 	shaft.bottom_radius = 0.010
 	shaft.height = 0.90 if billiards else 0.66
-	_mesh(_stick, shaft, Vector3.DOWN * (0.24 if billiards else 0.33), Color("#bd9060") if billiards else Color("#b8c9df"))
-	_object_ball = _sphere(_actor, 0.058 if billiards else 0.045, VISUAL.CREAM)
+	_mesh(_stick, shaft, Vector3.DOWN * (0.11 if billiards else 0.33), Color("#bd9060") if billiards else Color("#b8c9df"))
+	_object_ball = _sphere(_stick_stage, 0.058 if billiards else 0.045, VISUAL.CREAM)
 	if billiards:
 		var table := BoxMesh.new()
-		table.size = Vector3(1.52, 0.10, 0.55)
-		_mesh(_actor, table, Vector3(0.25, 0.62, 0.64), VISUAL.MINT.darkened(0.53))
+		table.size = Vector3(1.24, 0.10, 1.66)
+		_mesh(_stick_stage, table, Vector3(0.40, 0.62, 0.44), VISUAL.MINT.darkened(0.53))
 		var leg := BoxMesh.new()
 		leg.size = Vector3(0.11, 0.58, 0.11)
-		for x in [-0.42, 0.92]:
-			for z in [0.42, 0.86]:
-				_mesh(_actor, leg, Vector3(x, 0.29, z), VISUAL.CORAL.darkened(0.62))
-		_target_ball = _sphere(_actor, 0.058, VISUAL.CORAL)
+		for x in [-0.15, 0.94]:
+			for z in [-0.32, 1.20]:
+				_mesh(_stick_stage, leg, Vector3(x, 0.29, z), VISUAL.CORAL.darkened(0.62))
+		_target_ball = _sphere(_stick_stage, 0.058, VISUAL.CORAL)
 		var rail := BoxMesh.new()
-		rail.size = Vector3(1.59, 0.04, 0.055)
-		_mesh(_actor, rail, Vector3(0.25, 0.68, 0.92), VISUAL.CORAL.darkened(0.62))
-		_mesh(_actor, rail, Vector3(0.25, 0.68, 0.36), VISUAL.CORAL.darkened(0.62))
+		rail.size = Vector3(1.24, 0.04, 0.055)
+		_mesh(_stick_stage, rail, Vector3(0.40, 0.68, 1.25), VISUAL.CORAL.darkened(0.62))
+		_mesh(_stick_stage, rail, Vector3(0.40, 0.68, -0.37), VISUAL.CORAL.darkened(0.62))
+		var end_rail := BoxMesh.new()
+		end_rail.size = Vector3(0.055, 0.04, 1.66)
+		_mesh(_stick_stage, end_rail, Vector3(1.02, 0.68, 0.44), VISUAL.CORAL.darkened(0.62))
 	else:
+		var handle := CylinderMesh.new()
+		handle.top_radius = 0.022
+		handle.bottom_radius = 0.020
+		handle.height = 0.24
+		_mesh(_stick, handle, Vector3.DOWN * 0.10, VISUAL.NIGHT)
 		var head := BoxMesh.new()
 		head.size = Vector3(0.085, 0.055, 0.15)
 		_mesh(_stick, head, Vector3.DOWN * 0.66, VISUAL.NIGHT.lightened(0.32))
@@ -625,35 +648,108 @@ func _animate_stick(delta: float) -> void:
 	var phase := fposmod(_time / 2.25, 1.0)
 	var load_stroke := smoothstep(0.08, 0.35, phase) - smoothstep(0.35, 0.50, phase)
 	var follow := smoothstep(0.50, 0.62, phase) - smoothstep(0.64, 0.95, phase)
-	if _motion != null:
-		_motion.animate("golfe_putt" if golf else "idle", delta, 1.0, false, minf(phase, 0.97) if golf else -1.0, true)
-	var grip := Vector3(-0.43 - 0.14 * load_stroke + 0.075 * follow, 0.728, 0.64)
-	var bridge := Vector3(-0.10, 0.70, 0.64)
-	var fingers := Vector3.RIGHT
 	if golf:
-		_stick.basis = Basis(Vector3.BACK, -0.28 * load_stroke + 0.30 * follow)
-		grip = Vector3(-0.25, 0.69, 0.43)
-		bridge = grip - _stick.basis.y * 0.12
-		fingers = -_stick.basis.y
-	else:
-		_stick.basis = Basis(Vector3.BACK, PI * 0.5)
+		_animate_golf_swing(delta, phase)
+		return
+	# The bridge stays in table space while the athlete steps in and leans over it.
+	var approach := smoothstep(0.0, 0.18, phase)
+	var brace := approach * (1.0 - smoothstep(0.79, 0.99, phase))
+	_actor.position.z = lerpf(-0.23, -0.04, brace)
+	var step := sin(PI * approach)
+	if _motion != null:
+		_motion.right_ankle_offset = Vector3(0.0, 0.055 * step, 0.085 * step)
+		_motion.animate("idle", delta, 1.0, false, -1.0, true)
+		var rig := _motion.experimental_skeleton
+		if rig != null:
+			var spine := rig.find_bone("Spine")
+			if spine >= 0:
+				var rotation := rig.get_bone_pose_rotation(spine)
+				rig.set_bone_pose_rotation(spine, rotation * Quaternion(Vector3.RIGHT, 0.23 * brace))
+	load_stroke = smoothstep(0.18, 0.35, phase) - smoothstep(0.35, 0.50, phase)
+	var grip := Vector3(-0.30 - 0.085 * load_stroke + 0.075 * follow, 0.728, 0.64)
+	var bridge := Vector3(-0.10, 0.70, 0.64)
+	_stick.basis = Basis(Vector3.BACK, PI * 0.5)
 	_stick.position = grip
 	for i in _hands.size():
 		var side := -1.0 if i == 0 else 1.0
 		var holding := side == MAIN_SIDE
 		var shoulder := ARM.shoulder(_actor, _actor, side, _look.height, _look.weight)
-		_arms[i].pose(_hands[i], shoulder, grip if holding else bridge, Vector3(side * 0.65, -0.6, 0.15),
-			1.31, delta, Vector3.ZERO, Vector3.BACK, Vector3.ZERO, fingers, Vector3.DOWN if billiards and not holding else Vector3.FORWARD, 0.50, true)
-	var roll := 1.0 - pow(1.0 - smoothstep(0.50, 0.87, phase), 2.0)
-	if billiards:
-		var cue_roll := smoothstep(0.50, 0.66, phase)
-		var target_roll := smoothstep(0.66, 0.9, phase)
-		_object_ball.position = Vector3(0.32 + 0.26 * cue_roll, 0.728, 0.64)
-		_target_ball.position = Vector3(0.696 + 0.26 * target_roll, 0.728, 0.64)
-		_target_ball.visible = phase < 0.91 or phase >= 0.98
-	else:
-		_object_ball.position = Vector3(-0.16 + 0.93 * roll, 0.045, 0.43)
+		var target := _actor.to_local(_stick_stage.to_global(grip if holding else bridge))
+		if not holding:
+			target = Vector3(0.28, 0.76, 0.10).lerp(target, brace)
+		var fingers := Vector3.DOWN if holding else Vector3.BACK
+		var palm := Vector3.RIGHT if holding else Vector3.DOWN
+		var elbow := Vector3(side * 0.48, -0.88, 0.22 if holding else 0.28)
+		_arms[i].pose(_hands[i], shoulder, target, elbow,
+			1.31, delta, Vector3.ZERO, Vector3.BACK, Vector3.ZERO, fingers, palm, 0.50, true)
+		if holding and _motion != null and _motion.experimental_skeleton != null:
+			var basis := _actor.global_basis
+			var surface := _actor.to_global(target - palm * 0.022)
+			var hand_fingers := basis * fingers
+			var hand_normal := basis * palm
+			var wrist := surface - _motion.palm_offset(side, hand_fingers, hand_normal)
+			for attempt in 3:
+				_motion.reach_experimental_arm(side, wrist, basis * elbow, hand_fingers, hand_normal)
+				var actual: Vector3 = _motion.palm_surface(side)[0]
+				wrist += (surface - actual).limit_length(0.025)
+			_motion.set_hand_wrap(side, Vector2(1.15, 0.85))
+	var cue_roll := smoothstep(0.50, 0.66, phase)
+	var target_roll := smoothstep(0.66, 0.9, phase)
+	_object_ball.position = Vector3(0.32 + 0.26 * cue_roll, 0.728, 0.64)
+	_target_ball.position = Vector3(0.696 + 0.26 * target_roll, 0.728, 0.64)
 	_object_ball.visible = phase < 0.91 or phase >= 0.98
+	_target_ball.visible = _object_ball.visible
+
+
+func _animate_golf_swing(delta: float, phase: float) -> void:
+	_actor.rotation.y = -1.02
+	var downswing := clampf((phase - 0.35) / 0.15, 0.0, 1.0)
+	var backswing := smoothstep(0.06, 0.34, phase) * (1.0 - downswing * downswing)
+	var release := clampf((phase - 0.50) / 0.22, 0.0, 1.0)
+	var follow := (1.0 - pow(1.0 - release, 2.0)) * (1.0 - smoothstep(0.80, 0.99, phase))
+	var address := Vector3(-0.19, 0.69, GOLF_BALL_START.z)
+	_stick.position = address + Vector3(0.03, 0.55, 0.02) * backswing + Vector3(0.51, 0.69, -0.08) * follow
+	_stick.basis = Basis.from_euler(Vector3(-0.45 * backswing + 0.32 * follow, 0.0, 2.30 * follow - 2.20 * backswing))
+	if _motion != null and _motion.experimental_skeleton != null:
+		if phase < 0.80:
+			var clip_phase := lerpf(0.0, 0.38, smoothstep(0.06, 0.35, phase))
+			clip_phase += 0.17 * smoothstep(0.35, 0.50, phase)
+			clip_phase += 0.45 * smoothstep(0.50, 0.75, phase)
+			_motion.animate("golfe_swing", delta, 1.0, false, clip_phase, true)
+		else:
+			var recovery := smoothstep(0.80, 0.99, phase)
+			_motion.animate("golfe_swing_recupera", delta, 1.0, false, recovery, true)
+		var skeleton := _motion.experimental_skeleton
+		var spine := skeleton.find_bone("Spine")
+		if spine >= 0:
+			var spine_basis := (skeleton.global_basis * skeleton.get_bone_global_pose(spine).basis).orthonormalized()
+			var athlete_basis := _actor.global_basis.orthonormalized()
+			var hinge := spine_basis.inverse() * athlete_basis.x
+			var twist := spine_basis.inverse() * athlete_basis.y
+			var rotation := skeleton.get_bone_pose_rotation(spine)
+			skeleton.set_bone_pose_rotation(spine, rotation * Quaternion(hinge, 0.16) * Quaternion(twist, 0.36 * follow - 0.28 * backswing))
+		# The lead hand is higher on the same handle. The opposite palms
+		# close around it and follow the club rather than two independent paths.
+		var along := _stick.global_basis.y.normalized()
+		var across := _stick.global_basis.x.normalized()
+		var fingers := _stick.global_basis.z.normalized()
+		for side: float in [-1.0, 1.0]:
+			var target := _stick.global_position - along * (0.025 if side > 0.0 else 0.105) + across * side * 0.023
+			var normal := -across * side
+			var pole := _actor.global_basis * Vector3(side * 0.65, -0.35, 0.25)
+			var wrist := target - _motion.palm_offset(side, fingers, normal)
+			for attempt in 4:
+				_motion.reach_experimental_arm(side, wrist, pole, fingers, normal)
+				var palm: Vector3 = _motion.palm_surface(side)[0]
+				wrist += (target - palm).limit_length(0.035)
+			_motion.set_hand_wrap(side, GOLF_HAND_WRAP)
+	var travel := clampf((phase - 0.50) / 0.38, 0.0, 1.0)
+	var distance := 1.12 * travel
+	var height := 0.42 * 4.0 * travel * (1.0 - travel)
+	_object_ball.position = GOLF_BALL_START + Vector3(distance, height, 0.0)
+	_object_ball.rotation.z = -distance / GOLF_BALL_START.y
+	_object_ball.visible = phase < 0.91 or phase >= 0.98
+
 
 func _play_opening(delta: float) -> void:
 	if not _impacted and _time >= LOGO_CUE_AT:
