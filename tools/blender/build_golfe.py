@@ -13,7 +13,7 @@ Builds on the finished base body with the streetwear tools
 (tools/blender/build_roupas.py) and the back items' helpers
 (tools/blender/build_costas.py), keeping its skeleton:
 
-- shoes_golf: a low shoe from the base body's low shoe, with a saddle
+- shoes_golf: a low shoe modelled from scratch (tools/blender/tenis.py), a saddle
   across the instep (second color), a light sole (third color) and short
   soft spikes under it, bound to the foot.
 - glove_golf: one glove, on the left hand only (as golfers wear it), close
@@ -44,13 +44,6 @@ import build_costas as C  # noqa: E402  (back_y, around_torso, ribbon, role)
 base = R.base
 kit = R.kit
 
-# Spikes: radius, height (m) and where they sit along the sole (u 0 toe ..
-# 1 heel, across -1..1 of the half width): soft and low, unlike cleats.
-SPIKE_RADIUS = 0.0034
-SPIKE_HEIGHT = 0.0028
-SPIKES = [(0.14, -0.4), (0.14, 0.4), (0.3, 0.0), (0.42, -0.45), (0.42, 0.45), (0.8, -0.35), (0.8, 0.35)]
-# Saddle: where it runs along the shoe (u) and how high above the sole (m).
-SADDLE = (0.3, 0.6)
 # Glove: gap over the hand, the strap's width at the wrist, how far it goes
 # up the forearm.
 GLOVE_GAP = 0.0042
@@ -82,49 +75,11 @@ def split_at(obj, point, normal, region):
 
 
 # --------------------------------------------------------------- shoes ---
-def build_shoes(kept):
-    obj = R.shoe_from(kept["Item__shoes_low"], "shoes_golf")
-    f = R.frames(obj)
-    sole_z = min(v.co.z for v in obj.data.vertices)
-    spikes_mesh = bpy.data.meshes.new("Cravos")
-    bm = bmesh.new()
-    deform = bm.verts.layers.deform.verify()
-    groups = [g.name for g in obj.vertex_groups]
-    for sign in (-1.0, 1.0):
-        side = f[sign]
-        length = side["heel"] - side["toe"]
-        foot = groups.index("Foot.L" if sign < 0 else "Foot.R")
-        for u, across in SPIKES:
-            centre = Vector((side["cx"] + across * side["half"] * 0.8, side["toe"] + u * length, sole_z))
-            made = bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=8,
-                                         radius1=SPIKE_RADIUS * 0.6, radius2=SPIKE_RADIUS, depth=SPIKE_HEIGHT)
-            for v in made["verts"]:
-                v.co += centre + Vector((0.0, 0.0, -SPIKE_HEIGHT * 0.5 + 0.001))
-                v[deform][foot] = 1.0
-    bm.to_mesh(spikes_mesh)
-    bm.free()
-    spikes = base.link("Cravos", spikes_mesh)
-    for name in groups:
-        spikes.vertex_groups.new(name=name)
-    base.merge_into(obj, spikes)
-
-    # Cut the shoe at the saddle's two edges (across each foot), so the
-    # brown band ends on a straight edge loop.
-    for sign in (-1.0, 1.0):
-        side = f[sign]
-        length = side["heel"] - side["toe"]
-        region = (lambda s: lambda p: p.x * s > 0)(sign)
-        for u in SADDLE:
-            split_at(obj, Vector((0.0, side["toe"] + u * length, 0.0)), Vector((0.0, 1.0, 0.0)), region)
-
-    def sole(p):
-        return R.sramp(R.SOLE - p.z)
-
-    def saddle(p):
-        # A band over the instep, from the sole's edge up over the laces.
-        u, _out, _z, _top, length = R.measure(f, p)
-        return min(R.sramp(min((u - SADDLE[0]) * length, (SADDLE[1] - u) * length)), 1.0 - sole(p))
-    return R.panels(obj, saddle, sole, None, thickness=0.0)
+def build_shoes(_kept=None):
+    """The golf shoe modelled from scratch (tools/blender/tenis.py): a low
+    shoe with a saddle over the instep and short spikes under the sole."""
+    import tenis
+    return tenis.golf()
 
 
 # --------------------------------------------------------------- glove ---

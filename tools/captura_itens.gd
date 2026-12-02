@@ -11,6 +11,7 @@ extends SceneTree
 
 const VIEWS := [
 	["frente", Vector3(0.0, 0.85, 2.6), Vector3(0, 0.6, 0)],
+	["costas", Vector3(-0.4, 0.95, -2.4), Vector3(0, 0.6, 0)],
 	["cabeca", Vector3(0.5, 1.15, 1.25), Vector3(0, 0.98, 0)],
 	["cabeca_lado", Vector3(1.3, 1.08, 0.2), Vector3(0, 0.98, 0)],
 	["cabeca_costas", Vector3(-0.4, 1.15, -1.25), Vector3(0, 0.98, 0)],

@@ -42,12 +42,12 @@
 		"Thigh.R",
 		"Shin.R",
 		"Foot.R",
-		"Fingers1.L",
-		"Fingers2.L",
-		"Thumb.L",
 		"Fingers1.R",
 		"Fingers2.R",
-		"Thumb.R"
+		"Thumb.R",
+		"Fingers1.L",
+		"Fingers2.L",
+		"Thumb.L"
 	],
 	"shin_guards": [
 		"Hips",

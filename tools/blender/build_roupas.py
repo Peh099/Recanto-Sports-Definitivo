@@ -15,10 +15,9 @@ skeleton so every piece bends with the body:
   that varies over the piece (cinched ribbed cuffs and hems, puffer baffles,
   wide straight legs, tapered ankles), with thickness. Weights are copied
   from the body (nearest surface), so they deform with it.
-- Sneakers: a retro high-top, a low court shoe and a chunky runner, from
-  the base body's own sculpted shoes (they cover the feet the same way):
-  small holes closed, an inner upper over the top of the foot; the toe,
-  heel, stripe, collar and sole panels cut per pixel (clean edges).
+- Sneakers: a retro high-top, a low court shoe and a chunky runner,
+  modelled from scratch in tools/blender/tenis.py (sole, upper, padded
+  collar, laces, color panels).
 
 No brand marks. Materials for the game's tinting (game/avatar/avatar_look.gd):
 Item_A main color, Item_B second (ribbing, sole, panels), Item_C third
@@ -267,12 +266,125 @@ def cut_panel_edges(obj, classify, refine=EDGE_REFINE):
     bm.free()
 
 
+# Open edges (hems, cuffs, collars, waistbands): after the cut the garment is
+# pushed out along its normals by varying amounts, and the edge's vertices
+# went each their own way, in teeth. They are evened out along the edge
+# (and the row inside it), then finished with a rounded lip.
+EDGE_SMOOTH_ROUNDS = 8
+# A lip shorter than this (m) is a stray hole, not an edge to finish.
+LIP_MIN_LENGTH = 0.03
+LIP_SIDES = 8
+
+
+def boundary_loops(obj):
+    """The mesh's open edges as closed lists of vertex indices."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    left = {v for v in bm.verts if v.is_boundary}
+    loops = []
+    while left:
+        start = left.pop()
+        loop = [start.index]
+        prev, cur = None, start
+        while True:
+            nxt = [e.other_vert(cur) for e in cur.link_edges if e.is_boundary and e.other_vert(cur) is not prev]
+            nxt = [v for v in nxt if v in left or v is start]
+            if not nxt or nxt[0] is start:
+                break
+            prev, cur = cur, nxt[0]
+            left.discard(cur)
+            loop.append(cur.index)
+        if len(loop) > 2:
+            loops.append(loop)
+    bm.free()
+    return loops
+
+
+def smooth_edges(obj, rounds=EDGE_SMOOTH_ROUNDS):
+    """Evens out every open edge: each edge vertex moves toward the middle
+    of its two edge neighbours, and the vertices next to the edge follow
+    half as much, so the edge is a smooth line and the cloth eases into it."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    edge = [v for v in bm.verts if v.is_boundary]
+    inner = {n for v in edge for e in v.link_edges for n in [e.other_vert(v)] if not n.is_boundary}
+    for _ in range(rounds):
+        moved = {}
+        for v in edge:
+            near = [e.other_vert(v) for e in v.link_edges if e.is_boundary]
+            if len(near) == 2:
+                moved[v] = v.co.lerp((near[0].co + near[1].co) * 0.5, 0.5)
+        for v in inner:
+            ring = [e.other_vert(v).co for e in v.link_edges]
+            if ring:
+                moved[v] = v.co.lerp(sum(ring, Vector()) / len(ring), 0.25)
+        for v, co in moved.items():
+            v.co = co
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
+def lip(points, radius, color):
+    """A rounded lip swept along a closed edge (points), colored (r, g, b)."""
+    n = len(points)
+    bm = bmesh.new()
+    rings = []
+    for k, p in enumerate(points):
+        t = (points[(k + 1) % n] - points[k - 1])
+        if t.length < 1e-9:
+            t = Vector((1, 0, 0))
+        t.normalize()
+        side = t.cross(Vector((0, 0, 1)))
+        if side.length < 1e-3:
+            side = t.cross(Vector((1, 0, 0)))
+        side.normalize()
+        up = side.cross(t).normalized()
+        rings.append([bm.verts.new(p + (side * math.cos(a) + up * math.sin(a)) * radius)
+                      for a in (2 * math.pi * j / LIP_SIDES for j in range(LIP_SIDES))])
+    for k in range(n):
+        a, b = rings[k], rings[(k + 1) % n]
+        for j in range(LIP_SIDES):
+            bm.faces.new((a[j], a[(j + 1) % LIP_SIDES], b[(j + 1) % LIP_SIDES], b[j]))
+    mesh = bpy.data.meshes.new("Barra")
+    bm.to_mesh(mesh)
+    bm.free()
+    layer = mesh.color_attributes.new("Col", "FLOAT_COLOR", "CORNER")
+    for c in layer.data:
+        c.color = (*color, 1.0)
+    return base.link("Barra", mesh)
+
+
+def edge_points(obj, loop, spacing):
+    """A closed edge's points, smoothed by corner cutting and evenly spaced."""
+    mw = obj.matrix_world
+    pts = [mw @ obj.data.vertices[i].co for i in loop]
+    for _ in range(2):
+        pts = [q for a, b in zip(pts, pts[1:] + pts[:1]) for q in (a.lerp(b, 0.25), a.lerp(b, 0.75))]
+    total = sum((b - a).length for a, b in zip(pts, pts[1:] + pts[:1]))
+    if total < LIP_MIN_LENGTH:
+        return []
+    count = max(12, int(total / spacing))
+    step = total / count
+    out, acc, pos = [], 0.0, 0.0
+    for a, b in zip(pts, pts[1:] + pts[:1]):
+        length = (b - a).length
+        while pos <= acc + length and len(out) < count:
+            out.append(a.lerp(b, (pos - acc) / max(length, 1e-9)))
+            pos += step
+        acc += length
+    return out
+
+
 def panels(obj, second=None, third=None, shade=None, thickness=0.004, refine=EDGE_REFINE):
     """Panel edges cut into the mesh, thickness, then colors per face
     corner: R = second color, G = third color, B = shading (1 plain), each
     face whole in its panel, so every edge is a straight line of mesh edges.
-    One material, Item_P."""
+    One material, Item_P. Open edges are evened out first and, with a
+    thickness, finished with a rounded lip in their panel's color."""
     classify = panel_class(second, third, shade)
+    smooth_edges(obj)
+    radius = thickness * 0.8 + 0.0008
+    edges = [edge_points(obj, loop, radius * 1.4) for loop in boundary_loops(obj)] if thickness > 0.0 else []
     cut_panel_edges(obj, classify, refine)
     if thickness > 0.0:
         kit.solidify(obj, thickness, offset=-1.0)
@@ -294,11 +406,46 @@ def panels(obj, second=None, third=None, shade=None, thickness=0.004, refine=EDG
                 b = 1.0 if abs(b - SEAM) < 1e-6 else b
             layer.data[loop].color = (float(r), float(g), b, 1.0)
     mesh.color_attributes.active_color = layer
+    # Garments weighted already (the sport sets copy weights before this)
+    # give each lip vertex the weights of the nearest vertex: a vertex with
+    # none makes the glTF export add a "neutral_bone" the game's skeleton
+    # lacks, and then no piece of that file is put on the athlete.
+    weighted = bool(obj.vertex_groups)
+    if weighted and edges:
+        from mathutils.kdtree import KDTree
+        tree = KDTree(len(mesh.vertices))
+        for v in mesh.vertices:
+            tree.insert(v.co, v.index)
+        tree.balance()
+        weights_of = {v.index: [(g.group, g.weight) for g in v.groups] for v in mesh.vertices}
+    for points in edges:
+        if not points:
+            continue
+        r, g, _seam = classify(points[0])
+        piece = lip(points, radius, (float(r), float(g), 1.0))
+        piece.data.materials.append(bpy.data.materials["Item_P"])
+        first = len(mesh.vertices)
+        base.merge_into(obj, piece)
+        if weighted:
+            for v in list(mesh.vertices)[first:]:
+                _co, near, _d = tree.find(v.co)
+                for group, weight in weights_of[near]:
+                    obj.vertex_groups[group].add([v.index], weight, "REPLACE")
+    if edges:
+        mesh.color_attributes.active_color = mesh.color_attributes["Col"]
+        mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
     return obj
+
+
+# Stitched lines narrower than this (half width, m) are left out: they fell
+# between the mesh's faces and showed as broken dashes, like scratches.
+LINE_MIN = 0.004
 
 
 def line(d, width):
     """Shading of a stitched line at signed distance d (0 on it)."""
+    if width < LINE_MIN:
+        return 1.0
     return SEAM if abs(d) < width else 1.0
 
 
@@ -323,6 +470,109 @@ def zip_weight(b, p):
     """Center-front zipper: a thin metal line down the front."""
     front = p.y < b.j["Chest"].y - 0.02 and p.z < b.j["Head"].z + 0.03
     return ramp(0.004 - abs(p.x)) if front else 0.0
+
+
+# Crewneck: the hem this far (m) above the crotch (below it the body is two
+# legs, and the hem made them two short tubes); the torso kept this far
+# above the Head bone before the neck is cut; the crew neck (crew_neck()).
+CREW_HEM_ABOVE_CROTCH = 0.03
+# Room (m) of the sweatshirt over the skin at its hem: outside the pants'
+# waistband (the widest pants stand 0.03 off the skin there).
+CREW_HEM_ROOM = 0.032
+CREW_KEEP_ABOVE = 0.075
+# The neck hole: an upturned elliptic bowl around the neck (half widths
+# across and front to back, m; how fast it widens upward, m), cut where it
+# meets the body. Its floor (above the Head bone, m) is higher at the back
+# than at the front: the back closes up the neck, the front dips into a crew.
+CREW_NECK_HALF = (0.03, 0.036)
+CREW_NECK_WIDEN = 0.009
+CREW_NECK_BACK = 0.034
+CREW_NECK_FRONT = 0.014
+# Above this (over the Head bone, m) everything is the head: removed.
+CREW_HEAD_FROM = 0.05
+
+
+def crotch_z(b):
+    """Height (m) of the crotch: the lowest body point on the middle line
+    above the knees (below it the body is two legs)."""
+    mid = [v.co.z for v in b.obj.data.vertices if abs(v.co.x) < 0.006 and b.j["Shin.L"].z < v.co.z < b.j["Hips"].z + 0.1]
+    return min(mid) if mid else b.j["Hips"].z
+
+
+def crew_neck(b):
+    """removed(p): True inside the crew neck's hole (around the neck, above
+    the neckline) or on the head."""
+    head = b.j["Head"].z
+    ring = [v.co for v in b.obj.data.vertices if abs(v.co.z - (head + 0.045)) < 0.004 and abs(v.co.x) < 0.05]
+    cy = (min(p.y for p in ring) + max(p.y for p in ring)) * 0.5 if ring else b.j["Head"].y
+    ax, ay = CREW_NECK_HALF
+
+    def floor(y):
+        t = max(0.0, min(1.0, (y - (cy - 0.04)) / 0.06))
+        t = t * t * (3.0 - 2.0 * t)
+        return head + CREW_NECK_FRONT + (CREW_NECK_BACK - CREW_NECK_FRONT) * t
+
+    def removed(p):
+        if p.z > head + CREW_HEAD_FROM:
+            return True
+        q = (p.x / ax) ** 2 + ((p.y - cy) / ay) ** 2 - 1.0
+        return q < (p.z - floor(p.y)) / CREW_NECK_WIDEN
+    return removed
+
+
+def cut_where(obj, removed, steps=12):
+    """Cuts the mesh where removed(p) changes (each crossing edge split at
+    the change, found by bisection; the split points of a face joined) and
+    deletes the removed side: a clean edge along any curved boundary."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    made = set()
+    for e in [e for e in bm.edges if removed(e.verts[0].co) != removed(e.verts[1].co)]:
+        a, c = e.verts
+        pa, pc = a.co.copy(), c.co.copy()
+        ra = removed(pa)
+        lo, hi = 0.0, 1.0
+        for _ in range(steps):
+            mid = (lo + hi) * 0.5
+            if removed(pa.lerp(pc, mid)) == ra:
+                lo = mid
+            else:
+                hi = mid
+        _e, v = bmesh.utils.edge_split(e, a, (lo + hi) * 0.5)
+        v.co = pa.lerp(pc, (lo + hi) * 0.5)
+        made.add(v)
+    for f in list({f for v in made for f in v.link_faces}):
+        if not f.is_valid:
+            continue
+        ends = [v for v in f.verts if v in made]
+        if len(ends) >= 2:
+            try:
+                bmesh.ops.connect_verts(bm, verts=ends, check_degenerate=True)
+            except Exception:
+                pass
+    doomed = [f for f in bm.faces if removed(f.calc_center_median())]
+    bmesh.ops.delete(bm, geom=doomed, context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
+def with_rim(obj, trim, region):
+    """trim(p) extended with the distance to the open edges in region (a cut
+    that is not a plane, as the crew neck), so the ribbed band follows it."""
+    from mathutils.kdtree import KDTree
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    rim = [v.co.copy() for v in bm.verts if v.is_boundary and region(v.co)]
+    bm.free()
+    if not rim:
+        return trim
+    tree = KDTree(len(rim))
+    for i, co in enumerate(rim):
+        tree.insert(co, i)
+    tree.balance()
+    return lambda p: min(trim(p), tree.find(p)[2])
 
 
 def build_tops(b):
@@ -352,7 +602,9 @@ def build_tops(b):
             return b.along_arm(p, "L" if p.x < 0 else "R") * math.pi / 0.06
         return (p.z - hips) * math.pi / 0.065
     inflate(obj, lambda p: rib_gap(trim(p), 0.015, 0.02, 0.036 + 0.016 * abs(math.sin(baffle(p)))))
-    out.append(panels(obj, None, lambda p: zip_weight(b, p), lambda p: SEAM if abs(math.sin(baffle(p))) < 0.16 else 1.0, thickness=0.005))
+    # No stitched line between the baffles: the shape already shows them,
+    # and the line broke into teeth where the baffles meet the cuffs.
+    out.append(panels(obj, None, lambda p: zip_weight(b, p), None, thickness=0.005))
 
     # Windbreaker: light, color-blocked chest band all round, zipper.
     obj, trim = top(b, "top_windbreaker", hem_drop=0.01, collar=0.05, neckline=False)
@@ -362,14 +614,43 @@ def build_tops(b):
     out.append(panels(obj, band, lambda p: zip_weight(b, p), lambda p: min(line(p.z - low, 0.002), line(p.z - high, 0.002))))
 
     # Crewneck sweatshirt: ribbed neck, cuffs and hem in the second color.
-    obj, trim = top(b, "top_crewneck", hem_drop=0.01)
-    inflate(obj, lambda p: rib_gap(trim(p), RIB, 0.012, 0.022))
+    # A round crew neck around the base of the neck (the back closed up to
+    # it, the front dipping a little lower), not a flat cut across the
+    # shoulders; the hem just above the crotch, so the body is one tube.
+    obj, trim = top(b, "top_crewneck", hem_drop=j["Hips"].z - (crotch_z(b) + CREW_HEM_ABOVE_CROTCH),
+                    collar=CREW_KEEP_ABOVE, neckline=False)
+    removed = crew_neck(b)
+    cut_where(obj, removed)
+    trim = with_rim(obj, trim, lambda p: p.z > j["Chest"].z and abs(p.x) < 0.1 and not on_arm(b, p))
+    waist = j["Hips"].z + 0.055
+
+    def crew_room(p):
+        if on_arm(b, p) or p.z > j["Chest"].z:
+            return rib_gap(trim(p), RIB, 0.012, 0.022)
+        # Over the pants' waistband (room up to 0.03 m): the hem and the
+        # body above it stand off enough to stay outside it.
+        t = max(0.0, min(1.0, (waist + 0.05 - p.z) / 0.05))
+        return 0.022 + (CREW_HEM_ROOM - 0.022) * t * t * (3.0 - 2.0 * t)
+    inflate(obj, crew_room)
     out.append(panels(obj, lambda p: ramp(RIB - trim(p)), None, lambda p: rib_shade(p, trim, RIB)))
 
     # Oversized tee: wide half sleeves to the elbow, a little longer, ribbed collar.
-    obj, trim = top(b, "top_oversized", sleeve_share=0.55, hem_drop=0.025)
-    inflate(obj, lambda p: 0.024 if on_arm(b, p) else 0.022)
-    collar = lambda p: ramp(0.012 - trim(p)) if p.z > j["Chest"].z + 0.03 and not on_arm(b, p) else 0.0
+    # The same round crew neck as the sweatshirt (the back closed up to the
+    # neck) and its hem just above the crotch, standing off over the pants.
+    obj, trim = top(b, "top_oversized", sleeve_share=0.55, hem_drop=j["Hips"].z - (crotch_z(b) + CREW_HEM_ABOVE_CROTCH),
+                    collar=CREW_KEEP_ABOVE, neckline=False)
+    cut_where(obj, crew_neck(b))
+
+    def tee_room(p):
+        if on_arm(b, p):
+            return 0.024
+        t = max(0.0, min(1.0, (waist + 0.05 - p.z) / 0.05))
+        return 0.022 + (CREW_HEM_ROOM - 0.022) * t * t * (3.0 - 2.0 * t)
+    inflate(obj, tee_room)
+    # The neck's edge measured where the cloth now is (the collar band is
+    # narrower than the room the tee stands off the skin).
+    trim = with_rim(obj, trim, lambda p: p.z > j["Chest"].z and abs(p.x) < 0.12 and not on_arm(b, p))
+    collar = lambda p: ramp(0.012 - trim(p)) if p.z > j["Chest"].z + 0.01 and not on_arm(b, p) else 0.0
     out.append(panels(obj, collar, None, lambda p: line(trim(p) - 0.006, 0.0015)))
     return out
 
@@ -445,169 +726,12 @@ def build_bottoms(b):
 
 
 # ------------------------------------------------------------- shoes ---
-# Sneakers start from the base body's own sculpted shoes (they cover the feet
-# the same way), cleaned: small holes closed, a little more room at the
-# instep, an inner upper over the top of the foot (the sculpt has no tongue).
-# Not subdivided: its pieces are open shells, and smoothing pulls their edges
-# apart (cracks). The panels' edges are cut per pixel instead (SHOE_RAMP).
-SHOE_HOLE_SIDES = 40
-SHOE_ROOM = 0.008
-INSTEP_AT = 0.42
-INSTEP_Z = 0.07
-INSTEP_RADIUS = 0.05
-INNER_UPPER_LOW = 0.025
-INNER_UPPER_ABOVE = 0.004
-INNER_UPPER_BACK = 0.62
-INNER_UPPER_GAP = 0.006
-# On the shoes the panels' distance is kept linear over a wide band (m): the
-# GPU interpolates it inside each (large) triangle and cuts the edge per
-# pixel, so it is smooth and every overlapping layer of the sculpt cuts it
-# in the same place.
-SHOE_RAMP = 0.04
-
-
-def sramp(d):
-    return max(0.0, min(1.0, 0.5 + d / SHOE_RAMP))
-SOLE = 0.026
-
-
-# The inner upper is kept only where nothing of the shoe lies over it
-# within this distance (m) along its outward normal: under the opening.
-INNER_COVERED = 0.03
-
-
-def keep_under_opening(inner, shoe):
-    """Deletes the inner upper wherever the shoe covers it: there it only
-    poked through the upper (white streaks across the toe and the panels)."""
-    from mathutils.bvhtree import BVHTree
-    bm_shoe = bmesh.new()
-    bm_shoe.from_mesh(shoe.data)
-    tree = BVHTree.FromBMesh(bm_shoe)
-    bm = bmesh.new()
-    bm.from_mesh(inner.data)
-    bm.normal_update()
-    doomed = []
-    for f in bm.faces:
-        centre = f.calc_center_median()
-        hit = tree.ray_cast(centre + f.normal * 0.0005, f.normal, INNER_COVERED)
-        if hit[0] is not None:
-            doomed.append(f)
-    bmesh.ops.delete(bm, geom=doomed, context="FACES")
-    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
-    bm.to_mesh(inner.data)
-    bm.free()
-    bm_shoe.free()
-
-
-def shoe_from(source, name):
-    obj = source.copy()
-    obj.data = source.data.copy()
-    bpy.context.scene.collection.objects.link(obj)
-    obj.name = "Item__" + name
-    bm = bmesh.new()
-    bm.from_mesh(obj.data)
-    filled = bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=SHOE_HOLE_SIDES)["faces"]
-    # The patches as even triangles (a fan across a big n-gon shades in shards).
-    bmesh.ops.triangulate(bm, faces=filled, quad_method="BEAUTY", ngon_method="BEAUTY")
-    bm.to_mesh(obj.data)
-    bm.free()
-    insteps = {}
-    for sign in (-1.0, 1.0):
-        pts = [v.co for v in obj.data.vertices if v.co.x * sign > 0]
-        toe, heel = min(q.y for q in pts), max(q.y for q in pts)
-        xs = [q.x for q in pts]
-        insteps[sign] = Vector(((max(xs) + min(xs)) * 0.5, toe + (heel - toe) * INSTEP_AT, INSTEP_Z))
-
-    def room(p):
-        d = (p - insteps[1.0 if p.x > 0 else -1.0]).length
-        return SHOE_ROOM * max(0.0, 1.0 - d / INSTEP_RADIUS) ** 2
-    inflate(obj, room)
-    # Inner upper: the foot's skin under the opening, cut by a plane (a
-    # straight top edge), pushed out a little.
-    top_z = max(v.co.z for v in obj.data.vertices)
-    heel = max(v.co.y for v in obj.data.vertices)
-    toe = min(v.co.y for v in obj.data.vertices)
-    reach = toe + (heel - toe) * INNER_UPPER_BACK
-    cuts = [(Vector((0.0, 0.0, top_z + INNER_UPPER_ABOVE)), Vector((0.0, 0.0, -1.0)), None),
-            (Vector((0.0, reach, 0.0)), Vector((0.0, -1.0, 0.0)), None),
-            (Vector((0.0, 0.0, INNER_UPPER_LOW)), Vector((0.0, 0.0, 1.0)), None)]
-    inner, _trim = cut_body(BODY, "ParteInterna", lambda p: p.z < top_z + 0.02 and abs(p.x) < 0.2, cuts, faces=4000)
-    inflate(inner, lambda p: INNER_UPPER_GAP)
-    keep_under_opening(inner, obj)
-    for group in obj.vertex_groups:
-        if group.name not in inner.vertex_groups:
-            inner.vertex_groups.new(name=group.name)
-    for v in inner.data.vertices:
-        inner.vertex_groups["Foot.L" if v.co.x < 0 else "Foot.R"].add([v.index], 1.0, "REPLACE")
-    base.merge_into(obj, inner)
-    return obj
-
-
-def frames(obj):
-    result = {}
-    for sign in (-1.0, 1.0):
-        pts = [v.co for v in obj.data.vertices if v.co.x * sign > 0]
-        ys = [q.y for q in pts]
-        xs = [q.x for q in pts]
-        result[sign] = {"toe": min(ys), "heel": max(ys), "cx": (max(xs) + min(xs)) * 0.5,
-                        "half": (max(xs) - min(xs)) * 0.5, "top": max(q.z for q in pts)}
-    return result
-
-
-def measure(f, p):
-    """(u 0 toe .. 1 heel, side 0 middle .. 1 at the shoe's edge, z, top, length)."""
-    side = f[1.0 if p.x > 0 else -1.0]
-    length = side["heel"] - side["toe"]
-    u = (p.y - side["toe"]) / max(length, 1e-4)
-    return u, abs(p.x - side["cx"]) / max(side["half"], 1e-4), p.z, side["top"], length
-
-
-def build_shoes(kept):
-    out = []
-
-    def sole(p):
-        return sramp(SOLE - p.z)
-
-    # Retro high-top: colored overlays (toe, heel, side stripe, collar).
-    obj = shoe_from(kept["Item__shoes_high"], "shoes_retro")
-    f = frames(obj)
-
-    def retro(p):
-        u, out_, z, top_z, length = measure(f, p)
-        toe = min((0.2 - u) * length, 0.058 - z)
-        heel = min((u - 0.8) * length, 0.088 - z)
-        collar = z - (top_z - 0.016)
-        centre = 0.04 + 0.035 * u
-        stripe = min(0.012 - abs(z - centre), (out_ - 0.5) * 0.04, (u - 0.22) * length, (0.86 - u) * length)
-        return sramp(max(toe, heel, collar, stripe))
-    out.append(panels(obj, sole, lambda p: min(retro(p), 1.0 - sole(p)), None, thickness=0.0))
-
-    # Low court shoe: clean upper, contrasting sole, a heel tab.
-    obj = shoe_from(kept["Item__shoes_low"], "shoes_court")
-    f = frames(obj)
-
-    def tab(p):
-        u, _o, z, _t, length = measure(f, p)
-        return sramp(min((u - 0.86) * length, z - 0.045, 0.012 - abs(p.x - f[1.0 if p.x > 0 else -1.0]["cx"])))
-    out.append(panels(obj, sole, lambda p: min(tab(p), 1.0 - sole(p)), None, thickness=0.0))
-
-    # Chunky runner: the sole flares out, layered side and heel panels.
-    obj = shoe_from(kept["Item__shoes_low"], "shoes_runner")
-    f = frames(obj)
-    for v in obj.data.vertices:
-        if v.co.z < 0.03:
-            side = f[1.0 if v.co.x > 0 else -1.0]
-            centre = Vector((side["cx"], (side["toe"] + side["heel"]) * 0.5, v.co.z))
-            flare = 1.0 - v.co.z / 0.03
-            v.co = centre + (v.co - centre) * Vector((1.0 + 0.16 * flare, 1.0 + 0.05 * flare, 1.0))
-
-    def runner(p):
-        u, out_, z, _t, length = measure(f, p)
-        heel = min((u - 0.72) * length, 0.075 - z)
-        mid = min(0.05 - z, (u - 0.3) * length, (0.62 - u) * length, (out_ - 0.4) * 0.05)
-        return sramp(max(heel, mid))
-    out.append(panels(obj, sole, lambda p: min(runner(p), 1.0 - sole(p)), None, thickness=0.0))
-    return out
+# Sneakers are modelled from scratch (tools/blender/tenis.py): clean closed
+# parts instead of the base body's sculpted shoes, whose overlapping shells
+# broke into hundreds of loose shards.
+def build_shoes(_kept=None):
+    import tenis
+    return [tenis.retro(), tenis.court(), tenis.runner()]
 
 
 # ---------------------------------------------------------------- main ---

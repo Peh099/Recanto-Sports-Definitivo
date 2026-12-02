@@ -12,9 +12,9 @@ Then import (Godot):
 Builds on the finished base body with the streetwear tools
 (tools/blender/build_roupas.py), keeping its skeleton:
 
-- shoes_cleats: a low boot from the base body's low shoe (as the court
-  shoe), a side stripe, and twelve studs under the sole in the stripe's
-  color (eight on the forefoot, four on the heel), bound to the foot.
+- shoes_cleats: a low boot modelled from scratch (tools/blender/tenis.py),
+  a side stripe, and twelve studs under the sole in the stripe's color
+  (eight on the forefoot, four on the heel), bound to the foot.
 - gloves_keeper: padded goalkeeper gloves: the hand's own surface pushed
   out (thick fingers, a palm), with a wide cuff over the wrist.
 - shin_guards: a curved guard over the front of each shin, between the
@@ -41,14 +41,6 @@ import build_roupas as R  # noqa: E402  (load_body, shoes, cuts, panels...)
 
 base = R.base
 
-# Studs: radius, height (m), and where they sit along the sole
-# (u 0 toe .. 1 heel, across -1..1 of the half width).
-# Twelve per boot, big and tall enough to read from the camera, in the
-# third color (the stripe's) so they stand out from the sole.
-STUD_RADIUS = 0.0058
-STUD_HEIGHT = 0.0105
-STUDS = [(0.08, 0.0), (0.16, -0.55), (0.16, 0.55), (0.27, -0.6), (0.27, 0.6), (0.38, -0.55), (0.38, 0.55),
-         (0.49, 0.0), (0.74, -0.5), (0.74, 0.5), (0.88, -0.45), (0.88, 0.45)]
 # Gloves: gap over the hand, extra on the cuff, how far the cuff goes up the forearm.
 GLOVE_GAP = 0.0055
 CUFF_EXTRA = 0.0045
@@ -91,45 +83,11 @@ def split_at(obj, point, normal, region):
 
 
 # ------------------------------------------------------------- cleats ---
-def build_cleats(kept, body):
-    obj = R.shoe_from(kept["Item__shoes_low"], "shoes_cleats")
-    f = R.frames(obj)
-    sole_z = min(v.co.z for v in obj.data.vertices)
-    # Studs: small cylinders under the sole, weighted to the foot.
-    studs_mesh = bpy.data.meshes.new("Travas")
-    bm = bmesh.new()
-    deform = bm.verts.layers.deform.verify()
-    groups = [g.name for g in obj.vertex_groups]
-    for sign in (-1.0, 1.0):
-        side = f[sign]
-        length = side["heel"] - side["toe"]
-        foot = groups.index("Foot.L" if sign < 0 else "Foot.R")
-        for u, across in STUDS:
-            centre = Vector((side["cx"] + across * side["half"] * 0.8, side["toe"] + u * length, sole_z))
-            made = bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=10,
-                                         radius1=STUD_RADIUS * 0.8, radius2=STUD_RADIUS, depth=STUD_HEIGHT)
-            for v in made["verts"]:
-                v.co += centre + Vector((0.0, 0.0, -STUD_HEIGHT * 0.5 + 0.0015))
-                v[deform][foot] = 1.0
-    bm.to_mesh(studs_mesh)
-    bm.free()
-    studs = base.link("Travas", studs_mesh)
-    for name in groups:
-        studs.vertex_groups.new(name=name)
-    base.merge_into(obj, studs)
-
-    def stud(p):
-        return p.z < sole_z - 0.0008
-
-    def sole(p):
-        return 0.0 if stud(p) else R.sramp(R.SOLE - p.z)
-
-    def stripe(p):
-        # A swept stripe along the outer side, from the laces to the heel.
-        u, out_, z, _top, length = R.measure(f, p)
-        centre = 0.028 + 0.022 * u
-        return R.sramp(min(0.007 - abs(z - centre), (out_ - 0.55) * 0.04, (u - 0.3) * length, (0.92 - u) * length))
-    return R.panels(obj, sole, lambda p: 1.0 if stud(p) else min(stripe(p), 1.0 - sole(p)), None, thickness=0.0)
+def build_cleats(_kept=None, _body=None):
+    """Cleats modelled from scratch (tools/blender/tenis.py): a low boot, a
+    side stripe and studs under the sole."""
+    import tenis
+    return tenis.cleats()
 
 
 # ------------------------------------------------------------- gloves ---
