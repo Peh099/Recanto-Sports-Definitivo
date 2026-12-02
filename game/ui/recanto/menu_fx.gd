@@ -260,8 +260,30 @@ static func _entry_items(node: Control, out: Array[Control], depth: int) -> void
 
 
 ## The menu's background art, alive: a slow zoom and drift that never shows the
-## edges (Ken Burns), and a crossfade when [member texture] changes.
+## edges (Ken Burns), and a crossfade when [member texture] changes. The art is
+## graded as it is drawn (GRADE): a little more colour and contrast, and a
+## warm late-sun glow from the top, so a dimmed page still looks lit.
 class LiveBackdrop extends Control:
+	const GRADE := """shader_type canvas_item;
+uniform float saturation = 1.0;
+uniform float contrast = 1.0;
+uniform float glow = 0.0;
+uniform vec3 glow_color : source_color = vec3(1.0, 0.78, 0.52);
+uniform vec2 glow_at = vec2(0.6, 0.0);
+void fragment() {
+	vec4 c = COLOR;
+	vec3 col = c.rgb;
+	float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+	col = mix(vec3(luma), col, saturation);
+	col = (col - 0.5) * contrast + 0.5;
+	float sun = glow * (1.0 - smoothstep(0.0, 0.95, distance(UV * vec2(1.6, 1.0), glow_at * vec2(1.6, 1.0))));
+	col = 1.0 - (1.0 - clamp(col, 0.0, 1.0)) * (1.0 - glow_color * sun);
+	COLOR = vec4(col, c.a);
+}"""
+	## The grade: GRADE's colour, contrast and sun glow.
+	const SATURATION := 1.16
+	const CONTRAST := 1.06
+	const GLOW := 0.3
 	var texture: Texture2D:
 		set(value):
 			_swap(value)
@@ -289,6 +311,15 @@ class LiveBackdrop extends Control:
 			layer.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 			layer.mouse_filter = MOUSE_FILTER_IGNORE
 			add_child(layer)
+		var shader := Shader.new()
+		shader.code = GRADE
+		var grade := ShaderMaterial.new()
+		grade.shader = shader
+		grade.set_shader_parameter("saturation", SATURATION)
+		grade.set_shader_parameter("contrast", CONTRAST)
+		grade.set_shader_parameter("glow", GLOW)
+		_now.material = grade
+		_old.material = grade
 		_old.modulate.a = 0.0
 		_figure.modulate.a = 0.0
 

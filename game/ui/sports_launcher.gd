@@ -57,6 +57,10 @@ var _visible_page: Control
 ## Background art with a slow zoom and drift, crossfading between pages (menu_fx.gd).
 var _backdrop: FX.LiveBackdrop
 var _shade: TextureRect
+## How much a page other than the home dims the backdrop: the art alone, and
+## the art with the player standing in it.
+const PAGE_DIM := Color("#c0c4d4")
+const PAGE_DIM_AVATAR := Color("#dfe1ea")
 var _system: Control
 var _controls: Control
 var _wardrobe_page: MarginContainer
@@ -618,16 +622,16 @@ func _apply_page(page: Control, focus := true) -> void:
 		with_avatar = false
 	_backdrop.texture = art
 	_show_figure(sport if with_avatar else "")
-	# Pages dim the art; less where the player stands in it (the left-hand
-	# shade keeps the text readable).
-	_backdrop.modulate = Color.WHITE if page == _home else (Color("#a3a8bf") if with_avatar else Color("#69718c"))
+	# Pages dim the art a little (less where the player stands in it); the
+	# shade darkens the edges, where the text is, and leaves the middle lit.
+	_backdrop.modulate = Color.WHITE if page == _home else (PAGE_DIM_AVATAR if with_avatar else PAGE_DIM)
 	# The page's items come in one after the other.
 	if page.has_meta("content"):
 		FX.stagger_in(_box(page))
 	_shade.texture = _gradient(PackedColorArray([
 		Color("#14172b"), Color("#14172bd9"), Color("#14172b45"), Color("#14172b10"),
 	]) if page == _home else PackedColorArray([
-		Color("#14172bf0"), Color("#14172ba5"), Color("#14172ba5"), Color("#14172bf0"),
+		Color("#14172bd8"), Color("#14172b70"), Color("#14172b48"), Color("#14172ba8"),
 	]))
 	if focus:
 		_focus_page(page)
