@@ -348,7 +348,8 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 			"takeoff": plan.takeoff, "lift_phase": plan.lift_phase, "base": plan.base, "landing": plan.landing}
 		_solve_leg(skeleton, actor, side, goal, float(plan.pitch), delta, reset)
 	var lowest := minf(sole_height(skeleton, actor, 1.0), sole_height(skeleton, actor, -1.0))
-	_floor_raise = maxf(0.0, 0.001 - lowest) if grounded else 0.0
+	var settle := 0.025 * forward_reach * smash_extension if moving_weight < 0.1 else 0.0
+	_floor_raise = maxf(-settle, 0.001 - lowest) if grounded else 0.0
 	skeleton.set_bone_pose_position(hip, skeleton.get_bone_pose_position(hip) + skeleton.global_basis.inverse() * Vector3.UP * _floor_raise)
 
 static func _hermite(a: float, b: float, ta: float, tb: float, t: float) -> float:

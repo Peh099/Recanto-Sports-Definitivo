@@ -346,3 +346,15 @@ Concentrar a aproximação no primeiro toque do sprint reduziu a folga do calça
 Na recepção em movimento, preservar a fase da corrida livre e absorver gradualmente sua diferença em relação à condução reduziu a folga no primeiro toque do sprint de 208 para 153–154 mm. A primeira versão da transição recuava a fase do sprint em dois quadros. No novo ensaio em reta, a amostra de entrada avançou sem recuo. O Godot renderizou 440 quadros em reta e curva, em trote e sprint, sem vértices amostrados dentro da bola. A captura lateral em curva ainda mostra folga no primeiro toque.
 
 Em 3aabac1c, a regressão integrada passou os 448 casos em 53 suítes do gdUnit4, sem falhas ou casos ignorados, em 80,724 s. Na revisão seguinte, reduzir a distância longitudinal na recepção do sprint diminuiu a folga no calçado para 129,5 mm em curva e 129,8 mm em reta. Os dois ensaios renderizados totalizaram 440 quadros sem interseção nos vértices amostrados. A menor folga ao corpo logo após a recepção em curva foi de 25 mm e a captura ainda mostra separação do calçado. O avanço adicional precisa vir do gesto do pé.
+
+## Integração com main e develop
+
+A publicação combina a base 465c1d75 com a revisão e3b7c106, preservando as mudanças recentes de esportes, menus e áudio. Foram revisadas as sobreposições no vôlei, futebol, tênis, golfe e sinuca. O teste em que o pé do futebol avançava foi excluído após detectar interseção de 5 mm no primeiro ciclo. A recepção publicada ainda apresenta folga visual.
+
+O teste de tênis com perfil baixo e esguio verificou os dez impactos dentro da área das cordas e uma sola a aproximadamente 1 mm do piso em todos os contatos após o ajuste de apoio. O teste LAN direto do smash, com perfil baixo robusto aplicado nos dois processos, sincronizou a bola e as cordas no impacto. Na versão final, o ajuste de apoio atua no alcance frontal. O LAN direto mediu 119,4 mm no anfitrião e 117,4 mm no convidado para uma bola de raio 120 mm, com avanço de 10,83 m após o impacto. Este ensaio não reproduz perda de pacotes.
+
+O Godot renderizou a enterrada com cesta e pouso, o smash em contato, o levantamento em replay, a recepção de futebol, a recuperação da sinuca e a recuperação do swing no fairway. No vôlei, o ensaio por quadro com tempo fixo a 60 Hz mediu passo máximo de 74 mm em 26 amostras na recuperação do levantamento. A amostragem inicial a uma cadência variável registrou 250 mm entre amostras não consecutivas. O verificador de golfe usa agora a duração de recuperação do clipe para incluir a pausa maior do drive.
+
+As capturas cobrem cenários preparados. Elas não esgotam os ângulos, proporções ou todas as transições LAN do plano de qualidade.
+
+Na regressão integrada, 552 casos em 64 suítes passaram em 85,549 s antes da limitação final do ajuste de apoio ao alcance frontal. Após essa limitação, os dez contatos do perfil baixo esguio e o ensaio LAN direto foram repetidos com sucesso.

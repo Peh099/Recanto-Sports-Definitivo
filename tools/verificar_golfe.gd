@@ -107,7 +107,9 @@ func _inspect_impact(game: Node) -> void:
 	var hip_lead := -INF
 	var lead_clearance := Vector2(INF, -INF)
 	var capture_sequence := "--sequencia" in args and DisplayServer.get_name() != "headless"
-	for frame in 300:
+	var clip_length: float = golfer.motion.clip_length(stroke_clip)
+	var recovery: Vector2 = game.MOVES.recovery(stroke_clip)
+	for frame in ceili((clip_length + recovery.y + 0.25) * 120.0):
 		game._physics_process(1.0 / 120.0)
 		if capture_sequence and frame % 12 == 0:
 			var feet: Vector3 = golfer.node.position
@@ -150,8 +152,7 @@ func _inspect_impact(game: Node) -> void:
 		if frame > 0 and golfer.anim_t > 1.05:
 			recovery_step = maxf(recovery_step, previous_club.angle_to(pose))
 		previous_club = pose
-		var clip_length: float = golfer.motion.clip_length(stroke_clip)
-		if not recovery_captured and golfer.anim == stroke_clip and golfer.anim_t >= clip_length + 0.40:
+		if not recovery_captured and golfer.anim == stroke_clip and golfer.anim_t >= clip_length + (recovery.x + recovery.y) * 0.5:
 			recovery_captured = true
 			var feet: Vector3 = golfer.node.position
 			game.camera.look_at_from_position(feet + Vector3(-1.4, 0.82, 2.0), feet + Vector3.UP * 0.55)
