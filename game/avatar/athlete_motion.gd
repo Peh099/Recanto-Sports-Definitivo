@@ -29,6 +29,7 @@ var _clip := ""
 ## Height above the floor the current frame asks for (authored jumps and dives).
 var _air := 0.0
 var right_ankle_offset := Vector3.ZERO
+var right_ankle_pitch := 0.0
 var _time := 0.0
 var _body := Transform3D.IDENTITY
 var _height := 0.0
@@ -516,6 +517,8 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 		thighs.append(_around(top, thigh, top_pose - top))
 		shins.append(_around(knee, shin, knee_pose - knee))
 		var foot_rotation := gait_foot if contact_gait or _basketball_stance_weight > 0.0 else Basis(Quaternion(foot_rest, foot_axis))
+		if side == 0 and not is_zero_approx(right_ankle_pitch):
+			foot_rotation = Basis(Vector3.RIGHT, right_ankle_pitch) * foot_rotation
 		var shoe := _around(ankle, foot_rotation, ankle_pose - ankle)
 		shoes.append(shoe)
 		lowest = minf(lowest, minf((shoe * Vector3(ankle.x, 0.017, 0.22)).y,
