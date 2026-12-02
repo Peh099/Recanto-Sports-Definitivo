@@ -44,24 +44,49 @@ const KICK_SLOW_FRAMES := 36
 ## match is left as it is.
 const SOCCER_APART := 0.75
 ## Football: the rival keeper must stay in his goal through the whole cut:
-## hips inside the posts by this margin (m), within this reach of the goal
-## line (m), hips above this height (m; standing they are about 0.5, lying
-## after a dive far lower), no dive. A goal that
+## hips inside the posts by this margin (m) and within this reach of the
+## goal line (m); he may dive for the ball inside the posts. A goal that
 ## breaks it is not used; the match goes on to the next, up to this many.
-const KEEPER_POST_MARGIN := 0.25
+const KEEPER_POST_MARGIN := 0.1
 const KEEPER_LINE_REACH := 3.0
-const KEEPER_HIPS_LOW := 0.35
 const KEEPER_TRIES := 8
 ## Football: the shot that goes in is taken at least this far (m) from the
 ## goal it attacks.
-const KICK_MIN_DISTANCE := 8.0
+const KICK_MIN_DISTANCE := 7.0
+## Football: the player beat a sliding tackle with the game's feint at most
+## this many frames before the shot (inside the cut: LEAD.futebol is 30).
+const DRIBBLE_BEFORE_SHOT := 26
+## Football: at least this many other players inside the camera's view
+## at the shot (4 x 4: the play is busy, not a lone striker).
+const PLAYERS_IN_SHOT := 3
+## Football: the staged dribble (_stage_dribble): the player this far from
+## the goal (m, min and max), a rival this far from the player (m), at most
+## one every STAGE_GAP_FRAMES, the super dribble on for STAGE_GINGA_FRAMES.
+const STAGE_FROM := Vector2(9.0, 15.0)
+const STAGE_REACH := Vector2(0.9, 3.0)
+const STAGE_GAP_FRAMES := 90
+const STAGE_GINGA_FRAMES := 20
+## Football: the staged shot, this many frames after the feint (min, max),
+## with this power (0-1) at this corner (share of the goal's half width), the
+## one away from the keeper.
+const STAGE_SHOT_AFTER := Vector2i(8, 26)
+const STAGE_SHOT_POWER := 1.0
+const STAGE_SHOT_AIM := 0.95
+## Football: the staged shot only from this close (m).
+const STAGE_SHOT_RANGE := 13.0
+
 ## Football: nobody else stands near the line from the striker to the goal
 ## (closer than this, m, beyond this share of the way): the lane stays clear
 ## for the camera behind the striker.
 const LANE_HALF_WIDTH := 1.6
 const LANE_FROM := 0.12
-## Football: no other player within this distance (m) of the striker.
-const STRIKER_ROOM := 2.0
+## Football: from the shot on, no other player within this distance (m) of
+## the striker (he would overlap the athlete drawn over the film); before
+## it the beaten marker is part of the play.
+const STRIKER_ROOM := 1.0
+## Football: from the shot on, no other player inside the camera's view
+## closer than this to the lens (m).
+const CAMERA_ROOM := 3.0
 ## Tennis: the contact height (m) of a groundstroke, from the waist down
 ## to the knee and up to the chest.
 const TENNIS_CONTACT := Vector2(0.45, 1.3)
@@ -78,7 +103,7 @@ const TENNIS_CAMERA_X := 5.9
 const CUT_FRAMES := 58
 ## How many of those frames come before each sport's key moment (the dunk,
 ## the stroke, the spike, the shot, the break, the drive).
-const LEAD := {"basquete": 22, "tenis": 30, "volei": 30, "futebol": 18, "sinuca": 26, "golfe": 34}
+const LEAD := {"basquete": 22, "tenis": 30, "volei": 30, "futebol": 30, "sinuca": 26, "golfe": 34}
 ## The volleyball spike closes the film: the title card is the beach spike.
 const ORDER := ["basquete", "tenis", "futebol", "sinuca", "golfe", "volei"]
 const BACKUP := "user://atleta_inventario.intro_esportes.cfg"
@@ -797,7 +822,8 @@ func _spike_arm(game: Node, me: Object, arm: Dictionary, ball: Vector3) -> void:
 # --- futebol: the computer plays both teams, the goal ---------------------
 
 func _futebol() -> bool:
-	root.get_node("GameConfig").set_meta("futebol_settings", {"size": 2, "mode": "tempo", "duration": 1500})
+	# 4 x 4: a full pitch around the play.
+	root.get_node("GameConfig").set_meta("futebol_settings", {"size": 4, "mode": "tempo", "duration": 1500})
 	var court = await _open("res://game/soccer/soccer.tscn")
 	court.autoplay = true
 	var own = null
@@ -810,13 +836,15 @@ func _futebol() -> bool:
 		if athlete.keeper and athlete.team != own.team:
 			keeper = athlete
 	_film_camera(36.0)
-	var goal := {"chutes": 0, "gols": 0, "lento": 0}
+	var goal := {"chutes": 0, "gols": 0, "lento": 0, "finta": -100000, "fintando": false, "dribles": 0, "armado": -100000}
 	var apart := {}
 	var focus := [Vector3.INF]
 	var eye_at := [Vector3.INF]
-	# The rival keeper, frame by frame (absolute frame -> standing between
-	# the posts, no dive): the cut must show him in his goal all along.
+	# Frame by frame (absolute frame -> "" or why not): the rival keeper in
+	# his goal, the shot's lane and the striker's room, the players in shot.
 	var keeper_log := {}
+	var lane_log := {}
+	var crowd_log := {}
 	var trigger := func() -> bool:
 		var goals: int = court.score[0] + court.score[1]
 		if goals > int(goal.gols) and not goal.has("done"):
@@ -834,15 +862,25 @@ func _futebol() -> bool:
 			if shot < 0:
 				return false
 			var key: int = _marks[shot].q
+			# The dribble: the player beat a sliding tackle just before.
+			var since := key - int(goal.finta)
+			if since < 0 or since > DRIBBLE_BEFORE_SHOT:
+				print("  futebol: gol sem drible antes do chute; a partida segue")
+				return false
 			# From far enough out that the camera behind the striker frames the
-			# whole goal, the keeper inside it (a tap-in fills the lens with him).
+			# whole goal, the keeper inside it.
 			var out := float(_marks[shot].get("distancia", 0.0))
 			if out < KICK_MIN_DISTANCE:
 				print("  futebol: gol de perto demais (%.1f m); a partida segue" % out)
 				return false
-			if not _keeper_clean(keeper_log, key - int(LEAD.futebol), _frame_no):
+			var seen := int(crowd_log.get(key, 0))
+			if seen < PLAYERS_IN_SHOT:
+				print("  futebol: só %d jogadores em quadro no chute; a partida segue" % seen)
+				return false
+			if not _keeper_clean(keeper_log, key - int(LEAD.futebol), _frame_no) or not _keeper_clean(lane_log, key, _frame_no):
 				print("  futebol: gol com o goleiro fora do gol ou alguém na frente; a partida segue")
 				return false
+			print("  futebol: drible %d quadros antes, chute de %.1f m, %d jogadores em quadro" % [since, out, seen])
 			goal.done = true
 			goal.chave = key
 			_mark("gol")
@@ -858,6 +896,14 @@ func _futebol() -> bool:
 			# flight to the net.
 			if court.last_kicker == own.index:
 				goal.lento = KICK_SLOW_FRAMES
+		_stage_dribble(court, own, goal)
+		# The game's feint (fut_finta_*): the player escaped a sliding tackle.
+		var feinting := String(own.anim).begins_with("fut_finta") and float(own.anim_t) > 0.0
+		if feinting and not bool(goal.fintando):
+			goal.finta = _frame_no
+			goal.dribles = int(goal.dribles) + 1
+			print("  futebol: finta (%d quadros depois do carrinho encenado)" % (_frame_no - int(goal.armado)))
+		goal.fintando = feinting
 		if int(goal.lento) > 0:
 			goal.lento = int(goal.lento) - 1
 		Engine.time_scale = KICK_SLOW if int(goal.lento) > 0 else 1.0
@@ -877,38 +923,100 @@ func _futebol() -> bool:
 		eye_at[0] = place if eye_at[0] == Vector3.INF else (eye_at[0] as Vector3).lerp(place, rate)
 		_aim(eye_at[0], focus[0], 40.0)
 		_keep_apart(court, apart)
-		var why := _keeper_in_goal(court, keeper)
-		keeper_log[_frame_no] = why if not why.is_empty() else _lane_blocked(court, own, keeper)
+		keeper_log[_frame_no] = _keeper_in_goal(court, keeper)
+		lane_log[_frame_no] = _lane_blocked(court, own, keeper)
+		if String(lane_log[_frame_no]).is_empty():
+			# Nobody walking into the lens (a face filling the side of the frame).
+			for athlete in court.athletes:
+				var body: Vector3 = (athlete.node as Node3D).global_position + Vector3.UP * 0.9
+				if athlete != own and body.distance_to(_camera.global_position) < CAMERA_ROOM and _camera.is_position_in_frustum(body):
+					lane_log[_frame_no] = "câmera %s %.1f m" % [(athlete.node as Node).name, body.distance_to(_camera.global_position)]
+					break
+		var seen := 0
+		for athlete in court.athletes:
+			if athlete != own and _camera.is_position_in_frustum((athlete.node as Node3D).global_position + Vector3.UP * 0.9):
+				seen += 1
+		crowd_log[_frame_no] = seen
 	_status = func() -> String:
-		return "estado=%s placar=%s chutes=%d" % [court.state, court.score, court.stats.chutes]
-	# A goal whose keeper dives or leaves the posts after the ball goes in is
-	# shot again on the next goal (the frames are written over).
+		return "estado=%s placar=%s chutes=%d dribles=%d" % [court.state, court.score, court.stats.chutes, goal.dribles]
+	# A goal whose keeper leaves the posts, or someone steps in front, after
+	# the ball goes in is shot again on the next goal (the frames are written over).
 	var ok := false
 	for attempt in KEEPER_TRIES:
 		goal.erase("done")
 		_track.clear()
 		for mark in _marks:
 			mark.chave = false
-		ok = await _live("futebol", trigger, frame, 72, 30, 1500.0)
+		ok = await _live("futebol", trigger, frame, 100, 30, 1500.0)
 		if not ok:
 			break
 		var start := int(goal.chave) - int(LEAD.futebol)
-		if _keeper_clean(keeper_log, start, start + CUT_FRAMES):
+		if _keeper_clean(keeper_log, start, start + CUT_FRAMES) and _keeper_clean(lane_log, int(goal.chave), start + CUT_FRAMES):
 			break
-		print("  futebol: o goleiro saiu das traves depois do gol; outra tentativa")
+		print("  futebol: o goleiro saiu das traves ou alguém entrou na frente depois do gol; outra tentativa")
 		ok = false
 	Engine.time_scale = 1.0
 	print("INTRO_ESPORTES futebol: menor distância entre o atleta e outro jogador %.2f m (mínimo %.2f)" % [float(apart.get("menor", INF)), SOCCER_APART])
 	return ok
 
-## Why [param keeper] is not drawn standing in his goal this frame ("" when
-## he is): hips between the posts and near the goal line, not diving
-## (fut_defesa), not on the ground.
+
+## Stages the dribble with the game's own code: when the player carries the
+## ball toward the goal they attack (STAGE_FROM metres out) and a rival
+## outfield player is within reach, that rival slides in (soccer.gd _tackle)
+## and the player keeps the ball with the game's super dribble (ginga: the
+## feint plays and the tackler falls). Outside Futebol Caos ginga never runs
+## out by itself, so it is switched off again right after. Just past the
+## marker the player shoots at a corner (soccer.gd _shoot, with its wind-up
+## and spread); whether it goes in, and the keeper, are left to the match.
+func _stage_dribble(court: Node, own: Object, goal: Dictionary) -> void:
+	var since := _frame_no - int(goal.armado)
+	if float(own.ginga) > 0.0 and since > STAGE_GINGA_FRAMES:
+		own.ginga = 0.0
+	if goal.has("done") or int(court.owner_index) != int(own.index):
+		return
+	var at: Vector3 = (own.node as Node3D).global_position
+	var target := Vector2(float(court.HALF_LENGTH) * float(court._side(own.team)), 0.0)
+	var out := Vector2(at.x, at.z).distance_to(target)
+	# Just past the marker: the shot, at a corner (soccer.gd _shoot, with its
+	# wind-up and its own spread), once per staged dribble.
+	var after := _frame_no - int(goal.finta)
+	if int(goal.finta) >= int(goal.armado) and after >= STAGE_SHOT_AFTER.x and after <= STAGE_SHOT_AFTER.y \
+			and int(goal.get("chute_encenado", -1)) != int(goal.armado) and (own.pending as Dictionary).is_empty() and out >= KICK_MIN_DISTANCE and out <= STAGE_SHOT_RANGE:
+		goal.chute_encenado = int(goal.armado)
+		print("  futebol: chute encenado de %.1f m, %d quadros depois da finta" % [out, after])
+		# The far corner from the keeper, as a striker would.
+		var side := 1.0 if randf() < 0.5 else -1.0
+		for athlete in court.athletes:
+			if athlete.keeper and athlete.team != own.team:
+				var keeper_z: float = (athlete.node as Node3D).global_position.z
+				if absf(keeper_z) > 0.05:
+					side = -signf(keeper_z)
+		court._shoot(own, STAGE_SHOT_POWER, STAGE_SHOT_AIM * side)
+		return
+	if since < STAGE_GAP_FRAMES:
+		return
+	if out < STAGE_FROM.x or out > STAGE_FROM.y:
+		return
+	for rival in court.athletes:
+		if rival.team == own.team or rival.keeper or float(rival.tackle_cool) > 0.0 or float(rival.stun) > 0.0:
+			continue
+		var gap: Vector3 = at - (rival.node as Node3D).global_position
+		gap.y = 0.0
+		if gap.length() < STAGE_REACH.x or gap.length() > STAGE_REACH.y:
+			continue
+		rival.intent = gap.normalized()
+		own.ginga = 1.0
+		court._tackle(rival)
+		goal.armado = _frame_no
+		print("  futebol: carrinho encenado a %.1f m do gol" % out)
+		return
+
+## Why [param keeper] is not drawn in his goal this frame ("" when he is):
+## hips between the posts and near the goal line. He may dive for the ball,
+## as long as he stays inside the posts.
 func _keeper_in_goal(court: Node, keeper: Object) -> String:
 	if keeper == null:
 		return ""
-	if String(keeper.anim).begins_with("fut_defesa") and float(keeper.anim_t) > 0.0:
-		return "mergulho"
 	var avatar := (keeper.node as Node3D).find_child("SportsAvatar", true, false) as Node3D
 	var hips: Vector3 = (keeper.node as Node3D).global_position + Vector3.UP * 0.9
 	if avatar != null and avatar.has_meta("motion"):
@@ -917,10 +1025,7 @@ func _keeper_in_goal(court: Node, keeper: Object) -> String:
 		return "trave z=%.2f" % hips.z
 	if absf(hips.x) <= float(court.HALF_LENGTH) - KEEPER_LINE_REACH:
 		return "longe da linha x=%.2f" % hips.x
-	if hips.y <= KEEPER_HIPS_LOW:
-		return "no chão y=%.2f" % hips.y
 	return ""
-
 
 ## Who stands in the way of the shot ("" when nobody): another outfield
 ## player close to the striker, or near the line from the striker to the
