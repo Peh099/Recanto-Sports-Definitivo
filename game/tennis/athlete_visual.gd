@@ -468,7 +468,8 @@ func _update_posed(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, st
 		var contact: Vector3 = state.get("serve_contact", Vector3.ZERO)
 		var head_center: Vector3 = racket.get_meta("head_center", RACKET.HEAD)
 		var local_contact := racket.to_local(contact) - head_center
-		var needed := clampf((local_contact.z + float(state.serve_radius) / RACKET_SCALE) * RACKET_SCALE, -0.04, 0.04)
+		var surface_depth := signf(local_contact.z) * float(state.serve_radius)
+		var needed := clampf(local_contact.z * RACKET_SCALE - surface_depth, -0.04, 0.04)
 		var progress := smoothstep(float(state.hit_at) - 0.105, float(state.hit_at), float(state.toss))
 		var size := motion.experimental_arm_length(1.0) / 0.32
 		_palm += rig.global_basis.orthonormalized().inverse() * racket.global_basis.z.normalized() * (needed * progress / size)
@@ -495,7 +496,10 @@ func _update_posed(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, st
 	else:
 		_smash_hand_offset = Vector3.ZERO
 	_clear_head(rig, motion, racket)
-	_smooth_arm(motion, 1.0, delta, reset)
+	var arm_delta := delta
+	if serving and bool(state.serve_pending):
+		arm_delta *= lerpf(1.0, 0.65, smoothstep(float(state.hit_at) - 0.105, float(state.hit_at), float(state.toss)))
+	_smooth_arm(motion, 1.0, arm_delta, reset)
 	_grip(racket, motion)
 	# One-handed backhand: lead with the hitting shoulder while the free arm
 	# balances. The short model's arms cannot overlap on a two-handed grip

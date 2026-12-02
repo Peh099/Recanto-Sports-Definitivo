@@ -358,3 +358,5 @@ O Godot renderizou a enterrada com cesta e pouso, o smash em contato, o levantam
 As capturas cobrem cenários preparados. Elas não esgotam os ângulos, proporções ou todas as transições LAN do plano de qualidade.
 
 Na regressão integrada, 552 casos em 64 suítes passaram em 85,549 s antes da limitação final do ajuste de apoio ao alcance frontal. Após essa limitação, os dez contatos do perfil baixo esguio e o ensaio LAN direto foram repetidos com sucesso.
+
+A auditoria renderizada do tênis na revisão 2931cf6d detectou 98,5–98,6 mm entre a bola e o plano das cordas no quadro de impacto do saque, para raio de 120 mm. A desaceleração do braço durante a aproximação elevou a distância no contato a 116,7–116,8 mm. A repetição passou nas 41.949 verificações do inspetor, em 13 poses e com quatro atletas. A captura lateral do saque foi conferida.
