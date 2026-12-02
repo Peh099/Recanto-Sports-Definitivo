@@ -27,6 +27,18 @@ Para filmar um esporte só: `godot --path . --windowed --resolution 1920x1080 --
 
 `tools/captura_abertura.gd` confere a reprodução (um quadro por esporte, o título e a entrada no menu).
 
+## O lance do futebol
+
+O gol só entra no filme se o goleiro adversário ficar **dentro do gol durante o corte inteiro** (quadril entre as traves, perto da linha, de pé, sem mergulho), se o chute sair de **pelo menos 8 m** do gol e se **ninguém** estiver colado no atacante (2 m) ou na linha entre ele e o gol. Um gol que não passa é descartado e a partida segue até o próximo; o log diz o motivo (`goleiro: [...]`, `gol de perto demais`). As constantes `KEEPER_*`, `KICK_MIN_DISTANCE`, `LANE_*` e `STRIKER_ROOM` de `intro_esportes.gd` controlam isso.
+
+## Refilmar um esporte só
+
+Filmar um esporte só (`... intro_esportes.gd -- <pasta> futebol`) já troca apenas o trecho dele em `recanto_sports_intro_atleta.res`: os outros esportes mantêm a parte que está no jogo. Para o vídeo:
+
+1. Extraia os quadros do filme atual **pelo Godot**: `godot --path . --windowed --resolution 1280x720 --fixed-fps 30 -s res://tools/cinema/quadros_do_filme.gd -- <quadros>`. Não use o FFmpeg para decodificar o `.ogv`: o decodificador Theora dele borra blocos de cor depois de cada flash branco, e recodificar grava essas manchas nos outros esportes. O quadro `N+1` da pasta é o quadro `N` do filme (o Godot entrega a textura um quadro depois).
+2. Monte a sequência: quadros antigos até o início do corte (esporte `i` da ordem começa em `i × 58`), os 58 quadros novos a partir do `corte` do manifesto com `fade=t=in:st=0:d=0.13:color=white`, e o resto dos quadros antigos.
+3. Codifique com o áudio do filme atual copiado: `ffmpeg -framerate 30 -i <seq>/%04d.png -i recanto_sports_intro.ogv -map 0:v -map 1:a -vf format=yuv420p -c:v libtheora -b:v 16M -c:a copy -shortest <novo>.ogv`, confira com `quadros_do_filme.gd` e `tools/captura_intro_esportes.gd` e só então substitua o arquivo do jogo.
+
 # Da quadra à praia (master anterior)
 
 Master de 30 segundos usando o modelo e o rig do próprio jogo. A direção foi refeita independentemente de `abertura.gd`: preparação e detalhes do atleta, drible, retrato, arremesso, cesta, pegada da raquete, saque, contato nas cordas, levantamento, ataque, bola em suspensão e marca. Sem chegada à quadra, apresentação em fila, legendas dos esportes, HUD ou simulação de uma partida.

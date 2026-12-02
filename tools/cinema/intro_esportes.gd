@@ -43,6 +43,25 @@ const KICK_SLOW_FRAMES := 36
 ## marker glued to the striker went through him. Only the drawing moves, the
 ## match is left as it is.
 const SOCCER_APART := 0.75
+## Football: the rival keeper must stay in his goal through the whole cut:
+## hips inside the posts by this margin (m), within this reach of the goal
+## line (m), hips above this height (m; standing they are about 0.5, lying
+## after a dive far lower), no dive. A goal that
+## breaks it is not used; the match goes on to the next, up to this many.
+const KEEPER_POST_MARGIN := 0.25
+const KEEPER_LINE_REACH := 3.0
+const KEEPER_HIPS_LOW := 0.35
+const KEEPER_TRIES := 8
+## Football: the shot that goes in is taken at least this far (m) from the
+## goal it attacks.
+const KICK_MIN_DISTANCE := 8.0
+## Football: nobody else stands near the line from the striker to the goal
+## (closer than this, m, beyond this share of the way): the lane stays clear
+## for the camera behind the striker.
+const LANE_HALF_WIDTH := 1.6
+const LANE_FROM := 0.12
+## Football: no other player within this distance (m) of the striker.
+const STRIKER_ROOM := 2.0
 ## Tennis: the contact height (m) of a groundstroke, from the waist down
 ## to the knee and up to the chest.
 const TENNIS_CONTACT := Vector2(0.45, 1.3)
@@ -262,18 +281,40 @@ func _save_track(sport: String) -> void:
 
 ## Joins the six sports' tracks along the film's cuts (the manifest's
 ## "corte", CUT_FRAMES each, in ORDER) into the game's FILM_TRACK.
-func _compose_film_track() -> void:
+## [param shot]: the sports filmed in this run; the others keep their part of
+## the FILM_TRACK in the game (re-filming one sport changes only its cut).
+func _compose_film_track(shot: Array = ORDER) -> void:
 	var data := PackedFloat32Array()
 	var lights: Array = []
 	var occluders: Array = []
 	var bones := PackedStringArray()
 	var stride := 0
-	for sport in ORDER:
+	var old: Resource = null
+	if shot.size() < ORDER.size() and FileAccess.file_exists(FILM_TRACK):
+		old = ResourceLoader.load(FILM_TRACK, "", ResourceLoader.CACHE_MODE_IGNORE)
+	for index in ORDER.size():
+		var sport: String = ORDER[index]
 		var path := _out.path_join(sport).path_join(TRACK)
+		if sport not in shot and old != null:
+			if bones.is_empty():
+				bones = old.get_meta("ossos")
+				stride = int(old.get_meta("passo"))
+			if old.get_meta("ossos") != bones or int(old.get_meta("passo")) != stride:
+				print("INTRO_ESPORTES trilha do atleta: o rig mudou; filme todos os esportes de novo")
+				return
+			var kept: PackedFloat32Array = old.get_meta("dados")
+			var at := index * CUT_FRAMES * stride
+			data.append_array(kept.slice(at, at + CUT_FRAMES * stride))
+			lights.append(old.get_meta("luzes")[index])
+			occluders.append(old.get_meta("oclusores", [])[index] if index < old.get_meta("oclusores", []).size() else [])
+			continue
 		if not _manifest.has(sport) or not FileAccess.file_exists(path):
 			print("INTRO_ESPORTES trilha do atleta incompleta: falta ", sport)
 			return
 		var track := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+		if not bones.is_empty() and (track.get_meta("ossos") != bones or int(track.get_meta("passo")) != stride):
+			print("INTRO_ESPORTES trilha do atleta: o rig mudou; filme todos os esportes de novo")
+			return
 		if bones.is_empty():
 			bones = track.get_meta("ossos")
 			stride = int(track.get_meta("passo"))
@@ -362,7 +403,7 @@ func _run(sports: Array) -> void:
 		await process_frame
 		await process_frame
 	if not _show_hero:
-		_compose_film_track()
+		_compose_film_track(sports)
 	load("res://tools/save_seguro.gd").restore(BACKUP)
 	quit()
 
@@ -756,19 +797,26 @@ func _spike_arm(game: Node, me: Object, arm: Dictionary, ball: Vector3) -> void:
 # --- futebol: the computer plays both teams, the goal ---------------------
 
 func _futebol() -> bool:
-	root.get_node("GameConfig").set_meta("futebol_settings", {"size": 2, "mode": "tempo", "duration": 600})
+	root.get_node("GameConfig").set_meta("futebol_settings", {"size": 2, "mode": "tempo", "duration": 1500})
 	var court = await _open("res://game/soccer/soccer.tscn")
 	court.autoplay = true
 	var own = null
+	var keeper = null
 	for athlete in court.athletes:
 		if athlete.own:
 			own = athlete
 			_set_hero(athlete.node)
+	for athlete in court.athletes:
+		if athlete.keeper and athlete.team != own.team:
+			keeper = athlete
 	_film_camera(36.0)
 	var goal := {"chutes": 0, "gols": 0, "lento": 0}
 	var apart := {}
 	var focus := [Vector3.INF]
 	var eye_at := [Vector3.INF]
+	# The rival keeper, frame by frame (absolute frame -> standing between
+	# the posts, no dive): the cut must show him in his goal all along.
+	var keeper_log := {}
 	var trigger := func() -> bool:
 		var goals: int = court.score[0] + court.score[1]
 		if goals > int(goal.gols) and not goal.has("done"):
@@ -777,18 +825,35 @@ func _futebol() -> bool:
 			var kicker: int = court.last_kicker
 			if kicker < 0 or not court.athletes[kicker].own or court.athletes[kicker].team != court.last_touch_team:
 				return false
-			goal.done = true
-			_mark("gol")
 			# The cut is built around the shot that went in.
+			var shot := -1
 			for i in range(_marks.size() - 1, -1, -1):
 				if _marks[i].som == "chute":
-					_marks[i].chave = true
+					shot = i
 					break
+			if shot < 0:
+				return false
+			var key: int = _marks[shot].q
+			# From far enough out that the camera behind the striker frames the
+			# whole goal, the keeper inside it (a tap-in fills the lens with him).
+			var out := float(_marks[shot].get("distancia", 0.0))
+			if out < KICK_MIN_DISTANCE:
+				print("  futebol: gol de perto demais (%.1f m); a partida segue" % out)
+				return false
+			if not _keeper_clean(keeper_log, key - int(LEAD.futebol), _frame_no):
+				print("  futebol: gol com o goleiro fora do gol ou alguém na frente; a partida segue")
+				return false
+			goal.done = true
+			goal.chave = key
+			_mark("gol")
+			_marks[shot].chave = true
 		return goal.has("done")
 	var frame := func() -> void:
 		if int(court.stats.chutes) > int(goal.chutes):
 			goal.chutes = int(court.stats.chutes)
 			_mark("chute")
+			# How far from the goal it attacks the player was (m).
+			_marks[-1].distancia = Vector2(own.node.global_position.x, own.node.global_position.z).distance_to(Vector2(court.HALF_LENGTH * court._side(own.team), 0.0))
 			# The player's own shot plays in slow motion, the ball's whole
 			# flight to the net.
 			if court.last_kicker == own.index:
@@ -799,8 +864,8 @@ func _futebol() -> bool:
 		_clean()
 		_hide(court, ["ball_shadow", "_marker"])
 		# Low, just behind the player, looking at the goal they attack: the
-		# striker in the foreground, the ball flying away into the net, the
-		# keeper diving, the stands behind.
+		# striker in the foreground, the ball flying away into the net past
+		# the keeper, the stands behind.
 		var hero: Vector3 = own.node.global_position
 		var target := Vector3(court.HALF_LENGTH * court._side(own.team), 0.0, 0.0)
 		var ahead := Vector3(target.x - hero.x, 0.0, target.z - hero.z).normalized()
@@ -812,12 +877,88 @@ func _futebol() -> bool:
 		eye_at[0] = place if eye_at[0] == Vector3.INF else (eye_at[0] as Vector3).lerp(place, rate)
 		_aim(eye_at[0], focus[0], 40.0)
 		_keep_apart(court, apart)
+		var why := _keeper_in_goal(court, keeper)
+		keeper_log[_frame_no] = why if not why.is_empty() else _lane_blocked(court, own, keeper)
 	_status = func() -> String:
 		return "estado=%s placar=%s chutes=%d" % [court.state, court.score, court.stats.chutes]
-	var ok := await _live("futebol", trigger, frame, 72, 30, 600.0)
+	# A goal whose keeper dives or leaves the posts after the ball goes in is
+	# shot again on the next goal (the frames are written over).
+	var ok := false
+	for attempt in KEEPER_TRIES:
+		goal.erase("done")
+		_track.clear()
+		for mark in _marks:
+			mark.chave = false
+		ok = await _live("futebol", trigger, frame, 72, 30, 1500.0)
+		if not ok:
+			break
+		var start := int(goal.chave) - int(LEAD.futebol)
+		if _keeper_clean(keeper_log, start, start + CUT_FRAMES):
+			break
+		print("  futebol: o goleiro saiu das traves depois do gol; outra tentativa")
+		ok = false
 	Engine.time_scale = 1.0
 	print("INTRO_ESPORTES futebol: menor distância entre o atleta e outro jogador %.2f m (mínimo %.2f)" % [float(apart.get("menor", INF)), SOCCER_APART])
 	return ok
+
+## Why [param keeper] is not drawn standing in his goal this frame ("" when
+## he is): hips between the posts and near the goal line, not diving
+## (fut_defesa), not on the ground.
+func _keeper_in_goal(court: Node, keeper: Object) -> String:
+	if keeper == null:
+		return ""
+	if String(keeper.anim).begins_with("fut_defesa") and float(keeper.anim_t) > 0.0:
+		return "mergulho"
+	var avatar := (keeper.node as Node3D).find_child("SportsAvatar", true, false) as Node3D
+	var hips: Vector3 = (keeper.node as Node3D).global_position + Vector3.UP * 0.9
+	if avatar != null and avatar.has_meta("motion"):
+		hips = load("res://game/avatar/body_collider.gd").bone(avatar.get_meta("motion"), "Hips")
+	if absf(hips.z) >= float(court.GOAL_HALF) - KEEPER_POST_MARGIN:
+		return "trave z=%.2f" % hips.z
+	if absf(hips.x) <= float(court.HALF_LENGTH) - KEEPER_LINE_REACH:
+		return "longe da linha x=%.2f" % hips.x
+	if hips.y <= KEEPER_HIPS_LOW:
+		return "no chão y=%.2f" % hips.y
+	return ""
+
+
+## Who stands in the way of the shot ("" when nobody): another outfield
+## player close to the striker, or near the line from the striker to the
+## goal, hiding the keeper and the ball's flight from the camera.
+func _lane_blocked(court: Node, own: Object, keeper: Object) -> String:
+	var from: Vector3 = (own.node as Node3D).global_position
+	var goal := Vector3(float(court.HALF_LENGTH) * float(court._side(own.team)), 0.0, 0.0)
+	var lane := Vector2(goal.x - from.x, goal.z - from.z)
+	if lane.length() < 0.01:
+		return ""
+	for athlete in court.athletes:
+		if athlete == own or athlete == keeper:
+			continue
+		var at: Vector3 = (athlete.node as Node3D).global_position
+		var rel := Vector2(at.x - from.x, at.z - from.z)
+		# Nobody glued to the striker either: he would fill the foreground
+		# and overlap the athlete drawn over the film.
+		if rel.length() < STRIKER_ROOM:
+			return "colado %s %.1f m" % [(athlete.node as Node).name, rel.length()]
+		var along := rel.dot(lane) / lane.length_squared()
+		if along < LANE_FROM or along > 1.0:
+			continue
+		if absf(rel.cross(lane.normalized())) < LANE_HALF_WIDTH:
+			return "bloqueio %s" % (athlete.node as Node).name
+	return ""
+## Whether every logged frame from [param from] up to [param to] had the
+## keeper in his goal (frames not logged count as clean); prints why not.
+func _keeper_clean(history: Dictionary, from: int, to: int) -> bool:
+	var why := {}
+	for at in range(from, to):
+		var reason := String(history.get(at, ""))
+		if not reason.is_empty():
+			var kind := reason.get_slice(" ", 0)
+			if not why.has(kind):
+				why[kind] = "%s (quadro %d de %d)" % [reason, at - from, to - from]
+	if not why.is_empty():
+		print("    goleiro: ", why.values())
+	return why.is_empty()
 
 ## Draws every other football athlete at least SOCCER_APART from the
 ## player's athlete: each one's avatar is shifted sideways, last frame's
