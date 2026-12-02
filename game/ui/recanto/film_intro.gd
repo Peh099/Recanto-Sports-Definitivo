@@ -1,50 +1,35 @@
 extends CanvasLayer
 ## Startup only decodes the finished film; no sports simulation is loaded.
 ##
-## The film ("SEIS ESPORTES", tools/cinema/render_intro_esportes.ps1) is shot
-## inside the six games and plays clean, with no HUD over it: basketball,
-## tennis, football, pool, golf and, last, the volleyball spike the title
-## card continues on the beach, two seconds each, cut on the
-## bar of the track. On the next downbeat the title card slams in (shake,
-## shockwave, confetti) with every sport of the game and a pulsing start
-## button, while the film's last bars ring out under it.
+## The film (recanto_sports_intro.ogv, built by
+## tools/cinema/mixar_intro_definitiva.py from the finished intro video) shows
+## basketball, tennis, football, pool, golf and, last, the volleyball spike
+## by the net, in 10 s at 24 fps, with its own sound. Its sound goes on under
+## the title card. The voice "Recanto Sports... to the game... dan dan dan"
+## is mixed into it: the words over golf and volleyball, the first "dan" on
+## the beat VOICE_HIT_AT, where the name slams in on the card. The picture
+## holds its last frame under the card. The card's picture is the film's own
+## spike (CARD_PICTURE, frame 225: the top of the jump, the right hand up to
+## the ball, the net on the right), with the title over the net on the right.
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const FX := preload("res://game/ui/recanto/menu_fx.gd")
 const VIDEO := "res://game/ui/boot/films/recanto_sports_intro.ogv"
-## Six cuts of 58 frames at 30 fps (render_intro_esportes.ps1): the title
-## lands on the downbeat right after the golf drive.
-const TITLE_AT := 6 * 58 / 30.0
+## The film's last frame (240 frames at 24 fps): the title card comes in.
+const TITLE_AT := 10.0
+## Where the first "dan" is in the film's sound (mixar_intro_definitiva.py
+## HIT_AT): the name slams down on it.
+const VOICE_HIT_AT := 10.55
+## From the card's start to the name's slam: the logo's spin and the drop.
+const SLAM_LEAD := 0.42
 const MENU := "res://game/ui/menu.tscn"
-## The film is authored at 1920x1080; sizes below are in those pixels.
+## The film is authored at 1920x1080 (16:9); sizes below are in those pixels.
 const FILM := Vector2(1920, 1080)
-const FILM_FPS := 30.0
-const ATHLETE := preload("res://game/ui/recanto/intro_atleta.gd")
-const CARD_TRACK := "res://game/ui/boot/films/recanto_intro_final_atleta.res"
-## Sounds over the film (its own audio is the track and the voice): each
-## sport's play at the film frame it happens (30 fps, measured on the frames
-## of recanto_sports_intro.ogv) as [frame, sound, dB]. Basketball keeps its
-## recorded sounds; the others are game/audio/sfx (tools/audio/gerar_sfx.py).
-const CUES := [
-	[47, "res://game/basketball/audio/score.ogg", -3.0],
-	[88, "res://game/audio/sfx/tenis/raquetada.wav", -2.0],
-	[141, "res://game/audio/sfx/futebol/chute.wav", -1.0],
-	[157, "res://game/audio/sfx/futebol/rede.wav", -3.0],
-	[158, "res://game/audio/sfx/comum/torcida_vibra.wav", -12.0],
-	[205, "res://game/audio/sfx/sinuca/taco.wav", -4.0],
-	[209, "res://game/audio/sfx/sinuca/quebra.wav", -2.0],
-	[266, "res://game/audio/sfx/golfe/tacada_drive.wav", -2.0],
-	[304, "res://game/audio/sfx/volei/toque.wav", -8.0],
-	[320, "res://game/audio/sfx/volei/cortada.wav", 0.0],
-]
-## A whoosh on every white cut between sports (each CUT_FRAMES), its loudest
-## WHOOSH_PEAK seconds after it starts, right on the cut.
-const CUT_FRAMES := 58
-const WHOOSH := "res://game/audio/sfx/intro/whoosh.wav"
-const WHOOSH_PEAK := 0.47
-const WHOOSH_DB := -9.0
+## The title card's picture: the film's spike, upscaled like the film
+## (tools/cinema/mixar_intro_definitiva.py --card).
+const CARD_PICTURE := preload("res://game/ui/boot/films/recanto_intro_cartao.png")
+## Under the voice's slam, not over it.
 const TITLE_BOOM := "res://game/audio/sfx/comum/impacto.wav"
-## A cue more than this late (s) is skipped instead of played out of sync.
-const CUE_LATE := 0.25
+const TITLE_BOOM_DB := -10.0
 ## Every sport of the game, in the film's order, in the identity's colors
 ## (docs/identidade-visual/tokens.json).
 const SPORTS := [
@@ -68,10 +53,6 @@ var _play: Button
 var _sports: HBoxContainer
 ## Flash and speed lines of the title's impact, over the film.
 var _hud: Control
-## The player's athlete over the film.
-var _athlete: Control
-## The player's athlete on the title card's beach.
-var _card_athlete: Control
 var _flash: ColorRect
 var _streaks: Control
 var _leaving := false
@@ -80,9 +61,6 @@ var _finished := false
 var _title_shown := false
 var _streak_power := 0.0
 var _k := 1.0
-## The film's cues as [seconds, stream, dB], in time order, and the next one.
-var _cues: Array = []
-var _next_cue := 0
 var _cue_voices: Array[AudioStreamPlayer] = []
 
 func _ready() -> void:
@@ -100,10 +78,6 @@ func _ready() -> void:
 	_video.expand = true
 	_video.bus = "sfx"
 	_root.add_child(_video)
-	# The player's own athlete, drawn live over the film (intro_atleta.gd).
-	_athlete = ATHLETE.new()
-	_athlete.visible = false
-	_root.add_child(_athlete)
 	_video.finished.connect(_end_film)
 	_root.resized.connect(_fit_video)
 	_build_hud()
@@ -148,35 +122,10 @@ func _process(delta: float) -> void:
 	if _streak_power > 0.0:
 		_streak_power = maxf(0.0, _streak_power - delta * 3.2)
 		_streaks.queue_redraw()
-	if _athlete != null and _video.is_playing() and _cover.color.a < 1.0:
-		_athlete.show_frame(floori(_video.stream_position * FILM_FPS))
-		_athlete.visible = _athlete.ready_to_play()
 	if _leaving or _title_shown or not _video.is_playing():
 		return
-	_play_cues(_video.stream_position)
 	if _video.stream_position >= TITLE_AT:
 		_show_title()
-
-## The film's cues in time order: CUES and a whoosh into every cut.
-static func cue_times() -> Array:
-	var cues: Array = []
-	for cue in CUES:
-		cues.append([float(cue[0]) / FILM_FPS, String(cue[1]), float(cue[2])])
-	for cut in range(1, SPORTS.size()):
-		cues.append([cut * CUT_FRAMES / FILM_FPS - WHOOSH_PEAK, WHOOSH, WHOOSH_DB])
-	cues.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
-	return cues
-
-## Plays every cue reached by the film at [param at] (s) once; one
-## already more than CUE_LATE behind is passed over.
-func _play_cues(at: float) -> void:
-	if _cues.is_empty():
-		_cues = cue_times()
-	while _next_cue < _cues.size() and float(_cues[_next_cue][0]) <= at:
-		var cue: Array = _cues[_next_cue]
-		_next_cue += 1
-		if at - float(cue[0]) <= CUE_LATE:
-			_play_cue(load(String(cue[1])), float(cue[2]))
 
 func _play_cue(stream: AudioStream, volume_db: float) -> void:
 	if stream == null or DisplayServer.get_name() == "headless":
@@ -206,14 +155,9 @@ func _fit_video() -> void:
 	if _hud != null:
 		_hud.position = _video.position
 		_hud.size = _video.size
-	if _athlete != null:
-		_athlete.position = _video.position
-		_athlete.size = _video.size
 	if _title_layout == null: return
 	_title_layout.position = _video.position
 	_title_layout.size = _video.size
-	_card_athlete.position = _video.position
-	_card_athlete.size = _video.size
 	var width := _video.size.x
 	var title_size := clampi(roundi(width * 0.058), 19, 110)
 	for title in _brand.get_children():
@@ -266,17 +210,12 @@ func _build_end_card() -> void:
 	_root.add_child(_end_card)
 	_end_card.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var background := TextureRect.new()
-	background.texture = preload("res://game/ui/boot/films/recanto_intro_final.png")
+	background.texture = CARD_PICTURE
 	background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	background.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_end_card.add_child(background)
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	# The beach is rendered without its spiker: the player's own athlete is
-	# drawn over it in the spike (tools/cinema/titulo_still.gd atleta).
-	_card_athlete = ATHLETE.new()
-	_card_athlete.track_path = CARD_TRACK
-	_end_card.add_child(_card_athlete)
 
 	_title_layout = Control.new()
 	_end_card.add_child(_title_layout)
@@ -294,13 +233,16 @@ func _build_end_card() -> void:
 	shade.texture = gradient
 	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Dark on the right, under the title, over the net.
+	shade.flip_h = true
 	_title_layout.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var center := CenterContainer.new()
 	_title_layout.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.anchor_right = 0.43
+	# The title on the right, over the net; the spike in the open sky.
+	center.anchor_left = 0.57
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 14)
 	center.add_child(stack)
@@ -362,8 +304,6 @@ func _show_title() -> void:
 	_skip.hide()
 	_end_card.modulate.a = 0
 	_end_card.show()
-	_card_athlete.show_frame(0)
-	_athlete.hide()
 	_end_card.move_to_front()
 	_hud.move_to_front()
 	_cover.move_to_front()
@@ -377,6 +317,10 @@ func _show_title() -> void:
 	await get_tree().process_frame
 	if _leaving or not is_inside_tree(): return
 	var tween := create_tween()
+	# Wait so the name lands on the first "dan" in the film's sound.
+	var lead := VOICE_HIT_AT - SLAM_LEAD - _video.stream_position
+	if _video.is_playing() and lead > 0.0:
+		tween.tween_interval(lead)
 	# Logo spins in.
 	_mark.pivot_offset = _mark.size * 0.5
 	_mark.scale = Vector2.ZERO
@@ -405,7 +349,7 @@ func _show_title() -> void:
 		button.grab_focus.call_deferred()
 
 func _title_impact() -> void:
-	_play_cue(load(TITLE_BOOM), -4.0)
+	_play_cue(load(TITLE_BOOM), TITLE_BOOM_DB)
 	_flash.color = Color(1, 1, 1, 0.6)
 	create_tween().tween_property(_flash, "color:a", 0.0, 0.3)
 	_streak_power = 1.0
@@ -431,7 +375,7 @@ func _title_impact() -> void:
 		var power := (7 - i) * 2.4 * _k + 1.0
 		shake.tween_property(_title_layout, "position", _video.position + Vector2(randf_range(-power, power), randf_range(-power, power)), 0.035)
 	shake.tween_callback(_fit_video)
-	# Silent: the film's voice says "Recanto Sports" on this very beat.
+	# The film's voice goes "dan dan dan" from this very beat.
 
 ## The start button breathes and the logo glints until the player starts.
 func _pulse_play() -> void:

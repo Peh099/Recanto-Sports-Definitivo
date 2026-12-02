@@ -1,4 +1,16 @@
-# Seis esportes (abertura atual)
+# Intro definitiva (abertura atual)
+
+O filme de abertura (`game/ui/boot/films/recanto_sports_intro.ogv`, tocado por `game/ui/recanto/film_intro.gd`) agora é o vídeo pronto `intro_definitiva.mp4` (10 s, 24 fps, com som próprio), convertido e mixado por `mixar_intro_definitiva.py`:
+
+```bash
+uv run --with numpy python -I tools/cinema/mixar_intro_definitiva.py caminho/intro_definitiva.mp4 --ffmpeg caminho/ffmpeg
+```
+
+O script mistura a voz "Recanto Sports... to the game... tã nam nam" (`game/ui/boot/recanto_logo_intro.ogg`) no som do vídeo: o fundo sobe para -21 LUFS e, depois do último quadro, repete o último compasso (117 BPM) sob o "tã nam nam" e some logo depois; a voz passa por passa-altas, corte de graves-médios, presença, compressão e uma sala curta; "Recanto Sports... to the game" toca durante o golfe e o vôlei, e o primeiro "tã" cai no tempo `HIT_AT` (10,55 s), o mesmo `VOICE_HIT_AT` em que o nome bate no cartão de "pressione para iniciar"; o fundo abaixa 6 dB sob a voz e a mixagem final fica em ~-19 LUFS com limitador em -1,5 dBFS. A imagem segura o último quadro enquanto o som termina sob o cartão. O vídeo original é 1280x720: os quadros são ampliados 2x pelo Real-ESRGAN (`realesrgan-ncnn-vulkan`, modelo `realesr-animevideov3`, roda na GPU via Vulkan) e passados com `--frames`; o script os reduz para 1920x1080 com Lanczos e codifica em Theora q9 (~16 MB). Os comandos estão no cabeçalho do script. O FFmpeg precisa ter libtheora e libvorbis (o binário do pacote `imageio-ffmpeg` tem os dois). Os sons de lance por cima (`CUES`) e o atleta do jogador desenhado sobre o filme ficaram só no filme antigo, abaixo: o vídeo novo já traz os sons e os atletas.
+
+O fundo do cartão de "pressione para iniciar" é a cortada do próprio vídeo no alto do salto (quadro 225, que o vídeo repete no 226: mãos e pés sem borrão de movimento; rede à direita). Uma imagem parada mostra o que o movimento esconde, e o que a IA inventa ali tem cara de imagem gerada: o cartão mistura o modelo geral `realesrgan-x4plus` (x4, 55%) com Lanczos + nitidez CAS do quadro original (45%). Grave com `--card game/ui/boot/films/recanto_intro_cartao.png --card-from <quadro 0225 ampliado com realesrgan-x4plus>`; o título fica à direita, sobre a rede. A praia renderizada antiga (`recanto_intro_final.png` e o atleta do jogador desenhado por cima, `recanto_intro_final_atleta.res`) não é mais usada pela abertura.
+
+# Seis esportes (abertura anterior)
 
 O filme de abertura do jogo (`game/ui/boot/films/recanto_sports_intro.ogv`, tocado por `game/ui/recanto/film_intro.gd`) é filmado **dentro dos próprios jogos**: cada arena real é aberta, o HUD, os nomes e as ajudas de mira são escondidos, e um lance é encenado com o código do jogo, com o avatar do jogador em quadra.
 

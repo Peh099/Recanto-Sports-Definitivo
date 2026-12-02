@@ -2,7 +2,7 @@ extends GdUnitTestSuite
 ## Integration tests for the sports' sounds: only basketball plays the
 ## recorded sounds (game/basketball/audio, game/sfx packs); volleyball,
 ## tennis, golf, football and pool play their own (game/audio/sfx, made by
-## tools/audio/gerar_sfx.py); the opening film's cues land on its plays and cuts.
+## tools/audio/gerar_sfx.py); the opening film's voice lands where its name slams in.
 
 const FILM := preload("res://game/ui/recanto/film_intro.gd")
 ## The scripts of each sport that is not basketball.
@@ -39,30 +39,20 @@ func test_sports_other_than_basketball_play_no_recorded_sound() -> void:
 			assert_bool(String(sound).begins_with(OWN_SOUNDS)).override_failure_message(sound).is_true()
 			assert_bool(ResourceLoader.exists(sound)).override_failure_message("missing " + sound).is_true()
 
-func test_every_film_cue_sound_exists() -> void:
-	# Act
-	var cues := FILM.cue_times()
+func test_title_boom_sound_exists() -> void:
 	# Assert
-	for cue in cues:
-		assert_bool(ResourceLoader.exists(String(cue[1]))).override_failure_message("missing " + String(cue[1])).is_true()
 	assert_bool(ResourceLoader.exists(FILM.TITLE_BOOM)).is_true()
+	assert_bool(ResourceLoader.exists(FILM.VIDEO)).is_true()
 
-func test_film_cues_are_in_time_order_and_before_the_title() -> void:
-	# Act
-	var cues := FILM.cue_times()
+func test_name_slams_on_the_voice_after_the_film_ends() -> void:
+	# Assert: the card comes in at the film's end, and there is time for the
+	# logo's spin and the drop before the first "dan".
+	assert_float(FILM.VOICE_HIT_AT - FILM.TITLE_AT).is_greater_equal(FILM.SLAM_LEAD)
+
+func test_voice_in_the_film_mix_is_where_the_name_slams() -> void:
+	# Arrange: the mix tool places the first "dan" at HIT_AT.
+	var source := FileAccess.get_file_as_string("res://tools/cinema/mixar_intro_definitiva.py")
+	var found := RegEx.create_from_string("(?m)^HIT_AT = ([0-9.]+)").search(source)
 	# Assert
-	for i in range(1, cues.size()):
-		assert_float(float(cues[i][0])).is_greater_equal(float(cues[i - 1][0]))
-	assert_float(float(cues[-1][0])).is_less(FILM.TITLE_AT)
-
-func test_a_whoosh_peaks_on_every_cut_between_sports() -> void:
-	# Arrange
-	var cues := FILM.cue_times()
-	var peaks: Array = []
-	for cue in cues:
-		if String(cue[1]) == FILM.WHOOSH:
-			peaks.append(float(cue[0]) + FILM.WHOOSH_PEAK)
-	# Assert: one per cut (5 cuts between 6 sports), each on its cut.
-	assert_int(peaks.size()).is_equal(FILM.SPORTS.size() - 1)
-	for cut in range(1, FILM.SPORTS.size()):
-		assert_float(float(peaks[cut - 1])).is_equal_approx(cut * FILM.CUT_FRAMES / FILM.FILM_FPS, 0.001)
+	assert_object(found).is_not_null()
+	assert_float(found.get_string(1).to_float()).is_equal_approx(FILM.VOICE_HIT_AT, 0.001)
