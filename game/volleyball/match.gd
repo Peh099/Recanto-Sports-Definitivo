@@ -823,11 +823,32 @@ func _move_bodies(dt: float, frozen_id := -1) -> void:
 		if was_air and not s.body.airborne:
 			s.action = "land"
 			s.action_time = 0.0
-		# Keep each team on its side of the net: nobody passes under it.
-		var limit := float(TUNING.get_section("quadra").rede_corpo)
-		if side(s.team) * s.body.position.z < limit:
-			s.body.position.z = side(s.team) * limit
+		_keep_off_net(s)
 		s.action_time += dt
+	# Athletes are solid: nobody runs through a teammate or a rival
+	# (atleta.corpo_raio, athlete_body.separate). The push can move a body
+	# toward the net, so the net limit is applied again after it.
+	var bodies: Array = []
+	for s in seats:
+		bodies.append(s.body)
+	var radius := float(TUNING.get_section("atleta").get("corpo_raio", 0.3))
+	# A dive (right click, or a bot's) that runs into a teammate knocks it down.
+	for pair in BODY.dive_hits(bodies, radius):
+		var hit: Seat = seat_by_id(pair[1].id)
+		hit.body.knock_by_dive(pair[0].velocity)
+		hit.action = ""
+		fx.ring(hit.body.position, 1.0, Color(VISUAL.CORAL, 0.8), 0.35)
+		fx.text(hit.body.position + Vector3.UP * 2.0, "derrubou!", VISUAL.CORAL, 36)
+	BODY.separate(bodies, radius)
+	for s in seats:
+		if not s.body.chaos_dash:
+			_keep_off_net(s)
+
+## Keeps seat [param s] on its side of the net: nobody passes under it.
+func _keep_off_net(s: Seat) -> void:
+	var limit := float(TUNING.get_section("quadra").rede_corpo)
+	if side(s.team) * s.body.position.z < limit:
+		s.body.position.z = side(s.team) * limit
 
 func _beach_slow(s: Seat) -> void:
 	var near_line := absf(s.body.position.x) > half_width * 0.78
@@ -1444,7 +1465,7 @@ func _block_contact(s: Seat, offset: Vector3) -> void:
 	s.contact = {"at": ball.position, "kind": KIND.BLOCK, "clock": referee.clock}
 	if was_spike and CONTACT.block_breaks(power, alignment, live, attacker.body.approach_speed if attacker != null else 0.0):
 		ball.power_through()
-		s.body.knock(Vector3(-incoming.x * 0.15, 2.2, side(s.team) * 2.4), 0.55, true)
+		s.body.knock(Vector3(-incoming.x * 0.15, 2.2, side(s.team) * 2.4), BODY.knock_time(), true)
 		referee.on_touch(s.id, s.team, KIND.BLOCK)
 		fx.text(ball.position + Vector3.UP * 0.5, "bloqueio quebrado!", VISUAL.CORAL, 44)
 		fx.burst(ball.position, VISUAL.MINT, 18, 1.4)
@@ -1496,7 +1517,7 @@ func _caroms() -> void:
 		if referee.check_touch(s.id, s.team, KIND.CAROM, false, team_size == 1) == "":
 			referee.on_touch(s.id, s.team, KIND.CAROM)
 		if speed >= 11.0:
-			s.body.knock(Vector3.ZERO, 0.55)
+			s.body.knock(Vector3.ZERO, BODY.knock_time())
 		fx.shake(0.3)
 		return
 

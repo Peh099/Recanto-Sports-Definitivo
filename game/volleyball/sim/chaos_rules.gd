@@ -534,7 +534,7 @@ func _effects(dt: float) -> void:
 			if not _hit_this_event.has(s.id) and hazards.wave_reaches(s.body.position + Vector3.UP * 0.5):
 				_hit_this_event[s.id] = true
 				# Swept off the feet, onto the back.
-				s.body.knock(Vector3(0, 2.1, dir * 8.0), 0.75, true)
+				s.body.knock(Vector3(0, 2.1, dir * 8.0), s.body.knock_time(), true)
 		if not _hit_this_event.has("ball") and hazards.wave_reaches(m.ball.position) and not m.ball.frozen:
 			_hit_this_event["ball"] = true
 			m.ball.velocity = Vector3(0, 3.9, dir * 8.0)
@@ -548,7 +548,7 @@ func _effects(dt: float) -> void:
 				for s in m.seats:
 					if not _hit_this_event.has(s.id) and Vector2(s.body.position.x - center.x, s.body.position.z - center.z).length() < 2.2:
 						_hit_this_event[s.id] = true
-						s.body.knock(Vector3(4, 4, weather.direction * 6.0), 0.65)
+						s.body.knock(Vector3(4, 4, weather.direction * 6.0), s.body.knock_time())
 						s.body.spin = 16.0
 				if not m.ball.frozen and m.ball.position.distance_to(center + Vector3.UP * 1.5) < 2.6:
 					m.ball.velocity += Vector3(5, 10, weather.direction * 7.0) * dt

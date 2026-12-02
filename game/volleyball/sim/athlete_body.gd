@@ -397,6 +397,82 @@ func knock(push: Vector3, seconds: float, back := false) -> void:
 	blocking = false
 	diving = 0.0
 
+## Seconds every knockdown keeps an athlete on the floor (atleta.derrubado):
+## a teammate's dive, the wave, the tornado, a broken block, a hard ball.
+static func knock_time() -> float:
+	return float(TUNING.get_section("atleta").get("derrubado", 1.2))
+
+## Teammates a dive runs into: [[diver, hit], ...] among [param bodies]
+## (this script's instances) closer than twice [param radius] on the floor.
+## The diver must still be sliding (faster than mergulho.derruba_velocidade);
+## the one hit must be on its feet (not down, not diving, not out of play).
+static func dive_hits(bodies: Array, radius: float) -> Array:
+	var gap := radius * 2.0
+	var least := float(TUNING.get_section("mergulho").get("derruba_velocidade", 1.0))
+	var hits: Array = []
+	for diver in bodies:
+		if diver.diving <= 0.0 or diver.chaos_out > 0.0:
+			continue
+		if Vector2(diver.velocity.x, diver.velocity.z).length() <= least:
+			continue
+		for hit in bodies:
+			if hit == diver or hit.team != diver.team:
+				continue
+			if hit.down > 0.0 or hit.diving > 0.0 or hit.chaos_out > 0.0:
+				continue
+			if Vector2(hit.position.x - diver.position.x, hit.position.z - diver.position.z).length() < gap:
+				hits.append([diver, hit])
+	return hits
+
+## Knocked down by a teammate diving into it at [param dive_velocity]: thrown
+## the dive's way (mergulho.derruba: [flat, up] m/s) for knock_time(), onto
+## the back when hit from the front, face down when hit from behind.
+func knock_by_dive(dive_velocity: Vector3) -> void:
+	var push: Array = _d.get("derruba", [3.0, 1.8])
+	var way := Vector3(dive_velocity.x, 0.0, dive_velocity.z).normalized()
+	knock(way * float(push[0]) + Vector3.UP * float(push[1]), knock_time(), facing.dot(way) < 0.0)
+
+## Keeps athletes from passing through each other: any two [param bodies]
+## (this script's instances) closer than twice [param radius] on the floor
+## plane are pushed apart along the line between them, half the overlap each,
+## and lose the part of their velocity that closes on the other. A body caught
+## by the spikes (chaos_trapped) does not move: the other takes the whole
+## push. A body fallen into a hole (chaos_out) is out of play and ignored.
+## Order-stable: the same bodies always resolve the same way.
+static func separate(bodies: Array, radius: float) -> void:
+	var gap := radius * 2.0
+	for i in bodies.size():
+		var a = bodies[i]
+		if a.chaos_out > 0.0:
+			continue
+		for j in range(i + 1, bodies.size()):
+			var b = bodies[j]
+			if b.chaos_out > 0.0:
+				continue
+			var offset := Vector2(b.position.x - a.position.x, b.position.z - a.position.z)
+			var distance := offset.length()
+			if distance >= gap:
+				continue
+			# On the same spot: part them along x, the lower id to −x.
+			var normal := offset / distance if distance > 0.0001 else Vector2(1.0 if a.id < b.id else -1.0, 0.0)
+			var a_moves := 0.0 if a.chaos_trapped > 0.0 else 1.0
+			var b_moves := 0.0 if b.chaos_trapped > 0.0 else 1.0
+			if a_moves + b_moves <= 0.0:
+				continue
+			var a_share := a_moves / (a_moves + b_moves)
+			var b_share := b_moves / (a_moves + b_moves)
+			var overlap := gap - distance
+			a.position.x -= normal.x * overlap * a_share
+			a.position.z -= normal.y * overlap * a_share
+			b.position.x += normal.x * overlap * b_share
+			b.position.z += normal.y * overlap * b_share
+			var closing := Vector2(a.velocity.x - b.velocity.x, a.velocity.z - b.velocity.z).dot(normal)
+			if closing > 0.0:
+				a.velocity.x -= normal.x * closing * a_share
+				a.velocity.z -= normal.y * closing * a_share
+				b.velocity.x += normal.x * closing * b_share
+				b.velocity.z += normal.y * closing * b_share
+
 ## Centre of the block for contact tests.
 func block_center(net_dir: float) -> Vector3:
 	var b: Dictionary = TUNING.get_section("bloqueio")

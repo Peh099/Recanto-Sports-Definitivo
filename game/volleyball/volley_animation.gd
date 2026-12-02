@@ -74,6 +74,13 @@ const PIVOT_FULL := 1.8
 const STOP_STEPS_MAX := 0.7
 const MOVE_EASE := 15.0
 const RUN_SPEED := 6.1
+## Running off the ball faster than a sideways step (court_stride
+## quadril_virar_de → quadril_virar_ate, m/s) the drawn hips and trunk turn
+## the way the athlete runs (basketball _turn_hips); the game's facing stays.
+## A turn past HIP_BACK_HOLD keeps the side it turned through; it eases at
+## HIP_TURN_RATE (1/s).
+const HIP_BACK_HOLD := deg_to_rad(165.0)
+const HIP_TURN_RATE := 9.0
 ## Blocking, the body leans this much toward the block's lane.
 const BLOCK_LANE_LEAN := 0.10
 ## Forearm pass ready: wrists together in front of the hips (athlete space).
@@ -96,7 +103,15 @@ var _court_stride: Dictionary = {}
 func court_stride() -> Dictionary:
 	if _court_stride.is_empty():
 		_court_stride = DRIBBLE_PATH.tuning().duplicate(true)
-		_court_stride.passada_cadencia = [[0.0, 1.8], [1.5, 2.4], [3.0, 3.1], [5.8, 3.9]]
+		# Steps short enough for the athlete's leg: the hip joint is 0.46 m off
+		# the floor and the leg 0.44 m long, so a planted foot reaches about
+		# 0.25 m ahead of or behind the hip. Longer steps (the basketball
+		# cadence gave 1.3 m at 4.7 m/s) left both feet out in front of the
+		# hips, the legs straight, the athlete running seated. Cadence
+		# (steps/s) keeps each step about 0.5 m; contact (s) keeps the stance's
+		# travel about 0.4 m.
+		_court_stride.passada_cadencia = [[0.0, 1.8], [1.5, 3.0], [3.0, 5.6], [4.8, 8.6], [6.1, 10.6]]
+		_court_stride.passada_contato = [[0.0, 0.4], [1.5, 0.26], [3.0, 0.135], [4.8, 0.085], [6.1, 0.068]]
 		_court_stride.passada_altura_pe = [[0.0, 0.035], [1.5, 0.045], [3.8, 0.08], [6.1, 0.12]]
 		_court_stride.passada_quique = [[0.0, 0.004], [1.5, 0.008], [3.8, 0.015], [6.1, 0.025]]
 		_court_stride.passada_meia_largura = 0.11
@@ -185,17 +200,18 @@ func animate(s, dt: float, ball: Vector3, clock := 0.0, ball_velocity := Vector3
 	var node: Node3D = s.node
 	var b = s.body
 	var st := _seat_state(s.id)
-	var face: Vector3 = b.facing
-	var yaw := atan2(face.x, face.z)
-	var turned := wrapf(yaw - float(st.last_yaw), -PI, PI)
-	st.last_yaw = yaw
-	st.turn_rate = lerpf(float(st.turn_rate), absf(turned) / maxf(dt, 0.001), 1.0 - exp(-12.0 * dt))
 	var flat := Vector3(b.velocity.x, 0.0, b.velocity.z)
 	var speed := flat.length()
 	var grounded: bool = not b.airborne and b.position.y <= 0.01
 	var pose_now := pose(s)
 	var clip: String = pose_now[0]
 	var phase: float = pose_now[1]
+	# The drawn body: the game's facing, turned toward the run off the ball.
+	var face: Vector3 = b.facing.rotated(Vector3.UP, _hip_turn(s, st, flat, clip, grounded, dt))
+	var yaw := atan2(face.x, face.z)
+	var turned := wrapf(yaw - float(st.last_yaw), -PI, PI)
+	st.last_yaw = yaw
+	st.turn_rate = lerpf(float(st.turn_rate), absf(turned) / maxf(dt, 0.001), 1.0 - exp(-12.0 * dt))
 	# Sprint start: the first steps of a sprint use the push-off clip.
 	if clip == "sprint":
 		st.sprint_for = float(st.sprint_for) + dt
@@ -278,6 +294,30 @@ func animate(s, dt: float, ball: Vector3, clock := 0.0, ball_velocity := Vector3
 		st.dive_recovery = b.diving > 0.0 or (b.down > 0.0 and not b.on_back and bool(st.get("dive_recovery", false)))
 		_reach_arms(s, motion, node, clip, phase, ball, ball_velocity, clock, float(env.get("serve_toss", -1.0)))
 		_lunge(s, st, motion, dt)
+
+## How far (radians, about UP) seat [param s]'s drawn body turns from the
+## game's facing this frame: toward [param flat] (its velocity) while it runs
+## on the floor ([param clip] jog or sprint, not "Andar de lado") faster than
+## a sideways step, back to the facing otherwise.
+func _hip_turn(s, st: Dictionary, flat: Vector3, clip: String, grounded: bool, dt: float) -> float:
+	var tuning := court_stride()
+	var speed := flat.length()
+	var wanted := 0.0
+	var was := float(st.get("hip", 0.0))
+	if grounded and clip in ["jog", "sprint"] and not s.intent.strafe and speed > 0.3:
+		wanted = hip_angle(s.body.facing, flat, was) * smoothstep(float(tuning.get("quadril_virar_de", 2.75)),
+			float(tuning.get("quadril_virar_ate", 3.25)), speed)
+	# Plain lerp (not lerp_angle): the turn goes back the way it came.
+	st.hip = lerpf(was, wanted, 1.0 - exp(-HIP_TURN_RATE * dt))
+	return float(st.hip)
+
+## Signed angle (radians, about UP) from [param facing] to [param flat],
+## keeping the side of [param was] when the run is almost straight back.
+static func hip_angle(facing: Vector3, flat: Vector3, was: float) -> float:
+	var angle := Vector3(facing.x, 0.0, facing.z).signed_angle_to(Vector3(flat.x, 0.0, flat.z), Vector3.UP)
+	if absf(angle) > HIP_BACK_HOLD and absf(was) > PI * 0.5 and signf(angle) != signf(was):
+		angle = signf(was) * (TAU - absf(angle))
+	return angle
 
 static func landing_support(phase: float, speed: float) -> float:
 	return (1.0 - smoothstep(0.15, 0.65, speed)) * (1.0 - smoothstep(0.62, 0.98, phase))
