@@ -360,3 +360,5 @@ As capturas cobrem cenários preparados. Elas não esgotam os ângulos, proporç
 Na regressão integrada, 552 casos em 64 suítes passaram em 85,549 s antes da limitação final do ajuste de apoio ao alcance frontal. Após essa limitação, os dez contatos do perfil baixo esguio e o ensaio LAN direto foram repetidos com sucesso.
 
 A auditoria renderizada do tênis na revisão 2931cf6d detectou 98,5–98,6 mm entre a bola e o plano das cordas no quadro de impacto do saque, para raio de 120 mm. A desaceleração do braço durante a aproximação elevou a distância no contato a 116,7–116,8 mm. A repetição passou nas 41.949 verificações do inspetor, em 13 poses e com quatro atletas. A captura lateral do saque foi conferida.
+
+A revisão do saque também passou nos 552 casos das 64 suítes do gdUnit4. O verificador de locomoção do tênis renderizou a caminhada e passou nas 88.249 verificações. Nos dois ensaios de caminhada, 57 e 63 de 222 quadros apresentaram duplo apoio, respectivamente, sem quadros de voo. A captura lateral em 1,5 m/s foi conferida.
