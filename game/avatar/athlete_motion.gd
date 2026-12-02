@@ -28,6 +28,7 @@ var _pose: PackedVector3Array
 var _clip := ""
 ## Height above the floor the current frame asks for (authored jumps and dives).
 var _air := 0.0
+var right_ankle_offset := Vector3.ZERO
 var _time := 0.0
 var _body := Transform3D.IDENTITY
 var _height := 0.0
@@ -492,6 +493,11 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 							lowest_target = target.y
 					target.y = lowest_target
 					chain = _leg_chain(top_pose, target, upper, lower)
+			thigh_axis = top_pose.direction_to(chain[0])
+			shin_axis = chain[0].direction_to(chain[1])
+		if side == 0 and not right_ankle_offset.is_zero_approx():
+			var target := top_pose + thigh_axis * top.distance_to(knee) + shin_axis * knee.distance_to(ankle)
+			var chain := _leg_chain(top_pose, target + right_ankle_offset, top.distance_to(knee), knee.distance_to(ankle))
 			thigh_axis = top_pose.direction_to(chain[0])
 			shin_axis = chain[0].direction_to(chain[1])
 		var hinge := Vector3.RIGHT

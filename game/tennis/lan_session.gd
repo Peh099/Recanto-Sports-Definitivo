@@ -851,6 +851,13 @@ func render_client(delta: float) -> void:
 		# Keep both on the impact point if a rendered frame runs several physics steps.
 		court.ball.global_position = contact.at
 		court.ball.reset_physics_interpolation()
+		if new_smash:
+			# Discard the incoming trajectory before drawing the outgoing trail.
+			court.trail_clock = 0.0
+			for index in court.trail.size():
+				court.trail_positions[index] = court.ball.position
+				court.trail[index].position = court.ball.position
+				court.trail[index].reset_physics_interpolation()
 	elif smash_in_flight:
 		# The newest snapshot may already be several steps beyond the impact.
 		# Close that gap gradually while keeping the host's trajectory as the target.

@@ -1954,6 +1954,7 @@ func _animate_all(dt: float) -> void:
 	for a in athletes:
 		if a.motion == null:
 			continue
+		a.motion.right_ankle_offset = Vector3.ZERO
 		var carrying := owner_index == a.index and not a.keeper
 		if not carrying:
 			a.entry_phase_offset = INF
@@ -1991,6 +1992,9 @@ func _animate_all(dt: float) -> void:
 					var correction_end := 0.46 if a.entry_phase_offset > 0.0 else 0.16
 					phase = fposmod(phase + a.entry_phase_offset * (1.0 - smoothstep(0.05, correction_end, a.entry_phase_elapsed)), 1.0)
 					a.entry_phase_elapsed += dt
+				if carrying and clip == "sprint":
+					var reach := smoothstep(0.01, 0.15, a.touch) * (1.0 - smoothstep(0.17, 0.30, a.touch))
+					a.motion.right_ankle_offset = Vector3(-0.015, 0.035, 0.065) * reach
 				a.motion.animate(clip, dt, clampf(speed / (7.6 if clip == "sprint" else 5.0), 0.6, 1.5), true, phase, true)
 			else:
 				a.motion.animate("idle", dt, 1.0, true, -1.0, true)
