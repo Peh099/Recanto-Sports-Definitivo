@@ -9,6 +9,29 @@ const MAIN_SIDE := -1.0
 const ARM := preload("res://game/avatar/athlete_arm.gd")
 const HAND := preload("res://game/avatar/athlete_hand.gd")
 const PROPS := preload("res://game/ui/recanto/sports_props.gd")
+const POSES := preload("res://game/ui/recanto/poses_menu.gd")
+## The racket at the tennis game's size, its handle thin enough for the closed
+## fingers (as on the sport page, atleta_no_fundo.gd).
+const RACKET_SCALE := 0.75
+const RACKET_HANDLE := 0.045
+## The dribbling palm over the very top of the ball: the hand lands this much
+## toward the body from the ball's centre line (measured, the palm otherwise
+## sits 5 cm outside it), palm down (actor space).
+const DRIBBLE_PALM_IN := 0.05
+## The serve, in a loop of SERVE_PERIOD s (times in s): the other hand holds
+## the ball at SERVE_HOLD (actor space) and tosses it at SERVE_TOSS; it meets
+## the strings at SERVE_HIT where the racket really is (measured each loop,
+## poses_menu.strings_hit), flies off their way at SERVE_SPEED m/s, is out
+## of sight from SERVE_GONE and back in the hand from SERVE_BACK.
+const SERVE_PERIOD := 1.6
+const SERVE_BALL_RADIUS := 0.085
+const SERVE_HOLD := Vector3(0.24, 0.95, 0.32)
+const SERVE_TOSS := 0.12
+const SERVE_HIT := 0.74
+const SERVE_SNAP := 0.08
+const SERVE_GONE := 1.05
+const SERVE_BACK := 1.42
+const SERVE_SPEED := 10.0
 const TOUCH := preload("res://game/avatar/volley_touch.gd")
 ## Volleyball warm-up: overhead sets in place, one every SET_PERIOD s; the
 ## hands (actor space) catch at SET_CATCH, give SET_GIVE and push to
@@ -57,6 +80,11 @@ var _motion: MOTION
 var _hands: Array[HAND] = []
 var _arms: Array[ARM] = []
 var _time := 0.0
+## The serve's hit: where the ball meets the strings and the way it is sent
+## (actor space, measured at the last hit), and the loop's last time.
+var _serve_at := Vector3.INF
+var _serve_way := Vector3.BACK
+var _serve_last := 0.0
 var _leaving := false
 var _cast: Array[Node3D] = []
 var _cast_motion: Array[MOTION] = []
@@ -286,6 +314,11 @@ func _build_stage() -> void:
 	var avatar := LOOK.attach(_actor, _look, true)
 	if avatar != null:
 		_motion = avatar.get_meta("motion") as MOTION
+		# The real hand turns all the way (palm down on the ball, round the
+		# handle), not only the 32° of a bare wrist: the dribble met the ball
+		# with the side of the hand.
+		_motion.measured_palm = true
+		_motion.wrist_limit = 65.0
 		for side in [-1.0, 1.0]:
 			var hand := HAND.new()
 			_actor.add_child(hand)
@@ -303,7 +336,7 @@ func _build_stage() -> void:
 	_basket = _sphere(stage, 0.23, VISUAL.CORAL)
 	_basket.material_override = PROPS.volleyball_material() if volleyball else PROPS.basketball_material()
 	_tennis_ball = _sphere(stage, 0.085, Color("#eaff5b"))
-	_racket = PROPS.tennis_racket()
+	_racket = PROPS.tennis_racket(RACKET_HANDLE)
 	_actor.add_child(_racket)
 	_camera = Camera3D.new()
 	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -382,10 +415,13 @@ func _process(delta: float) -> void:
 
 
 func _animate_warmup(delta: float) -> void:
-	var phase := fposmod(_time, 1.6)
+	var phase := fposmod(_time, SERVE_PERIOD)
 	_actor.rotation.y = lerpf(_actor.rotation.y, -0.25 + sin(_time * 1.25) * 0.23, 1.0 - exp(-7.0 * delta))
 	if _motion != null:
-		_motion.animate("serve" if tennis else "idle", delta, 1.0, false, phase / 1.6 if tennis else -1.0, true)
+		if soccer:
+			# Keepy-uppy: the kicking foot comes up to the ball (poses_menu.gd).
+			POSES.juggle_leg(_actor, _motion, MAIN_SIDE, _time)
+		_motion.animate("serve" if tennis else "idle", delta, 1.0, false, phase / SERVE_PERIOD if tennis else -1.0, true)
 	if volleyball:
 		_volleyball_sets(delta)
 		return
@@ -402,27 +438,71 @@ func _animate_warmup(delta: float) -> void:
 	var serve_hand := Vector3(0.48, 1.03, 0.16).lerp(Vector3(0.43, 1.54, 0.36), swing)
 	serve_hand = serve_hand.lerp(Vector3(0.44, 1.00, 0.21), recovery)
 	serve_hand.x *= MAIN_SIDE
-	_tennis_ball.position = _actor.to_global(Vector3((-0.12 + swing * 0.78) * MAIN_SIDE, 1.14 + sin(clampf(phase / 1.34, 0, 1) * PI) * 1.18, 0.32 + swing * 1.42))
 	var main_index := 1 if MAIN_SIDE > 0.0 else 0
+	# The serve's racket turn (mirroring across X flips the y and z turns):
+	# the hand turns to hold its handle that way, then the racket goes in it.
+	var serve_turn := Basis.from_euler(Vector3(-0.35 + swing * 0.62, 0.14 * MAIN_SIDE, (-0.35 - swing * 0.38 + recovery * 0.32) * MAIN_SIDE))
 	for i in _hands.size():
 		var side := -1.0 if i == 0 else 1.0
 		var target := Vector3(side * 0.29, 0.80, 0.23)
 		var dribbling := i == main_index and not tennis
+		var palm := Vector3.DOWN
+		var fingers := Vector3.BACK
+		var holds_ball := false
+		if tennis and i != main_index:
+			# The tossing hand: holds the ball, lifts it and lets go, stays up
+			# pointing at it, drops, and comes back with the next ball.
+			var holding := SERVE_HOLD - Vector3.UP * (SERVE_BALL_RADIUS + 0.015)
+			var up := holding + Vector3(0.02, 0.34, 0.06)
+			if phase < SERVE_TOSS:
+				target = holding.lerp(up, smoothstep(0.0, SERVE_TOSS, phase))
+				palm = Vector3.UP
+				holds_ball = true
+			elif phase < 0.95:
+				target = up.lerp(Vector3(side * 0.29, 0.80, 0.23), smoothstep(0.55, 0.95, phase))
+			else:
+				target = Vector3(side * 0.29, 0.80, 0.23).lerp(holding, smoothstep(0.95, SERVE_BACK, phase))
+				palm = Vector3.DOWN.lerp(Vector3.UP, smoothstep(0.95, SERVE_BACK, phase)).normalized()
+				holds_ball = phase > SERVE_BACK - 0.05
 		if i == main_index:
-			# The dribbling hand rides the top of the ball (an object contact).
-			var ball_top := _actor.to_local(_basket.global_position) + Vector3(0, 0.25, 0)
+			# The dribbling palm rides the very top of the ball, facing down.
+			var ball_top := _actor.to_local(_basket.global_position) + Vector3(-DRIBBLE_PALM_IN * MAIN_SIDE, 0.25, 0)
 			target = serve_hand if tennis else ball_top
+			if tennis:
+				var hold := POSES.racket_hand(serve_turn.y, serve_turn.z, MAIN_SIDE)
+				fingers = hold[0]
+				palm = hold[1]
 		var shoulder := ARM.shoulder(_actor, _actor, side, _look.height, _look.weight)
-		var palm := Vector3.DOWN if not tennis else Vector3(side, 0, 0)
 		_arms[i].pose(_hands[i], shoulder, target, Vector3(side * 0.64, -0.76, -0.1),
-			1.31, delta, Vector3.ZERO, Vector3.BACK, Vector3.ZERO, Vector3.BACK, palm, 0.50, dribbling)
+			1.31, delta, Vector3.ZERO, Vector3.BACK, Vector3.ZERO, fingers, palm, 0.50, dribbling or holds_ball or (tennis and i == main_index))
 		if dribbling:
 			_keep_ball_off_hand(side)
-	if _hands.size() > 1:
-		_racket.position = _hands[main_index].position
-		# Mirroring across X flips the y and z turns.
-		_racket.rotation = Vector3(-0.35 + swing * 0.62, 0.14 * MAIN_SIDE, (-0.35 - swing * 0.38 + recovery * 0.32) * MAIN_SIDE)
+		elif tennis and i == main_index:
+			POSES.grip_racket(_racket, _motion, MAIN_SIDE, RACKET_SCALE)
+	if tennis and _motion != null:
+		_serve_ball(phase, delta)
 
+
+## The serve's ball over the loop at [param phase] (s): in the hand, tossed,
+## met by the strings where they really are, sent off their way, back.
+func _serve_ball(phase: float, delta: float) -> void:
+	var live: Array = POSES.strings_hit(_racket, _actor, SERVE_BALL_RADIUS)
+	if _serve_last < SERVE_HIT and phase >= SERVE_HIT or _serve_at == Vector3.INF:
+		_serve_at = live[0]
+		_serve_way = live[1]
+	_serve_last = phase
+	var at := SERVE_HOLD.lerp(SERVE_HOLD + Vector3(0.02, 0.34, 0.06), smoothstep(0.0, SERVE_TOSS, phase))
+	_tennis_ball.visible = phase < SERVE_GONE or phase >= SERVE_BACK
+	if phase >= SERVE_BACK:
+		at = SERVE_HOLD
+	elif phase >= SERVE_HIT:
+		at = _serve_at + _serve_way * SERVE_SPEED * (phase - SERVE_HIT)
+	elif phase >= SERVE_TOSS:
+		at = POSES.arc(SERVE_HOLD + Vector3(0.02, 0.34, 0.06), _serve_at, SERVE_TOSS, SERVE_HIT, phase)
+		# Onto the strings where they are now, so racket and ball meet.
+		at = at.lerp(live[0], smoothstep(SERVE_HIT - SERVE_SNAP, SERVE_HIT, phase))
+	_tennis_ball.global_position = _actor.to_global(at)
+	_tennis_ball.rotate_x(delta * 9.0)
 
 ## The dribbling hand follows the bounce a little late (the arm eases to its
 ## target), so on the way down the fingers would sink into the ball: the
@@ -450,9 +530,10 @@ func _keep_ball_off_hand(side: float) -> void:
 ## Keepy-uppy: the ball pops off the right foot and drops back onto it, the
 ## arms out for balance.
 func _soccer_juggle(delta: float) -> void:
-	var u := fposmod(_time / 0.62, 1.0)
-	var lift := 4.0 * u * (1.0 - u)
-	_basket.position = _actor.to_global(Vector3(0.16 * MAIN_SIDE, 0.26 + lift * 0.42, 0.42))
+	# The kicking foot was lifted before the pose (poses_menu.juggle_leg); the
+	# ball flies over it and lands on its instep.
+	if _motion != null:
+		POSES.juggle_ball(_actor, _motion, MAIN_SIDE, _basket, 0.23 * _basket.scale.x, _time)
 	_basket.rotate_x(delta * 5.0)
 	for i in _hands.size():
 		var side := -1.0 if i == 0 else 1.0
