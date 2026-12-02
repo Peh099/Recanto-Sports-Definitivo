@@ -124,7 +124,11 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	# while moving so it cannot override the running support cycle.
 	var smash_extension := float(state.get("smash_extension", 0.0)) * (1.0 - moving_weight)
 	var smash_target: Vector3 = state.get("smash_target_local", Vector3(0.32, 1.68, 0.30))
-	var rise := clampf((smash_target.y - 1.68) * 0.95, 0.0, 0.095)
+	var short_reach := float(state.get("smash_short_reach", 0.0))
+	var high_reach := short_reach * smoothstep(1.68, 1.78, smash_target.y)
+	var forward_reach := smoothstep(0.30, 0.44, smash_target.z)
+	var arm_limited := float(state.get("smash_arm_limited", 0.0))
+	var rise := clampf((smash_target.y - 1.68) * 0.95 + short_reach * 0.07, 0.0, 0.095)
 	depth = lerpf(depth, 0.008 - rise, smash_extension)
 	depth *= anatomy
 	if not grounded:
@@ -142,6 +146,8 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 	# Move the pelvis toward the hitting shoulder while the feet stay planted.
 	shift += clampf(0.055 + (smash_target.x - 0.32) * 0.69, 0.02, 0.14) * anatomy * smash_extension
 	var stroke_forward := clampf((smash_target.z - 0.30) * 0.90, -0.025, 0.126) * anatomy * smash_extension
+	shift += 0.04 * smoothstep(0.32, 0.46, smash_target.x) * short_reach * anatomy * smash_extension
+	stroke_forward += (0.007 * short_reach - 0.025 * arm_limited) * forward_reach * anatomy * smash_extension
 	if grounded and stroke_phase >= 0.0:
 		# Let the planted stance receive the weight after contact, then
 		# return the pelvis to center before handing control back to gait.
@@ -166,7 +172,7 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 		# movement posture before the overhead timer expires.
 		var follow_through := lerpf(-0.16 if serve_stance else 0.055, 0.18, smoothstep(0.0, 0.52, overhead))
 		var recovery := smoothstep(0.55, 1.0, overhead)
-		lean = Basis(Vector3.RIGHT, follow_through).slerp(lean, recovery)
+		lean = Basis(Vector3.RIGHT, follow_through + high_reach * smash_extension * 0.18).slerp(lean, recovery)
 	if bool(state.trick):
 		lean = Basis(Vector3.RIGHT, 0.55 * tuck)
 	_rotate(skeleton, hip, (Basis(Vector3.RIGHT, 0.75 * tuck) * Basis(Vector3.UP, hips_yaw)).get_rotation_quaternion(), delta, reset, 420.0)

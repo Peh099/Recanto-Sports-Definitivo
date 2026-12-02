@@ -7,6 +7,7 @@ extends SceneTree
 ## only: what counts as too slow is for the reader.
 ##
 ##   tools/rodar_oculto.sh tools/medir_golfe_quadros.gd [segundos por campo, ex. 60] [campos, ex. 0,2]
+## Append --poses to time animation updates without advancing the match.
 
 const BACKUP := "user://atleta_inventario.medir_golfe_quadros.cfg"
 ## Where each frame's time went: from its process step to its draw, the draw
@@ -22,7 +23,9 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
-	var args := OS.get_cmdline_user_args()
+	var args := Array(OS.get_cmdline_user_args())
+	var poses := "--poses" in args
+	args.erase("--poses")
 	var seconds := float(args[0]) if args.size() > 0 else 60.0
 	var courses: Array = [0, 1, 2]
 	if args.size() > 1:
@@ -34,6 +37,9 @@ func _run() -> void:
 		change_scene_to_file("res://game/golf/golfe.tscn")
 		await create_timer(1.0).timeout
 		var game := current_scene
+		if poses:
+			_measure_poses(game, String(game.COURSE.COURSES[course].id))
+			continue
 		while game.presenting:
 			await process_frame
 		game.autoplay = true
@@ -55,6 +61,30 @@ func _run() -> void:
 		_report(String(game.COURSE.COURSES[course].id), frames)
 	load("res://tools/save_seguro.gd").restore(BACKUP)
 	quit(0)
+
+func _measure_poses(game: Node, course: String) -> void:
+	game.set_physics_process(false)
+	var golfer = game.golfers[0]
+	const STEP := 1.0 / 120.0
+	const WARMUP := 240
+	const SAMPLES := 1200
+	for clip in ["golfe_swing", "golfe_putt"]:
+		var cycle := ceili((golfer.motion.clip_length(clip) + 0.65) / STEP)
+		var results := PackedFloat64Array()
+		for tick in WARMUP + SAMPLES:
+			golfer.anim = clip
+			golfer.anim_t = (tick % cycle) * STEP
+			var start := Time.get_ticks_usec()
+			game._animate(STEP)
+			if tick >= WARMUP:
+				results.push_back(float(Time.get_ticks_usec() - start))
+		var total := 0.0
+		for sample in results:
+			total += sample
+		results.sort()
+		print("CPU_POSES %s %s · %d atletas · %d amostras · média %.3f ms · mediana %.3f ms · p95 %.3f ms" % [
+			course, clip, game.golfers.size(), results.size(), total / results.size() / 1000.0,
+			results[results.size() / 2] / 1000.0, results[int(results.size() * 0.95)] / 1000.0])
 
 func _report(id: String, frames: Array) -> void:
 	var times: Array = frames.map(func(f: Dictionary) -> float: return float(f.ms))

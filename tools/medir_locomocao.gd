@@ -60,6 +60,13 @@ var _down := {}
 var _plant := {}
 var _skates: Array[float] = []
 var _airborne := 0
+var _sole_airborne := 0
+var _sole_low := INF
+var _sole_high := -INF
+var _sole_points := {}
+var _toe_anchors := {}
+var _toe_support_samples := 0
+var _toe_support_drift := 0.0
 var _transition_support := {}
 var _only_mode := ""
 var _counted := 0
@@ -150,6 +157,7 @@ func _physics_process(_delta: float) -> bool:
 		_court.dribble_from += shift
 		_last_pos = Vector3.INF
 		_plant.clear()
+		_toe_anchors.clear()
 	_court.stamina[0] = 1.0
 	if MODES[_mode][2]:
 		_court.owner_index = 0
@@ -176,12 +184,40 @@ func _measure(actor: Node3D) -> void:
 	var motion = _court.MOTION.from_rig(_court.rigs[0])
 	var skeleton: Skeleton3D = motion.experimental_skeleton
 	var both_up := true
+	var lowest_sole := INF
+	if _sole_points.is_empty():
+		# Same Recanto athlete shoe footprint already measured for tennis.
+		var geometry = preload("res://game/tennis/tennis_body.gd").new()
+		_sole_points = {".L": geometry.sole_points(-1.0), ".R": geometry.sole_points(1.0)}
 	# Measured at the ankle (an exact skeleton point): a foot is flat on the
 	# floor when its ankle is at its standing height (FLAT above it at most);
 	# it is off once it rises past LIFTED (no flicker near the floor).
 	var rest_ankle: float = _court.ankle_heights.get(0, 0.116)
 	for suffix in [".L", ".R"]:
-		var ankle := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Foot" + suffix)).origin)
+		var bone := skeleton.find_bone("Foot" + suffix)
+		var shoe := skeleton.global_transform * skeleton.get_bone_global_pose(bone)
+		var rest := skeleton.global_transform * skeleton.get_bone_global_rest(bone)
+		var sole := INF
+		var neutral := INF
+		for point: Vector3 in _sole_points[suffix]:
+			sole = minf(sole, (shoe * point).y)
+			neutral = minf(neutral, (rest * point).y)
+		lowest_sole = minf(lowest_sole, sole - neutral)
+		if MODES[_mode][0] == "recuo-com-bola" and _court.gaits.has(0):
+			var side := 1.0 if suffix == ".R" else -1.0
+			var support: Dictionary = _court.gaits[0]._feet[side]
+			if support.planted:
+				var points: Array = _sole_points[suffix]
+				var local_toe: Vector3 = (points[1] + points[3]) * 0.5
+				var toe := shoe * local_toe
+				var flat := Vector2(toe.x, toe.z)
+				if not _toe_anchors.has(side):
+					_toe_anchors[side] = flat
+				_toe_support_drift = maxf(_toe_support_drift, flat.distance_to(_toe_anchors[side]))
+				_toe_support_samples += 1
+			else:
+				_toe_anchors.erase(side)
+		var ankle := shoe.origin
 		var height: float = ankle.y - actor.global_position.y - rest_ankle
 		var on_floor: bool = height < FLAT or (_down.get(suffix, false) and height < LIFTED)
 		if on_floor:
@@ -220,6 +256,9 @@ func _measure(actor: Node3D) -> void:
 		var segment := "entrada" if _in_mode < 120 else ("defesa" if _in_mode < 144 else "retorno")
 		var counts: Vector2i = _transition_support.get(segment, Vector2i.ZERO)
 		_transition_support[segment] = counts + Vector2i(int(both_up), 1)
+	_sole_airborne += int(lowest_sole > FLAT)
+	_sole_low = minf(_sole_low, lowest_sole)
+	_sole_high = maxf(_sole_high, lowest_sole)
 	if both_up:
 		_airborne += 1
 	_counted += 1
@@ -260,6 +299,10 @@ func _measure(actor: Node3D) -> void:
 func _finish_mode() -> void:
 	if MODES[_mode][0] == "corrida-defesa-corrida":
 		_report.append("corrida-defesa-corrida, quadros sem apoio/total: %s" % str(_transition_support))
+	_report.append("BASQUETE_SOLA %s · %d/%d quadros sem apoio · menor sola de %+.3f a %+.3f m em relação à pose neutra" % [
+		MODES[_mode][0], _sole_airborne, _counted, _sole_low, _sole_high])
+	if _toe_support_samples > 0:
+		_report.append("BASQUETE_PONTA %d amostras em apoio · deslizamento máximo %.3f m" % [_toe_support_samples, _toe_support_drift])
 	var seconds := _counted / float(Engine.physics_ticks_per_second)
 	var cadence := _strikes / maxf(seconds, 0.001)
 	var speed := _travel / maxf(seconds, 0.001)
@@ -303,6 +346,12 @@ func _reset_counts() -> void:
 	_plant.clear()
 	_skates.clear()
 	_airborne = 0
+	_toe_anchors.clear()
+	_toe_support_samples = 0
+	_toe_support_drift = 0.0
+	_sole_airborne = 0
+	_sole_low = INF
+	_sole_high = -INF
 	_counted = 0
 	_hip_low = INF
 	_hip_high = -INF

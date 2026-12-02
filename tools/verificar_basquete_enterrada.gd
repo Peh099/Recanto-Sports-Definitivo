@@ -35,7 +35,10 @@ func _run() -> void:
 		return
 	var animator := MOTION.from_rig(court.rigs[0]) as MOTION
 	var args := OS.get_cmdline_user_args()
-	var capture := not args.is_empty() and DisplayServer.get_name() != "headless"
+	var measure_cpu := "--cpu" in args
+	var capture := not args.is_empty() and not measure_cpu and DisplayServer.get_name() != "headless"
+	var animation_times := PackedFloat64Array()
+	var recovery_times := PackedFloat64Array()
 	var samples := 0
 	var worst := 0.0
 	var total := 0.0
@@ -44,9 +47,14 @@ func _run() -> void:
 		court._tick_jump(DT, false)
 		var velocity: Vector3 = court.movement_velocity[0]
 		velocity.y = court.jump_speed
+		var pose_begin := Time.get_ticks_usec() if measure_cpu else 0
 		court._pose_athlete(0, velocity, DT)
+		var pose_elapsed := Time.get_ticks_usec() - pose_begin if measure_cpu else 0
 		court._step_ball(DT)
+		var hands_begin := Time.get_ticks_usec() if measure_cpu else 0
 		court._update_court_hands(DT)
+		if measure_cpu:
+			animation_times.push_back(pose_elapsed + Time.get_ticks_usec() - hands_begin)
 		var phase: float = 1.0 - court.dunk_left / court.DUNK_REACH_TIME
 		if phase >= 0.18 and phase <= 0.78:
 			var palm: Vector3 = animator.palm_surface(1.0)[0]
@@ -66,7 +74,9 @@ func _run() -> void:
 	var support_ticks := 0
 	var drift := 0.0
 	for tick in 180:
+		var physics_begin := Time.get_ticks_usec() if measure_cpu else 0
 		court._physics_process(DT)
+		var physics_elapsed := Time.get_ticks_usec() - physics_begin if measure_cpu else 0
 		if not released and court.dunk_left <= 0.0 and court.flight_kind == "shot" and court.ball_velocity.y < 0.0:
 			released = true
 			if capture and not await _capture(court.camera, player, rim, args[0].get_basename() + "-soltura.png"):
@@ -76,6 +86,8 @@ func _run() -> void:
 			scored = court.score[0] == score_before + 2
 		if scored and player.position.y <= 0.001:
 			landed = true
+			if measure_cpu:
+				recovery_times.push_back(physics_elapsed)
 			var skeleton := animator.experimental_skeleton
 			for name in ["Foot.L", "Foot.R"]:
 				var bone := skeleton.find_bone(name)
@@ -96,6 +108,9 @@ func _run() -> void:
 	print("BASQUETE_ENTERRADA soltura=", released, " cesta=", scored, " pouso=", landed)
 	print("BASQUETE_ENTERRADA amostras=", samples, " media=", total / maxi(samples, 1), " maximo=", worst)
 	var passed := released and scored and landed and support_ticks == 18 and drift <= 0.025 and ankle_error <= 0.025 and samples >= 25 and total / samples <= 0.025 and worst <= 0.11
+	if measure_cpu:
+		_report_cpu("pose-e-maos", animation_times)
+		_report_cpu("quadro-fisico-no-apoio", recovery_times)
 	quit(0 if passed else 1)
 
 func _capture(camera: Camera3D, player: Node3D, rim: Vector3, path: String) -> bool:
@@ -104,3 +119,13 @@ func _capture(camera: Camera3D, player: Node3D, rim: Vector3, path: String) -> b
 	await process_frame
 	await RenderingServer.frame_post_draw
 	return root.get_texture().get_image().save_png(path) == OK
+func _report_cpu(stage: String, values: PackedFloat64Array) -> void:
+	if values.is_empty():
+		print("BASQUETE_CPU %s · sem amostras" % stage)
+		return
+	values.sort()
+	var total := 0.0
+	for sample in values:
+		total += sample
+	print("BASQUETE_CPU %s · %d amostras · média %.3f ms · p95 %.3f ms" % [
+		stage, values.size(), total / values.size() / 1000.0, values[int(values.size() * 0.95)] / 1000.0])

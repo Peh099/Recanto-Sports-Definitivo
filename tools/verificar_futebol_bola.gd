@@ -225,6 +225,11 @@ func _run() -> void:
 	while court.presenting:
 		await _wait(0.2)
 	var args := OS.get_cmdline_user_args()
+	if "--poses" in args:
+		_measure_poses()
+		_finalize()
+		quit(0)
+		return
 	if "--comemoracao" in args:
 		court.set_physics_process(false)
 		await _check_knee_celebration(args[1] if args.size() > 1 else "user://captura_comemoracao")
@@ -407,21 +412,102 @@ func _check_dribble(out: String) -> void:
 	root.add_child(camera)
 	camera.make_current()
 	DirAccess.make_dir_recursive_absolute(out)
+	var args := OS.get_cmdline_user_args()
+	var mesh_sweep := "--malha-sequencia" in args
+	var curved := "--curva" in args
+	var controlled := "--controles" in args
+	var running_pickup := controlled and "--recepcao-em-corrida" in args
+	var control_direction := Vector3.RIGHT if "--reta" in args else Vector3.FORWARD
+	var seat: Variant = court.controllers.find_key(player.index)
+	if controlled and seat == null:
+		_check(false, "atleta com controle local")
+		return
+	var sample_mesh := DisplayServer.get_name() != "headless" and (mesh_sweep or "--malha" in args)
+	if sample_mesh:
+		# The verifier advances simulation manually. Sample both objects at that pose.
+		player.node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		court.ball.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	for speed in [5.0, 8.0]:
-		player.node.position = Vector3(-8, 0, 0)
-		player.velocity = Vector3.RIGHT * speed
+		# Leave room for the curved sprint to finish before reaching the sideline.
+		player.node.position = Vector3(-8, 0, 4.0 if curved or controlled else 0.0)
+		player.facing = Vector3.RIGHT
+		player.node.rotation.y = PI * 0.5
+		player.velocity = Vector3.ZERO if controlled else Vector3.RIGHT * speed
+		player.stamina = 1.0
 		player.touch = 0.0
+		if running_pickup:
+			court.owner_index = -1
+			for frame in 24:
+				court._control(int(seat), {"x": 1.0, "z": 0.0, "sprint": speed == 8.0}, 1.0 / 60.0)
+				court._step_athletes(1.0 / 60.0, true)
+				court._animate_all(1.0 / 60.0)
 		court.ball.position = player.node.position + Vector3(0.42, court.BALL_R, 0)
+		if running_pickup:
+			court.ball_velocity = player.velocity
+			court._pickups()
+			_check(court.owner_index == player.index, "recepção do atleta em movimento")
+			print("FUTEBOL_RECEPCAO velocidade_m_s=", player.velocity.length())
 		var peak_gap := 0.0
 		var contacts := 0
+		var smallest_shin_gap := INF
+		var closest_shin_frame := -1
+		var top_speed := 0.0
+		var slowest_ball_advance := INF
 		for frame in 110:
 			var before := floori(player.touch - court.DRIBBLE_CONTACT_PHASE)
-			player.node.position += player.velocity / 60.0
+			if controlled:
+				var intent := Vector3.RIGHT if frame < 36 else control_direction
+				court._control(int(seat), {"x": intent.x, "z": intent.z, "sprint": speed == 8.0}, 1.0 / 60.0)
+				court._step_athletes(1.0 / 60.0, true)
+				top_speed = maxf(top_speed, player.velocity.length())
+			elif curved:
+				var turn := smoothstep(12.0, 36.0, float(frame)) * PI * 0.5
+				player.node.rotation.y = PI * 0.5 + turn
+				player.facing = Vector3.RIGHT.rotated(Vector3.UP, turn)
+				player.velocity = player.facing * speed
+			if not controlled:
+				player.node.position += player.velocity / 60.0
+			var previous_ball: Vector3 = court.ball.position
 			court._step_ball(1.0 / 60.0)
+			if contacts > 0:
+				var advance: float = (court.ball.position - previous_ball).dot(player.facing)
+				slowest_ball_advance = minf(slowest_ball_advance, advance)
 			court._animate_all(1.0 / 60.0)
-			if floori(player.touch - court.DRIBBLE_CONTACT_PHASE) <= before:
-				continue
+			var touching := floori(player.touch - court.DRIBBLE_CONTACT_PHASE) > before
+			if sample_mesh:
+				# Advance rendering at the same cadence for a point sample and a full sweep.
+				player.motion.experimental_skeleton.force_update_all_bone_transforms()
+				await RenderingServer.frame_post_draw
+				if mesh_sweep or frame == (11 if speed == 5.0 else 2):
+					var mesh_gap := _measure_dribble_mesh(player.node, speed, frame, touching)
+					if mesh_sweep and mesh_gap < 0.0:
+						_check(false, "bola atravessa a malha no quadro %d, folga %.4f m" % [frame, mesh_gap])
 			var skeleton: Skeleton3D = player.motion.experimental_skeleton
+			for side in [".L", ".R"]:
+				var knee := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Shin" + side)).origin)
+				var ankle := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Foot" + side)).origin)
+				var axis := Geometry3D.get_closest_point_to_segment(court.ball.position, knee, ankle)
+				var shin_gap: float = court.ball.position.distance_to(axis) - court.BALL_R
+				if shin_gap < smallest_shin_gap:
+					smallest_shin_gap = shin_gap
+					closest_shin_frame = frame
+			if "--sequencia" in OS.get_cmdline_user_args() and DisplayServer.get_name() != "headless" and frame <= 36 and frame % 3 == 0:
+				var focus: Vector3 = player.node.position + Vector3.UP * 0.66
+				camera.look_at_from_position(focus + Vector3(0.6, 0.6, 2.8), focus)
+				await RenderingServer.frame_post_draw
+				await RenderingServer.frame_post_draw
+				_check(root.get_texture().get_image().save_png(out.path_join("conducao-%d-%03d.png" % [speed, frame])) == OK,
+					"captura da sequência de condução")
+				if speed == 8.0 and frame == 27:
+					camera.look_at_from_position(focus + Vector3(2.6, 0.9, -1.4), focus)
+					await RenderingServer.frame_post_draw
+					await RenderingServer.frame_post_draw
+					_check(root.get_texture().get_image().save_png(out.path_join("conducao-8-027-obliqua.png")) == OK,
+						"captura oblíqua da condução")
+			if not touching:
+				continue
+			if controlled:
+				print("FUTEBOL_CONTROLE_TOQUE quadro=", frame, " velocidade_m_s=", player.velocity.length())
 			var gap := INF
 			for side in [".L", ".R"]:
 				var ankle := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Foot" + side)).origin)
@@ -430,13 +516,87 @@ func _check_dribble(out: String) -> void:
 				gap = minf(gap, court.ball.position.distance_to(axis) - court.BALL_R)
 			peak_gap = maxf(peak_gap, gap)
 			contacts += 1
-			if contacts == 3 and DisplayServer.get_name() != "headless":
+			if (contacts == 3 or (contacts == 1 and mesh_sweep)) and DisplayServer.get_name() != "headless":
 				var focus: Vector3 = player.node.position + Vector3.UP * 0.66
 				camera.look_at_from_position(focus + Vector3(0.6, 0.6, 2.8), focus)
 				await RenderingServer.frame_post_draw
 				await RenderingServer.frame_post_draw
-				root.get_texture().get_image().save_png(out.path_join("conducao-%d.png" % speed))
+				var suffix := "-primeiro-toque" if contacts == 1 else ""
+				_check(root.get_texture().get_image().save_png(out.path_join("conducao-%d%s.png" % [speed, suffix])) == OK,
+					"captura do toque na condução")
 		_check(contacts >= 3 and is_finite(peak_gap), "condução %.1f m/s: %d toques, maior folga %.3f m" % [speed, contacts, peak_gap])
+		print("FUTEBOL_CONDUCAO velocidade=%.1f menor_folga_eixo_canela_m=%.4f quadro=%d" %
+			[speed, smallest_shin_gap, closest_shin_frame])
+		print("FUTEBOL_CONDUCAO velocidade=%.1f menor_avanco_bola_m=%.4f" % [speed, slowest_ball_advance])
+		if controlled:
+			_check(player.facing.dot(control_direction) > 0.95 and court.owner_index == player.index,
+				"controle conclui o percurso com posse")
+			print("FUTEBOL_CONTROLE sprint=", speed == 8.0, " pico_m_s=", top_speed)
+
+func _measure_dribble_mesh(athlete: Node3D, speed: float, frame: int, touching: bool) -> float:
+	var closest := INF
+	var closest_shoe := INF
+	var closest_mesh := NodePath()
+	var closest_point := Vector3.INF
+	var vertices := 0
+	for child in athlete.find_children("*", "MeshInstance3D", true, false):
+		var instance := child as MeshInstance3D
+		if not instance.is_visible_in_tree() or instance.skin == null:
+			continue
+		var baked := instance.bake_mesh_from_current_skeleton_pose()
+		if baked == null:
+			continue
+		var shoe := String(instance.name).begins_with("Item__shoes_")
+		for surface in baked.get_surface_count():
+			var points: PackedVector3Array = baked.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
+			for point in points:
+				var world := instance.to_global(point)
+				if world.y > court.ball.global_position.y + court.BALL_R:
+					continue
+				vertices += 1
+				var gap: float = world.distance_to(court.ball.global_position) - court.BALL_R
+				if shoe:
+					closest_shoe = minf(closest_shoe, gap)
+				if gap < closest:
+					closest = gap
+					closest_mesh = athlete.get_path_to(instance)
+					closest_point = athlete.to_local(world)
+	_check(vertices > 0 and is_finite(closest), "amostra de vértices da malha animada")
+	print("FUTEBOL_MALHA velocidade=%.1f quadro=%d vertices=%d distancia_m=%.4f" %
+		[speed, frame, vertices, closest])
+	print("FUTEBOL_MALHA_PECA ", closest_mesh, " ponto_local=", closest_point)
+	if touching:
+		_check(is_finite(closest_shoe), "amostra de vértices do calçado no toque")
+		print("FUTEBOL_MALHA_TOQUE velocidade=%.1f quadro=%d folga_calcado_m=%.4f" %
+			[speed, frame, closest_shoe])
+	return closest
 
 func _finalize() -> void:
 	load("res://tools/save_seguro.gd").restore(BACKUP)
+
+## Samples only the synchronous pose update at fixed phases.
+func _measure_poses() -> void:
+	court.set_physics_process(false)
+	var carrier = court.athletes[court.human_index]
+	const DT := 1.0 / 120.0
+	const WARMUP := 120
+	const SAMPLES := 480
+	for action in ["conducao", "fut_passe", "fut_chute", "fut_carrinho"]:
+		var times := PackedFloat64Array()
+		court.owner_index = carrier.index if action == "conducao" else -1
+		carrier.velocity = carrier.facing * 4.0 if action == "conducao" else Vector3.ZERO
+		carrier.anim = action
+		carrier.anim_len = carrier.motion.clip_length(action)
+		for frame in WARMUP + SAMPLES:
+			carrier.touch = float(frame) * 0.03
+			carrier.anim_t = carrier.anim_len * (1.0 - float(frame % 120) / 120.0)
+			var begin := Time.get_ticks_usec()
+			court._animate_all(DT)
+			if frame >= WARMUP:
+				times.push_back(float(Time.get_ticks_usec() - begin))
+		var total := 0.0
+		for value in times:
+			total += value
+		times.sort()
+		print("FUTEBOL_CPU %s · %d atletas · %d amostras · média %.3f ms · p95 %.3f ms" % [
+			action, court.athletes.size(), times.size(), total / times.size() / 1000.0, times[int(times.size() * 0.95)] / 1000.0])

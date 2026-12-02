@@ -280,6 +280,18 @@ func _update_posed(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, st
 	var stroking := _stroke_time < STROKE_DURATION and active and not serving and overhead <= 0.0
 	var preparing := not preview.is_empty() and active and not (stroking or serving or holding_ball or special or trick)
 	var preparation := float(preview.get("weight", 0.0)) if preparing else 0.0
+	var smash_load_twist := SMASH_LOAD_TWIST
+	var smash_short_reach := 0.0
+	var smash_arm_limited := 0.0
+	if smash_preview or overhead > 0.0:
+		var avatar_model := rig.get_node_or_null("SportsAvatar") as Node3D
+		if avatar_model != null:
+			# A compact turn keeps the hitting shoulder within reach on shorter rigs.
+			smash_short_reach = smoothstep(0.0, 0.082, 0.82 - avatar_model.scale.y)
+			var arm_length := motion.experimental_arm_length(1.0)
+			smash_arm_limited = maxf(0.0, 1.0 - smoothstep(0.27, 0.30, arm_length) - smash_short_reach)
+			smash_short_reach += smash_arm_limited
+			smash_load_twist = lerpf(SMASH_LOAD_TWIST, -0.10, smash_short_reach)
 	var fitted_stroke := stroking and not _forehand_contact.is_empty()
 	if charging and swing <= 0.0 and not stroking and absf(to_ball.x) > 0.12:
 		_side = signf(to_ball.x)
@@ -297,10 +309,10 @@ func _update_posed(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, st
 	if serving:
 		twist = lerpf(0.10, 0.78, smoothstep(0.0, 0.6, float(state.toss)))
 	elif overhead > 0.0:
-		var load_twist := 0.78 if bool(state.get("service_follow_through", false)) else SMASH_LOAD_TWIST
+		var load_twist := 0.78 if bool(state.get("service_follow_through", false)) else smash_load_twist
 		twist = lerpf(load_twist, -0.55, smoothstep(0.0, 1.0, 1.0 - clampf(overhead / 0.38, 0.0, 1.0)))
 	elif smash_preview:
-		twist = SMASH_LOAD_TWIST
+		twist = smash_load_twist
 	elif special:
 		twist = -0.16
 	_last_twist = twist
@@ -333,13 +345,28 @@ func _update_posed(actor: Node3D, rig: Node3D, racket: Node3D, ball: Vector3, st
 	elif overhead <= 0.0:
 		_smash_target_local = Vector3(0.32, 1.68, 0.30)
 	body_state.smash_target_local = _smash_target_local
+	body_state.smash_short_reach = smash_short_reach
+	body_state.smash_arm_limited = smash_arm_limited
 	if float(body_state.smash_extension) > 0.0:
 		var arm_length := motion.experimental_arm_length(1.0)
 		var reach_roll := clampf((_smash_target_local.y - 1.68 + _smash_target_local.x - 0.32) * 0.4, -0.12, 0.12)
 		body_state.smash_chest_roll = lerpf(0.10, 0.16, smoothstep(0.305, 0.34, arm_length)) + reach_roll
+		body_state.smash_chest_roll += smash_short_reach * lerpf(0.30, 0.60, smoothstep(1.68, 1.78, _smash_target_local.y))
 	body_state.stroke_phase = _stroke_time / STROKE_DURATION if stroking else -1.0
 	body_state.stroke_side = _side
-	body.pose(skeleton, rig, velocity, body_state, twist, ball, delta, reset)
+	# A late LAN snapshot can skip the windup. Resolve the body at the same
+	# contact key as the racket before resuming the interpolated follow-through.
+	body.pose(skeleton, rig, velocity, body_state, twist, ball, delta, reset or bool(state.get("smash_contact", false)))
+	# This rig has no clavicle. Lift the shoulder socket for high reaches
+	# while the arm solver keeps the upper arm and forearm lengths fixed.
+	var shoulder_bone := skeleton.find_bone("UpperArm.R")
+	if shoulder_bone >= 0:
+		var arm_length := motion.experimental_arm_length(1.0)
+		var extension := float(body_state.smash_extension) * smash_short_reach * (1.0 - smoothstep(0.27, 0.31, arm_length))
+		extension *= smoothstep(1.68, 1.78, _smash_target_local.y)
+		var chest := skeleton.global_basis * skeleton.get_bone_global_pose(skeleton.get_bone_parent(shoulder_bone)).basis
+		var elevation := actor.global_basis.orthonormalized() * Vector3(0.0, 0.044, 0.018)
+		skeleton.set_bone_pose_position(shoulder_bone, skeleton.get_bone_rest(shoulder_bone).origin + chest.inverse() * elevation * extension)
 	# The imported body's knee/neck blend bones were still carrying the
 	# previous generic pose after the tennis IK changed the main joints.
 	motion.gait_weight = maxf(body.moving_weight, _ready_weight)
@@ -624,6 +651,8 @@ func _forehand_impact_posed(rig: Node3D, racket: Node3D, ball_center: Vector3, b
 				for bone in bones:
 					best.append(skeleton.get_bone_pose_rotation(bone))
 				best_roll = motion.last_roll.duplicate()
+				if overhead and best_gap <= 0.002:
+					break
 			wrist += error.limit_length(0.20)
 		if best_gap <= 0.012:
 			break

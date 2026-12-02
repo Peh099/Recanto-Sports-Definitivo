@@ -37,6 +37,7 @@ var slot_types := [0, 0, 1, 1] # 0 reserved human, 1 bot; alternating teams.
 var target_positions: Array = []
 var target_ball := Vector3.ZERO
 var snapshot_age := 0.0
+var smash_contact_frame := -1
 var roll_visuals: Dictionary = {}
 var last_ball := Vector3.ZERO
 var update_clock := 0.0
@@ -591,6 +592,7 @@ func _begin_match(data: Dictionary) -> void:
 	started = true
 	test_started = Time.get_ticks_msec()
 	received_sequence = -1
+	smash_contact_frame = -1
 	moves.clear()
 	held_keys.clear()
 	court._prepare_players(int(settings.count))
@@ -805,7 +807,14 @@ func render_client(delta: float) -> void:
 	if target_positions.size() != court.player_count: return
 	snapshot_age += delta
 	var prior_contact: int = court._seen_forehand_serial
+	var contact: Dictionary = court.forehand_contact_event
+	var contact_actor := int(contact.get("actor", -1))
+	var contact_serial := int(contact.get("serial", -1))
+	var play_smash_contact: bool = court.state == "rally" and bool(contact.get("overhead", false)) and (
+		contact_serial > prior_contact or (contact_serial == prior_contact and smash_contact_frame == Engine.get_process_frames()))
 	var blend := 1.0 - exp(-delta * 48.0)
+	var preview_lead: float = minf(snapshot_age, SNAPSHOT_INTERVAL) * court.special_slow_scale
+	var preview_ball: Vector3 = target_ball + court.velocity * preview_lead + Vector3.DOWN * 0.5 * court.G * preview_lead * preview_lead
 	for slot in range(court.player_count):
 		var position_goal: Vector3 = target_positions[slot]
 		var released_receiver: bool = court.zone_owner >= 0 and court.zone_phase == "windup" and court._team(slot) != court._team(court.zone_owner)
@@ -820,23 +829,37 @@ func render_client(delta: float) -> void:
 		athlete.position = position_goal if locked_receiver or athlete.position.distance_squared_to(position_goal) > 16.0 else athlete.position.lerp(position_goal, blend)
 		var airborne := athlete.position.y > 0.06
 		court.rigs[slot].drive(court.motion[slot].length(), not airborne, 0.0, _client_animation(slot))
-		court._update_racket(slot, delta)
+		court._update_racket(slot, delta, play_smash_contact and slot == contact_actor, preview_ball)
 	var ball_goal := target_ball
-	var contact: Dictionary = court.forehand_contact_event
-	var smash_frame: bool = (
+	var new_smash: bool = (
 		court.state == "rally" and court._seen_forehand_serial > prior_contact
 		and int(contact.get("serial", -1)) == court._seen_forehand_serial
 		and bool(contact.get("overhead", false))
 	)
+	if new_smash:
+		smash_contact_frame = Engine.get_process_frames()
+	var smash_frame := new_smash or smash_contact_frame == Engine.get_process_frames()
+	var smash_in_flight: bool = court.state == "rally" and bool(contact.get("overhead", false)) and int(contact.get("serial", -1)) == court._seen_forehand_serial
 	if court.state == "rally" and court.zone_owner < 0 and not court.pause and target_ball.y > 0.4:
-		var lead: float = minf(snapshot_age, SNAPSHOT_INTERVAL) * court.special_slow_scale
+		var prediction_limit := SNAPSHOT_INTERVAL * (3.0 if smash_in_flight else 1.0)
+		var lead: float = minf(snapshot_age, prediction_limit) * court.special_slow_scale
 		ball_goal += court.velocity * lead + Vector3.DOWN * 0.5 * court.G * lead * lead
 		ball_goal.y = maxf(ball_goal.y, court.R)
 	if court.state == "serve":
 		court._ball_to_server()
-	elif smash_frame:
-		# The same host event drives the racket and ball for this impact frame.
+	elif smash_frame and contact.get("at", Vector3.INF) is Vector3 and contact.has("at"):
+		# Keep both on the impact point if a rendered frame runs several physics steps.
 		court.ball.global_position = contact.at
+		court.ball.reset_physics_interpolation()
+	elif smash_in_flight:
+		# The newest snapshot may already be several steps beyond the impact.
+		# Close that gap gradually while keeping the host's trajectory as the target.
+		var max_step: float = maxf(court.velocity.length(), 1.0) * delta * 1.25
+		# An arriving packet can be behind the last prediction along the flight path.
+		var forward := Vector3(court.velocity.x, 0.0, court.velocity.z).normalized()
+		var backward := minf(0.0, (ball_goal - court.ball.position).dot(forward))
+		ball_goal -= forward * backward
+		court.ball.position = court.ball.position.move_toward(ball_goal, max_step)
 	else:
 		court.ball.position = ball_goal if court.ball.position.distance_squared_to(ball_goal) > 16.0 else court.ball.position.lerp(ball_goal, blend)
 	court.shadow.position = Vector3(court.ball.position.x, 0.045, court.ball.position.z)

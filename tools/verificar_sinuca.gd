@@ -4,11 +4,19 @@ var checks := 0
 var failures: Array[String] = []
 var game: Node3D
 var capture := false
+var capture_walk := false
+var measure_cpu := false
+var pose_times := {}
+var closest_positioning := INF
+var closest_cue_axes := INF
+var closest_cue_clearance := INF
 var output := "res://production/qa/evidence/sinuca"
 
 func _initialize() -> void:
 	load("res://tools/janela_oculta.gd").hide_window()
 	capture = "--capture" in OS.get_cmdline_user_args()
+	capture_walk = capture and "--capture-walk" in OS.get_cmdline_user_args()
+	measure_cpu = "--cpu" in OS.get_cmdline_user_args()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--output="):
 			output = arg.trim_prefix("--output=")
@@ -21,7 +29,63 @@ func check(ok: bool, title: String) -> void:
 func tick(seconds: float) -> void:
 	for i in ceili(seconds*60):
 		game._physics_process(1.0/60)
+		if game.state == "positioning":
+			var active: int = game.rules.turn
+			var shooter: Vector3 = game.actors[active].root.position
+			var cue: Node3D = game.actors[active].cue
+			for index in game.actors.size():
+				if index == active:
+					continue
+				var other: Vector3 = game.actors[index].root.position
+				closest_positioning = minf(closest_positioning, Vector2(shooter.x - other.x, shooter.z - other.z).length())
+				var other_cue: Node3D = game.actors[index].cue
+				var axes := Geometry3D.get_closest_points_between_segments(
+					cue.global_position, cue.to_global(Vector3(0, 0, -1.30)),
+					other_cue.global_position, other_cue.to_global(Vector3(0, 0, -1.30)))
+				var axis_distance := axes[0].distance_to(axes[1])
+				closest_cue_axes = minf(closest_cue_axes, axis_distance)
+				var lower_bound := axis_distance - 0.029
+				if lower_bound < 0.005:
+					lower_bound = _cue_clearance(cue, other_cue)
+				closest_cue_clearance = minf(closest_cue_clearance, lower_bound)
+		if not measure_cpu:
+			game._process(1.0/60)
+			continue
+		var stage: String = game.state
+		if stage == "rolling":
+			stage = "acompanhamento" if game.stroke_time < 0.85 else "recuperacao"
+			if game.stroke_time > 1.35:
+				stage = ""
+		var start := Time.get_ticks_usec()
 		game._process(1.0/60)
+		var elapsed := Time.get_ticks_usec() - start
+		if stage in ["positioning", "stroke", "acompanhamento", "recuperacao"]:
+			if not pose_times.has(stage):
+				pose_times[stage] = []
+			pose_times[stage].append(elapsed)
+
+func _cue_clearance(first: Node3D, second: Node3D) -> float:
+	# Enclose each tapered section in a capsule with its largest radius.
+	# Include the wrap boundary so its larger radius does not extend up the shaft.
+	var cuts := [0.0, 0.025, 0.13, 0.26, 0.39, 0.52, 0.65, 0.78, 0.92, 1.30]
+	var nearest := INF
+	for a in range(cuts.size() - 1):
+		var a0 := Vector3(0, 0, -cuts[a])
+		var a1 := Vector3(0, 0, -cuts[a + 1])
+		var ar := _cue_section_radius(cuts[a], cuts[a + 1])
+		for b in range(cuts.size() - 1):
+			var b0 := Vector3(0, 0, -cuts[b])
+			var b1 := Vector3(0, 0, -cuts[b + 1])
+			var br := _cue_section_radius(cuts[b], cuts[b + 1])
+			var closest := Geometry3D.get_closest_points_between_segments(
+				first.to_global(a0), first.to_global(a1), second.to_global(b0), second.to_global(b1))
+			nearest = minf(nearest, closest[0].distance_to(closest[1]) - ar - br)
+	return nearest
+
+func _cue_section_radius(start: float, finish: float) -> float:
+	if start >= 0.92:
+		return 0.0145
+	return maxf(0.0055, lerpf(0.005, 0.014, finish / 1.30))
 
 func _image(title: String) -> void:
 	if not capture: return
@@ -82,6 +146,10 @@ func _walk_corner(index: int) -> void:
 			var focus: Vector3 = actor.root.position + Vector3.UP * 0.62
 			camera.look_at_from_position(focus - Vector3(1.9, -0.47, 1.8), focus)
 			await _image("01c-passada-curva-%d" % index)
+		if capture_walk and index == 1 and frame in [0, 12, 24, 36, 48, 60, 72, 96, 120, 180]:
+			var focus: Vector3 = actor.root.position + Vector3.UP * 0.62
+			camera.look_at_from_position(focus - Vector3(1.9, -0.47, 1.8), focus)
+			await _image("caminhada-%03d" % frame)
 	check(both_down > 0, "cue-carrying walk has double support")
 	check(actor.walk_weight <= 0.01, "walk settles after reaching the cueing spot")
 	print("SINUCA_WALK avatar=%d double_support_samples=%d flat_ankle_slide_m=%.3f" % [index, both_down, max_slide])
@@ -253,6 +321,14 @@ func _run() -> void:
 	check(shooter.stance < 0.05, "shooter returns to the carry stance after follow-through")
 	check(max_step < deg_to_rad(18), "cue rotates continuously through recovery")
 	print("SINUCA_RECOVERY max_cue_step_deg=", rad_to_deg(max_step))
+	for stage in pose_times:
+		var samples: Array = pose_times[stage]
+		samples.sort()
+		var total := 0.0
+		for value in samples:
+			total += value
+		print("SINUCA_CPU %s · %d amostras · média %.3f ms · p95 %.3f ms" % [
+			stage, samples.size(), total / samples.size() / 1000.0, samples[int(samples.size() * 0.95)] / 1000.0])
 	for i in 2400:
 		tick(1.0/60)
 		if game.state in ["aim","break_choice"]: break
@@ -282,6 +358,27 @@ func _run() -> void:
 	game.rules.winner = 0
 	check(game._accept_command(0,{"action":"restart"}),"host may restart completed match")
 	check(game.rules.team_size == 2 and game.physics.balls.all(func(b): return b.live),"restart preserves 2v2 and all eight balls")
+	print("SINUCA_POSITIONING nearest_actor_m=", closest_positioning)
+	if "--positioning-matrix" in OS.get_cmdline_user_args():
+		for player in game.actors.size():
+			game.rules.turn = player
+			for white in [Vector3(-0.58, 0.8, -0.95), Vector3(0.58, 0.8, 0.95)]:
+				for direction in [Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT, Vector2.UP]:
+					game.actors[player].stance = 0.0
+					game.state = "positioning"
+					game.shot_white = white
+					game.shot_direction = direction
+					closest_positioning = INF
+					closest_cue_axes = INF
+					closest_cue_clearance = INF
+					for step in 520:
+						tick(1.0 / 60)
+						if game.state != "positioning":
+							break
+					check(game.state == "stroke", "prepared positioning reaches the stroke")
+					print("SINUCA_ROUTE player=", player, " white=", white, " direction=", direction,
+						" nearest_actor_m=", closest_positioning, " nearest_cue_axes_m=", closest_cue_axes,
+						" cue_clearance_bound_m=", closest_cue_clearance)
 	print("SINUCA_VERIFY ",JSON.stringify({"checks":checks,"failures":failures,"impact_metrics":impact_metrics,"impact_grip_m":impact_grip,"recovery_grip_m":game.actors[0].last_grip_error,"snapshot_bytes":game._snapshot().size()}))
 	game.queue_free()
 	await process_frame

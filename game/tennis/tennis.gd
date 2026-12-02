@@ -2233,8 +2233,9 @@ func _update_camera(delta: float) -> void:
 		var time_left := 1.0 - zone_time / SPECIAL_AIM_TIME if aim_view else 0.0
 		special_overlay.update_view(overlay_phase, target_pixel, confirm, target_valid, time_left)
 
-func _update_racket(i: int, delta := 0.0) -> void:
+func _update_racket(i: int, delta := 0.0, smash_contact := false, preview_ball := Vector3.INF) -> void:
 	var anticipation := _forehand_anticipation(i)
+	var smash_preview_ball := preview_ball if preview_ball.is_finite() else ball.position
 	var visual_state := {
 		"active": state not in ["setup", "finished"],
 		"serving": state == "toss" and server == i,
@@ -2242,21 +2243,23 @@ func _update_racket(i: int, delta := 0.0) -> void:
 		"toss": toss, "serve_pending": serve_pending, "hit_at": serve_hit_at,
 		"serve_contact": _toss_position(serve_hit_at) if state == "toss" and server == i and serve_pending else Vector3.ZERO,
 		"serve_radius": R,
-		"overhead": serve_pose[i], "swing": swing_time[i], "side": stroke_side[i],
+		"overhead": 0.38 if smash_contact else serve_pose[i], "swing": swing_time[i], "side": stroke_side[i],
+		"smash_contact": smash_contact,
 		"service_follow_through": service_flight and server == i,
 		"charging": charging[i] and held[i], "trick": trick_left[i] > 0.0,
 		"forehand_preview": anticipation,
 		"smash_impact": forehand_contact_event.get("at", Vector3.INF) if forehand_contact_event.get("actor", -1) == i
 			and bool(forehand_contact_event.get("overhead", false)) else Vector3.INF,
 		"smash_preview": state == "rally" and crossed and last_hit != _team(i)
-			and (not charging[i] or shot_kind[i] == 2) and _on_chance(i),
+			and (not charging[i] or shot_kind[i] == 2) and _on_chance(i, smash_preview_ball),
 		"trick_phase": 1.0 - trick_left[i] / maxf(trick_duration[i], 0.001), "trick_side": trick_dir[i].x,
 		"trick_direction": Vector3(trick_dir[i].x, 0, trick_dir[i].y), "trick_duration": trick_duration[i],
 		"special": zone_owner == i and zone_phase in ["intro", "aim", "windup"],
 	}
-	if tennis_visuals[i].update(athletes[i], rigs[i], rackets[i], ball.position, visual_state, delta):
+	var pose_ball: Vector3 = smash_preview_ball if visual_state.smash_preview else ball.position
+	if tennis_visuals[i].update(athletes[i], rigs[i], rackets[i], pose_ball, visual_state, delta):
 		if bool(forehand_contact_event.get("overhead", false)) or (lan != null and lan.started and not lan.hosting):
-			_fit_forehand_contact(i)
+			_fit_forehand_contact(i, smash_contact)
 		if state == "serve" and server == i:
 			_ball_to_server()
 		# These are legacy pose anchors; the imported body supplies its real
@@ -2483,8 +2486,9 @@ func _set_arm_look(slot: int, appearance: Dictionary) -> void:
 		AVATAR_LOOK.add_wristwear(hand, appearance)
 
 
-func _on_chance(i: int) -> bool:
-	return chance_owner == _team(i) and athletes[i].position.distance_to(chance_position) < 1.5 and ball.position.y > 1.6 and ball.position.z * _side(i) > 0
+func _on_chance(i: int, sample := Vector3.INF) -> bool:
+	var point: Vector3 = sample if sample.is_finite() else ball.position
+	return chance_owner == _team(i) and athletes[i].position.distance_to(chance_position) < 1.5 and point.y > 1.6 and point.z * _side(i) > 0
 
 func _can_zone_shot(i: int) -> bool:
 	if simple or pause or state != "rally" or zone_owner >= 0 or energy[i] < ZONE_COST:
@@ -2973,11 +2977,13 @@ func _forehand_anticipation(actor: int) -> Dictionary:
 		return {}
 	return {"point": world_point, "weight": 1.0 - smoothstep(0.0, 0.16, arrival)}
 
-func _fit_forehand_contact(actor: int) -> void:
+func _fit_forehand_contact(actor: int, repeat_smash := false) -> void:
 	if forehand_contact_event.get("actor", -1) != actor or float(swing_time[actor]) <= 0.0:
 		return
 	var serial := int(forehand_contact_event.get("serial", -1))
-	if serial <= _seen_forehand_serial:
+	if serial <= _seen_forehand_serial and not (
+		repeat_smash and serial == _seen_forehand_serial and bool(forehand_contact_event.get("overhead", false))
+	):
 		return
 	var at: Vector3 = forehand_contact_event.get("at", Vector3.INF)
 	if not at.is_finite():

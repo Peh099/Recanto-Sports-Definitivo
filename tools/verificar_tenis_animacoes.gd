@@ -60,7 +60,28 @@ func _run() -> void:
 		_camera.fov = 35.0
 		root.add_child(_camera)
 		_camera.current = true
+	if "--forehand-moving" in OS.get_cmdline_user_args():
+		await _capture_forehand_sequence(true)
+		print("TENNIS_MOVING_FOREHAND ", JSON.stringify({"checks": checks, "failures": failures}))
+		quit(0 if failures.is_empty() else 1)
+		return
 	if "--smash-only" in OS.get_cmdline_user_args():
+		var args := OS.get_cmdline_user_args()
+		var body_option := args.find("--smash-body")
+		if body_option >= 0:
+			if args.size() <= body_option + 2 or not args[body_option + 1].is_valid_float() or not args[body_option + 2].is_valid_float():
+				printerr("--smash-body requires height and weight in [-1, 1]")
+				quit(2)
+				return
+			var appearance := {"height": float(args[body_option + 1]), "weight": float(args[body_option + 2])}
+			if absf(appearance.height) > 1.0 or absf(appearance.weight) > 1.0:
+				printerr("--smash-body values must be in [-1, 1]")
+				quit(2)
+				return
+			var avatar_look := load("res://game/avatar/avatar_look.gd")
+			for actor in [0, 1]:
+				avatar_look.replace(court.rigs[actor], appearance)
+				court._set_arm_look(actor, appearance)
 		await _verify_smash()
 		quit(0 if failures.is_empty() else 1)
 		return
@@ -402,6 +423,10 @@ func _verify_smash() -> void:
 	const DT := 1.0 / 120.0
 	var inside := 0
 	var outside := 0
+	var measure_cpu := "--cpu" in OS.get_cmdline_user_args()
+	var preparation := PackedFloat64Array()
+	var charge := PackedFloat64Array()
+	var impact := PackedFloat64Array()
 	var samples := {
 		"central": Vector3(0.32, 1.68, 0.30),
 		"alto": Vector3(0.32, 1.78, 0.30),
@@ -430,8 +455,10 @@ func _verify_smash() -> void:
 			court.held[actor] = true
 			court.shot_kind[actor] = 2
 			for frame in 12:
-				court._update_racket(actor, DT)
+				_timed_racket(actor, DT, measure_cpu, charge)
 			var full_preparation := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact)
+			_check(full_preparation < 0.36, "charged smash preparation on court side %d (%s): %.1f mm from the strings" %
+				[actor, sample, full_preparation * 1000.0])
 			print("SMASH_PREPARATION actor=", actor, " sample=", sample, " before_input=", early_gap, " full=", full_preparation)
 			var serial: int = court.smoke_hits
 			court._try_hit(actor)
@@ -440,7 +467,7 @@ func _verify_smash() -> void:
 			var event: Dictionary = court._lan_snapshot().forehand_contact
 			_check(event.get("overhead", false) and event.get("at", Vector3.INF).is_equal_approx(contact)
 				and court.ball.global_position.is_equal_approx(contact), "smash sends the physical contact point to LAN")
-			court._update_racket(actor, DT)
+			_timed_racket(actor, DT, measure_cpu, impact)
 			var gap := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact, true)
 			var nearest := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], contact)
 			_check(absf(gap - court.R) <= 0.025, "smash contacts the string bed on court side %d (%s)" % [actor, sample])
@@ -457,8 +484,11 @@ func _verify_smash() -> void:
 				" offset=", local_offset * racket.global_basis.get_scale(), " ellipse_ratio=", radial)
 			var motion := MOTION.from_rig(court.rigs[actor]) as MOTION
 			var body = court.tennis_visuals[actor].body
-			var left: float = body.sole_height(motion.experimental_skeleton, court.rigs[actor], -1.0)
-			var right: float = body.sole_height(motion.experimental_skeleton, court.rigs[actor], 1.0)
+			print("SMASH_REACH actor=", actor, " sample=", sample,
+				" shoulder_to_ball=", motion.experimental_shoulder(1.0).distance_to(contact),
+				" upper_and_forearm=", motion.experimental_arm_length(1.0))
+			var left: float = body.sole_height(motion.experimental_skeleton, player, -1.0)
+			var right: float = body.sole_height(motion.experimental_skeleton, player, 1.0)
 			_check(minf(left, right) >= -0.005 and minf(left, right) <= 0.020,
 				"smash retains foot support on court side %d (%s)" % [actor, sample])
 			print("SMASH_SOLE actor=", actor, " sample=", sample, " left=", left, " right=", right)
@@ -472,8 +502,26 @@ func _verify_smash() -> void:
 					_check(root.get_texture().get_image().save_png(_output.path_join("smash-impacto-%d-%s-%s.png" % [actor, sample, view])) == OK,
 						"saved smash contact frame")
 	print("SMASH_CONTACT_COVERAGE inside=", inside, " outside=", outside)
+	if measure_cpu:
+		_report_smash_cpu("preparacao", preparation)
+		_report_smash_cpu("carga", charge)
+		_report_smash_cpu("impacto", impact)
 
-func _capture_forehand_sequence() -> void:
+func _timed_racket(actor: int, dt: float, measure_cpu: bool, values: PackedFloat64Array) -> void:
+	var start := Time.get_ticks_usec() if measure_cpu else 0
+	court._update_racket(actor, dt)
+	if measure_cpu:
+		values.push_back(float(Time.get_ticks_usec() - start))
+
+func _report_smash_cpu(stage: String, values: PackedFloat64Array) -> void:
+	values.sort()
+	var total := 0.0
+	for value in values:
+		total += value
+	print("TENIS_CPU %s · %d amostras · média %.3f ms · p95 %.3f ms" % [
+		stage, values.size(), total / values.size() / 1000.0, values[int(values.size() * 0.95)] / 1000.0])
+
+func _capture_forehand_sequence(moving := false) -> void:
 	const DT := 1.0 / 120.0
 	const APPROACH_TICKS := 24
 	var actor := 0
@@ -491,20 +539,31 @@ func _capture_forehand_sequence() -> void:
 		court.shot_kind[actor] = 0
 		court.motion[actor] = Vector2.ZERO
 		var local_point := Vector3(0.56, 0.91, 0.43)
-		var contact_at := player.to_global(local_point)
+		var start := player.global_position
+		var lateral := player.global_basis.x.normalized()
+		var travel := 0.35 if moving else 0.0
+		var contact_at := player.to_global(local_point) + lateral * travel
 		var approach_time := APPROACH_TICKS * DT
 		var end_velocity := Vector3(0.0, -0.8, court._side(actor) * 9.0)
 		var start_velocity: Vector3 = end_velocity + Vector3.UP * court.G * approach_time
 		court.velocity = start_velocity
 		court.ball.global_position = contact_at - start_velocity * approach_time + Vector3.UP * (0.5 * court.G * approach_time * approach_time)
 		var camera_offset := Vector3(-0.3, 0.55, 3.4) if view == "frente" else Vector3(3.6, 0.55, 0.10)
-		var center := player.global_position + Vector3.UP * 0.83
+		var center := player.global_position + lateral * travel * 0.5 + Vector3.UP * 0.83
 		_camera.fov = 32.0
 		_camera.look_at_from_position(center + player.global_basis * camera_offset, center)
 		court._update_racket(actor, 0.0)
 		var serial: int = court.smoke_hits
 		var preview_seen := false
-		for tick in range(73):
+		for tick in range(97 if moving else 73):
+			if moving:
+				var approach := smoothstep(0.0, float(APPROACH_TICKS), float(tick))
+				var recovery := smoothstep(32.0, 96.0, float(tick))
+				var old := player.global_position
+				player.global_position = start + lateral * travel * (approach - recovery)
+				var velocity := (player.global_position - old) / DT
+				court.motion[actor] = Vector2(velocity.x, velocity.z)
+				court.rigs[actor].drive(velocity.length(), true, 0.0, court._athlete_animation(actor))
 			if tick > 0:
 				court.time += DT
 				court._step_ball(DT)
@@ -517,9 +576,19 @@ func _capture_forehand_sequence() -> void:
 					"sequence changes direction on its scheduled contact frame")
 				var gap := TENNIS_VISUAL.forehand_string_gap(court.rackets[actor], court.ball.global_position, true)
 				_check(absf(gap - court.R) <= 0.025, "sequence meets the string bed before follow-through")
-			if tick % 4 == 0:
+				if moving:
+					var motion := MOTION.from_rig(court.rigs[actor]) as MOTION
+					var body = court.tennis_visuals[actor].body
+					var left: float = body.sole_height(motion.experimental_skeleton, court.rigs[actor], -1.0)
+					var right: float = body.sole_height(motion.experimental_skeleton, court.rigs[actor], 1.0)
+					var support := minf(left, right)
+					print("TENNIS_MOVING_SUPPORT %s %.3f m" % [view, support])
+					_check(support >= -0.005 and support <= 0.020, "moving forehand keeps support at impact")
+			if _capture and tick % 4 == 0:
 				await process_frame
 				await RenderingServer.frame_post_draw
 				var path := _output.path_join("sequencia-%s-%03d.png" % [view, tick / 4])
 				_check(root.get_texture().get_image().save_png(path) == OK, "saved sequence frame")
+		if moving:
+			_check(player.global_position.distance_to(start) < 0.01, "sequence recovers its lateral position")
 		_check(preview_seen, "sequence previews the incoming ball before contact")

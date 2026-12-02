@@ -32,6 +32,7 @@ var _arm := [INF, ""]
 var _shots := 0
 var _debug := 0
 var _pass_requested := false
+var _pass_cpu := false
 var _pass_bump := false
 var _pass_replay := false
 var _pass_clock := INF
@@ -85,6 +86,7 @@ func _initialize() -> void:
 	for arg in args:
 		if arg.begins_with("--saque="):
 			_serve_mode = arg.trim_prefix("--saque=")
+	_pass_cpu = "--cpu-passe" in args
 	_pass_bump = "--recuperacao-manchete" in args
 	_pass_requested = "--recuperacao-passe" in args or _pass_bump
 	_pass_replay = _pass_requested and "--replay-passe" in args
@@ -107,6 +109,14 @@ func _initialize() -> void:
 func _process(delta: float) -> bool:
 	if _match == null or not _match.is_node_ready():
 		return false
+	if _pass_cpu and not _match.presenting and _match.phase_time >= 0.12:
+		_sample_pass_recovery()
+		if not is_finite(_pass_clock):
+			quit(1)
+			return true
+		_measure_pass_cpu()
+		quit(0)
+		return true
 	_time += delta
 	if _pass_requested and not _match.presenting and _match.phase_time >= 0.12:
 		_sample_pass_recovery()
@@ -377,7 +387,8 @@ func _sample_pass_recovery() -> void:
 			_pass_clock = setter.contact.clock
 		return
 	var since: float = _match.referee.clock - _pass_clock
-	if since > ANIMATOR.PASS_RECOVERY_END + 0.04:
+	var recovery_end: float = ANIMATOR.PASS_RECOVERY_END if _pass_bump else ANIMATOR.PASS_TRACKING_END
+	if since > recovery_end + 0.04:
 		_pass_done = true
 	if _pass_done or _match.replay.playing or since < 0.15:
 		return
@@ -392,3 +403,31 @@ func _sample_pass_recovery() -> void:
 	if not _pass_capture and since >= 0.24:
 		_pass_capture = true
 		_capture_action(setter, "manchete-recuperacao" if _pass_bump else "levantamento-recuperacao")
+## Times the six athlete pose updates with the same clock on every cycle.
+func _measure_pass_cpu() -> void:
+	const DT := 1.0 / 60.0
+	const WARMUP := 6
+	const CYCLES := 24
+	var setter = _match.seat_by_id(_match.local_id)
+	var samples := {"contato": PackedFloat64Array(), "recuperacao": PackedFloat64Array(), "rastreamento": PackedFloat64Array()}
+	for cycle in WARMUP + CYCLES:
+		var contact_clock := _pass_clock + cycle
+		setter.contact.clock = contact_clock
+		for frame in 37:
+			var phase := frame * DT
+			_match.referee.clock = contact_clock + phase
+			setter.action_time = phase
+			var begin := Time.get_ticks_usec()
+			_match.view._place_athletes(DT)
+			var elapsed := Time.get_ticks_usec() - begin
+			if cycle >= WARMUP:
+				var stage := "contato" if phase < 0.16 else ("recuperacao" if phase < 0.36 else "rastreamento")
+				samples[stage].push_back(float(elapsed))
+	for stage in samples:
+		var values: PackedFloat64Array = samples[stage]
+		values.sort()
+		var total := 0.0
+		for sample in values:
+			total += sample
+		print("VOLEI_CPU %s · %d atletas · %d amostras · média %.3f ms · p95 %.3f ms" % [
+			stage, _match.seats.size(), values.size(), total / values.size() / 1000.0, values[int(values.size() * 0.95)] / 1000.0])
