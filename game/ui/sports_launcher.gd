@@ -394,17 +394,19 @@ func _build_opening() -> void:
 	_home.set_meta("focus", start)
 
 ## Width of a sport's card on the choice screen (px).
-const SPORT_CARD_WIDTH := 200
+const SPORT_CARD_WIDTH := 282
 
 func _build_sport_cards() -> void:
 	var content := _box(_sport_choose)
-	content.add_child(VISUAL.label("ESCOLHA O ESPORTE", 58, VISUAL.CREAM, VISUAL.DISPLAY))
+	var heading := VISUAL.label("ESCOLHA O ESPORTE", 58, VISUAL.CREAM, VISUAL.DISPLAY)
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	content.add_child(heading)
 	var cards := GridContainer.new()
 	cards.add_theme_constant_override("h_separation", 16)
 	cards.add_theme_constant_override("v_separation", 16)
 	content.add_child(cards)
-	# Six sports in one row at the default window; fewer columns when narrower.
-	var fit_cards := func(): cards.columns = clampi(floori((get_viewport_rect().size.x - 40) / (SPORT_CARD_WIDTH + 16)), 1, 6)
+	# Keep a 3 × 2 grid, with fewer columns only on very narrow windows.
+	var fit_cards := func(): cards.columns = clampi(floori((get_viewport_rect().size.x - 40) / (SPORT_CARD_WIDTH + 16)), 1, 3)
 	resized.connect(fit_cards)
 	fit_cards.call()
 	var first := _sport_card(cards, "BASQUETE", BASKET_ART,
@@ -465,7 +467,8 @@ func _build_play_choose() -> void:
 		thumb.texture = _sport_art(sport)
 		thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		thumb.custom_minimum_size = Vector2(86, 62)
+		thumb.custom_minimum_size = Vector2(92, 54)
+		thumb.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		thumb.mouse_filter = MOUSE_FILTER_IGNORE
 		grid.add_child(thumb)
 	single.get_meta("art").add_child(grid)
@@ -507,7 +510,7 @@ func _sport_card(row: Container, title: String, art: Texture2D, accent: Color,
 	var button := Button.new()
 	button.tooltip_text = title
 	VISUAL.button(button, "secondary", accent)
-	button.custom_minimum_size = Vector2(SPORT_CARD_WIDTH, 245)
+	button.custom_minimum_size = Vector2(SPORT_CARD_WIDTH, 216)
 	button.pressed.connect(callback)
 	row.add_child(button)
 	# The art breathes and zooms on hover inside a frame that clips it.
@@ -522,6 +525,7 @@ func _sport_card(row: Container, title: String, art: Texture2D, accent: Color,
 	frame.offset_bottom = -64
 	var image := TextureRect.new()
 	image.texture = art
+	image.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	image.mouse_filter = MOUSE_FILTER_IGNORE
