@@ -91,6 +91,8 @@ var paused := false
 var _effects_ready := true
 ## True while the pre-match presentation is on screen (play is on hold).
 var presenting := false
+## Command card of the bottom-left corner and its F1 sheet (painel_comandos.gd).
+var painel: PainelComandos
 const PAUSE_SCENE := preload("res://game/ui/pause_menu.tscn")
 const ATTR := preload("res://game/core/atributos_atleta.gd")
 var pause_menu: PauseMenu
@@ -207,7 +209,6 @@ func _build_pause_menu() -> void:
 	pause_menu.set_controls_text(controls_text())
 	var keys_changed := func():
 		pause_menu.set_controls_text(controls_text())
-		view.refresh_hints()
 	pause_menu.set_key_sport("volei", keys_changed)
 	# Keyboard ↔ gamepad: the hints follow the device in use.
 	var prompts := get_node_or_null("/root/InputPrompts")
@@ -219,14 +220,51 @@ func _build_pause_menu() -> void:
 	pause_menu.closed.connect(func():
 		if paused:
 			_set_pause(false))
+	painel = PainelComandos.make(self, "volei")
+	painel.accent = VISUAL.LAVENDER
+	painel.blocked = func(): return pause_menu.is_open() or presenting or phase == Phase.FINISHED or replay.playing
+	painel.set_tabs(_command_tabs())
 
 ## "Como jogar" text of the pause menu, with the player's keys.
 func controls_text() -> String:
 	return KEYS.fill("volei", "{mover}: mover  •  {correr}: correr  •  {lado}: de lado  •  {pular}: pular\n{tocar}: tocar na bola  •  {mergulhar}: defesa (mergulho ou bloqueio)\n{levantar}: levantar  •  {saque}: sacar  •  1 a 7: chamados para o time\n{camera}: trocar câmera  •  {zoom} ou roda do mouse: zoom" + ("\nModo Caos: {superataque} superataque  •  {superdefesa} superdefesa" if TABLE.venue(map_index).get("chaos", false) else ""))
 
-## The hint line at the bottom of the screen, with the player's keys.
-func hud_hint() -> String:
-	return KEYS.fill("volei", "{mover} mover · {pular} pulo · {tocar} toque · {mergulhar} defesa · {levantar} levantar · {saque} saque · {camera}/{zoom} câmera · {pausa} menu" + ("  ·  {superataque} superataque · {superdefesa} superdefesa" if TABLE.venue(map_index).get("chaos", false) else ""))
+## Commands of the moment on the card (painel_comandos.gd): the serve, in
+## the air, or on the floor; the Caos supers at a Caos venue.
+func _process(_delta: float) -> void:
+	if painel == null:
+		return
+	var me := seat_by_id(local_id)
+	if me == null:
+		painel.set_rows([])
+		return
+	var rows: Array
+	var serving: bool = phase == Phase.SERVE_PREP and referee.server_of(referee.serving_team) == local_id
+	if serving:
+		rows = [["tocar", "Lançar e sacar"], ["saque", "Saque rápido"], ["mover", "Posicionar"]]
+	elif me.body.airborne:
+		rows = [["tocar", "Atacar / tocar"], ["mergulhar", "Bloquear"], ["levantar", "Levantar"]]
+	else:
+		rows = [["tocar", "(Segure) Tocar na bola"], ["levantar", "Levantar"], ["mergulhar", "Mergulhar"],
+			["pular", "(Segure) Pular"], ["correr", "Correr"], ["lado", "Andar de lado"]]
+	# A Caos venue swaps the moving rows for the two supers (F1 has them all).
+	if TABLE.venue(map_index).get("chaos", false):
+		rows = rows.filter(func(r): return r[0] not in ["correr", "lado"])
+		rows.append_array([["superataque", "Superataque"], ["superdefesa", "Superdefesa"]])
+	painel.set_rows(rows)
+
+## Tabs of the F1 sheet: moving, touching the ball, the camera (and Caos).
+func _command_tabs() -> Array:
+	var tabs: Array = [
+		{"title": "Geral", "color": VISUAL.YELLOW, "items": [["mover", "Mover"], ["correr", "Correr"], ["lado", "Andar de lado"],
+			["pular", "Segure: pular"], ["tecla:1", "1 a 7: chamados"], ["esc", "Pausa e controles"]]},
+		{"title": "Na bola", "color": VISUAL.LAVENDER, "items": [["tocar", "Segure: tocar / atacar"], ["mergulhar", "Mergulho / bloqueio"],
+			["levantar", "Levantar"], ["saque", "Saque rápido"]]},
+		{"title": "Câmera", "color": VISUAL.MINT, "items": [["camera", "Trocar câmera"], ["zoom", "Zoom"], ["roda", "Zoom"]]},
+	]
+	if TABLE.venue(map_index).get("chaos", false):
+		tabs.append({"title": "Caos", "color": VISUAL.CORAL, "items": [["superataque", "Superataque"], ["superdefesa", "Superdefesa"]]})
+	return tabs
 
 ## Pauses or resumes the match: locally at once, on LAN for everyone.
 func _set_pause(on: bool) -> void:

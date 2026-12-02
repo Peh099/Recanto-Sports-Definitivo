@@ -6,12 +6,17 @@ static func panel(root: Control, preset: int, offset: Vector2, width: float) -> 
 	root.add_child(p)
 	p.set_anchors_and_offsets_preset(preset)
 	p.position += offset
-	if preset in [Control.PRESET_BOTTOM_LEFT,Control.PRESET_BOTTOM_RIGHT]:
+	if preset in [Control.PRESET_BOTTOM_LEFT,Control.PRESET_BOTTOM_RIGHT,Control.PRESET_CENTER_BOTTOM]:
 		p.grow_vertical = Control.GROW_DIRECTION_BEGIN
-		p.offset_top = -12
-		p.offset_bottom = -12
+		p.offset_top = -16
+		p.offset_bottom = -16
+	if preset in [Control.PRESET_CENTER_TOP,Control.PRESET_CENTER_BOTTOM]:
+		p.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		p.offset_left = -width*0.5
+		p.offset_right = width*0.5
 	p.custom_minimum_size.x = width
-	p.add_theme_stylebox_override("panel",V.surface(Color("#101816d9"),10,10,Color("#41534a")))
+	# The HUD panel every sport uses (recanto_theme.gd hud_panel).
+	p.add_theme_stylebox_override("panel",V.surface(Color(V.PANEL,0.96),14,10,V.LINE))
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation",5)
 	p.add_child(column)
@@ -25,15 +30,21 @@ static func build(g: Node3D) -> void:
 	layer.add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var top := panel(root,Control.PRESET_TOP_LEFT,Vector2(14,12),315)
+	# Scoreboard at the top centre, as in the other sports.
+	var top := panel(root,Control.PRESET_CENTER_TOP,Vector2(0,12),440)
 	var score_row := HBoxContainer.new()
+	score_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	score_row.add_theme_constant_override("separation",14)
 	top.add_child(score_row)
-	score_row.add_child(V.label("SINUCA • BOLA 8",18,V.MINT,V.DISPLAY))
-	g.score_label = V.label("",24,V.CREAM,V.NUMBERS)
+	score_row.add_child(V.label("EQUIPE 1",20,V.CORAL,V.DISPLAY))
+	g.score_label = V.label("",28,V.CREAM,V.NUMBERS)
 	score_row.add_child(g.score_label)
-	g.turn_label = V.label("",13)
+	score_row.add_child(V.label("EQUIPE 2",20,V.MINT,V.DISPLAY))
+	g.turn_label = V.label("",15,V.CREAM,V.DISPLAY)
+	g.turn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	top.add_child(g.turn_label)
-	g.status_label = V.label("",12,V.MUTED)
+	g.status_label = V.label("",13,V.MUTED)
+	g.status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	g.status_label.clip_text = true
 	top.add_child(g.status_label)
 	var toolbar := panel(root,Control.PRESET_TOP_RIGHT,Vector2(-326,12),312)
@@ -75,7 +86,9 @@ static func build(g: Node3D) -> void:
 	g.chalk_bar.custom_minimum_size.y = 8
 	g.chalk_bar.show_percentage = false
 	options.add_child(g.chalk_bar)
-	var footer := panel(root,Control.PRESET_BOTTOM_LEFT,Vector2(14,-118),350)
+	# Stroke buttons low in the middle; the command card (painel_comandos.gd)
+	# has the bottom-left corner.
+	var footer := panel(root,Control.PRESET_CENTER_BOTTOM,Vector2.ZERO,360)
 	var actions := HBoxContainer.new()
 	footer.add_child(actions)
 	g.shot_button = g._button(actions,"Dar tacada",g._request_shot)
@@ -84,10 +97,6 @@ static func build(g: Node3D) -> void:
 	g.refuse_button = g._button(footer,"Recusar jogada",func(): g._command({"action":"refuse"}))
 	g.accept_break = g._button(footer,"Aceitar mesa após saída",func(): g._command({"action":"break_accept"}))
 	g.repeat_break = g._button(footer,"Repetir saída bloqueada",func(): g._command({"action":"break_repeat"}))
-	g.controls_label = V.label("",12,V.MUTED)
-	g.controls_label.custom_minimum_size = Vector2(320,34)
-	g.controls_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	footer.add_child(g.controls_label)
 	var power_panel := panel(root,Control.PRESET_BOTTOM_RIGHT,Vector2(-105,-238),90)
 	g.power_panel = power_panel.get_parent()
 	power_panel.add_child(V.label("FORÇA",13,V.CREAM,V.NUMBERS))
@@ -124,3 +133,7 @@ static func build(g: Node3D) -> void:
 	g.pause_menu.leave_override = g._leave
 	layer.add_child(g.pause_menu)
 	g.pause_menu.set_key_sport("sinuca")
+	g.painel = PainelComandos.make(g,"sinuca")
+	g.painel.accent = V.MINT
+	g.painel.blocked = func(): return g.pause_menu.is_open() or g.presenting or g.rules.winner >= 0
+	g.painel.set_tabs(g._command_tabs())

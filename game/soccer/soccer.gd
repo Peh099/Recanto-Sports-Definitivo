@@ -196,7 +196,8 @@ var _message: Label
 var _message_left := 0.0
 var _stamina_bar: ProgressBar
 var _charge_bar: ProgressBar
-var _hint: Label
+## Command card of the bottom-left corner and its F1 sheet (painel_comandos.gd).
+var painel: PainelComandos
 var _result: PanelContainer
 # Futebol Caos (settings.chaos; caos_futebol.gd has the rules).
 var chaos := false
@@ -2064,10 +2065,12 @@ func _build_hud() -> void:
 	_message.offset_top = -170
 	_message.offset_bottom = -60
 	root.add_child(_message)
+	# Bars low in the middle; the command card (painel_comandos.gd) has the
+	# bottom-left corner.
 	var bottom := VISUAL.hud_panel(VISUAL.LINE, 10)
-	bottom.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	bottom.offset_left = 18
-	bottom.offset_right = 300
+	bottom.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	bottom.offset_left = -141
+	bottom.offset_right = 141
 	bottom.offset_top = -92
 	bottom.offset_bottom = -18
 	root.add_child(bottom)
@@ -2082,15 +2085,6 @@ func _build_hud() -> void:
 	VISUAL.meter(_charge_bar, VISUAL.CORAL, 10)
 	_charge_bar.max_value = 1.0
 	bars.add_child(_charge_bar)
-	var hint := VISUAL.label(KEYS.fill("futebol", HUD_HINT), 14, VISUAL.CREAM)
-	_hint = hint
-	hint.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
-	hint.add_theme_constant_override("outline_size", 6)
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	hint.offset_top = -30
-	hint.offset_bottom = -8
-	root.add_child(hint)
 	if chaos:
 		_build_chaos_hud(root)
 	_build_result(root)
@@ -2161,6 +2155,40 @@ func _update_hud() -> void:
 	_charge_bar.value = maxf(charge, 0.0)
 	_charge_bar.modulate.a = 1.0 if charge >= 0.0 else 0.25
 	_update_chaos_hud()
+	_update_command_rows(charge)
+
+## Commands of the moment on the card (painel_comandos.gd): with the ball,
+## charging a kick, or chasing it; the Caos powers kept.
+func _update_command_rows(charge: float) -> void:
+	if painel == null:
+		return
+	var me := athletes[human_index]
+	var rows: Array = [["carrinho", "Carrinho"], ["trocar", "Trocar de jogador"], ["correr", "Correr"]]
+	if charge >= 0.0:
+		rows = [["chutar", "Solte para chutar"], ["mover", "Mirar o canto"]]
+	elif owner_index == human_index:
+		rows = [["chutar", "(Segure) Chutar"], ["passar", "Passar"], ["correr", "Correr"]]
+		if chaos and CHAOS.meter_full(me.meter):
+			rows.push_front(["especial", "Especial pronto!"])
+	if chaos and charge < 0.0:
+		for slot in mini(me.powers.size(), 2):
+			rows.append(["poder%d" % (slot + 1), "Poder: %s" % CHAOS.NAMES[String(me.powers[slot])]])
+	painel.set_rows(rows)
+
+## Tabs of the F1 sheet, by situation.
+func _command_tabs() -> Array:
+	var tabs: Array = [
+		{"title": "Geral", "color": VISUAL.YELLOW, "items": [["mover", "Mover"], ["correr", "Correr"],
+			["trocar", "Trocar de jogador"], ["esc", "Pausa e controles"]]},
+		{"title": "Com bola", "color": VISUAL.MINT, "items": [["chutar", "Segure: chutar"], ["passar", "Passar"],
+			["correr", "Correr"]]},
+		{"title": "Sem bola", "color": VISUAL.CORAL, "items": [["carrinho", "Carrinho"], ["trocar", "Trocar de jogador"],
+			["correr", "Correr"]]},
+	]
+	if chaos:
+		tabs.append({"title": "Caos", "color": VISUAL.LAVENDER, "items": [["poder1", "Poder 1"], ["poder2", "Poder 2"],
+			["especial", "Especial (barra cheia)"]]})
+	return tabs
 
 ## [param share]: a LAN host shows it on the guests' screens too.
 func _show_message(text: String, seconds: float, tint: Color, share := true) -> void:
@@ -2227,6 +2255,10 @@ func _build_pause_menu() -> void:
 	var prompts := get_node_or_null("/root/InputPrompts")
 	if prompts != null:
 		prompts.device_changed.connect(func(_kind: int): _keys_changed())
+	painel = PainelComandos.make(self, "futebol")
+	painel.accent = VISUAL.YELLOW
+	painel.blocked = func(): return pause_menu.is_open() or presenting or state == "over"
+	painel.set_tabs(_command_tabs())
 
 ## Back to the menu: after a local match, on the futebol setup page with
 ## the same choices.
@@ -2238,7 +2270,6 @@ func _back_to_menu() -> void:
 ## Controls for the pause menu, with the player's keys (menu CONTROLES).
 ## With the player's keys filled in (teclas_esportes.gd fill).
 const CONTROLS_TEXT := "{mover} ou analógico: mover  •  {correr} ou RT: correr\n{passar} ou A: passe (para onde você aponta)  •  {chutar} ou X: chute (segure para carregar, aponte para o canto)\n{carrinho} ou B: carrinho  •  {trocar} ou LB: trocar para o jogador mais perto da bola\nA bola rebate nas placas e no alambrado. Empate no fim: gol de ouro."
-const HUD_HINT := "{mover} mover · {correr} correr · {chutar} chutar (segure) · {passar} passar · {carrinho} carrinho · {trocar} trocar · {pausa} pausa"
 
 const CHAOS_CONTROLS_TEXT := "\nFUTEBOL CAOS: pegue as caixas do campo (até 2 poderes) · {poder1} ou RB: poder 1 · {poder2} ou Y: poder 2 · {especial}: especial (com a bola e a barra cheia)\nGol > assistência > carrinho que rouba > chute enchem o especial."
 
@@ -2251,7 +2282,6 @@ func _controls() -> String:
 
 ## Keys changed in the pause menu: hints show the new ones.
 func _keys_changed() -> void:
-	_hint.text = KEYS.fill("futebol", HUD_HINT)
 	pause_menu.set_controls_text(_controls())
 
 func _unhandled_input(event: InputEvent) -> void:

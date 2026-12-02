@@ -100,6 +100,7 @@ func _ready() -> void:
 	_build_volleyball_modes()
 	_build_soccer_pages()
 	_build_golf_pages()
+	_build_sinuca_pages()
 	_build_olympiad_pages()
 	move_child(_header, get_child_count() - 1)
 	_show(_main_menu if Engine.has_meta("recanto_entered") else _home)
@@ -120,7 +121,8 @@ func _ready() -> void:
 		_show(_tennis_modes)
 	elif GameConfig.has_meta("sinuca_return"):
 		GameConfig.remove_meta("sinuca_return")
-		_show(_sport_choose)
+		_sinuca_restore(GameConfig.get_meta("sinuca_settings", {}))
+		_open_sinuca_setup("")
 	_page_blocker = Control.new()
 	add_child(_page_blocker)
 	_page_blocker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -410,7 +412,7 @@ func _build_sport_cards() -> void:
 	_sport_card(cards, "FUTEBOL", SOCCER_ART,
 		VISUAL.YELLOW, func(): _show(_soccer_modes))
 	_sport_card(cards, "SINUCA", SINUCA_ART,
-		VISUAL.MINT, func(): _wipe_to("res://game/billiards/menu.tscn"))
+		VISUAL.MINT, func(): _show(_sinuca_modes))
 	_sport_card(cards, "GOLFE", GOLF_ART,
 		GOLF_GREEN, func(): _show(_golf_modes))
 	_sport_choose.set_meta("focus", first)
@@ -570,7 +572,8 @@ func _is_parent_page(from: Control, to: Control) -> bool:
 		_main_menu: return to == _home
 		_play_choose, _system, _controls, _wardrobe_page: return to == _main_menu
 		_sport_choose, _olimp_setup, _olimp_panel: return to == _play_choose
-		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes, _golf_modes: return to == _sport_choose
+		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes, _golf_modes, _sinuca_modes: return to == _sport_choose
+		_sinuca_setup, _sinuca_join: return to == _sinuca_modes
 		_golf_setup, _golf_join: return to == _golf_modes
 		_basketball_page, _basketball_join: return to == _basketball_modes
 		_soccer_setup, _soccer_join: return to == _soccer_modes
@@ -602,12 +605,14 @@ func _apply_page(page: Control, focus := true) -> void:
 	var sport := "tenis" if tennis else ("volei" if volleyball else "basquete")
 	if page in [_soccer_modes, _soccer_setup, _soccer_join]:
 		sport = "futebol"
+	if page in [_sinuca_modes, _sinuca_setup, _sinuca_join]:
+		sport = "sinuca"
 	if page in [_golf_modes, _golf_setup, _golf_join]:
 		sport = "golfe"
 	var art: Texture2D = FIGURE.background(sport)
 	# The avatar stands in its sport's pages (room on the right); the main
 	# menus keep their panels there, so they show the court alone.
-	var with_avatar := tennis or volleyball or basketball or sport in ["futebol", "golfe"]
+	var with_avatar := tennis or volleyball or basketball or sport in ["futebol", "golfe", "sinuca"]
 	if page == _basketball_page and _basketball_map_index != 0:
 		art = _basketball_map_art
 		with_avatar = false
@@ -649,7 +654,8 @@ func _navigate_back() -> void:
 		_main_menu: _show(_home)
 		_play_choose, _system, _controls, _wardrobe_page: _show(_main_menu)
 		_sport_choose, _olimp_setup, _olimp_panel: _show(_play_choose)
-		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes, _golf_modes: _show(_sport_choose)
+		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes, _golf_modes, _sinuca_modes: _show(_sport_choose)
+		_sinuca_setup, _sinuca_join: _show(_sinuca_modes)
 		_golf_setup, _golf_join: _show(_golf_modes)
 		_basketball_page, _basketball_join: _show(_basketball_modes)
 		_soccer_setup, _soccer_join: _show(_soccer_modes)
@@ -1406,6 +1412,119 @@ func _golf_restore(previous: Dictionary) -> void:
 	_golf_count.select(settings.rivals.size() - 1)
 	_golf_rebuild_rivals()
 
+
+
+# ------------------------------------------------------------------ sinuca ---
+# Same pages as the other sports: modes (local / host / join), the setup of
+# a local match or LAN room, and the join page. The match reads GameConfig
+# meta "sinuca_settings" (game/billiards/billiards.gd).
+var _sinuca_modes: Control
+var _sinuca_setup: Control
+var _sinuca_join: Control
+var _sinuca_title: Label
+var _sinuca_play: Button
+var _sinuca_network := ""
+var _sinuca_size: CHOICES.Options
+var _sinuca_seats: CHOICES.Options
+var _sinuca_rivals: VBoxContainer
+var _sinuca_pickers: Array[OptionButton] = []
+var _sinuca_picks: Array = ["Luis", "Hian", "Edinho"]
+
+func _build_sinuca_pages() -> void:
+	_sinuca_modes = _page(false, 36)
+	var groups := _mode_groups(_sinuca_modes, "Sinuca")
+	var local := _mode_tile(groups[0], "Partida local", "gamepad", VISUAL.MINT,
+		_open_sinuca_setup.bind(""), "Bola 8 contra amigos bots, ou revezando no mesmo aparelho.")
+	_mode_tile(groups[1], "Hospedar LAN", "multiplayer", VISUAL.LAVENDER,
+		_open_sinuca_setup.bind("host"), "Abra uma mesa na rede local ou VPN (UDP 27648); vagas livres ficam com bots.")
+	_mode_tile(groups[1], "Entrar na LAN", "right", VISUAL.MINT,
+		func(): _show(_sinuca_join), "Conecte-se pelo IP do anfitrião.")
+	_sinuca_modes.set_meta("focus", local)
+	_sinuca_join = _page()
+	_join_page(_sinuca_join, func(address: String, _port: int):
+		GameConfig.set_meta("sinuca_settings", {"size": 1, "hotseat": false, "network": "join", "address": address, "roster": []})
+		_wipe_to("res://game/billiards/billiards.tscn"))
+
+	_sinuca_setup = _page()
+	var page := _box(_sinuca_setup)
+	page.custom_minimum_size.x = 640
+	page.add_theme_constant_override("separation", 10)
+	_sinuca_title = VISUAL.label("PARTIDA LOCAL  ·  SINUCA", 44, VISUAL.CREAM, VISUAL.DISPLAY)
+	page.add_child(_sinuca_title)
+	page.add_child(VISUAL.label("Bola 8  ·  lisas contra listradas, a 8 por último", 18, VISUAL.MUTED, VISUAL.NUMBERS))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	page.add_child(grid)
+	_sinuca_size = CHOICES.add_to(grid, "Equipes", ["1 × 1", "2 × 2"], "multiplayer")
+	_sinuca_size.tooltip_text = "Em duplas, os parceiros alternam a cada tacada."
+	_sinuca_size.item_selected.connect(func(_index: int): _sinuca_rebuild_rivals())
+	_sinuca_seats = CHOICES.add_to(grid, "Jogadores", ["Contra bots", "Revezar"], "gamepad", [VISUAL.MINT, VISUAL.YELLOW])
+	_sinuca_seats.tooltip_text = "Revezar: pessoas no mesmo aparelho passam o controle a cada vez."
+	page.add_child(VISUAL.label("NA MESA", 17, VISUAL.MUTED, VISUAL.NUMBERS))
+	_sinuca_rivals = VBoxContainer.new()
+	_sinuca_rivals.add_theme_constant_override("separation", 6)
+	page.add_child(_sinuca_rivals)
+	_sinuca_rebuild_rivals()
+	var play := _menu_btn("Jogar", "primary", _sinuca_launch)
+	_action_icon(play, "right", true, 22)
+	page.add_child(play)
+	_sinuca_play = play
+	_sinuca_setup.set_meta("focus", play)
+
+## The setup page for a local match ([param network] "") or a LAN room ("host").
+func _open_sinuca_setup(network: String) -> void:
+	_sinuca_network = network
+	var host := network == "host"
+	_sinuca_title.text = "CRIAR SALA  ·  SINUCA" if host else "PARTIDA LOCAL  ·  SINUCA"
+	_sinuca_play.text = "Criar sala" if host else "Jogar"
+	_sinuca_seats.visible = not host
+	_show(_sinuca_setup)
+
+## One friend-bot picker per seat after yours (1 × 1: the rival; 2 × 2:
+## partner and two rivals), keeping what was chosen.
+func _sinuca_rebuild_rivals() -> void:
+	for k in _sinuca_pickers.size():
+		_sinuca_picks[k] = _sinuca_pickers[k].get_item_text(_sinuca_pickers[k].selected)
+	for child in _sinuca_rivals.get_children():
+		_sinuca_rivals.remove_child(child)
+		child.queue_free()
+	_sinuca_pickers.clear()
+	var seats := (_sinuca_size.selected + 1) * 2
+	for k in seats - 1:
+		var seat := k + 1
+		var picker := OptionButton.new()
+		picker.custom_minimum_size.y = 40
+		for bot in VOLLEYBALL.BOTS:
+			picker.add_item(bot)
+			if FRIENDS.STYLES.has(bot):
+				picker.set_item_tooltip(picker.item_count - 1, "%s: %s" % [bot, ATTR.style_name(FRIENDS.STYLES[bot])])
+		picker.tooltip_text = "%s · equipe %d" % ["Parceiro" if seat % 2 == 0 else "Rival", seat % 2 + 1]
+		for i in picker.item_count:
+			if picker.get_item_text(i) == String(_sinuca_picks[k]):
+				picker.select(i)
+		_sinuca_rivals.add_child(picker)
+		_sinuca_pickers.append(picker)
+
+func _sinuca_settings() -> Dictionary:
+	var roster: Array[String] = ["Você"]
+	for picker in _sinuca_pickers:
+		roster.append(picker.get_item_text(picker.selected))
+	return {"size": _sinuca_size.selected + 1, "hotseat": _sinuca_network.is_empty() and _sinuca_seats.selected == 1,
+		"network": _sinuca_network, "address": "", "roster": roster}
+
+func _sinuca_launch() -> void:
+	GameConfig.set_meta("sinuca_settings", _sinuca_settings())
+	_wipe_to("res://game/billiards/billiards.tscn")
+
+## Back from a match: the page shows the choices that were played.
+func _sinuca_restore(previous: Dictionary) -> void:
+	_sinuca_size.select(clampi(int(previous.get("size", 1)) - 1, 0, 1))
+	_sinuca_seats.select(1 if bool(previous.get("hotseat", false)) else 0)
+	var roster: Array = previous.get("roster", [])
+	for k in mini(roster.size() - 1, _sinuca_picks.size()):
+		_sinuca_picks[k] = roster[k + 1]
+	_sinuca_pickers.clear()
+	_sinuca_rebuild_rivals()
 
 # --------------------------------------------------------------- olimpíada ---
 # Olympiad mode (design/olimpiada.md): the setup page picks the friend

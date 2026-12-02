@@ -61,7 +61,10 @@ var score_label: Label
 var turn_label: Label
 var status_label: Label
 var chalk_label: Label
-var controls_label: Label
+## Command card of the bottom-left corner and its F1 sheet (painel_comandos.gd).
+var painel: PainelComandos
+## True while the pre-match presentation (versus_intro.gd) is on screen.
+var presenting := false
 var spin_label: Label
 var spin_control: Control
 var power_bar: ProgressBar
@@ -108,6 +111,9 @@ func _ready() -> void:
 	_build_network()
 	_prepare_turn()
 	if DisplayServer.get_name() != "headless": MusicManager.play("recanto_menu",0.6)
+	# The presentation every sport opens with; on LAN the seats fill as
+	# people join, so the room starts straight away.
+	if network.is_empty(): _present_match()
 
 func _build_room() -> void:
 	TABLE.build(self,physics)
@@ -195,7 +201,7 @@ func _column(parent: Node, anchor: int, offset: Vector2, width: float) -> VBoxCo
 	panel.set_anchors_and_offsets_preset(anchor)
 	panel.position += offset
 	panel.custom_minimum_size.x = width
-	panel.add_theme_stylebox_override("panel",VISUAL.surface(Color("#141e2bed"),16,16,Color("#3d655d")))
+	panel.add_theme_stylebox_override("panel",VISUAL.surface(Color(VISUAL.PANEL,0.96),14,16,VISUAL.LINE))
 	var column := VBoxContainer.new()
 	if anchor == Control.PRESET_TOP_RIGHT:
 		panel.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
@@ -292,6 +298,7 @@ func _accept_command(actor: int, data: Dictionary) -> bool:
 	return false
 
 func _physics_process(dt: float) -> void:
+	if presenting: return
 	if pause_menu != null and pause_menu.is_open() and network.is_empty(): return
 	clock += dt
 	if not host:
@@ -432,6 +439,7 @@ func _cpu(dt: float) -> void:
 	_accept_command(rules.turn,{"action":"shot","direction":Vector2.from_angle(angle),"power":force,"spin":Vector2.ZERO,"ball":called,"pocket":pocket,"bank":best>12})
 
 func _unhandled_input(event: InputEvent) -> void:
+	if presenting: return
 	if KEYS.pressed("sinuca","camera",event): toggle_view()
 	if not _my_turn() or pause_menu.is_open(): return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
@@ -628,9 +636,7 @@ func _hud() -> void:
 	repeat_break.visible = choose_break
 	view_button.text = "Primeira pessoa [C]" if camera_mode == 1 else "Visão superior [C]"
 	power_panel.visible = not options_panel.visible or charging
-	controls_label.text = KEYS.fill("sinuca","Clique esquerdo: travar/destravar mira • Espaço: segure para força\n{camera}: primeira pessoa / superior • {giz}: giz") if not rules.ball_in_hand else KEYS.fill("sinuca","Posicione a branca • {camera}: ver mesa\n{confirmar}: confirmar • Esc: pausa")
-	if camera_mode == 1 and not rules.ball_in_hand: controls_label.text = "Mire com o mouse • Clique: travar/destravar • Espaço: força\nC: voltar à primeira pessoa • E: giz"
-	controls_label.visible = camera_mode == 0
+	if painel != null: painel.set_rows(_command_rows())
 	# The old result panel gave way to the shared end screen; a guest's closes
 	# when the host racks again.
 	result_panel.visible = false
@@ -678,6 +684,49 @@ func _leave() -> void:
 	if api != null and api.multiplayer_peer != null: api.multiplayer_peer.close()
 	GameConfig.set_meta("sinuca_return",true)
 	GameConfig.goto_scene("res://game/ui/menu.tscn")
+
+## The presentation every sport opens with (versus_intro.gd): both teams,
+## each player's look, and a countdown; the table waits until it ends.
+func _present_match() -> void:
+	presenting = true
+	var hotseat := bool(settings.get("hotseat",false))
+	var sides := [{"label":"EQUIPE 1","color":VISUAL.CORAL,"athletes":[]},{"label":"EQUIPE 2","color":VISUAL.MINT,"athletes":[]}]
+	for i in actors.size():
+		var own := i == 0 and not hotseat
+		var tag := "VOCÊ" if own else ("P%d" % (i+1) if hotseat else "CPU")
+		sides[i%2].athletes.append({"look":looks[i],"name":preload("res://game/ui/recanto/versus_intro.gd").player_name() if own else names[i],
+			"tag":tag,"info":"NV %d" % int(preload("res://game/core/progresso_atleta.gd").snapshot().level) if own else ""})
+	var details: Array = ["Bola 8","%d × %d" % [rules.team_size,rules.team_size],"Revezando" if hotseat else "Contra bots"]
+	var intro := preload("res://game/ui/recanto/versus_intro.gd").play(self,{"sport":"sinuca","details":details,"teams":sides,"skippable":true})
+	await intro.finished
+	presenting = false
+
+## Commands of the moment on the card (painel_comandos.gd): the cue ball in
+## hand, aiming, the aim locked, charging the stroke.
+func _command_rows() -> Array:
+	var view := ["camera","Visão superior" if camera_mode == 0 else "Primeira pessoa"]
+	if not _my_turn():
+		return [view]
+	if rules.ball_in_hand:
+		return [["mover","Mover a branca"],["mira","Posicionar com o mouse"],["confirmar","Confirmar a branca"],["camera","Ver a mesa"]]
+	if charging:
+		return [["tecla:Space","Solte para tacar"]]
+	if aim_locked:
+		return [["tecla:Space","(Segure) Carregar a força"],["tacar","Destravar a mira"],["roda","Ajustar a força"],
+			["recusar","Centralizar o efeito"],["giz","Passar giz"]]
+	var aim := ["mira","Mirar com o mouse"] if camera_mode == 1 else ["mouse:%d" % MOUSE_BUTTON_RIGHT,"(Segure e arraste) Mirar"]
+	return [["tacar","Travar a mira"],aim,["precisao","(Segure) Mira de precisão"],["giz","Passar giz"],view]
+
+## Tabs of the F1 sheet: aiming, the stroke, the cue ball in hand.
+func _command_tabs() -> Array:
+	return [
+		{"title":"Mira","color":VISUAL.MINT,"items":[["tacar","Clique: travar / destravar"],["mouse:%d" % MOUSE_BUTTON_RIGHT,"Segure e arraste: mirar"],
+			["esquerda","Ajuste fino à esquerda"],["direita","Ajuste fino à direita"],["precisao","Segure: precisão"],["camera","Trocar câmera"],["esc","Pausa e controles"]]},
+		{"title":"Tacada","color":VISUAL.YELLOW,"items":[["tecla:Space","Segure: força · solte: taca"],["roda","Ajustar a força"],
+			["frente","Mais força"],["tras","Menos força"],["recusar","Centralizar efeito"],["giz","Passar giz"]]},
+		{"title":"Branca na mão","color":VISUAL.CORAL,"items":[["mover","Mover a branca"],["mira","Posicionar com o mouse"],
+			["confirmar","Confirmar a branca"],["camera","Ver a mesa"]]},
+	]
 
 func _build_network() -> void:
 	if network.is_empty(): return

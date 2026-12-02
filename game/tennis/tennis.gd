@@ -220,6 +220,8 @@ var match_rewarded := false
 var notice: Label
 var hint: Label
 var hint_card: PanelContainer
+## Command card of the bottom-left corner and its F1 sheet (painel_comandos.gd).
+var painel: PainelComandos
 var bars: Array[ProgressBar] = []
 var charge_panels: Array[PanelContainer] = []
 var charge_bars: Array[ProgressBar] = []
@@ -625,6 +627,12 @@ func _build_ui() -> void:
 	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint_card.add_child(hint)
+	painel = PainelComandos.make(self, "tenis")
+	painel.accent = VISUAL.MINT
+	# Above the energy box of the bottom-left corner (match_hud.gd).
+	painel.lift = 80.0
+	painel.blocked = func(): return (menu != null and menu.visible) or pause or presenting
+	painel.set_tabs(_command_tabs())
 	special_overlay = preload("res://game/tennis/special_overlay.gd").new()
 	root.add_child(special_overlay)
 	var shade := ColorRect.new()
@@ -2001,7 +2009,11 @@ func _update_hud() -> void:
 	var other_name := _team_name(_team(other))
 	_update_scoreboard(_team(own), own_name, other_name)
 	var special_hint := _action_label(6, KEYS.key("tenis", "especial")) if show_game and not simple and energy[own] >= 100 and zone_owner < 0 and not pause and not menu.visible else ""
-	match_hud.update_values([energy[own], energy[other]], [spare[own], spare[other]], [durability[own], durability[other]], other_name, simple, _team(own), special_hint, _action_label(5, KEYS.key("tenis", "zone")) if show_game and not menu.visible and _can_zone_shot(own) else "")
+	# On the keyboard the command card shows Zone and the special itself.
+	var card_prompts: bool = painel != null and not (use_gamepad and active_pad in Input.get_connected_joypads())
+	if card_prompts:
+		special_hint = ""
+	match_hud.update_values([energy[own], energy[other]], [spare[own], spare[other]], [durability[own], durability[other]], other_name, simple, _team(own), special_hint, _action_label(5, KEYS.key("tenis", "zone")) if show_game and not menu.visible and _can_zone_shot(own) and not card_prompts else "")
 	_update_charge_bars()
 	hint.text = KEYS.fill("tenis", "{mover} mover / mirar • {topspin} topspin • {slice} slice • {flat} flat • {lob} lob • {curta} curta • segure: carga • toque duplo: forte\n{especial} especial (100) • {zone} Zone (33) • {lento} Zone Speed • {rolada} rolamento • Esc pausa / controles" if not simple else "{mover} mover / mirar • {topspin} topspin • {slice} slice • {flat} flat • {lob} lob • {curta} curta • segure: carga • Esc pausa")
 	if state in ["serve", "toss"]:
@@ -2013,7 +2025,42 @@ func _update_hud() -> void:
 		hint.text = "Analógico esquerdo: mover / mirar • %s: topspin • %s: slice • %s: flat\nSegure: carga • analógico direito: rolamento • Start / Options / +: pausa • botões podem ser remapeados nas opções" % [top, slice, flat]
 		if state in ["serve", "toss"]:
 			hint.text = "SAQUE: toque %s / %s / %s para lançar; toque de novo no ponto mais alto.\nAnalógico: posicionar / direcionar • Start / Options / +: pausa" % [top, slice, flat]
+	# Keyboard: the command card (painel_comandos.gd); the gamepad keeps its
+	# own line of buttons (pad_controls.gd).
+	var on_pad: bool = use_gamepad and active_pad in Input.get_connected_joypads()
+	hint_card.visible = hint_card.visible and on_pad
+	if painel != null:
+		painel.hidden = on_pad or not show_game or local_intro or local_aim
+		painel.set_rows(_command_rows(own))
 
+
+## Commands of the moment on the card (painel_comandos.gd): the serve, or
+## the strokes in a rally with Zone and the special when they are ready.
+func _command_rows(own: int) -> Array:
+	if state in ["serve", "toss"]:
+		return [["topspin", "Lançar e sacar (topspin)"], ["slice", "Sacar com slice"], ["flat", "Sacar flat"],
+			["mover", "Posicionar / direcionar"]]
+	var rows: Array = [["topspin", "(Segure) Topspin"], ["slice", "(Segure) Slice"], ["flat", "(Segure) Flat"],
+		["lob", "Lob"], ["curta", "Curta"], ["rolada", "Rolada"]]
+	if not simple:
+		if _can_zone_shot(own):
+			rows.push_front(["zone", "Zone"])
+		if energy[own] >= 100 and zone_owner < 0:
+			rows.push_front(["especial", "Especial pronto!"])
+	return rows
+
+## Tabs of the F1 sheet: strokes, the serve and (full rules) Zone/special.
+func _command_tabs() -> Array:
+	var tabs: Array = [
+		{"title": "Golpes", "color": VISUAL.MINT, "items": [["mover", "Mover e mirar"], ["topspin", "Topspin (segure: carga)"],
+			["slice", "Slice"], ["flat", "Flat"], ["lob", "Lob"], ["curta", "Curta"], ["rolada", "Rolada"], ["esc", "Pausa e controles"]]},
+		{"title": "Saque", "color": VISUAL.YELLOW, "items": [["topspin", "Toque: lança · de novo: saca"], ["slice", "Saque com slice"],
+			["flat", "Saque flat"], ["mover", "Posicionar / direcionar"]]},
+	]
+	if not simple:
+		tabs.append({"title": "Zone e especial", "color": VISUAL.LAVENDER, "items": [["zone", "Zone (33)"],
+			["especial", "Especial (100) / cancelar"], ["lento", "Zone Speed"]]})
+	return tabs
 func _score_cell(parent: Node, value: String, font_size: int, width: float) -> Label:
 	var cell := _label(parent, value, font_size)
 	cell.add_theme_font_override("font", VISUAL.NUMBERS)

@@ -320,7 +320,8 @@ var _lie_label: Label
 var _message: Label
 var _message_left := 0.0
 var _meter: Meter
-var _hint: Label
+## Command card of the bottom-left corner and its F1 sheet (painel_comandos.gd).
+var painel: PainelComandos
 var _scorecard: PanelContainer
 var _strip: PanelContainer
 var _result: PanelContainer
@@ -2082,8 +2083,8 @@ func _build_hud() -> void:
 	bottom.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	bottom.offset_left = -330
 	bottom.offset_right = 330
-	bottom.offset_top = -86
-	bottom.offset_bottom = -30
+	bottom.offset_top = -72
+	bottom.offset_bottom = -16
 	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_hud.add_child(bottom)
 	var strip := VBoxContainer.new()
@@ -2110,14 +2111,6 @@ func _build_hud() -> void:
 	_meter = Meter.new()
 	_meter.custom_minimum_size = Vector2(640, 22)
 	strip.add_child(_meter)
-	_hint = VISUAL.label("", 14, VISUAL.CREAM)
-	_hint.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
-	_hint.add_theme_constant_override("outline_size", 6)
-	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	_hint.offset_top = -30
-	_hint.offset_bottom = -8
-	_hud.add_child(_hint)
 	_message = VISUAL.label("", 64, VISUAL.YELLOW, VISUAL.DISPLAY)
 	_message.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
 	_message.add_theme_constant_override("outline_size", 16)
@@ -2186,14 +2179,7 @@ func _update_hud() -> void:
 	_meter.set("active", phase in ["forca", "precisao"])
 	_meter.set("zone", float(RULES.tuning().get("medidor", {}).get("zona_perfeita", 0.02)) * (float(_card(golfers[current]).tecnica) if current >= 0 else 1.0))
 	_meter.queue_redraw()
-	if viewing:
-		_hint.text = KEYS.fill("golfe", "CÂMERA LIVRE · {frente}/{tras}/{esquerda}/{direita} mover · {taco_anterior}/{taco_proximo} girar · roda do mouse: zoom · arraste: mover / girar · {ver_campo} voltar")
-	else:
-		_hint.text = KEYS.fill("golfe", "{esquerda}/{direita} mirar · {taco_anterior}/{taco_proximo} taco · {tacada} tacada (3 toques) · segure {frente}/{tras}/{esquerda}/{direita} no swing: efeito · {ver_campo} câmera livre · {pausa} pausa")
-		if chaos:
-			_hint.text += KEYS.fill("golfe", " · {especial} terremoto · {item} item")
-		if current >= 0 and golfers[current].own and String(golfers[current].ball.lie) == "agua" and _phase() == "mira":
-			_hint.text = KEYS.fill("golfe", "NA ÁGUA · {tacada} bater daqui (imprecisa) · {dropar} voltar (+1) · ") + _hint.text
+	_update_command_rows(phase)
 	if chaos:
 		_update_chaos_hud()
 	_update_map()
@@ -2342,6 +2328,46 @@ const CONTROLS_TEXT := "{esquerda}/{direita} ou analógico: mirar  •  {taco_an
 func controls_text() -> String:
 	return KEYS.fill("golfe", CONTROLS_TEXT)
 
+## Commands of the moment on the card (painel_comandos.gd): the free
+## camera, the aim, each touch of the swing, the water.
+func _update_command_rows(phase: String) -> void:
+	if painel == null:
+		return
+	var own := current >= 0 and golfers[current].own
+	var rows: Array = [["ver_campo", "Ver o campo"]]
+	if viewing:
+		rows = [["mover", "Mover a câmera"], ["taco_anterior", "Girar à esquerda"], ["taco_proximo", "Girar à direita"],
+			["roda", "Zoom"], ["ver_campo", "Voltar à tacada"]]
+	elif own and phase == "mira":
+		rows = [["tacada", "Começar a tacada"], ["esquerda", "Mirar à esquerda"], ["direita", "Mirar à direita"],
+			["taco_anterior", "Taco anterior"], ["taco_proximo", "Próximo taco"], ["ver_campo", "Ver o campo"]]
+		if String(golfers[current].ball.lie) == "agua":
+			rows.push_front(["dropar", "Sair da água (+1)"])
+		if chaos:
+			rows.append_array([["especial", "Terremoto"], ["item", "Usar item"]])
+	elif own and phase == "forca":
+		rows = [["tacada", "Clique: definir a força"]]
+	elif own and phase == "precisao":
+		rows = [["tacada", "Clique na marca: precisão"], ["frente", "Segure: topspin"], ["tras", "Segure: backspin"],
+			["esquerda", "Segure: curva à esquerda"], ["direita", "Segure: curva à direita"]]
+	painel.set_rows(rows)
+
+## Tabs of the F1 sheet: aiming, the swing, the free camera (and Caos).
+func _command_tabs() -> Array:
+	var tabs: Array = [
+		{"title": "Mira", "color": GOLF_GREEN, "items": [["esquerda", "Mirar à esquerda"], ["direita", "Mirar à direita"],
+			["taco_anterior", "Taco anterior"], ["taco_proximo", "Próximo taco"], ["tacada", "Começar a tacada"],
+			["dropar", "Sair da água (+1)"], ["esc", "Pausa e controles"]]},
+		{"title": "Swing", "color": VISUAL.YELLOW, "items": [["tacada", "3 cliques: começa, força, precisão"],
+			["frente", "Segure: topspin"], ["tras", "Segure: backspin"], ["esquerda", "Curva à esquerda"],
+			["direita", "Curva à direita"]]},
+		{"title": "Câmera livre", "color": VISUAL.MINT, "items": [["ver_campo", "Abrir / voltar"], ["mover", "Mover"],
+			["taco_anterior", "Girar à esquerda"], ["taco_proximo", "Girar à direita"], ["roda", "Zoom"]]},
+	]
+	if chaos:
+		tabs.append({"title": "Caos", "color": VISUAL.CORAL, "items": [["especial", "Terremoto"], ["item", "Item: foguete, ímã, fantasma"]]})
+	return tabs
+
 func _build_pause_menu() -> void:
 	var overlay := CanvasLayer.new()
 	overlay.layer = 10
@@ -2355,6 +2381,10 @@ func _build_pause_menu() -> void:
 	pause_menu.call("set_teams_available", false)
 	pause_menu.call("set_controls_text", controls_text())
 	pause_menu.call("set_key_sport", "golfe", func(): pause_menu.call("set_controls_text", controls_text()))
+	painel = PainelComandos.make(self, "golfe")
+	painel.accent = GOLF_GREEN
+	painel.blocked = func(): return bool(pause_menu.call("is_open")) or presenting or state == "fim"
+	painel.set_tabs(_command_tabs())
 
 func _present_match() -> void:
 	presenting = true

@@ -41,7 +41,6 @@ var _status: Label
 var _event: Label
 var _combo: Label
 var _stamina: ProgressBar
-var _hints: Label
 var _end: PanelContainer
 var _end_title: Label
 var _marker: MeshInstance3D
@@ -196,11 +195,13 @@ func _build_hud() -> void:
 	VISUAL.meter(_stamina, VISUAL.MINT, 12)
 	_stamina.custom_minimum_size.x = 220
 	ui.add_child(_stamina)
-	_stamina.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	_stamina.offset_left = 26
-	_stamina.offset_top = -44
-	_stamina.offset_right = 246
-	_stamina.offset_bottom = -30
+	# Low in the middle: the command card (painel_comandos.gd) has the
+	# bottom-left corner.
+	_stamina.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_stamina.offset_left = -110
+	_stamina.offset_top = -30
+	_stamina.offset_right = 110
+	_stamina.offset_bottom = -18
 	_charge = ProgressBar.new()
 	VISUAL.meter(_charge, VISUAL.YELLOW, 10)
 	_charge.custom_minimum_size.x = 160
@@ -236,18 +237,18 @@ func _build_hud() -> void:
 		_special_fill = VISUAL.meter(_special, SPECIAL_TINT, 12)
 		_special.max_value = 1.0
 		ui.add_child(_special)
-		_special.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-		_special.offset_left = 26
-		_special.offset_top = -66
-		_special.offset_right = 246
-		_special.offset_bottom = -54
+		_special.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+		_special.offset_left = -110
+		_special.offset_top = -52
+		_special.offset_right = 110
+		_special.offset_bottom = -40
 		_special_label = _label(ui, "ESPECIAL", 16, VISUAL.CREAM)
-		_special_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-		_special_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		_special_label.offset_left = 26
-		_special_label.offset_top = -90
-		_special_label.offset_right = 360
-		_special_label.offset_bottom = -68
+		_special_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+		_special_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_special_label.offset_left = -180
+		_special_label.offset_top = -76
+		_special_label.offset_right = 180
+		_special_label.offset_bottom = -54
 	_toast = _label(ui, "", 20, VISUAL.CREAM)
 	_toast.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	_toast.offset_left = -320
@@ -264,9 +265,6 @@ func _build_hud() -> void:
 	_replay_tag.offset_right = 300
 	_replay_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_replay_tag.hide()
-	_hints = _label(ui, match_node.hud_hint(), 14, VISUAL.CREAM)
-	_hints.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	_hints.offset_top = -26
 	_end = _panel(ui, "", [["Voltar ao menu", func(): GameConfig.goto_scene("res://game/ui/menu.tscn")]])
 	_end_title = _end.get_child(0).get_child(0) as Label
 	# A olympiad match is played once; its panel picks the next sport.
@@ -558,7 +556,6 @@ func replay_started() -> void:
 	_event_left = 0.0
 	_event.text = ""
 	_combo.hide()
-	_hints.hide()
 	_toast.hide()
 	_toast_left = 0.0
 	_replay_tag.show()
@@ -574,7 +571,6 @@ func replay_started() -> void:
 func replay_ended() -> void:
 	match_node.fx.replay_active = false
 	_combo.show()
-	_hints.show()
 	_replay_tag.hide()
 	_stamina.show()
 
@@ -750,7 +746,3 @@ func _update_aim(me) -> void:
 		_charge.value = clampf(hold / float(TUNING.get_section("toque").carga_max), 0.0, 1.0)
 
 
-## Keys changed in the pause menu: the hint line shows the new ones.
-func refresh_hints() -> void:
-	if _hints != null:
-		_hints.text = match_node.hud_hint()

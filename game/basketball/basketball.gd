@@ -1176,7 +1176,10 @@ var shot_release_left := 0.0
 var charge_meter: CHARGE_BOLT
 var result_card: PanelContainer
 var result_score: Label
-var feedback_hint: Label
+## Box of the match messages (feedback); hidden while there is none.
+var message_box: Control
+## Command card of the bottom-left corner and its F1 sheet (painel_comandos.gd).
+var painel: PainelComandos
 var pause_menu: PauseMenu
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const PAUSE_SCENE = preload("res://game/ui/pause_menu.tscn")
@@ -2156,6 +2159,23 @@ func _build_pause_menu() -> void:
 		shot_charge = -1.0
 		pass_charge = -1.0
 		protecting = false)
+	painel = PainelComandos.make(self, "basquete")
+	painel.accent = VISUAL.CORAL
+	painel.blocked = func(): return pause_menu.is_open() or presenting or finished
+	painel.set_tabs(_command_tabs())
+
+## Tabs of the F1 sheet (painel_comandos.gd), by situation as on court.
+func _command_tabs() -> Array:
+	var general := [["mover", "Mover"], ["mira", "Olhar e mirar"], ["correr", "Correr"], ["pular", "Segure: pular mais alto"], ["esc", "Pausa e controles"]]
+	if arena_kind == "jungle":
+		general.append(["cipo", "Segure no ar: cipó"])
+	return [
+		{"title": "Geral", "color": VISUAL.YELLOW, "items": general},
+		{"title": "Com bola", "color": VISUAL.MINT, "items": [["arremessar", "Segure: arremessar"], ["passar", "Passe / enterrada no ar"],
+			["crossover", "Crossover"], ["proteger", "Proteger a bola"], ["cancelar", "Cancelar arremesso"], ["pular", "Pular"]]},
+		{"title": "Sem bola", "color": VISUAL.CORAL, "items": [["roubar", "Pegar / roubar / toco"], ["proteger", "Marcar"],
+			["pesinho", "Pesinho"], ["pular", "Pular / toco"], ["correr", "Correr"]]},
+	]
 
 ## "Como jogar" text of the pause menu, with the player's keys.
 func _controls_text() -> String:
@@ -4430,23 +4450,23 @@ func _build_scoreboard(layer: CanvasLayer) -> void:
 	possession_text = VISUAL.label("", 14, VISUAL.MUTED, VISUAL.NUMBERS)
 	possession_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	scores.add_child(possession_text)
+	# The match messages sit low in the middle; the command card
+	# (painel_comandos.gd) has the bottom-left corner.
 	var help := VISUAL.hud_panel()
 	layer.add_child(help)
-	help.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	help.anchor_right = 0.0
-	help.offset_left = 18
-	help.offset_right = 454
-	help.offset_top = -98
-	help.offset_bottom = -16
+	help.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	help.offset_left = -230
+	help.offset_right = 230
+	help.offset_top = -48
+	help.offset_bottom = -12
+	message_box = help
 	var lines := VBoxContainer.new()
 	lines.add_theme_constant_override("separation", 3)
 	help.add_child(lines)
 	feedback = VISUAL.label("", 17, VISUAL.CREAM, VISUAL.DISPLAY)
+	feedback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	feedback.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	lines.add_child(feedback)
-	feedback_hint = VISUAL.label("", 13, VISUAL.MUTED)
-	feedback_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lines.add_child(feedback_hint)
 
 func _build_match_overlays(layer: CanvasLayer) -> void:
 	var cross := VISUAL.label("+", 20, VISUAL.CREAM, VISUAL.NUMBERS)
@@ -4583,24 +4603,32 @@ func _update_hud() -> void:
 	var reserve := stamina[local_slot]
 	var stamina_color := VISUAL.CORAL if reserve < 0.25 else VISUAL.MINT
 	stamina_meter.display(reserve, "ESTAMINA", "%d%%" % roundi(reserve * 100), stamina_color)
-	var hint := KEYS.fill("basquete", "{roubar} pegar / receber / roubar  ·  {correr} correr  ·  {pular} pular  ·  {proteger} marcar")
+	# Commands of the moment for the card (painel_comandos.gd); a short tip
+	# shows in the message box when there is no match message.
+	var tip := ""
+	var rows: Array = [["roubar", "Pegar, receber ou roubar"], ["proteger", "Marcar"], ["pular", "(Segure) Pular / toco"], ["correr", "Correr"]]
 	var dunk_ready := owner_index == local_slot and _can_dunk(local_slot)
 	if owner_index == local_slot:
-		hint = KEYS.fill("basquete", "{arremessar}: arremesso  ·  {passar}: passe  ·  {proteger}: proteger  ·  {crossover}: trocar mão")
+		rows = [["arremessar", "(Segure) Arremessar"], ["passar", "Passar"], ["pular", "(Segure) Pular"],
+			["crossover", "Crossover"], ["proteger", "Proteger a bola"], ["correr", "Correr"]]
 		if dunk_ready:
-			hint = KEYS.fill("basquete", "ENTERRADA  ·  {passar} no ar")
+			rows = [["passar", "Enterrar (no ar)"], ["arremessar", "(Segure) Arremessar"]]
 		elif shot_charge >= 0.0:
-			hint = "Mire no aro e solte para arremessar"
+			rows = [["arremessar", "Solte para arremessar"], ["cancelar", "Cancelar arremesso"]]
+			tip = "Mire no aro e solte para arremessar"
 		elif pass_charge >= 0.0:
-			hint = "PASSE  %.2f / 0,35 s%s" % [pass_charge, "   SOLTE!" if absf(pass_charge - 0.35) < 0.10 else ""]
+			rows = [["passar", "Solte para passar"]]
+			tip = "PASSE  %.2f / 0,35 s%s" % [pass_charge, "   SOLTE!" if absf(pass_charge - 0.35) < 0.10 else ""]
 	if not opening_tip and not finished and not steal_attempts.has(local_slot) \
 		and cooldown[local_slot] <= 0.0 and knock_time[local_slot] <= 0.0 \
 		and stamina[local_slot] >= STEAL_ENERGY and _can_reach_dribble(local_slot):
-		hint = KEYS.fill("basquete", "Mire na bola e {roubar} · Dê o bote")
+		rows = [["roubar", "Roubar a bola"], ["proteger", "Marcar"], ["pular", "(Segure) Pular / toco"]]
+		tip = "Mire na bola e dê o bote"
 	if opening_tip:
-		hint = "Corra para o círculo central" if tip_hold > 0.0 or ball_velocity.y > 0.0 else KEYS.fill("basquete", "Bola descendo · {pular} para pular + {roubar} para pegar")
+		rows = [["pular", "Pular"], ["roubar", "Pegar a bola"], ["mover", "Mover"]]
+		tip = "Corra para o círculo central" if tip_hold > 0.0 or ball_velocity.y > 0.0 else "Bola descendo · pule e pegue"
 	if finished:
-		hint = "Vitória!" if score[_team(local_slot)] > score[1 - _team(local_slot)] else "Os adversários venceram."
+		rows = []
 
 	var charging := shot_charge >= 0.0 or pass_charge >= 0.0
 	charge_meter.visible = charging and owner_index == local_slot and not finished
@@ -4619,20 +4647,23 @@ func _update_hud() -> void:
 			charge_meter.visible = false
 	_update_shot_meter()
 	_update_jump_bar()
-	if possession_guard > 0.0 and owner_index == local_slot and not finished:
-		hint += "  ·  Posse protegida"
+	if possession_guard > 0.0 and owner_index == local_slot and not finished and tip.is_empty():
+		tip = "Posse protegida"
 	if arena_kind == "jungle" and not finished:
-		hint += KEYS.fill("basquete", "  ·  {cipo}: segurar cipó  ·  {mover}: balançar  ·  {pular}: saltar do cipó")
+		rows.append(["cipo", "(Segure no ar) Cipó"])
 	if shooting_practice:
 		score_home.hide()
 		score_away.hide()
 		hud.text = "Treino de arremesso"
-		possession_text.text = "%d pontos   ·   R chamar a bola   ·   T ponte aérea" % score[0]
+		possession_text.text = "%d pontos" % score[0]
 		if practice_lob_queued:
-			hint = KEYS.fill("basquete", "{pular}: pular para receber  ·  R: cancelar")
-	feedback.text = message
-	feedback_hint.text = hint
-	feedback_hint.visible = GameConfig.show_control_hints
+			rows = [["pular", "Pular para receber"], ["tecla:R", "Cancelar ponte aérea"]]
+		else:
+			rows.append_array([["tecla:R", "Chamar a bola"], ["tecla:T", "Ponte aérea"]])
+	feedback.text = message if not message.is_empty() else tip
+	message_box.visible = not feedback.text.is_empty()
+	if painel != null:
+		painel.set_rows(rows)
 
 ## Where a meter goes on screen: beside the rim the player attacks
 ## ([param side] +1 right, -1 left), or at the screen's side when the rim is

@@ -95,13 +95,16 @@ func _run() -> void:
 	root.content_scale_size = Vector2i(1600,900)
 	root.size = Vector2i(1600,900)
 	var config := root.get_node("GameConfig")
-	var menu: Control = load("res://game/billiards/menu.tscn").instantiate()
+	# The sinuca setup page of the main menu (sports_launcher.gd).
+	var menu: Control = load("res://game/ui/menu.tscn").instantiate()
 	root.add_child(menu)
-	check(menu.picks.size() == 2,"setup starts in singles")
-	menu.size_picker.select(1)
-	menu._roster()
-	check(menu.picks.size() == 4,"setup offers at most four athletes")
 	await process_frame
+	menu._open_sinuca_setup("")
+	check(menu._sinuca_pickers.size() == 1,"setup starts in singles")
+	menu._sinuca_size.select(1)
+	menu._sinuca_rebuild_rivals()
+	check(menu._sinuca_pickers.size() == 3 and menu._sinuca_settings().roster.size() == 4,"setup offers at most four athletes")
+	for i in 30: await process_frame
 	await _image("00-configuracao")
 	menu.queue_free()
 	await process_frame
@@ -111,6 +114,11 @@ func _run() -> void:
 	game.set_physics_process(false)
 	game.set_process(false)
 	await process_frame
+	# The pre-match presentation is checked by eye (captura_painel_comandos.gd);
+	# here the table starts at once.
+	for layer in game.find_children("*","CanvasLayer",true,false):
+		if layer.get_script() != null and String(layer.get_script().resource_path).ends_with("versus_intro.gd"): layer.queue_free()
+	game.presenting = false
 	check(game.actors.size() == 4,"four existing modeled athletes")
 	check(game.physics.balls.size() == 16,"white plus fifteen triangular-rack balls")
 	var waiting: Array[Vector3] = []

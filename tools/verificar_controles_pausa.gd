@@ -103,7 +103,7 @@ func _run() -> void:
 	await _wait(0.4)
 	KEYS.change("futebol", "carrinho", {"t": "key", "c": KEY_G})
 	court.pause_menu.call("_close_keys")
-	_check(String(court.get("_hint").text).contains("G carrinho"), "futebol: a dica na tela mostra a tecla nova")
+	_check(court.painel._bind_of("carrinho", false) == {"t": "key", "c": KEY_G}, "futebol: o card de comandos mostra a tecla nova")
 	court.pause_menu.set_open(false)
 	KEYS.reset("futebol")
 	await _pause_keys("futebol", court, "trocar", KEY_G, "G ou LB: trocar")
