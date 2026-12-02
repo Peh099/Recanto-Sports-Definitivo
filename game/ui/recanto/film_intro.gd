@@ -3,8 +3,9 @@ extends CanvasLayer
 ##
 ## The film (recanto_sports_intro.ogv, built by
 ## tools/cinema/mixar_intro_definitiva.py from the finished intro video) shows
-## basketball, tennis, football, pool, golf and, last, the volleyball spike
-## by the net, in 10 s at 24 fps, with its own sound. Its sound goes on under
+## basketball (the shot through the hoop: tools/cinema/cesta_intro_definitiva.py),
+## tennis, football, pool, golf and, last, the volleyball spike, cut while
+## the ball is still in the air before the net, at 24 fps, with its own sound. Its sound goes on under
 ## the title card. The voice "Recanto Sports... to the game... dan dan dan"
 ## is mixed into it: the words over golf and volleyball, the first "dan" on
 ## the beat VOICE_HIT_AT, where the name slams in on the card. The picture
@@ -14,8 +15,10 @@ extends CanvasLayer
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const FX := preload("res://game/ui/recanto/menu_fx.gd")
 const VIDEO := "res://game/ui/boot/films/recanto_sports_intro.ogv"
-## The film's last frame (240 frames at 24 fps): the title card comes in.
-const TITLE_AT := 10.0
+## The film's cut (frame 232 at 24 fps, mixar_intro_definitiva.py
+## HOLD_FRAME): the volleyball still in the air before the net; the title
+## card comes in.
+const TITLE_AT := 232 / 24.0
 ## Where the first "dan" is in the film's sound (mixar_intro_definitiva.py
 ## HIT_AT): the name slams down on it.
 const VOICE_HIT_AT := 10.55

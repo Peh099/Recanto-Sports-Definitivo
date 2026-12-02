@@ -56,3 +56,11 @@ func test_voice_in_the_film_mix_is_where_the_name_slams() -> void:
 	# Assert
 	assert_object(found).is_not_null()
 	assert_float(found.get_string(1).to_float()).is_equal_approx(FILM.VOICE_HIT_AT, 0.001)
+
+func test_title_card_comes_in_at_the_film_cut() -> void:
+	# Arrange: the mix tool cuts the film on HOLD_FRAME (24 fps).
+	var source := FileAccess.get_file_as_string("res://tools/cinema/mixar_intro_definitiva.py")
+	var found := RegEx.create_from_string("(?m)^HOLD_FRAME = ([0-9]+)").search(source)
+	# Assert: the card comes in on the cut, not on a later frame of the video.
+	assert_object(found).is_not_null()
+	assert_float(found.get_string(1).to_int() / 24.0).is_equal_approx(FILM.TITLE_AT, 0.001)

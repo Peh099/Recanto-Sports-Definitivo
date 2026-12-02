@@ -36,11 +36,13 @@ import wave
 import numpy as np
 
 RATE = 48000
-VIDEO_END = 10.0
-## The picture stops on this frame (counted from 1) and holds it: frame 240,
-## the video's last, catches the ball in its motion blur against the net,
-## and held for seconds under the card it reads as a broken ball.
-HOLD_FRAME = 239
+## The film is cut on this frame (counted from 1, 24 fps) and holds it under
+## the title card: the volleyball still in the air, before it hits the net
+## (it touches the tape at 234; 240, the video's last, catches it broken by
+## its motion blur against the net). The video's own sound stops there too,
+## so the hit is not heard under the card (film_intro.gd TITLE_AT).
+HOLD_FRAME = 232
+VIDEO_END = HOLD_FRAME / 24.0
 ## The title card's picture: the top of the jump, held two frames by the
 ## video (225 = 226), so hands and feet have no motion blur. A still shows
 ## what motion hides, and an upscaler's guesses read as AI art there: the
