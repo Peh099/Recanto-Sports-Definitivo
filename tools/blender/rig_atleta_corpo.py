@@ -604,4 +604,5 @@ def main():
     print("CORPO_EXPORTED", out)
 
 
-main()
+if __name__ == "__main__":
+    main()
