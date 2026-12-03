@@ -176,7 +176,7 @@ const SHOP_SLOTS := [["roupa", "Uniformes"], ["camisa", "Camisas"], ["calça", "
 const DEFAULT_PARTS := {"camisa": "top_tank", "calça": "bottom_shorts", "meias": "socks_high", "calçados": "shoes_high"}
 const SOCK_TOPS := {"socks_low": 0.105, "socks_high": 0.165, "socks_knee": 0.215}
 ## Height of each shoe's collar: socks are not drawn below it (rig_atleta_corpo.py: REF_SHOE_TOP, LOW_SHOE_TOP).
-const SHOE_TOPS := {"shoes_high": 0.118, "shoes_low": 0.062, "shoes_retro": 0.118, "shoes_court": 0.062, "shoes_runner": 0.062, "shoes_cleats": 0.062, "shoes_golf": 0.062}
+const SHOE_TOPS := {"shoes_high": 0.111, "shoes_low": 0.062, "shoes_retro": 0.118, "shoes_court": 0.062, "shoes_runner": 0.062, "shoes_cleats": 0.062, "shoes_golf": 0.062}
 const DEFAULT_SHOE := Color("#d82e28")
 ## Rarity tiers by price: name and color.
 const RARITIES := [[80, "Comum", Color("#9aa4c4")], [120, "Raro", Color("#4fa3ff")], [170, "Épico", Color("#b77bff")], [100000, "Lendário", Color("#ffc533")]]
@@ -662,6 +662,12 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 					for shoe in PANEL_SHOES:
 						if shown.has(shoe):
 							material.set_shader_parameter("lining_below", SHOE_TOPS[shoe] + LINING_ABOVE_COLLAR)
+					for shoe in FOOT_TUCKS:
+						if shown.has(shoe):
+							material.set_shader_parameter("foot_tuck_below", FOOT_TUCKS[shoe])
+					if shown.has("shoes_low") and not shown.has("shoes_high"):
+						material.set_shader_parameter("lining_below", LOW_SHOE_SOCK_LINE)
+						material.set_shader_parameter("lining_color", trim)
 				"Recanto_Socks":
 					material = _cloth(2, team, trim)
 					material.set_shader_parameter("sock_top", SOCK_TOPS.get(piece, BODY_SOCK_TOP))
@@ -671,6 +677,10 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 						if shown.has(shoe) and SHOE_TOPS[shoe] < SHOE_TOPS[worn_shoe]:
 							worn_shoe = shoe
 					material.set_shader_parameter("sock_hidden_below", SHOE_TOPS[worn_shoe])
+					# The low shoe's padded lip sits close round the ankle: the
+					# sock stops just over it and the foot below takes its color.
+					if worn_shoe == "shoes_low":
+						material.set_shader_parameter("sock_hidden_below", LOW_SHOE_SOCK_LINE)
 				"Recanto_Uniform":
 					var top := piece.begins_with("top_")
 					material = _cloth(0 if top else 1, team if top else kit.get("shorts", team), trim)
@@ -718,6 +728,13 @@ const PANEL_SHOES := ["shoes_court", "shoes_retro", "shoes_runner", "shoes_cleat
 ## How far over the shoe's collar (m) the foot is drawn as its lining (the
 ## sock covers it from there up).
 const LINING_ABOVE_COLLAR := 0.02
+## Sculpted sneakers whose leather sits close to the foot: up to this height (m)
+## the foot is drawn slightly inside itself so it never pokes through
+## (spatial_athlete_face.gdshader, foot_tuck_below).
+const FOOT_TUCKS := {"shoes_high": 0.09, "shoes_low": 0.07}
+## Under shoes_low the sock is drawn from this height (m), just over the padded
+## lip, and the foot below it in the sock's color (no sock cloth crosses the lip).
+const LOW_SHOE_SOCK_LINE := 0.073
 
 ## How far over its hem (m) a worn top hides the shorts under it: just
 ## inside, since its ribbed band hugs the body as close as the shorts do

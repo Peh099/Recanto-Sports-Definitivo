@@ -227,13 +227,279 @@ def refit_shoes():
 
 
 
+def shoe_paint_coordinates(names=("Item__shoes_high", "Item__shoes_low")):
+    """Store each vertex's rest position for the shader's analytic panels, so
+    their outlines stay fixed on the leather during animation.
+
+    Godot keeps vertex colors in 8 bits (0.8 mm steps of height), so both UV
+    sets carry them at full precision; the shoes do not use the baked atlas:
+      UV  = (height, 1 - high-top flag)  -> Godot (height, flag)
+      UV2 = (|x|, 1 + y)                 -> Godot (|x|, -y)
+    """
+    for name in names:
+        mesh = bpy.data.objects[name].data
+        while len(mesh.uv_layers) > 1:
+            mesh.uv_layers.remove(mesh.uv_layers[-1])
+        for attribute in list(mesh.color_attributes):
+            mesh.color_attributes.remove(attribute)
+        level = mesh.uv_layers[0]
+        rest = mesh.uv_layers.new(name="ShoePaint")
+        flag = 1.0 if name.endswith("high") else 0.0
+        for loop in mesh.loops:
+            point = mesh.vertices[loop.vertex_index].co
+            level.data[loop.index].uv = (point.z, 1.0 - flag)
+            rest.data[loop.index].uv = (abs(point.x), 1.0 + point.y)
+
+
+# Overlay layout of the default sneakers, in rest space (m). Mirrored by
+# shoe_layout() in game/avatar/spatial_athlete_reference.gdshader: change both.
+SHOE_SOLE_TOP = 0.031
+SHOE_RELIEF = 0.0013
+SHOE_COLLAR_CUT = 0.110
+SHOE_SOLE_STEP = 0.0014
+
+
+def shoe_centre(y):
+    """Centre line of the right foot's shoe (the last curves inward at the heel)."""
+    return min(0.13, max(0.10, 0.106 - 0.25 * (y - 0.005)))
+
+
+def shoe_layout(x, y, z):
+    """Signed distances (negative inside) of the toe cap, side panel and heel counter."""
+    s = abs(x) - shoe_centre(y)
+    toe = y - (-0.116 + 10.0 * s * s)
+    qy, qz = abs(y + 0.030) - 0.024 + 0.008, abs(z - 0.040) - 0.022 + 0.008
+    panel = math.hypot(max(qy, 0.0), max(qz, 0.0)) + min(max(qy, qz), 0.0) - 0.008
+    # The side panel covers the quarters only, clear of the instep and laces.
+    panel = max(panel, 0.028 - abs(s))
+    heel = math.hypot(y - 0.045, z + 0.005) - 0.058
+    return toe, panel, heel
+
+
+def smooth_step(low, high, value):
+    t = min(1.0, max(0.0, (value - low) / (high - low)))
+    return t * t * (3.0 - 2.0 * t)
+
+
+def shoe_relief(x, y, z):
+    """Raised height of the stitched overlays above the base leather."""
+    upper = smooth_step(SHOE_SOLE_TOP + 0.0005, SHOE_SOLE_TOP + 0.0025, z)
+    return SHOE_RELIEF * upper * max(1.0 - smooth_step(-0.0012, 0.0012, distance)
+                                     for distance in shoe_layout(x, y, z))
+
+
+def padded_collar(mesh, cut):
+    """Trim the opening level (optionally at height `cut`) and roll a padded lip
+    over it into the lining, so the rim reads as one even edge."""
+    import bmesh
+
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    if cut is not None:
+        geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
+        bmesh.ops.bisect_plane(bm, geom=geom, dist=0.0002, plane_co=(0, 0, cut),
+                               plane_no=(0, 0, 1), clear_outer=True)
+        # The folded flaps leave scraps under the cut: keep the two shoes only.
+        islands, seen = [], set()
+        for face in bm.faces:
+            if face in seen:
+                continue
+            stack, island = [face], []
+            seen.add(face)
+            while stack:
+                current = stack.pop()
+                island.append(current)
+                for edge in current.edges:
+                    for other in edge.link_faces:
+                        if other not in seen:
+                            seen.add(other)
+                            stack.append(other)
+            islands.append(island)
+        islands.sort(key=len, reverse=True)
+        scraps = [face for island in islands[2:] for face in island]
+        bmesh.ops.delete(bm, geom=scraps, context="FACES")
+    # Pinholes in the sculpt are filled; only the openings get the lip.
+    bmesh.ops.holes_fill(bm, edges=[edge for edge in bm.edges if edge.is_boundary], sides=8)
+    edges = [edge for edge in bm.edges if edge.is_boundary]
+    ring_verts = {vert for edge in edges for vert in edge.verts}
+    along = {vert: [other.other_vert(vert) for other in vert.link_edges if other.is_boundary]
+             for vert in ring_verts}
+    # Level the opening and even its outline, then point each lip inward,
+    # against the leather's own normal.
+    inward = {}
+    for vert in ring_verts:
+        if cut is not None:
+            vert.co.z = cut
+        normal = sum((face.normal for face in vert.link_faces), Vector())
+        inward[vert] = -Vector((normal.x, normal.y, 0.0)).normalized()
+    for _ in range(6):
+        moved = {vert: vert.co.lerp(sum((other.co for other in along[vert]), Vector()) / len(along[vert]), 0.5)
+                 for vert in ring_verts if len(along[vert]) == 2}
+        for vert, point in moved.items():
+            vert.co = point
+        inward = {vert: (inward[vert] + sum((inward[other] for other in along[vert]), Vector())).normalized()
+                  for vert in ring_verts}
+    centre = {vert: vert.co + inward[vert] for vert in ring_verts}
+
+    def winding(face, edge):
+        loop = next(loop for loop in face.loops if loop.edge == edge)
+        return loop.vert
+
+    # Lip: up and over, then down the inside as the lining.
+    for depth, rise in ((0.0028, 0.0024), (0.0055, -0.007)):
+        made = bmesh.ops.extrude_edge_only(bm, edges=edges)
+        # Wind each new face against the face it was extruded from.
+        for face in (item for item in made["geom"] if isinstance(item, bmesh.types.BMFace)):
+            for edge in face.edges:
+                others = [other for other in edge.link_faces if other is not face]
+                if others and edge in edges:
+                    if winding(face, edge) == winding(others[0], edge):
+                        face.normal_flip()
+                    break
+        new_verts = [item for item in made["geom"] if isinstance(item, bmesh.types.BMVert)]
+        for vert in new_verts:
+            source = min(centre, key=lambda old: (old.co - vert.co).length_squared)
+            towards = centre[source] - source.co
+            towards.z = 0.0
+            vert.co = source.co + towards.normalized() * depth + Vector((0, 0, rise))
+            centre[vert] = vert.co + towards.normalized()
+        edges = [item for item in made["geom"] if isinstance(item, bmesh.types.BMEdge) and item.is_boundary]
+        centre = {vert: centre[vert] for vert in new_verts}
+    bm.to_mesh(mesh)
+    bm.free()
+    for poly in mesh.polygons:
+        poly.use_smooth = True
+    mesh.update()
+
+
+def lace_zone(x, y, z):
+    s = abs(x) - shoe_centre(y)
+    return abs(s) < 0.02 and -0.09 < y < 0.0 and z > 0.045
+
+
+def regular_shoes():
+    """Even out the sculpted sneakers: weld, relax the noise, subdivide once and
+    raise regular overlays whose outlines the shader paints (shoe_layout).
+
+    Run it once on the unsubdivided pair in game/avatar/atleta_corpo.glb (not
+    on its own output: the smoothing and the collar lip would stack), then copy
+    the result into the scene:
+        blender --background --python tools/blender/refinar_acessorios_corpo.py -- \\
+            game/avatar/atleta_corpo.glb out.glb shoes-regular
+        godot --headless -s res://tools/aplicar_acessorios_corpo.gd -- out.glb \\
+            res://game/avatar/atleta_corpo.scn shoes
+    """
+    import bmesh
+    for name in ("Item__shoes_high", "Item__shoes_low"):
+        obj = bpy.data.objects[name]
+        high = name.endswith("high")
+        mesh = obj.data
+        # glTF splits positions at UV seams; weld them so smoothing and
+        # subdivision cannot open cracks. UVs stay per corner.
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.00002)
+        bm.to_mesh(mesh)
+        bm.free()
+        mesh.update()
+        verts = mesh.vertices
+        original = [v.co.copy() for v in verts]
+        neighbors = [set() for _ in verts]
+        face_count = {}
+        for poly in mesh.polygons:
+            for a, b in poly.edge_keys:
+                neighbors[a].add(b)
+                neighbors[b].add(a)
+                face_count[(a, b)] = face_count.get((a, b), 0) + 1
+        rim = [set() for _ in verts]
+        for (a, b), count in face_count.items():
+            if count == 1:
+                rim[a].add(b)
+                rim[b].add(a)
+        # Fold stray spikes back into the surface before the gentle smoothing.
+        for _ in range(4):
+            for index, point in enumerate(original):
+                if len(neighbors[index]) >= 2 and not rim[index]:
+                    centre = sum((original[other] for other in neighbors[index]), Vector()) / len(neighbors[index])
+                    if (centre - point).length > 0.0035:
+                        original[index] = centre
+        limits = []
+        for index, point in enumerate(original):
+            if lace_zone(*point):
+                limits.append(0.0015)  # keep the lace ridges
+            elif abs(point.z - SHOE_SOLE_TOP) < 0.007:
+                limits.append(0.005)   # the wavy fold where the upper meets the sole
+            else:
+                limits.append(0.004)
+        # Taubin smoothing removes the sculpt noise without shrinking the shoe.
+        current = [p.copy() for p in original]
+        for step in range(40):
+            factor = 0.5 if step % 2 == 0 else -0.53
+            updated = []
+            for index, point in enumerate(current):
+                ring = rim[index] if len(rim[index]) >= 2 else neighbors[index]
+                if not ring:
+                    updated.append(point)
+                    continue
+                centre = sum((current[other] for other in ring), Vector()) / len(ring)
+                moved = point + (centre - point) * factor
+                if original[index].z < 0.003:
+                    moved.z = original[index].z
+                change = moved - original[index]
+                if change.length > limits[index]:
+                    change.length = limits[index]
+                updated.append(original[index] + change)
+            current = updated
+        for vertex, point in zip(verts, current):
+            vertex.co = point
+        mesh.update()
+        for poly in mesh.polygons:
+            poly.use_smooth = True
+        mesh.update()
+        padded_collar(mesh, SHOE_COLLAR_CUT if high else None)
+        # One Catmull-Clark level before the armature, applied in place.
+        modifier = obj.modifiers.new("Regular", "SUBSURF")
+        modifier.levels = modifier.render_levels = 1
+        modifier.boundary_smooth = "PRESERVE_CORNERS"
+        while obj.modifiers[0] != modifier:
+            with bpy.context.temp_override(object=obj, active_object=obj):
+                bpy.ops.object.modifier_move_up(modifier=modifier.name)
+        with bpy.context.temp_override(object=obj, active_object=obj):
+            bpy.ops.object.modifier_apply(modifier=modifier.name)
+        mesh = obj.data
+        if hasattr(mesh, "free_normals_split"):
+            mesh.free_normals_split()
+        elif mesh.has_custom_normals:
+            with bpy.context.temp_override(object=obj, active_object=obj):
+                bpy.ops.mesh.customdata_custom_splitnormals_clear()
+        mesh.update()
+        shoe_paint_coordinates([name])
+        normals = [v.normal.copy() for v in mesh.vertices]
+        for vertex, normal in zip(mesh.vertices, normals):
+            point = vertex.co.copy()
+            vertex.co += normal * shoe_relief(*point)
+            # The midsole wall stands proud of the upper with one level edge.
+            across = Vector((normal.x, normal.y, 0.0))
+            if across.length > 0.4 and point.z > 0.004:
+                ledge = 1.0 - smooth_step(SHOE_SOLE_TOP - 0.0009, SHOE_SOLE_TOP + 0.0003, point.z)
+                crease = math.exp(-(((point.z - SHOE_SOLE_TOP - 0.0012) / 0.0007) ** 2))
+                vertex.co += across.normalized() * (SHOE_SOLE_STEP * ledge - 0.0004 * crease) * across.length
+        mesh.update()
+        print("TENIS REGULAR", name, len(mesh.vertices), "vertices")
+
+
 def main():
     source, destination, *options = sys.argv[sys.argv.index("--") + 1:]
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(Path(source).resolve()))
     rig = next(obj for obj in bpy.context.scene.objects if obj.type == "ARMATURE")
-    if options == ["shoes"]:
-        refit_shoes()
+    if options in (["shoes"], ["shoe-paint"], ["shoes-regular"]):
+        if options == ["shoes"]:
+            refit_shoes()
+        if options == ["shoes-regular"]:
+            regular_shoes()
+        else:
+            shoe_paint_coordinates()
         bpy.ops.export_scene.gltf(filepath=str(Path(destination).resolve()), export_format="GLB",
                                   export_vertex_color="ACTIVE")
         return

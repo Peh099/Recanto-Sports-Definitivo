@@ -40,6 +40,11 @@ group_uniforms shoes;
 // the shoe's collar, where bare skin read as an orange zigzag. -1 = off.
 uniform float lining_below = -1.0;
 uniform vec3 lining_color : source_color = vec3(0.07, 0.07, 0.08);
+// Under the sculpted default sneakers (shoes_high, shoes_low) the foot is drawn
+// this far (m) inside its own surface up to `foot_tuck_below`, so it cannot poke
+// through their leather. It eases back over the last centimeter. -1 = off.
+uniform float foot_tuck_below = -1.0;
+uniform float foot_tuck_depth = 0.004;
 group_uniforms hair_cap;
 // With a hair cut on, the scalp above the hairline takes the hair color, so no
 // bare skin shows between strands. 0 = bald.
@@ -270,6 +275,11 @@ float beard(float x, float h, float f) {
 		return max(max(full, mustache), sideburn);
 	}
 	return sideburn;
+}
+
+void vertex() {
+	float tuck = 1.0 - smoothstep(foot_tuck_below - 0.01, foot_tuck_below, UV.y);
+	VERTEX -= NORMAL * foot_tuck_depth * tuck * step(0.0, foot_tuck_below);
 }
 
 void fragment() {
