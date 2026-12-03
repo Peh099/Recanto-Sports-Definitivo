@@ -23,8 +23,9 @@ const SFX_UNLOCK := preload("res://game/sfx/Ui/cozy/Actions/Unlock_04.ogg")
 const SFX_ERROR := preload("res://game/sfx/Ui/cozy/Negative/Error_06.ogg")
 const CARD_SIZE := Vector2(152, 206)
 const ICON_SIZE := 112
-## Filters of one sport's items (catalog "sport"), with their labels.
-const SPORT_FILTERS := {"futebol": "Futebol", "golfe": "Golfe"}
+## Catalog groups shown alongside the equipment slots.
+const CATEGORY_FILTERS := {"natal": "Natal", "futebol": "Futebol", "golfe": "Golfe", "sinuca": "Sinuca"}
+const EQUIPPED_CATEGORY := "equipados"
 ## Latest additions, flagged "NOVO" in the shop.
 const NEW_ITEMS := ["top_polo", "bottom_baggy", "crown_gold", "cap_black", "beanie_mint", "glasses_aviator",
 	"earrings_hoop", "leg_sleeve", "leg_sleeve_white", "racket_back",
@@ -33,7 +34,15 @@ const NEW_ITEMS := ["top_polo", "bottom_baggy", "crown_gold", "cap_black", "bean
 	"luvas_goleiro_verde", "luvas_goleiro_laranja", "caneleira_preta", "caneleira_azul", "bracadeira_capitao",
 	"uniform_golfe_verde_clube", "uniform_golfe_ceu_listrado", "uniform_golfe_rosa_caqui", "uniform_golfe_marinho",
 	"uniform_golfe_por_do_sol", "sapato_golfe_classico", "sapato_golfe_preto", "luva_golfe_branca", "luva_golfe_preta",
-	"bolsa_tacos_verde", "bolsa_tacos_vermelha", "viseira_golfe", "bone_golfe"]
+	"bolsa_tacos_verde", "bolsa_tacos_vermelha", "viseira_golfe", "bone_golfe",
+	"camisa_sinuca_petroleo", "bermuda_sinuca_jeans", "chinelo_sinuca", "bone_sinuca_petroleo",
+	"luva_sinuca_petroleo", "luva_sinuca_grafite",
+	"camisa_sinuca_torneio", "calca_sinuca_torneio", "sapato_sinuca_torneio",
+	"camisa_sinuca_casual", "bermuda_sinuca_casual", "tenis_sinuca_coral",
+	"camisa_sinuca_street", "calca_sinuca_street", "tenis_sinuca_street",
+	"sueter_natal_pinheiros", "camiseta_natal_papai", "camiseta_natal_pinheiro", "bermuda_natal_vinho",
+	"gorro_natal_vermelho", "gorro_natal_verde", "mochila_natal_presente", "mochila_natal_pinheiro",
+	"mochila_natal_papai", "watch_digital_coral", "watch_analog_steel", "watch_analog_gold"]
 const CARD_BG := Color("#1b2038")
 ## Rarity tiers (LOOK.RARITIES order) that get the moving light sweep.
 const SHINY_FROM := 2
@@ -69,7 +78,9 @@ func _ready() -> void:
 	add_theme_constant_override("separation", 12)
 	# The reveal lives on its own canvas layer, so it closes with the screen.
 	visibility_changed.connect(func():
-		if not is_visible_in_tree() and _reveal_layer != null and is_instance_valid(_reveal_layer):
+		if is_visible_in_tree():
+			reset_inventory_category()
+		elif _reveal_layer != null and is_instance_valid(_reveal_layer):
 			_reveal_layer.queue_free())
 	size_flags_vertical = SIZE_EXPAND_FILL
 	if mode == "loja":
@@ -79,6 +90,7 @@ func _ready() -> void:
 		add_child(_countdown_clock)
 		_countdown_clock.start()
 	else:
+		_category = EQUIPPED_CATEGORY
 		add_child(_collection)
 	# Categories: one row that scrolls sideways, so the grid keeps its height.
 	_pills.add_theme_constant_override("separation", 8)
@@ -115,10 +127,12 @@ func refresh(data: Dictionary, preview: String) -> void:
 	_preview = preview
 	if not _selected.is_empty() and not LOOK.CATALOG.has(_selected):
 		_selected = ""
-	if not preview.is_empty():
+	if not preview.is_empty() and mode == "loja":
 		_selected = preview
 	_build_pills()
 	var ids := _visible_ids()
+	if mode == "inventario" and _selected not in ids:
+		_selected = ""
 	var key := "%s|%s" % [_category, ",".join(ids)]
 	if key != _grid_key:
 		_grid_key = key
@@ -196,12 +210,18 @@ func _all_ids() -> Array:
 	return ids
 
 func _visible_ids() -> Array:
+	if _category == EQUIPPED_CATEGORY:
+		return _all_ids().filter(_equipped)
 	var out := []
 	for id in _all_ids():
 		if _category.is_empty() or (_category == "novo" and id in NEW_ITEMS) \
-				or (_category in SPORT_FILTERS and LOOK.CATALOG[id].get("sport", "") == _category) or LOOK.CATALOG[id].slot == _category:
+				or (_category in CATEGORY_FILTERS and _in_catalog_group(id, _category)) or LOOK.CATALOG[id].slot == _category:
 			out.append(id)
 	return out
+
+func _in_catalog_group(id: String, group: String) -> bool:
+	var item: Dictionary = LOOK.CATALOG[id]
+	return item.get("sport", "") == group or item.get("collection", "") == group
 
 static func icon(id: String) -> Texture2D:
 	if _icon_cache.has(id):
@@ -274,15 +294,17 @@ func _build_pills() -> void:
 	for id in all:
 		var slot: String = LOOK.CATALOG[id].slot
 		counts[slot] = int(counts.get(slot, 0)) + 1
+	if mode == "inventario":
+		var equipped_count := all.filter(_equipped).size()
+		_pills.add_child(_pill("Equipados · %d" % equipped_count, _category == EQUIPPED_CATEGORY,
+			_set_category.bind(EQUIPPED_CATEGORY)))
 	_pills.add_child(_pill("Tudo · %d" % all.size(), _category.is_empty(), _set_category.bind("")))
 	if mode == "loja":
 		_pills.add_child(_pill("★ Novidades", _category == "novo", _set_category.bind("novo")))
-	# Each sport's gear across the slots (futebol: kits, boots, gloves...;
-	# golfe: polos, shoes, glove, bag, visor and cap).
-	for sport in SPORT_FILTERS:
-		var count := all.filter(func(id): return LOOK.CATALOG[id].get("sport", "") == sport).size()
+	for group in CATEGORY_FILTERS:
+		var count := all.filter(func(id): return _in_catalog_group(id, group)).size()
 		if count > 0:
-			_pills.add_child(_pill("%s · %d" % [SPORT_FILTERS[sport], count], _category == sport, _set_category.bind(sport)))
+			_pills.add_child(_pill("%s · %d" % [CATEGORY_FILTERS[group], count], _category == group, _set_category.bind(group)))
 	for entry in LOOK.SHOP_SLOTS:
 		if counts.has(entry[0]):
 			_pills.add_child(_pill("%s · %d" % [entry[1], counts[entry[0]]], _category == entry[0], _set_category.bind(entry[0])))
@@ -291,6 +313,12 @@ func _set_category(category: String) -> void:
 	_category = category
 	_scroll.scroll_vertical = 0
 	refresh(_data, _preview)
+
+func reset_inventory_category() -> void:
+	if mode != "inventario" or _category == EQUIPPED_CATEGORY or _data.is_empty():
+		return
+	_selected = ""
+	_set_category(EQUIPPED_CATEGORY)
 
 func _fit_columns() -> void:
 	_grid.columns = maxi(2, int((_scroll.size.x - 8) / (CARD_SIZE.x + 12)))
@@ -301,8 +329,12 @@ func _build_grid(ids: Array) -> void:
 	_cards.clear()
 	if ids.is_empty():
 		var empty := VBoxContainer.new()
-		empty.add_child(VISUAL.label("Nada por aqui ainda." if mode == "inventario" else "Nenhum item nesta categoria.", 20, VISUAL.CREAM, VISUAL.DISPLAY))
-		if mode == "inventario":
+		if _category == EQUIPPED_CATEGORY:
+			empty.add_child(VISUAL.label("Nenhum item equipado", 20, VISUAL.CREAM, VISUAL.DISPLAY))
+			var all_items := _pill("Ver todos os itens", false, _set_category.bind(""))
+			empty.add_child(all_items)
+		elif mode == "inventario":
+			empty.add_child(VISUAL.label("Nada por aqui ainda.", 20, VISUAL.CREAM, VISUAL.DISPLAY))
 			empty.add_child(VISUAL.label("Itens comprados na Loja aparecem aqui para equipar.", 16, VISUAL.MUTED))
 			var go := Button.new()
 			go.text = "Ir para a Loja"
@@ -310,6 +342,8 @@ func _build_grid(ids: Array) -> void:
 			go.pressed.connect(func(): open_shop.emit())
 			FX.juice(go)
 			empty.add_child(go)
+		else:
+			empty.add_child(VISUAL.label("Nenhum item nesta categoria.", 20, VISUAL.CREAM, VISUAL.DISPLAY))
 		_grid.add_child(empty)
 		return
 	for id in ids:

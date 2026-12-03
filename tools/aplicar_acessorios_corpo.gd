@@ -13,7 +13,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
-	if args.size() != 2 and not (args.size() == 3 and args[2] == "shoes"):
+	if args.size() != 2 and not (args.size() == 3 and args[2] in ["shoes", "gloves"]):
 		quit(2)
 		return
 	var document := GLTFDocument.new()
@@ -25,11 +25,13 @@ func _run() -> void:
 	var output := (load(MODEL) as PackedScene).instantiate() as Node3D
 	var old_rig: Skeleton3D = source.find_children("*", "Skeleton3D", true, false)[0]
 	var rig: Skeleton3D = output.find_children("*", "Skeleton3D", true, false)[0]
-	var shoes_only := args.size() == 3
-	var refitted: Array = ["shoes_high", "shoes_low"] if shoes_only else REFIT
+	var partial := args.size() == 3
+	var refitted: Array = REFIT
+	if partial:
+		refitted = ["gloves"] if args[2] == "gloves" else ["shoes_high", "shoes_low"]
 	var look := load("res://game/avatar/avatar_look.gd")
 	var retired: Array[String] = []
-	for entry in ([] if shoes_only else look.PIECE_SETS):
+	for entry in ([] if partial else look.PIECE_SETS):
 		var manifest: Variant = JSON.parse_string(FileAccess.get_file_as_string(entry[0]))
 		if not manifest is Dictionary:
 			continue
@@ -53,7 +55,7 @@ func _run() -> void:
 			output.free()
 			quit(1)
 			return
-	for key in ([] if shoes_only else CLOTH):
+	for key in ([] if partial else CLOTH):
 		var part := rig.find_child("Item__" + key, false, false) as MeshInstance3D
 		if part != null:
 			part.mesh = _relax(part.mesh, 0.0022 if key == "gloves" else 0.0012)

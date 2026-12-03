@@ -92,11 +92,13 @@ func _render(id: String) -> void:
 			box = part_box if first else box.merge(part_box)
 			first = false
 	var back: bool = item.slot in BACK_SLOTS
-	var yaw := PI + 0.55 if back else 0.55
+	var watch := String(item.get("part", "")).begins_with("watch")
+	var yaw := PI + 0.55 if back else (-0.44 if watch else 0.55)
 	var center := box.get_center()
 	var radius := box.size.length() * 0.5
 	var distance := radius / tan(deg_to_rad(camera.fov * 0.5)) * 1.05
-	camera.position = center + Vector3(sin(yaw), 0.35, cos(yaw)).normalized() * distance
+	var elevation := 1.35 if watch else 0.35
+	camera.position = center + Vector3(sin(yaw), elevation, cos(yaw)).normalized() * distance
 	camera.look_at(center)
 	for i in 4:
 		await process_frame
@@ -112,7 +114,7 @@ func _part_box(mesh: MeshInstance3D, item: Dictionary) -> AABB:
 	var drawn := _drawn_transform(mesh)
 	if not item.slot in PAIRED_SLOTS:
 		return drawn * mesh.get_aabb()
-	var side := -1.0 if item.get("part", "") == "watch" else 1.0
+	var side := -1.0 if String(item.get("part", "")).begins_with("watch") else 1.0
 	var box := AABB()
 	var first := true
 	for surface in mesh.mesh.get_surface_count():

@@ -44,6 +44,10 @@ static func apply(avatar: Node3D, skeleton: Skeleton3D, k := -1.0) -> void:
 		k = factor()
 	if not skeleton.has_meta("arm_baked"):
 		skeleton.set_meta("arm_sculpt_joints", sculpt_joints(skeleton))
+		var rests: Array[Transform3D] = []
+		for bone in skeleton.get_bone_count():
+			rests.append(skeleton.get_bone_global_rest(bone))
+		skeleton.set_meta("arm_sculpt_rests", rests)
 		if k > 1.0001:
 			for suffix in SIDES:
 				for name in JOINTS:
@@ -56,6 +60,12 @@ static func apply(avatar: Node3D, skeleton: Skeleton3D, k := -1.0) -> void:
 					skeleton.set_bone_pose_position(bone, rest.origin)
 		skeleton.set_meta("arm_baked", k)
 	bake_meshes(avatar, skeleton)
+
+## Separate wardrobe meshes are authored against the sculpted rest, even when
+## they are installed after the avatar skeleton has already been lengthened.
+static func sculpt_rest(skeleton: Skeleton3D, bone: int) -> Transform3D:
+	var rests: Array = skeleton.get_meta("arm_sculpt_rests", [])
+	return rests[bone] if bone < rests.size() else skeleton.get_bone_global_rest(bone)
 
 ## Bakes the visible skinned meshes of [param avatar] that are not baked yet
 ## (hidden wardrobe pieces are baked when they first show up). Returns how
@@ -155,6 +165,7 @@ static func _bake_instance(instance: MeshInstance3D, skeleton: Skeleton3D, k: fl
 	var mesh := instance.mesh as ArrayMesh
 	# Per bind: its kind and side; the mesh ↔ skeleton relation from any bind.
 	var kinds: Array = []
+	var bind_bones: Array[int] = []
 	var any_arm := false
 	var mesh_from_skeleton := Transform3D.IDENTITY
 	var found_relation := false
@@ -165,19 +176,17 @@ static func _bake_instance(instance: MeshInstance3D, skeleton: Skeleton3D, k: fl
 		if kind[0] != "":
 			any_arm = true
 		var bone := skeleton.find_bone(name)
-		if bone >= 0 and not found_relation and classify(name)[0] == "":
-			# bind = inverse(global rest) * mesh_to_skeleton, for a bone the
-			# bake does not move.
-			mesh_from_skeleton = (skeleton.get_bone_global_rest(bone) * skin.get_bind_pose(i)).affine_inverse()
+		bind_bones.append(bone)
+		if bone >= 0 and not found_relation and kind[0] == "":
+			mesh_from_skeleton = (sculpt_rest(skeleton, bone) * skin.get_bind_pose(i)).affine_inverse()
 			found_relation = true
 	if not any_arm:
 		return false
 	if not found_relation:
-		# Only arm binds: their sculpted rests give the relation.
-		for i in skin.get_bind_count():
-			var name := _bind_bone_name(skin, skeleton, i)
-			if classify(name)[0] == "upper":
-				mesh_from_skeleton = (skeleton.get_bone_global_rest(skeleton.find_bone(name)) * skin.get_bind_pose(i)).affine_inverse()
+		for i in bind_bones.size():
+			var bone := bind_bones[i]
+			if bone >= 0:
+				mesh_from_skeleton = (sculpt_rest(skeleton, bone) * skin.get_bind_pose(i)).affine_inverse()
 				found_relation = true
 				break
 	if not found_relation:
@@ -192,25 +201,25 @@ static func _bake_instance(instance: MeshInstance3D, skeleton: Skeleton3D, k: fl
 	var skin_key := "%d:%d:%.4f" % [skin.get_instance_id(), mesh_from_skeleton.origin.length() * 1000.0, k]
 	var mesh_key := "%d:%d:%.4f" % [mesh.get_instance_id(), skin.get_instance_id(), k]
 	if not _skin_cache.has(skin_key):
-		_skin_cache[skin_key] = _baked_skin(skin, kinds, joints, k)
+		_skin_cache[skin_key] = _baked_skin(skin, bind_bones, skeleton)
 	if not _mesh_cache.has(mesh_key):
 		_mesh_cache[mesh_key] = _baked_mesh(mesh, kinds, joints, k)
 	instance.skin = _skin_cache[skin_key]
 	instance.mesh = _mesh_cache[mesh_key]
 	return true
 
-static func _baked_skin(skin: Skin, kinds: Array, joints: Dictionary, k: float) -> Skin:
+static func _baked_skin(skin: Skin, bind_bones: Array[int], skeleton: Skeleton3D) -> Skin:
 	var out := skin.duplicate() as Skin
 	for i in out.get_bind_count():
-		var kind: Array = kinds[i]
-		if kind[0] == "" or kind[0] == "upper" or not joints.has(kind[1]):
+		var bone := bind_bones[i]
+		if bone < 0:
 			continue
-		var list: Array = joints[kind[1]]
-		# A bone whose joint moved by T: bind' = bind * translate(-T).
-		var moved: Vector3 = ((list[1] as Vector3) - (list[0] as Vector3)) * (k - 1.0)
-		if kind[0] == "hand":
-			moved = ((list[2] as Vector3) - (list[0] as Vector3)) * (k - 1.0)
-		out.set_bind_pose(i, skin.get_bind_pose(i) * Transform3D(Basis(), -moved))
+		var original := sculpt_rest(skeleton, bone)
+		var current := skeleton.get_bone_global_rest(bone)
+		if not current.is_equal_approx(original):
+			# Preserve the bind's rest-space relation even for helper and finger
+			# bones whose displacement depends on their full parent chain.
+			out.set_bind_pose(i, current.affine_inverse() * original * skin.get_bind_pose(i))
 	return out
 
 static func _displace(vertices: PackedVector3Array, bones: PackedInt32Array, weights: PackedFloat32Array, per: int, kinds: Array, joints: Dictionary, k: float, out: PackedVector3Array) -> void:

@@ -137,6 +137,8 @@ func open_section(index: int) -> void:
 	data.credits = int(LOOK.read_profile().credits)
 	_refresh_items()
 	_tabs.current_tab = index
+	if index == 1:
+		inventory.reset_inventory_category()
 	_heading.text = ["PERFIL DO ATLETA", "INVENTÁRIO", "LOJA"][index]
 	if index == 0:
 		# Level and match history change after every match.

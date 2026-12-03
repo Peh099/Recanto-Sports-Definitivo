@@ -15,12 +15,18 @@ const TARGET_DIR := "res://game/avatar/cabelos"
 
 
 func _initialize() -> void:
-	var root := (load(SOURCE) as PackedScene).instantiate()
+	var args := OS.get_cmdline_user_args()
+	var source := args[0] if args.size() == 2 else SOURCE
+	var target := args[1] if args.size() == 2 else TARGET_DIR
+	var root := (load(source) as PackedScene).instantiate()
 	var failed := 0
 	for node in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		var xform := _to_root(mi, root)
 		var out := ArrayMesh.new()
+		out.blend_shape_mode = mi.mesh.blend_shape_mode
+		for i in mi.mesh.get_blend_shape_count():
+			out.add_blend_shape(mi.mesh.get_blend_shape_name(i))
 		for s in mi.mesh.get_surface_count():
 			var arrays := mi.mesh.surface_get_arrays(s)
 			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
@@ -50,8 +56,18 @@ func _initialize() -> void:
 			clean[Mesh.ARRAY_TEX_UV2] = rest_uv2
 			clean[Mesh.ARRAY_BONES] = bones
 			clean[Mesh.ARRAY_WEIGHTS] = weights
-			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, clean)
-		var path := TARGET_DIR.path_join(String(mi.name) + ".res")
+			var blends := mi.mesh.surface_get_blend_shape_arrays(s)
+			for shape in blends:
+				var shape_vertices: PackedVector3Array = shape[Mesh.ARRAY_VERTEX]
+				var shape_normals: PackedVector3Array = shape[Mesh.ARRAY_NORMAL]
+				for i in shape_vertices.size():
+					shape_vertices[i] = xform * shape_vertices[i]
+				for i in shape_normals.size():
+					shape_normals[i] = (xform.basis * shape_normals[i]).normalized()
+				shape[Mesh.ARRAY_VERTEX] = shape_vertices
+				shape[Mesh.ARRAY_NORMAL] = shape_normals
+			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, clean, blends)
+		var path := target.path_join(String(mi.name) + ".res")
 		var err := ResourceSaver.save(out, path, ResourceSaver.FLAG_COMPRESS)
 		print("CABELO %s bounds=%s save=%s" % [mi.name, out.get_aabb(), error_string(err)])
 		failed += int(err != OK)

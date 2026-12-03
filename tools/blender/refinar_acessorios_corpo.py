@@ -488,6 +488,39 @@ def regular_shoes():
         print("TENIS REGULAR", name, len(mesh.vertices), "vertices")
 
 
+def refit_gloves(body, rig):
+    import build_roupas as clothes
+
+    hands = []
+    cuts = []
+    for side in "LR":
+        wrist = body.j["Hand." + side]
+        axis = (body.j["_tip." + side] - wrist).normalized()
+        sign = 1 if wrist.x > 0 else -1
+        region = lambda point, sign=sign: point.x * sign > 0
+        cuts.extend([(wrist - axis * 0.018, axis, region), (wrist + axis * 0.049, -axis, region)])
+        hands.append((wrist, axis))
+
+    def keep(point):
+        for wrist, axis in hands:
+            offset = point - wrist
+            along = offset.dot(axis)
+            if -0.033 < along < 0.067 and (offset - along * axis).length < 0.047:
+                return True
+        return False
+
+    bpy.data.objects.remove(bpy.data.objects["Item__gloves"], do_unlink=True)
+    glove, trim = clothes.cut_body(body, "gloves", keep, cuts, faces=4200)
+    clothes.inflate(glove, lambda _point: 0.0045)
+    glove = clothes.panels(glove, shade=lambda point: 0.86 + 0.14 * clothes.ramp(trim(point) - 0.006),
+                           thickness=0.0018, refine=0)
+    copy_weights(glove, body.obj)
+    bind(glove, rig)
+    assert all(vertex.groups for vertex in glove.data.vertices)
+    assert all(min((vertex.co - wrist).length for wrist, _axis in hands) < 0.09
+               for vertex in glove.data.vertices)
+
+
 def main():
     source, destination, *options = sys.argv[sys.argv.index("--") + 1:]
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -507,6 +540,11 @@ def main():
     joints = {bone.name: bone.head_local.copy() for bone in rig.data.bones}
     joints.update({"_tip." + side: rig.data.bones["Hand." + side].tail_local.copy() for side in "LR"})
     body = items.Body(skin, joints)
+    if options == ["gloves"]:
+        refit_gloves(body, rig)
+        bpy.ops.export_scene.gltf(filepath=str(Path(destination).resolve()), export_format="GLB",
+                                  export_vertex_color="ACTIVE")
+        return
 
     def limb(names, side):
         return tuple(joints[name + "." + side] for name in names)

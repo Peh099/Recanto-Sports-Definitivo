@@ -8,13 +8,15 @@ const EXPERIMENTAL_MODEL := "res://game/avatar/atleta_experimental.glb"
 const BODY_MODEL := "res://game/avatar/atleta_corpo.scn"
 const MODEL := "res://game/avatar/atleta_base.glb"
 const ARM_LENGTHEN := preload("res://game/avatar/arm_lengthen.gd")
+const WARDROBE_LAYERS := preload("res://game/avatar/wardrobe_layers.gd")
 const BODY_GUARD := preload("res://game/avatar/body_guard.gd")
 const SAVE := "user://atleta_inventario.cfg"
 const START_CREDITS := 500
 const EYE_STYLES := ["Clássico", "Redondo", "Amendoado", "Estreito", "Sonolento", "Arregalado", "Feliz", "Determinado", "Brilhante", "Cílios longos"]
 const MOUTH_STYLES := ["Sorriso clássico", "Neutra", "Cara fechada", "Brava", "Sorriso de lado", "Surpresa", "Sorriso discreto", "Sorriso com dentes", "Gargalhada", "Língua de fora", "Gatinho", "Assobio", "Sério de lado"]
 const BROW_STYLES := ["Natural", "Grossa e reta", "Fina e arqueada", "Preocupada", "Brava", "Curta"]
-const BEARD_STYLES := ["Sem barba", "Barba por fazer", "Bigode", "Cavanhaque", "Bigode e cavanhaque", "Barba rente", "Barba cheia", "Costeletas"]
+const BEARD_STYLES := ["Sem barba", "Barba por fazer", "Bigode", "Cavanhaque", "Bigode e cavanhaque", "Barba rente", "Barba cheia", "Costeletas", "Barba longa"]
+const BEARD_MESHES := ["", "por_fazer", "bigode", "cavanhaque", "bigode_cavanhaque", "rente", "cheia", "costeletas", "longa"]
 const HAIR_STYLES := ["Volumoso clássico","Curto clássico","Raspado","Afro arredondado","Afro alto","Moicano","Topete lateral","Franja reta","Chanel","Coque alto","Rabo de cavalo","Tranças duplas","Tranças rentes","Cachos curtos","Cachos compridos","Penteado espetado","Coque duplo","Franja diagonal","Undercut","Dreads curtos"]
 const SPORTS_UNIFORMS := {
 	"uniform_basket_street": {"name": "Basquete · Rua", "slot": "roupa", "price": 105, "base": Color("#252a3d"), "accent": Color("#ff913c"), "pattern": 1},
@@ -47,6 +49,30 @@ const SPORTS_UNIFORMS := {
 ## description. Ids of earlier versions are kept, so saved purchases stay valid.
 ## Parts are built by tools/blender/itens_atleta.py.
 const LEGACY_CATALOG := {
+	"sueter_natal_pinheiros": {"name": "Suéter de Natal · Pinheiros", "slot": "camisa", "price": 145, "part": "top_natal_sueter", "collection": "natal", "colors": [Color("#235743"), Color("#b8323e"), Color("#f5ecda")], "desc": "Malha verde com faixas de pinheiros, neve e punhos vermelhos."},
+	"camiseta_natal_papai": {"name": "Camiseta · Papai Noel", "slot": "camisa", "price": 100, "part": "top_natal_papai", "collection": "natal", "colors": [Color("#1e5541"), Color("#fff1dc"), Color("#c92e3d")], "desc": "Camiseta verde com uma estampa original de Papai Noel."},
+	"camiseta_natal_pinheiro": {"name": "Camiseta · Pinheiro de Natal", "slot": "camisa", "price": 100, "part": "top_natal_pinheiro", "collection": "natal", "colors": [Color("#8b3140"), Color("#ffd983"), Color("#61a979")], "desc": "Camiseta vinho com árvore e estrela dourada."},
+	"bermuda_natal_vinho": {"name": "Bermuda de Natal vinho", "slot": "calça", "price": 90, "part": "shorts_sinuca", "collection": "natal", "colors": [Color("#692634"), Color("#943c47")], "desc": "Bermuda vinho de barra dobrada para combinar com as camisetas."},
+	"gorro_natal_vermelho": {"name": "Gorro de Papai Noel", "slot": "cabeça", "price": 85, "part": "gorro_natal", "collection": "natal", "colors": [Color("#c33442"), Color("#fff2e1")], "hair_clip": [0.946, 0.915], "desc": "Gorro vermelho com barra clara e pompom."},
+	"gorro_natal_verde": {"name": "Gorro Verde Pinheiro", "slot": "cabeça", "price": 85, "part": "gorro_natal", "collection": "natal", "colors": [Color("#23654f"), Color("#fff2e1")], "hair_clip": [0.946, 0.915], "desc": "Gorro verde com barra clara e pompom."},
+	"mochila_natal_presente": {"name": "Mochila · Presente de Natal", "slot": "costas", "price": 140, "part": "mochila_natal_presente", "collection": "natal", "colors": [Color("#ac3142"), Color("#78303d"), Color("#f5c86e")], "desc": "Mochila em forma de presente com fita e laço dourados."},
+	"mochila_natal_pinheiro": {"name": "Mochila · Árvore enfeitada", "slot": "costas", "price": 150, "part": "mochila_natal_pinheiro", "collection": "natal", "colors": [Color("#313b59"), Color("#398461"), Color("#ffd479")], "desc": "Mochila azul-marinho com pinheiro em relevo e enfeites dourados."},
+	"mochila_natal_papai": {"name": "Mochila · Papai Noel", "slot": "costas", "price": 155, "part": "mochila_natal_papai", "collection": "natal", "colors": [Color("#b33243"), Color("#fff0de"), Color("#d79a77")], "desc": "Mochila vermelha com gorro, rosto e barba de Papai Noel em relevo."},
+	"camisa_sinuca_torneio": {"name": "Camisa com colete de torneio", "slot": "camisa", "price": 155, "part": "top_sinuca_torneio", "sport": "sinuca", "colors": [Color("#f1eadc"), Color("#352e40"), Color("#cba572")], "desc": "Camisa clara com frente de colete escura e botões dourados."},
+	"calca_sinuca_torneio": {"name": "Calça de torneio", "slot": "calça", "price": 130, "part": "pants_track", "sport": "sinuca", "colors": [Color("#292633"), Color("#292633")], "desc": "Calça escura de corte reto para combinar com o colete."},
+	"sapato_sinuca_torneio": {"name": "Calçado preto de torneio", "slot": "calçados", "price": 140, "part": "shoes_court", "sport": "sinuca", "colors": [Color("#242228"), Color("#302b30"), Color("#29252a")], "desc": "Calçado preto discreto, com sola escura."},
+	"camisa_sinuca_casual": {"name": "Camiseta casual areia", "slot": "camisa", "price": 85, "part": "top_sinuca_casual", "sport": "sinuca", "colors": [Color("#d8baa7")], "desc": "Camiseta lisa de manga curta, em tom areia."},
+	"bermuda_sinuca_casual": {"name": "Bermuda casual preta", "slot": "calça", "price": 100, "part": "shorts_sinuca", "sport": "sinuca", "colors": [Color("#25252d"), Color("#33333c")], "desc": "Bermuda escura com barra discreta."},
+	"tenis_sinuca_coral": {"name": "Tênis baixo coral", "slot": "calçados", "price": 130, "part": "shoes_court", "sport": "sinuca", "colors": [Color("#bc4039"), Color("#f0e6d8"), Color("#d35c53")], "desc": "Tênis baixo coral com cadarços claros."},
+	"camisa_sinuca_street": {"name": "Oversized Bola Oito", "slot": "camisa", "price": 125, "part": "top_sinuca_street", "sport": "sinuca", "colors": [Color("#603fa0"), Color("#f3d776"), Color("#29203a")], "desc": "Camiseta roxa larga com estampa de bola oito."},
+	"calca_sinuca_street": {"name": "Jeans largo marfim", "slot": "calça", "price": 135, "part": "pants_jeans", "sport": "sinuca", "colors": [Color("#e5d9ca"), Color("#f1e6d8")], "desc": "Jeans largo claro com barra dobrada."},
+	"tenis_sinuca_street": {"name": "Tênis street azul e amarelo", "slot": "calçados", "price": 155, "part": "shoes_retro", "sport": "sinuca", "colors": [Color("#3676a7"), Color("#f2e5c9"), Color("#e2ab49")], "desc": "Tênis retrô azul com painéis amarelos e cadarços claros."},
+	"luva_sinuca_petroleo": {"name": "Luva de ponte azul-petróleo", "slot": "pulsos", "price": 75, "part": "glove_sinuca", "sport": "sinuca", "colors": [Color("#17616a"), Color("#e8d6aa"), Color("#16424d")], "desc": "Luva justa na mão esquerda, com tira creme no punho."},
+	"luva_sinuca_grafite": {"name": "Luva de ponte grafite", "slot": "pulsos", "price": 75, "part": "glove_sinuca", "sport": "sinuca", "colors": [Color("#292c3b"), Color("#eb795c"), Color("#1c1e28")], "desc": "Luva justa na mão esquerda, com acabamento coral."},
+	"camisa_sinuca_petroleo": {"name": "Camisa de salão azul-petróleo", "slot": "camisa", "price": 115, "part": "top_sinuca", "sport": "sinuca", "colors": [Color("#14667a"), Color("#3b8996")], "desc": "Camisa leve de manga curta, peito aberto e bolso frontal."},
+	"bermuda_sinuca_jeans": {"name": "Bermuda jeans índigo", "slot": "calça", "price": 105, "part": "shorts_sinuca", "sport": "sinuca", "colors": [Color("#243654"), Color("#425577")], "desc": "Bermuda jeans escura com barra dobrada."},
+	"chinelo_sinuca": {"name": "Chinelo de tiras cruzadas", "slot": "calçados", "price": 90, "part": "sandal_sinuca", "sport": "sinuca", "colors": [Color("#261e1a"), Color("#45372d")], "desc": "Chinelo aberto, com sola baixa e tiras cruzadas."},
+	"bone_sinuca_petroleo": {"name": "Boné azul-petróleo", "slot": "cabeça", "price": 70, "part": "cap", "sport": "sinuca", "colors": [Color("#14667a"), Color("#193a43")], "desc": "Boné azul-petróleo com aba escura."},
 	# Uniforms (color kits for the whole outfit).
 	"uniform": {"name": "Uniforme coral", "slot": "roupa", "price": 90, "base": Color("#dc624e"), "accent": Color("#fff3da"), "desc": "Kit completo em coral com detalhes creme."},
 	"uniform_ocean": {"name": "Uniforme oceano", "slot": "roupa", "price": 90, "base": Color("#2479ba"), "accent": Color("#e8f6ff"), "desc": "Azul profundo para quem joga com calma."},
@@ -130,7 +156,10 @@ const LEGACY_CATALOG := {
 	"wristbands": {"name": "Munhequeiras turquesa", "slot": "pulsos", "price": 55, "part": "wristbands", "colors": [Color("#24bbbc")], "desc": "Uma em cada pulso."},
 	"wristbands_coral": {"name": "Munhequeiras coral", "slot": "pulsos", "price": 55, "part": "wristbands", "colors": [Color("#f47564")], "desc": "Uma em cada pulso."},
 	"gloves": {"name": "Luvas sem dedos", "slot": "pulsos", "price": 90, "part": "gloves", "colors": [Color("#30354b")], "desc": "Palma protegida, dedos livres."},
-	"watch": {"name": "Relógio esportivo", "slot": "pulsos", "price": 100, "part": "watch", "colors": [Color("#26283a"), Color("#26283a"), Color("#60e3bb")], "desc": "No pulso esquerdo, visor digital."},
+	"watch": {"name": "Relógio esportivo digital", "slot": "pulsos", "price": 100, "part": "watch", "colors": [Color("#252936"), Color("#242c37"), Color("#78ebc7")], "desc": "Caixa quadrada, pulseira fosca e marcadores menta."},
+	"watch_digital_coral": {"name": "Relógio digital coral", "slot": "pulsos", "price": 115, "part": "watch", "colors": [Color("#b94843"), Color("#332b36"), Color("#ffc585")], "desc": "Visor escuro, marcadores âmbar e pulseira coral."},
+	"watch_analog_steel": {"name": "Relógio analógico aço", "slot": "pulsos", "price": 145, "part": "watch_round", "colors": [Color("#333845"), Color("#a1aab9"), Color("#dceaf7")], "desc": "Caixa redonda em aço, mostrador escuro e ponteiros claros."},
+	"watch_analog_gold": {"name": "Relógio analógico dourado", "slot": "pulsos", "price": 165, "part": "watch_round", "colors": [Color("#4a3027"), Color("#c8994c"), Color("#ffe2a0")], "desc": "Caixa redonda dourada e pulseira marrom."},
 	# Knees.
 	"pads": {"name": "Joelheiras", "slot": "joelhos", "price": 65, "part": "kneepads", "colors": [Color("#35405f")], "desc": "Proteção acolchoada nos joelhos."},
 	"pads_red": {"name": "Joelheiras rubi", "slot": "joelhos", "price": 70, "part": "kneepads", "colors": [Color("#b53255")], "desc": "Proteção acolchoada nos joelhos."},
@@ -354,6 +383,8 @@ static func apply(avatar: Node3D, source: Dictionary) -> void:
 		avatar.scale = Vector3(1.0 + look.weight * 0.12, 1.0 + look.height * 0.10, 1.0 + look.weight * 0.12) * 0.82
 		_apply_experimental(avatar, motion.experimental_skeleton, look)
 		ARM_LENGTHEN.bake_meshes(avatar, motion.experimental_skeleton)
+		if avatar.has_meta("reference_model"):
+			WARDROBE_LAYERS.apply(avatar, motion.experimental_skeleton, worn_parts(look))
 		motion.bind(look.height)
 		return
 	var old := avatar.get_node_or_null("Acessorios")
@@ -633,15 +664,16 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 	# Hats with a brim line cut the hair above it; bands (visor, headband) do not.
 	var headwear: Dictionary = CATALOG.get(look.equipped.get("cabeça", ""), {})
 	_reference_hair(avatar, look, headwear.get("hair_clip", []), headwear.get("hair_band", []))
+	_reference_beard(avatar.get_meta("motion").experimental_skeleton, look)
 	var team := shirt_color(look)
 	var kit: Dictionary = CATALOG.get(look.equipped.get("roupa", ""), {})
 	var trim: Color = kit.get("accent", JERSEY_TRIM)
 	var item_colors := _item_colors(look)
-	var covered := _covered_waist(avatar, shown)
+	var outer_hem := _outer_top_hem(avatar, shown)
 	var tucked := _waistband_top(avatar, shown)
 	for node in avatar.find_children("*", "MeshInstance3D", true, false):
 		var part := node as MeshInstance3D
-		if gear.is_ancestor_of(part) or part.mesh == null or part.name == "CabeloCorte":
+		if gear.is_ancestor_of(part) or part.mesh == null or part.name in [&"CabeloCorte", &"BarbaFios"]:
 			continue
 		var part_name := String(part.name)
 		var piece := ""
@@ -690,12 +722,10 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 						material.set_shader_parameter("pattern_color", kit.get("stripe", trim))
 					material.set_shader_parameter("hip_joint", BODY_HIP)
 					material.set_shader_parameter("knee_joint", BODY_KNEE)
-					# Under a jacket or sweatshirt the shorts stop at its hem.
-					if not top and covered < 10.0:
-						material.set_shader_parameter("hidden_above", covered)
-						material.set_shader_parameter("waist_lift", 0.0)
+					if not top and outer_hem < 10.0:
+						material.set_shader_parameter("outer_hem", outer_hem)
 					if top and tucked > -10.0:
-						material.set_shader_parameter("hidden_below", tucked)
+						material.set_shader_parameter("outer_waistband", tucked)
 					if piece.begins_with("top_"):
 						material.set_shader_parameter("folded_collar", piece == "top_polo")
 						material.set_shader_parameter("number_texture", _jersey_number(JERSEY_NUMBER))
@@ -717,6 +747,8 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 					material = _item_finish(kind.right(1), item_colors.get(piece, []))
 					# Seams and stitching baked in the rebuilt items' vertex colors.
 					material.vertex_color_use_as_albedo = (part.mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_COLOR) != 0
+				"Sinuca_Foot":
+					material = _item_material(look.skin)
 				"Item_P":
 					material = _panel_material(item_colors.get(piece, []), piece)
 			if material != null:
@@ -736,16 +768,8 @@ const FOOT_TUCKS := {"shoes_high": 0.09, "shoes_low": 0.07}
 ## lip, and the foot below it in the sock's color (no sock cloth crosses the lip).
 const LOW_SHOE_SOCK_LINE := 0.073
 
-## How far over its hem (m) a worn top hides the shorts under it: just
-## inside, since its ribbed band hugs the body as close as the shorts do
-## (any overlap fights for the same pixels and shows as teeth).
-const HEM_OVERLAP := 0.002
-
-## The rest height under which a worn top drawn in panels (a jacket, a
-## sweatshirt: tools/blender/build_roupas.py) covers the waist, plus
-## HEM_OVERLAP; 10 (nothing hidden) without one. The jerseys of the uniform
-## are not panels: the shorts' waist lift already sits over their hem.
-static func _covered_waist(avatar: Node3D, shown: Dictionary) -> float:
+## Height of the torso hem, excluding sleeves that hang below it.
+static func _outer_top_hem(avatar: Node3D, shown: Dictionary) -> float:
 	for node in avatar.find_children("Item__top_*", "MeshInstance3D", true, false):
 		var top := node as MeshInstance3D
 		var piece := String(top.name).substr(6)
@@ -754,11 +778,19 @@ static func _covered_waist(avatar: Node3D, shown: Dictionary) -> float:
 		var source := top.mesh.surface_get_material(0)
 		if source == null or not source.resource_name.begins_with("Item_P"):
 			continue
-		return top.mesh.get_aabb().position.y + HEM_OVERLAP
+		if top.has_meta("torso_hem"):
+			return float(top.get_meta("torso_hem"))
+		var hem := 10.0
+		for surface in top.mesh.get_surface_count():
+			for point: Vector3 in top.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]:
+				if absf(point.x) < 0.09:
+					hem = minf(hem, point.y)
+		top.set_meta("torso_hem", hem)
+		return hem
 	return 10.0
 
 ## The rest height (m) a little under the top of worn pants or long shorts
-## drawn in panels, where a jersey tucks in; -10 (nothing hidden) without them.
+## drawn in panels, where a jersey tucks in; -10 without them.
 static func _waistband_top(avatar: Node3D, shown: Dictionary) -> float:
 	for pattern in ["Item__pants_*", "Item__shorts_*"]:
 		for node in avatar.find_children(pattern, "MeshInstance3D", true, false):
@@ -772,8 +804,8 @@ static func _waistband_top(avatar: Node3D, shown: Dictionary) -> float:
 			return bottom.mesh.get_aabb().end.y - WAISTBAND_TUCK
 	return -10.0
 
-## How far under the waistband's top (m) a tucked jersey ends.
-const WAISTBAND_TUCK := 0.002
+## Begin the tuck slightly below the top to account for a curved waistband.
+const WAISTBAND_TUCK := 0.008
 
 ## Face shape, ear size and nose size sliders (-1..1) drive the base body's
 ## shape keys (tools/blender/rig_atleta_corpo.py, add_face_shapes).
@@ -808,6 +840,9 @@ static func worn_parts(look: Dictionary) -> Dictionary:
 		if DEFAULT_PARTS.has(slot):
 			parts.erase(DEFAULT_PARTS[slot])
 		parts[part] = true
+	if parts.has("sandal_sinuca"):
+		for id in [DEFAULT_PARTS.meias, "socks_low", "socks_knee"]:
+			parts.erase(id)
 	return parts
 
 ## Colors of each worn accessory part, from its catalog entry.
@@ -829,7 +864,10 @@ const PIECE_SETS := [["res://game/avatar/itens/itens.json", "res://game/avatar/i
 	["res://game/avatar/futebol/futebol.json", "res://game/avatar/futebol"],
 	["res://game/avatar/golfe/golfe.json", "res://game/avatar/golfe"],
 	# The uniform's sleeved jerseys with a crew neck, in place of the body's.
-	["res://game/avatar/golas/golas.json", "res://game/avatar/golas"]]
+	["res://game/avatar/golas/golas.json", "res://game/avatar/golas"],
+	["res://game/avatar/sinuca/sinuca.json", "res://game/avatar/sinuca"],
+	["res://game/avatar/natal/natal.json", "res://game/avatar/natal"],
+	["res://game/avatar/relogios/relogios.json", "res://game/avatar/relogios"]]
 static var piece_bones: Dictionary = {}
 static var piece_meshes: Dictionary = {}
 
@@ -863,8 +901,10 @@ static func _install_head_items(avatar: Node3D) -> void:
 		var missing := false
 		for name in bones:
 			var bone := rig.find_bone(String(name))
-			missing = missing or bone < 0
-			skin.add_named_bind(String(name), rig.get_bone_global_rest(maxi(bone, 0)).affine_inverse())
+			if bone < 0:
+				missing = true
+				break
+			skin.add_named_bind(String(name), ARM_LENGTHEN.sculpt_rest(rig, bone).affine_inverse())
 		if missing:
 			continue
 		var node := avatar.find_child("Item__" + String(part), true, false) as MeshInstance3D
@@ -875,6 +915,8 @@ static func _install_head_items(avatar: Node3D) -> void:
 			node.skeleton = node.get_path_to(rig)
 		node.mesh = mesh
 		node.skin = skin
+		if node.has_meta("arm_baked"):
+			node.remove_meta("arm_baked")
 		node.visible = false
 
 const PANEL_SHADER := preload("res://game/avatar/spatial_item_panels.gdshader")
@@ -993,8 +1035,6 @@ static func _reference_face(look: Dictionary) -> ShaderMaterial:
 	material.set_shader_parameter("eye_style", look.eye_style)
 	material.set_shader_parameter("mouth_style", look.mouth)
 	material.set_shader_parameter("brow_style", look.brow_style)
-	material.set_shader_parameter("beard_style", look.beard)
-	material.set_shader_parameter("beard_color", look.beard_color)
 	material.set_shader_parameter("eye_size", 1.0 + float(look.eye_size) * 0.25)
 	material.set_shader_parameter("brow_size", 1.0 + float(look.brow_size) * 0.35)
 	material.set_shader_parameter("hair_cap", 1.0)
@@ -1005,6 +1045,39 @@ static func _reference_face(look: Dictionary) -> ShaderMaterial:
 	if not clip.is_empty():
 		material.set_shader_parameter("hairline", Vector3(float(clip[0]) + 0.02, 0.925, 0.76))
 	return material
+
+static func _reference_beard(rig: Skeleton3D, look: Dictionary) -> void:
+	var beard := rig.get_node_or_null("BarbaFios") as MeshInstance3D
+	var cut: String = BEARD_MESHES[look.beard]
+	if cut.is_empty():
+		if beard != null:
+			beard.hide()
+		return
+	if beard == null:
+		var head := rig.find_bone("Head")
+		if head < 0:
+			return
+		beard = MeshInstance3D.new()
+		beard.name = "BarbaFios"
+		rig.add_child(beard)
+		beard.skeleton = beard.get_path_to(rig)
+		beard.skin = Skin.new()
+		beard.skin.add_named_bind("Head", rig.get_bone_global_rest(head).affine_inverse())
+		var hair_material := ShaderMaterial.new()
+		hair_material.shader = preload("res://game/avatar/spatial_athlete_hair.gdshader")
+		beard.material_override = hair_material
+	if beard.get_meta("beard_cut", "") != cut:
+		beard.mesh = load("res://game/avatar/barbas/%s.res" % cut)
+		beard.set_meta("beard_cut", cut)
+	if beard.mesh == null:
+		return
+	var material := beard.material_override as ShaderMaterial
+	material.set_shader_parameter("hair_color", look.beard_color)
+	material.set_shader_parameter("roughness_value", 0.62)
+	_shape(beard, &"Rosto_Largo", maxf(0.0, look.face))
+	_shape(beard, &"Rosto_Fino", maxf(0.0, -look.face))
+	_shape(beard, &"Nariz", 0.5 + float(look.nose_size) * 0.5)
+	beard.show()
 
 ## Shows the chosen cut: the sculpted afro, or a fitted cut skinned to the Head bone.
 ## Shows the chosen cut. Hats ([param clip]: brim line at the forehead and

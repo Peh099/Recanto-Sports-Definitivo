@@ -1,4 +1,4 @@
-// spatial_athlete_face — skin of the base athlete with the eyes, brows, mouth and beard drawn on its face.
+// spatial_athlete_face — skin of the base athlete with the eyes, brows and mouth drawn on its face.
 // Author: Recanto Sports (generated with Claude Code). Design: design/atleta-chibi-plano.md.
 //
 // Target: Forward+ desktop (Windows). Budget: no textures, ~110 ALU ops per pixel.
@@ -19,7 +19,6 @@ uniform float face_shade : hint_range(0.5, 1.5) = 1.0;
 uniform vec3 eye_color : source_color = vec3(0.04, 0.03, 0.03);
 uniform vec3 brow_color : source_color = vec3(0.04, 0.03, 0.03);
 uniform vec3 lip_color : source_color = vec3(0.18, 0.08, 0.07);
-uniform vec3 beard_color : source_color = vec3(0.08, 0.06, 0.05);
 
 group_uniforms layout;
 // Chibi layout on a head centered at height 0.885: eyes 0.09 below the center, mouth 0.18.
@@ -30,9 +29,6 @@ uniform float mouth_height = 0.706;
 uniform float face_front = 0.148;
 uniform float face_depth = 0.10;
 uniform float face_min_height = 0.66;
-// Beard: lowest point under the chin, and how far back it wraps (forward axis).
-uniform float chin_height = 0.675;
-uniform float beard_back = 0.0;
 
 group_uniforms shoes;
 // With sneakers built in panels on, the foot's skin up to this height (m)
@@ -66,9 +62,6 @@ uniform int brow_style : hint_range(0, 5) = 0;
 // 0 smile, 1 neutral, 2 frown, 3 angry, 4 smirk, 5 surprised, 6 small smile,
 // 7 toothy grin, 8 laugh, 9 tongue out, 10 cat, 11 whistle, 12 side line.
 uniform int mouth_style : hint_range(0, 12) = 0;
-// 0 none, 1 stubble, 2 mustache, 3 goatee, 4 mustache and goatee, 5 short beard,
-// 6 full beard, 7 sideburns.
-uniform int beard_style : hint_range(0, 7) = 0;
 group_uniforms;
 
 const vec3 SCLERA = vec3(0.96, 0.95, 0.93);
@@ -103,10 +96,6 @@ float fill(float d) {
 // Distance to the curve y = f(x) drawn as a line of half-width w, for |x| < half_len.
 float curve_line(vec2 p, float y, float w, float half_len) {
 	return max(abs(p.y - y) - w, abs(p.x) - half_len);
-}
-
-float hash(vec2 p) {
-	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
 
 // Per-style eye shape: x = half width, y = half height, z = lid drop (0 open), w = lid slant.
@@ -245,38 +234,6 @@ vec4 mouth(vec2 p) {
 	return vec4(lip_color, fill(d));
 }
 
-// Beard coverage from 0 to 1; x mirrored, h height, f forward.
-// Measured on the base body: chin 0.675 at the center, jaw rising to 0.73 at
-// |x| = 0.15, eyes down to 0.737, ears beyond |x| = 0.212 from 0.739 up.
-float beard(float x, float h, float f) {
-	if (beard_style == 0) {
-		return 0.0;
-	}
-	float m = mouth_height;
-	float s = 0.003;
-	float jaw = chin_height + 0.058 * smoothstep(0.05, 0.18, x);          // lower outline of the face
-	float cheek = 0.722 + 0.012 * smoothstep(0.08, 0.2, x);             // top of the beard: stays under the eyes
-	float front = smoothstep(beard_back - 0.01, beard_back + 0.01, f) * (1.0 - smoothstep(0.208, 0.212, x));
-	float band = smoothstep(jaw - 0.022, jaw - 0.016, h) * (1.0 - smoothstep(cheek - s, cheek + s, h)) * front;
-	float mustache = (1.0 - smoothstep(0.048, 0.054, x + 0.25 * (h - m - 0.006)))
-		* smoothstep(m + 0.005, m + 0.009, h) * (1.0 - smoothstep(m + 0.024, m + 0.028, h + 0.006 * pow(x / 0.05, 2.0)));
-	float goatee = (1.0 - smoothstep(0.03, 0.036, x)) * (1.0 - smoothstep(m - 0.011, m - 0.007, h))
-		* smoothstep(chin_height - 0.014, chin_height - 0.008, h);
-	// Sideburns run up in front of the ears, behind the eyes (which reach |x| = 0.21).
-	float sideburn = smoothstep(0.19, 0.198, x) * (1.0 - smoothstep(0.212, 0.216, x)) * (1.0 - smoothstep(0.03, 0.045, f))
-		* smoothstep(cheek - 0.01, cheek, h) * (1.0 - smoothstep(0.83, 0.84, h)) * smoothstep(-0.05, -0.035, f);
-	if (beard_style == 1 || beard_style == 5) return max(band, mustache);
-	if (beard_style == 2) return mustache;
-	if (beard_style == 3) return goatee;
-	if (beard_style == 4) return max(mustache, goatee);
-	if (beard_style == 6) {
-		// Full beard: thicker band reaching higher on the cheeks, with the sideburns.
-		float full = smoothstep(jaw - 0.03, jaw - 0.024, h) * (1.0 - smoothstep(cheek + 0.008 - s, cheek + 0.008 + s, h)) * front;
-		return max(max(full, mustache), sideburn);
-	}
-	return sideburn;
-}
-
 void vertex() {
 	float tuck = 1.0 - smoothstep(foot_tuck_below - 0.01, foot_tuck_below, UV.y);
 	VERTEX -= NORMAL * foot_tuck_depth * tuck * step(0.0, foot_tuck_below);
@@ -290,12 +247,6 @@ void fragment() {
 	float br = brow(local);
 	vec4 lips = mouth(vec2(rest.x, rest.y - mouth_height));
 	vec3 col = skin_tone * face_shade;
-	// Beard under everything else: hair grain from a fine hash, thin for stubble.
-	float coverage = beard(abs(rest.x), rest.y, UV2.x);
-	float grain = hash(floor(rest * 650.0));
-	float density = beard_style == 1 ? 0.55 * step(0.35, grain) : (beard_style == 5 ? 0.95 : 1.0);
-	vec3 whiskers = beard_color * (0.75 + 0.45 * grain);
-	col = mix(col, whiskers, clamp(coverage, 0.0, 1.0) * density);
 	col = mix(col, brow_color, br * on_face);
 	col = mix(col, ey.rgb, ey.a * on_face);
 	col = mix(col, lips.rgb, lips.a * on_face);

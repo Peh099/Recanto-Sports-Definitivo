@@ -171,7 +171,7 @@ def torso_normal(b):
 
 
 # -------------------------------------------------------------- backpack ---
-def build_backpack(b):
+def build_backpack(b, strap_gap=STRAP_GAP):
     j = b.j
     z = PACK_CENTER_Z
     y0 = back_y(b, 0.0, z)
@@ -202,7 +202,7 @@ def build_backpack(b):
     # pack's top up the back, over the shoulder and down the chest.
     normal = torso_normal(b)
     for sign in (-1.0, 1.0):
-        pts = shoulder_outline(b, sign * STRAP_X, top_z - 0.02, STRAP_FRONT_LOW, STRAP_GAP)
+        pts = shoulder_outline(b, sign * STRAP_X, top_z - 0.02, STRAP_FRONT_LOW, strap_gap)
         strap = ribbon(pts, STRAP_WIDTH, 0.008, normal, name="Alca")
         parts.append(role(strap, second=1.0, shade=lambda p: 0.85 if (int(p.z * 400) % 2 == 0) else 1.0))
     obj = kit.join(parts[0], *parts[1:])
