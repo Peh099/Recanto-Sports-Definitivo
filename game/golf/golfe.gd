@@ -1019,7 +1019,7 @@ func _meter_speed() -> float:
 	return float(RULES.tuning().get("medidor", {}).get("velocidade", 0.85))
 
 func _unhandled_input(event: InputEvent) -> void:
-	if KEYS.is_pause(event) and state != "fim":
+	if KEYS.is_pause(event) and state != "fim" and not presenting:
 		pause_menu.call("set_open", true)
 		get_viewport().set_input_as_handled()
 		return
@@ -2125,11 +2125,12 @@ func _build_hud() -> void:
 	_message.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
 	_message.add_theme_constant_override("outline_size", 16)
 	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_message.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	_message.offset_left = -760
-	_message.offset_right = 760
+	_message.offset_left = -620
+	_message.offset_right = 620
 	_message.offset_top = -200
-	_message.offset_bottom = -110
+	_message.offset_bottom = -80
 	_hud.add_child(_message)
 	_scorecard = PanelContainer.new()
 	_scorecard.add_theme_stylebox_override("panel", VISUAL.surface(VISUAL.PANEL, 24, 24, GOLF_GREEN))
@@ -2386,11 +2387,14 @@ func _build_pause_menu() -> void:
 	pause_menu.set("sports_style", true)
 	pause_menu.set("sport_label", "GOLFE")
 	pause_menu.set("sport_color", GOLF_GREEN)
+	pause_menu.set("pauses_tree", lan == null)
 	pause_menu.set("leave_override", _back_to_menu)
 	overlay.add_child(pause_menu)
 	pause_menu.call("set_teams_available", false)
 	pause_menu.call("set_controls_text", controls_text())
 	pause_menu.call("set_key_sport", "golfe", func(): pause_menu.call("set_controls_text", controls_text()))
+	InputPrompts.device_changed.connect(func(_id):
+		if is_instance_valid(pause_menu): pause_menu.call("set_controls_text", controls_text()))
 	painel = PainelComandos.make(self, "golfe")
 	painel.accent = GOLF_GREEN
 	painel.blocked = func(): return bool(pause_menu.call("is_open")) or presenting or state == "fim"
@@ -2408,7 +2412,7 @@ func _present_match() -> void:
 	if chaos:
 		details.push_front("MODO CAOS")
 	var intro := VERSUS.play(self, {"sport": "golfe", "details": details,
-		"teams": sides, "skippable": true})
+		"teams": sides, "skippable": lan == null})
 	await intro.finished
 	presenting = false
 

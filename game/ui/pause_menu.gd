@@ -738,6 +738,9 @@ func _poll_nav(delta: float) -> void :
 	if _dropin_up() and _dropin.swallows_nav():
 		return
 
+	if _keys_list != null and not String(_keys_list.get("waiting")).is_empty():
+		return
+
 	if LocalPlayers.ui_just_pressed("ui_accept") and _acc_cd <= 0.0:
 		_acc_cd = _BTN_DEBOUNCE
 		_activate(get_viewport().gui_get_focus_owner() as Control)
@@ -954,9 +957,18 @@ func _restyle_sports_pause() -> void:
 func _sports_submenus() -> void:
 	for popup in [$SettingsPopup, $HowToPopup]:
 		popup.add_theme_stylebox_override("panel", SPORTS_VISUAL.surface(SPORTS_VISUAL.PANEL, 24, 20))
+	var how_popup: PanelContainer = $HowToPopup
+	how_popup.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	how_popup.offset_left = -360
+	how_popup.offset_right = 360
+	how_popup.offset_top = -175
+	how_popup.offset_bottom = 175
 	for back in [$SettingsPopup/SettingsBox/SettingsBackBtn, $HowToPopup/HowToBox/HowToBackBtn]:
 		back.text = "Voltar"
 		SPORTS_VISUAL.button(back)
+	var how_back: Button = $HowToPopup/HowToBox/HowToBackBtn
+	how_back.custom_minimum_size = Vector2(220, 44)
+	how_back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var settings_title: Label = $SettingsPopup/SettingsBox/SettingsTitle
 	var how_title: Label = $HowToPopup/HowToBox/HowToTitle
 	settings_title.text = "CONFIGURAÇÕES"

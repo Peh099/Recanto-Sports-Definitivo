@@ -227,6 +227,11 @@ func _button(parent: Node, title: String, callback: Callable) -> Button:
 	parent.add_child(b)
 	return b
 
+func _controls_text() -> String:
+	if InputPrompts.using_gamepad():
+		return KEYS.fill("sinuca", "Analógico esq.: mirar ou posicionar a branca  •  {precisao}: ajuste fino\n{tacar}: segurar força e soltar para dar a tacada\n{giz}: passar giz  •  {camera}: trocar visão  •  {recusar}: centralizar efeito\nStart: pausar e trocar controles")
+	return KEYS.fill("sinuca", "Arrastar botão dir. ou {esquerda}/{direita}: mirar  •  {precisao}: precisão\nBotão esq.: travar/destravar mira  •  Espaço (segurar): força e tacada\n{giz}: passar giz  •  {camera}: visão superior  •  Roda do mouse: ajustar força\nEsc: pausar e trocar controles  •  F1: ver todos os comandos")
+
 func _build_ui() -> void:
 	preload("res://game/billiards/hud.gd").build(self)
 
@@ -440,6 +445,10 @@ func _cpu(dt: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if presenting: return
+	if KEYS.is_pause(event) and rules.winner < 0:
+		pause_menu.set_open(not pause_menu.is_open())
+		get_viewport().set_input_as_handled()
+		return
 	if KEYS.pressed("sinuca","camera",event): toggle_view()
 	if not _my_turn() or pause_menu.is_open(): return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
@@ -464,6 +473,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if KEYS.pressed("sinuca","tacar",event):
 			if rules.ball_in_hand: _command({"action":"place","p":placement})
 			else:
+				aim_locked = true
 				charging = true
 				power = 0.02
 		elif charging:

@@ -1740,7 +1740,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_set_developer_third_person(not developer_third_person)
 		get_viewport().set_input_as_handled()
 		return
-	if KEYS.is_pause(event):
+	if KEYS.is_pause(event) and not presenting and not finished:
 		pause_menu.set_open(true)
 		get_viewport().set_input_as_handled()
 		return
@@ -2145,7 +2145,9 @@ func _build_pause_menu() -> void:
 	pause_menu = PAUSE_SCENE.instantiate() as PauseMenu
 	pause_menu.sports_style = true
 	pause_menu.pauses_tree = session == null
-	pause_menu.leave_override = func(): GameConfig.goto_scene("res://game/ui/menu.tscn")
+	pause_menu.leave_override = func():
+		GameConfig.set_meta("basketball_return", "")
+		GameConfig.goto_scene("res://game/ui/menu.tscn")
 	overlay.add_child(pause_menu)
 	pause_menu.set_teams_available(false)
 	pause_menu.set_controls_text(_controls_text())

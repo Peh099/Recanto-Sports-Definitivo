@@ -203,7 +203,9 @@ func _build_pause_menu() -> void:
 	pause_menu.sport_label = "VÔLEI"
 	pause_menu.sport_color = VISUAL.LAVENDER
 	pause_menu.pauses_tree = false
-	pause_menu.leave_override = func(): GameConfig.goto_scene("res://game/ui/menu.tscn")
+	pause_menu.leave_override = func():
+		GameConfig.set_meta("volei_return", true)
+		GameConfig.goto_scene("res://game/ui/menu.tscn")
 	overlay.add_child(pause_menu)
 	pause_menu.set_teams_available(false)
 	pause_menu.set_controls_text(controls_text())
@@ -1007,7 +1009,7 @@ func _in_serve_zone(s: Seat) -> bool:
 func _unhandled_input(event: InputEvent) -> void:
 	if not _effects_ready:
 		return
-	if KEYS.is_pause(event):
+	if KEYS.is_pause(event) and not presenting and phase != Phase.FINISHED:
 		pause_menu.set_open(true)
 		get_viewport().set_input_as_handled()
 		return

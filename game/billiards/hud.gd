@@ -56,7 +56,7 @@ static func build(g: Node3D) -> void:
 	var options: VBoxContainer = g._column(root,Control.PRESET_TOP_RIGHT,Vector2(-254,64),240)
 	g.options_panel = options.get_parent().get_parent()
 	g.options_panel.offset_top = 66
-	g.options_panel.offset_bottom = -170
+	g.options_panel.offset_bottom = -255
 	g.options_panel.hide()
 	options.add_child(V.label("CANTADA E EFEITO",23,V.YELLOW,V.DISPLAY))
 	options.add_child(V.label("Escolha somente o ponto de contato na branca.",13,V.MUTED))
@@ -97,24 +97,17 @@ static func build(g: Node3D) -> void:
 	g.refuse_button = g._button(footer,"Recusar jogada",func(): g._command({"action":"refuse"}))
 	g.accept_break = g._button(footer,"Aceitar mesa após saída",func(): g._command({"action":"break_accept"}))
 	g.repeat_break = g._button(footer,"Repetir saída bloqueada",func(): g._command({"action":"break_repeat"}))
-	var power_panel := panel(root,Control.PRESET_BOTTOM_RIGHT,Vector2(-105,-238),90)
+	var power_panel := panel(root,Control.PRESET_BOTTOM_RIGHT,Vector2(-84,-238),68)
 	g.power_panel = power_panel.get_parent()
-	power_panel.add_child(V.label("FORÇA",13,V.CREAM,V.NUMBERS))
-	var strength_row := HBoxContainer.new()
-	power_panel.add_child(strength_row)
+	var power_title := V.label("FORÇA",13,V.CREAM,V.NUMBERS)
+	power_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	power_panel.add_child(power_title)
 	g.power_bar = ProgressBar.new()
 	g.power_bar.fill_mode = ProgressBar.FILL_BOTTOM_TO_TOP
-	g.power_bar.custom_minimum_size = Vector2(18,165)
+	g.power_bar.custom_minimum_size = Vector2(22,165)
+	g.power_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	g.power_bar.show_percentage = false
-	strength_row.add_child(g.power_bar)
-	var slider := VSlider.new()
-	slider.custom_minimum_size = Vector2(30,165)
-	slider.min_value = 0.02
-	slider.max_value = 1
-	slider.step = 0.01
-	slider.value = g.power
-	slider.value_changed.connect(func(value): g.power = value)
-	strength_row.add_child(slider)
+	power_panel.add_child(g.power_bar)
 	g.result_panel = PanelContainer.new()
 	root.add_child(g.result_panel)
 	g.result_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -132,7 +125,10 @@ static func build(g: Node3D) -> void:
 	g.pause_menu.pauses_tree = g.network.is_empty()
 	g.pause_menu.leave_override = g._leave
 	layer.add_child(g.pause_menu)
-	g.pause_menu.set_key_sport("sinuca")
+	g.pause_menu.set_controls_text(g._controls_text())
+	g.pause_menu.set_key_sport("sinuca", func(): g.pause_menu.set_controls_text(g._controls_text()))
+	InputPrompts.device_changed.connect(func(_id):
+		if is_instance_valid(g.pause_menu): g.pause_menu.set_controls_text(g._controls_text()))
 	g.painel = PainelComandos.make(g,"sinuca")
 	g.painel.accent = V.MINT
 	g.painel.blocked = func(): return g.pause_menu.is_open() or g.presenting or g.rules.winner >= 0
