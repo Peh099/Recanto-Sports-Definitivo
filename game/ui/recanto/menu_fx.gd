@@ -229,10 +229,26 @@ static func stagger_in(content: Control, delay := 0.0) -> void:
 		return
 	var items: Array[Control] = []
 	_entry_items(content, items, 0)
-	for item in items:
-		item.modulate.a = 0.0
-	if not content.is_inside_tree():
+	if not content.is_inside_tree() or items.is_empty():
 		return
+	# Dense screens (controls tables, olympiad setup) fade in together quickly
+	# instead of leaving half the page invisible for over a second.
+	if items.size() > 10:
+		if content.has_meta("_stagger_tw"):
+			var prev: Tween = content.get_meta("_stagger_tw")
+			if prev != null and prev.is_valid():
+				prev.kill()
+		content.modulate.a = 0.0
+		var tw := content.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(content, "modulate:a", 1.0, 0.18).set_delay(delay)
+		content.set_meta("_stagger_tw", tw)
+		return
+	for item in items:
+		if item.has_meta("_stagger_tw"):
+			var old: Tween = item.get_meta("_stagger_tw")
+			if old != null and old.is_valid():
+				old.kill()
+		item.modulate.a = 0.0
 	# One frame for the containers to lay the page out first.
 	await content.get_tree().process_frame
 	for i in items.size():
@@ -240,11 +256,12 @@ static func stagger_in(content: Control, delay := 0.0) -> void:
 		if not is_instance_valid(item) or not item.is_inside_tree():
 			continue
 		var end := item.position
-		item.position = end + Vector2(0, 18)
+		item.position = end + Vector2(0, 14)
 		var tween := item.create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		var at := delay + i * 0.045
-		tween.tween_property(item, "position", end, 0.34).set_delay(at)
-		tween.tween_property(item, "modulate:a", 1.0, 0.26).set_delay(at)
+		var at := delay + minf(i * 0.032, 0.24)
+		tween.tween_property(item, "position", end, 0.24).set_delay(at)
+		tween.tween_property(item, "modulate:a", 1.0, 0.20).set_delay(at)
+		item.set_meta("_stagger_tw", tween)
 
 static func _entry_items(node: Control, out: Array[Control], depth: int) -> void:
 	for child in node.get_children():

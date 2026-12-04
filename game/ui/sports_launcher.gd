@@ -70,6 +70,9 @@ var _wardrobe: Control
 var _header_back: Button
 var _player_chip: WIDGETS.PlayerChip
 var _daily: WIDGETS.DailyCard
+var _quit_armed := false
+var _quit_btn: Button
+var _quit_timer: Timer
 var _pages: Array[Control] = []
 var _page_blocker: Control
 var _curtain: FX.Curtain
@@ -127,6 +130,9 @@ func _ready() -> void:
 		GameConfig.remove_meta("sinuca_return")
 		_sinuca_restore(GameConfig.get_meta("sinuca_settings", {}))
 		_open_sinuca_setup("")
+	elif GameConfig.has_meta("volei_return"):
+		GameConfig.remove_meta("volei_return")
+		_show(_volleyball_setup)
 	_page_blocker = Control.new()
 	add_child(_page_blocker)
 	_page_blocker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -199,7 +205,12 @@ func _build_header() -> void:
 	add_child(top)
 	top.set_anchors_and_offsets_preset(PRESET_TOP_WIDE)
 	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
 	top.add_child(row)
+	_header_back = _text_option("Voltar", _navigate_back, 22)
+	_action_icon(_header_back, "left", false, 18)
+	_header_back.custom_minimum_size.x = 112
+	row.add_child(_header_back)
 	row.add_child(_brand_mark(46))
 	var logo := VISUAL.label("RECANTO SPORTS", 30, VISUAL.CREAM, VISUAL.DISPLAY)
 	row.add_child(logo)
@@ -208,10 +219,6 @@ func _build_header() -> void:
 	row.add_child(spacer)
 	_player_chip = WIDGETS.PlayerChip.new()
 	row.add_child(_player_chip)
-	_header_back = _text_option("Voltar", _navigate_back, 22)
-	_action_icon(_header_back, "left", false, 18)
-	_header_back.custom_minimum_size.x = 120
-	row.add_child(_header_back)
 
 ## Main menu: a big PLAY button, sporty tiles for the other screens and the
 ## daily reward card on the right.
@@ -231,7 +238,7 @@ func _build_main_menu() -> void:
 	play.text = "JOGAR"
 	FX.sport_button(play, VISUAL.YELLOW, 66)
 	_action_icon(play, "right", true, 46)
-	play.custom_minimum_size = Vector2(430, 104)
+	play.custom_minimum_size = Vector2(624, 104)
 	play.size_flags_horizontal = SIZE_SHRINK_BEGIN
 	play.pressed.connect(func(): _show(_play_choose))
 	column.add_child(play)
@@ -241,13 +248,22 @@ func _build_main_menu() -> void:
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 12)
 	column.add_child(grid)
+	_quit_armed = false
+	_quit_timer = Timer.new()
+	_quit_timer.one_shot = true
+	_quit_timer.wait_time = 4.0
+	_quit_timer.timeout.connect(_reset_quit)
+	_main_menu.add_child(_quit_timer)
+	_main_menu.visibility_changed.connect(func():
+		if not _main_menu.visible:
+			_reset_quit())
 	for entry in [
 		["LOJA", "shoppingCart", VISUAL.CORAL, true, _open_wardrobe.bind(2)],
 		["INVENTÁRIO", "menuGrid", VISUAL.MINT, true, _open_wardrobe.bind(1)],
 		["PERFIL", "singleplayer", VISUAL.LAVENDER, true, _open_wardrobe.bind(0)],
 		["SISTEMA", "gear", VISUAL.MUTED, false, func(): _show(_system)],
 		["CONTROLES", "gamepad", VISUAL.MUTED, false, func(): _show(_controls)],
-		["SAIR", "exitRight", VISUAL.CORAL, false, get_tree().quit],
+		["SAIR", "exitRight", VISUAL.MUTED, false, _on_quit_pressed],
 	]:
 		var tile := Button.new()
 		tile.text = entry[0]
@@ -255,6 +271,10 @@ func _build_main_menu() -> void:
 		_action_icon(tile, entry[1], entry[3], 23)
 		tile.custom_minimum_size = Vector2(200, 58)
 		tile.pressed.connect(entry[4])
+		if entry[0] == "SAIR":
+			_quit_btn = tile
+		else:
+			tile.pressed.connect(_reset_quit)
 		grid.add_child(tile)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -264,6 +284,30 @@ func _build_main_menu() -> void:
 	_daily.claimed.connect(_on_daily_claimed)
 	layout.add_child(_daily)
 	_main_menu.set_meta("focus", play)
+
+## Two-click quit confirmation on the main menu (resets on navigation or after 4 s).
+func _on_quit_pressed() -> void:
+	if _quit_armed:
+		if _quit_timer != null:
+			_quit_timer.stop()
+		get_tree().quit()
+		return
+	_quit_armed = true
+	if _quit_btn != null:
+		_quit_btn.text = "CONFIRMAR?"
+		FX.sport_button(_quit_btn, VISUAL.CORAL, 26, false)
+	if _quit_timer != null:
+		_quit_timer.start()
+
+func _reset_quit() -> void:
+	if not _quit_armed:
+		return
+	_quit_armed = false
+	if _quit_timer != null:
+		_quit_timer.stop()
+	if _quit_btn != null:
+		_quit_btn.text = "SAIR"
+		FX.sport_button(_quit_btn, VISUAL.MUTED, 28, false)
 
 ## Slow glow pulse that keeps the main call to action alive.
 func _pulse(button: Button) -> void:
@@ -275,8 +319,15 @@ func _text_option(title: String, action: Callable, pixels: int, tint := VISUAL.C
 	var button := Button.new()
 	button.text = title
 	button.custom_minimum_size.y = pixels + 8
-	for state in ["normal", "hover", "pressed", "focus", "hover_pressed", "disabled"]:
+	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
 		button.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	var focus_box := StyleBoxFlat.new()
+	focus_box.draw_center = false
+	focus_box.border_color = VISUAL.LAVENDER
+	focus_box.set_border_width_all(3)
+	focus_box.set_corner_radius_all(10)
+	focus_box.set_content_margin_all(4)
+	button.add_theme_stylebox_override("focus", focus_box)
 	button.add_theme_font_override("font", VISUAL.DISPLAY)
 	button.add_theme_font_size_override("font_size", pixels)
 	button.add_theme_color_override("font_color", tint)
@@ -674,13 +725,21 @@ func _unhandled_input(event: InputEvent) -> void:
 	# LB / RB: previous / next section of the wardrobe (profile, inventory, shop).
 	if _visible_page == _wardrobe_page and event is InputEventJoypadButton and event.pressed \
 			and event.button_index in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER]:
+		if _wardrobe != null and not _wardrobe.find_children("*", "CanvasLayer", true, false).is_empty():
+			return
 		var step := 1 if event.button_index == JOY_BUTTON_RIGHT_SHOULDER else -1
 		_open_wardrobe(posmod(_wardrobe_section + step, 3))
 		get_viewport().set_input_as_handled()
 		return
-	if event.is_action_pressed("ui_cancel") and _visible_page != _home:
-		_navigate_back()
-		get_viewport().set_input_as_handled()
+	if event.is_action_pressed("ui_cancel"):
+		var focused := get_viewport().gui_get_focus_owner()
+		if focused is LineEdit or focused is TextEdit:
+			focused.release_focus()
+			get_viewport().set_input_as_handled()
+			return
+		if _visible_page != _home and _visible_page != _main_menu:
+			_navigate_back()
+			get_viewport().set_input_as_handled()
 
 func _hero_head(box: VBoxContainer, title: String) -> void:
 	box.add_child(VISUAL.label(title.to_upper(), 50, VISUAL.CREAM, VISUAL.DISPLAY))
@@ -778,9 +837,10 @@ func _build_tennis_pages() -> void:
 		_open_tennis_setup.bind("host"), "Abra uma sala privada na rede local ou VPN.")
 	_mode_tile(groups[1], "Entrar na LAN", "right", VISUAL.YELLOW,
 		func(): _show(_tennis_join), "Conecte-se pelo IP do anfitrião.")
-	_mode_tile(groups[0], "Laboratório de movimentos", "gamepad", VISUAL.LAVENDER,
-		func(): _wipe_to("res://tools/tennis_animation_viewer.tscn"),
-		"Confira mãos, raquete e articulações, com câmera livre e avanço por quadro.")
+	if "--dev" in OS.get_cmdline_user_args():
+		_mode_tile(groups[0], "Laboratório de movimentos", "gamepad", VISUAL.LAVENDER,
+			func(): _wipe_to("res://tools/tennis_animation_viewer.tscn"),
+			"Ferramenta de desenvolvimento: articulações e quadros.")
 	_tennis_modes.set_meta("focus", local)
 
 	_tennis_setup = _page()
@@ -799,13 +859,14 @@ func _build_volleyball_modes() -> void:
 		_volleyball_network = network
 		_volleyball_play.text = "Criar sala" if network == "host" else "Jogar"
 		_show(_volleyball_setup)
-	_mode_tile(groups[0], "Partida local", "gamepad", VISUAL.MINT,
+	var local := _mode_tile(groups[0], "Partida local", "gamepad", VISUAL.MINT,
 		open_setup.bind(""), "Jogue contra a CPU.")
 	_mode_tile(groups[1], "Hospedar LAN", "multiplayer", VISUAL.LAVENDER,
 		open_setup.bind("host"), "Abra uma sala na rede local ou VPN; vagas livres ficam com bots.")
 	_volleyball_join = _page()
 	_mode_tile(groups[1], "Entrar na LAN", "right", VISUAL.YELLOW,
 		func(): _show(_volleyball_join), "Conecte-se pelo IP do anfitrião.")
+	_volleyball_modes.set_meta("focus", local)
 	_join_page(_volleyball_join, func(address: String, _port: int):
 		GameConfig.set_meta("volleyball_lan", {"network": "join", "address": address})
 		_wipe_to("res://game/volleyball/lan_session.tscn"))
@@ -1008,13 +1069,7 @@ func _restore_basketball() -> void:
 	for child in _basketball_result_panel.get_children():
 		_basketball_result_panel.remove_child(child)
 		child.queue_free()
-	var summary := Label.new()
-	summary.text = "Placar final  " + result
-	_basketball_result_panel.add_child(summary)
-	var actions := HBoxContainer.new()
-	_basketball_result_panel.add_child(actions)
-	actions.add_child(_menu_btn("Nova partida", "primary", func(): _basketball_launch(String(settings.get("network", "")))))
-	actions.add_child(_menu_btn("Voltar ao menu", "secondary", func(): _show(_main_menu)))
+	_basketball_result_panel.hide()
 	_open_basketball_setup("host" if settings.get("network", "") == "host" else "")
 
 func _basketball_preview(index: int) -> void:
@@ -1485,7 +1540,11 @@ func _open_sinuca_setup(network: String) -> void:
 	var host := network == "host"
 	_sinuca_title.text = "CRIAR SALA  ·  SINUCA" if host else "PARTIDA LOCAL  ·  SINUCA"
 	_sinuca_play.text = "Criar sala" if host else "Jogar"
-	_sinuca_seats.visible = not host
+	var seats_box := _sinuca_seats.get_parent().get_parent()
+	if seats_box is Control:
+		seats_box.visible = not host
+	else:
+		_sinuca_seats.visible = not host
 	_show(_sinuca_setup)
 
 ## One friend-bot picker per seat after yours (1 × 1: the rival; 2 × 2:
@@ -1921,6 +1980,10 @@ func _olimp_refresh_panel() -> void:
 	box.add_child(grid)
 	for spec in _olimp_specs(sport):
 		var key: String = spec[0]
+		if sport == "futebol":
+			var end_mode := _olimp_pick(state, "futebol", "fim")
+			if (key == "tempo" and end_mode != 0) or (key == "gols" and end_mode != 1):
+				continue
 		if guest:
 			# Guests read the host's choices; only the host changes them.
 			var labels: Array = spec[2]
@@ -1935,7 +1998,9 @@ func _olimp_refresh_panel() -> void:
 			state.settings[sport][key] = index
 			OLIMP.save(state)
 			if room != null:
-				room.call("push_state"))
+				room.call("push_state")
+			if sport == "futebol" and key == "fim":
+				_olimp_refresh_panel.call_deferred())
 	if guest:
 		box.add_child(VISUAL.label("O anfitrião escolhe as regras e inicia cada esporte; seu jogo entra sozinho na partida.", 16, VISUAL.MUTED))
 		var leave := _menu_btn("Sair da olimpíada", "secondary", func():

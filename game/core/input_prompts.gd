@@ -279,6 +279,9 @@ var _last_focus: WeakRef = null
 func _wants_focus(event: InputEvent) -> bool:
 	if PAD_KEYBOARD.is_open() or get_viewport().gui_get_focus_owner() != null:
 		return false
+	if event is InputEventKey:
+		var k := event as InputEventKey
+		return k.pressed and k.keycode in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_TAB]
 	if event is InputEventJoypadButton:
 		return (event as InputEventJoypadButton).pressed
 	if event is InputEventJoypadMotion:

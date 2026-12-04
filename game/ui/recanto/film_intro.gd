@@ -398,7 +398,8 @@ func _pulse_play() -> void:
 func _input(event: InputEvent) -> void:
 	if not _ready_for_input or _leaving: return
 	var press: bool = (event is InputEventKey and event.pressed and not event.echo) \
-		or (event is InputEventJoypadButton and event.pressed)
+		or (event is InputEventJoypadButton and event.pressed) \
+		or (event is InputEventMouseButton and event.pressed)
 	if press:
 		get_viewport().set_input_as_handled()
 		_leave()
