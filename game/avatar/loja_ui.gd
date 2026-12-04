@@ -21,8 +21,8 @@ const LOOK := preload("res://game/avatar/avatar_look.gd")
 const ICONS := "res://game/avatar/loja/icones/%s.png"
 const SFX_UNLOCK := preload("res://game/sfx/Ui/cozy/Actions/Unlock_04.ogg")
 const SFX_ERROR := preload("res://game/sfx/Ui/cozy/Negative/Error_06.ogg")
-const CARD_SIZE := Vector2(152, 206)
-const ICON_SIZE := 112
+const CARD_SIZE := Vector2(148, 188)
+const ICON_SIZE := 100
 ## Catalog groups shown alongside the equipment slots.
 const CATEGORY_FILTERS := {"natal": "Natal", "futebol": "Futebol", "golfe": "Golfe", "sinuca": "Sinuca"}
 const EQUIPPED_CATEGORY := "equipados"
@@ -92,13 +92,30 @@ func _ready() -> void:
 	else:
 		_category = EQUIPPED_CATEGORY
 		add_child(_collection)
-	# Categories: one row that scrolls sideways, so the grid keeps its height.
+	# Categories: one row that scrolls sideways with clear left/right nudge buttons.
+	var pill_bar := HBoxContainer.new()
+	pill_bar.add_theme_constant_override("separation", 6)
+	var scroll_left := Button.new()
+	scroll_left.text = "‹"
+	scroll_left.custom_minimum_size = Vector2(30, 38)
+	VISUAL.button(scroll_left)
+	scroll_left.pressed.connect(func(): _pill_scroll.scroll_horizontal = maxi(0, _pill_scroll.scroll_horizontal - 220))
+	pill_bar.add_child(scroll_left)
 	_pills.add_theme_constant_override("separation", 8)
 	_pill_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_pill_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	_pill_scroll.size_flags_horizontal = SIZE_EXPAND_FILL
 	_pill_scroll.follow_focus = true
-	_pill_scroll.custom_minimum_size.y = 50
+	_pill_scroll.custom_minimum_size.y = 42
 	_pill_scroll.add_child(_pills)
-	add_child(_pill_scroll)
+	pill_bar.add_child(_pill_scroll)
+	var scroll_right := Button.new()
+	scroll_right.text = "›"
+	scroll_right.custom_minimum_size = Vector2(30, 38)
+	VISUAL.button(scroll_right)
+	scroll_right.pressed.connect(func(): _pill_scroll.scroll_horizontal += 220)
+	pill_bar.add_child(scroll_right)
+	add_child(pill_bar)
 	_scroll.size_flags_vertical = SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.follow_focus = true
@@ -315,10 +332,15 @@ func _set_category(category: String) -> void:
 	refresh(_data, _preview)
 
 func reset_inventory_category() -> void:
-	if mode != "inventario" or _category == EQUIPPED_CATEGORY or _data.is_empty():
+	if mode != "inventario" or _data.is_empty():
+		return
+	var owned_ids := _all_ids()
+	var equipped_count := owned_ids.filter(_equipped).size()
+	var target := EQUIPPED_CATEGORY if equipped_count > 0 or owned_ids.is_empty() else ""
+	if _category == target:
 		return
 	_selected = ""
-	_set_category(EQUIPPED_CATEGORY)
+	_set_category(target)
 
 func _fit_columns() -> void:
 	_grid.columns = maxi(2, int((_scroll.size.x - 8) / (CARD_SIZE.x + 12)))
@@ -652,55 +674,55 @@ func _build_collection() -> void:
 		if _owned(id):
 			owned += 1
 			per_tier[tier(id)] += 1
-	var style := VISUAL.surface(Color("#1e2440"), 16, 12, VISUAL.MINT.darkened(0.35))
+	var style := VISUAL.surface(Color("#1e2440"), 14, 8, VISUAL.MINT.darkened(0.35))
 	style.set_border_width_all(2)
-	style.border_width_bottom = 5
+	style.border_width_bottom = 4
 	_collection.add_theme_stylebox_override("panel", style)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 18)
+	row.add_theme_constant_override("separation", 14)
 	_collection.add_child(row)
 	var left := VBoxContainer.new()
-	left.add_theme_constant_override("separation", 4)
+	left.add_theme_constant_override("separation", 3)
 	left.size_flags_horizontal = SIZE_EXPAND_FILL
 	row.add_child(left)
 	var head := HBoxContainer.new()
-	head.add_child(VISUAL.label("COLEÇÃO", 20, VISUAL.MINT, VISUAL.DISPLAY))
+	head.add_child(VISUAL.label("COLEÇÃO", 18, VISUAL.MINT, VISUAL.DISPLAY))
 	var gap := Control.new()
 	gap.size_flags_horizontal = SIZE_EXPAND_FILL
 	head.add_child(gap)
 	var percent := roundi(100.0 * owned / maxf(1.0, all.size()))
-	head.add_child(VISUAL.label("%d / %d  ·  %d%%" % [owned, all.size(), percent], 16, VISUAL.CREAM, VISUAL.NUMBERS))
+	head.add_child(VISUAL.label("%d / %d  ·  %d%%" % [owned, all.size(), percent], 15, VISUAL.CREAM, VISUAL.NUMBERS))
 	left.add_child(head)
 	var bar := ProgressBar.new()
-	VISUAL.meter(bar, VISUAL.MINT, 14)
+	VISUAL.meter(bar, VISUAL.MINT, 10)
 	bar.max_value = maxf(1.0, all.size())
 	bar.value = 0
 	left.add_child(bar)
 	bar.create_tween().tween_property(bar, "value", float(owned), 0.6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	var tiers := HBoxContainer.new()
-	tiers.add_theme_constant_override("separation", 14)
+	tiers.add_theme_constant_override("separation", 12)
 	for i in LOOK.RARITIES.size():
 		var chip := HBoxContainer.new()
 		chip.add_theme_constant_override("separation", 4)
-		chip.add_child(VISUAL.label("★", 15, tier_color(i), VISUAL.DISPLAY))
-		chip.add_child(VISUAL.label("%s %d" % [tier_name(i), per_tier[i]], 14, tier_color(i).lightened(0.2)))
+		chip.add_child(VISUAL.label("★", 14, tier_color(i), VISUAL.DISPLAY))
+		chip.add_child(VISUAL.label("%s %d" % [tier_name(i), per_tier[i]], 13, tier_color(i).lightened(0.2)))
 		tiers.add_child(chip)
 	left.add_child(tiers)
 	# Style level: a medal with the sum of the equipped items' stars.
 	var medal := PanelContainer.new()
-	var medal_style := VISUAL.surface(VISUAL.NIGHT, 14, 10, VISUAL.YELLOW)
+	var medal_style := VISUAL.surface(VISUAL.NIGHT, 12, 6, VISUAL.YELLOW)
 	medal_style.set_border_width_all(2)
-	medal_style.border_width_bottom = 4
+	medal_style.border_width_bottom = 3
 	medal.add_theme_stylebox_override("panel", medal_style)
-	medal.custom_minimum_size.x = 112
+	medal.custom_minimum_size.x = 96
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", -4)
 	medal.add_child(stack)
-	var title := VISUAL.label("ESTILO", 14, VISUAL.MUTED, VISUAL.DISPLAY)
+	var title := VISUAL.label("ESTILO", 13, VISUAL.MUTED, VISUAL.DISPLAY)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	stack.add_child(title)
 	var level := style_level(_data.look.equipped)
-	var value := VISUAL.label("★ %d" % level, 30, VISUAL.YELLOW, VISUAL.DISPLAY)
+	var value := VISUAL.label("★ %d" % level, 24, VISUAL.YELLOW, VISUAL.DISPLAY)
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	stack.add_child(value)
 	row.add_child(medal)
@@ -727,32 +749,34 @@ func _build_detail() -> void:
 	style.shadow_color = Color(color, 0.22)
 	style.shadow_size = 10
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 14)
+	row.add_theme_constant_override("separation", 12)
 	_detail.add_child(row)
-	row.add_child(_icon_box(id, 72))
+	row.add_child(_icon_box(id, 56))
 	var info := VBoxContainer.new()
-	info.add_theme_constant_override("separation", 4)
+	info.add_theme_constant_override("separation", 3)
 	info.size_flags_horizontal = SIZE_EXPAND_FILL
 	row.add_child(info)
 	var title := HBoxContainer.new()
-	title.add_theme_constant_override("separation", 10)
-	title.add_child(VISUAL.label(String(item.name).to_upper(), 24, VISUAL.CREAM, VISUAL.DISPLAY))
-	var tag := badge(tier_name(index).to_upper(), color, 13)
+	title.add_theme_constant_override("separation", 8)
+	title.add_child(VISUAL.label(String(item.name).to_upper(), 22, VISUAL.CREAM, VISUAL.DISPLAY))
+	var tag := badge(tier_name(index).to_upper(), color, 12)
 	tag.size_flags_vertical = SIZE_SHRINK_CENTER
 	title.add_child(tag)
-	var rating := stars(index, 16)
+	var rating := stars(index, 15)
 	rating.size_flags_vertical = SIZE_SHRINK_CENTER
 	title.add_child(rating)
-	var slot := VISUAL.label(_slot_label(item.slot), 14, VISUAL.MUTED)
+	var slot := VISUAL.label(_slot_label(item.slot), 13, VISUAL.MUTED)
 	slot.size_flags_vertical = SIZE_SHRINK_CENTER
 	slot.size_flags_horizontal = SIZE_EXPAND_FILL
 	slot.clip_text = true
 	slot.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	title.add_child(slot)
 	info.add_child(title)
-	var desc := VISUAL.label(item.get("desc", ""), 15, VISUAL.MUTED)
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info.add_child(desc)
+	var desc_text := String(item.get("desc", ""))
+	if not desc_text.is_empty():
+		var desc := VISUAL.label(desc_text, 14, VISUAL.MUTED)
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		info.add_child(desc)
 	var price := int(item.price)
 	var credits := int(_data.credits)
 	var short := not _owned(id) and credits < price
@@ -785,7 +809,7 @@ func _build_detail() -> void:
 	else:
 		main.text = "FALTAM %d CRÉDITOS" % (price - credits)
 		FX.sport_button(main, VISUAL.CORAL, 20, false)
-	main.custom_minimum_size.y = 46
+	main.custom_minimum_size.y = 40
 	main.pressed.connect(_main_action.bind(id, main, short))
 	FX.juice(main, 1.03)
 	actions.add_child(main)
@@ -793,14 +817,15 @@ func _build_detail() -> void:
 	if _focus_detail:
 		_focus_detail = false
 		_focus_later(main)
-	if id == _preview:
+	if id == _preview and not _equipped(id):
 		var off := Button.new()
 		off.text = "Tirar"
 		VISUAL.button(off)
-		off.custom_minimum_size.x = 90
+		off.custom_minimum_size = Vector2(90, 40)
 		off.pressed.connect(func():
 			_selected = ""
-			cleared.emit())
+			cleared.emit()
+			focus_default())
 		FX.juice(off)
 		actions.add_child(off)
 
@@ -813,6 +838,13 @@ func _main_action(id: String, button: Button, short: bool) -> void:
 		for offset in [10.0, -8.0, 6.0, -4.0, 0.0]:
 			shake.tween_property(button, "position:x", origin.x + offset, 0.04)
 		return
+	if not _owned(id):
+		if not bool(button.get_meta("confirm_buy", false)):
+			button.set_meta("confirm_buy", true)
+			button.text = "CONFIRMAR  ·  %d" % int(LOOK.CATALOG[id].price)
+			FX.sport_button(button, VISUAL.MINT, 22)
+			FX.play(self, FX.SFX_HOVER, -6.0)
+			return
 	if _owned(id):
 		if _equipped(id):
 			FX.play(self, FX.SFX_BACK, -8.0)
@@ -996,6 +1028,9 @@ class Reveal extends Control:
 		picture.rotation = -0.5
 		name.modulate.a = 0.0
 		buttons.modulate.a = 0.0
+		for btn in buttons.get_children():
+			if btn is Button:
+				(btn as Button).disabled = true
 		for star in lights.get_children():
 			star.modulate.a = 0.0
 		tween.tween_property(headline, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -1020,7 +1055,11 @@ class Reveal extends Control:
 			else:
 				tween.tween_property(star, "modulate:a", 1.0, 0.04)
 		tween.tween_property(buttons, "modulate:a", 1.0, 0.2)
-		tween.tween_callback(func(): wear.grab_focus())
+		tween.tween_callback(func():
+			for btn in buttons.get_children():
+				if btn is Button:
+					(btn as Button).disabled = false
+			wear.grab_focus())
 		var rays := create_tween()
 		rays.tween_property(self, "_rays", 1.0, 0.5)
 		FX.play(self, SFX_UNLOCK, -4.0)

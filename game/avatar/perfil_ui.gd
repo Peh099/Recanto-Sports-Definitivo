@@ -46,7 +46,11 @@ const CHOICES := {"eye_style": LOOK.EYE_STYLES, "brow_style": LOOK.BROW_STYLES, 
 	"hair_style": LOOK.HAIR_STYLES, "beard": LOOK.BEARD_STYLES}
 const COLORS := {"skin": SKIN, "eyes": EYES, "brow_color": HAIR, "hair": HAIR, "beard_color": HAIR}
 const SIZES := ["eye_size", "nose_size", "brow_size", "face", "ears", "height", "weight"]
-const SPORTS := {"basquete": ["BASQUETE", VISUAL.CORAL], "tenis": ["TÊNIS", VISUAL.MINT], "volei": ["VÔLEI", VISUAL.LAVENDER], "futebol": ["FUTEBOL", VISUAL.YELLOW]}
+const SPORTS := {
+	"basquete": ["BASQUETE", VISUAL.CORAL], "tenis": ["TÊNIS", VISUAL.MINT],
+	"volei": ["VÔLEI", VISUAL.LAVENDER], "futebol": ["FUTEBOL", VISUAL.YELLOW],
+	"sinuca": ["SINUCA", VISUAL.MINT], "golfe": ["GOLFE", VISUAL.GOLF],
+}
 
 var _data: Dictionary = {}
 var _section := "rosto"
@@ -58,17 +62,24 @@ var _body := VBoxContainer.new()
 
 
 func _ready() -> void:
-	add_theme_constant_override("separation", 12)
+	add_theme_constant_override("separation", 8)
 	size_flags_vertical = SIZE_EXPAND_FILL
 	add_child(_card)
-	_chips.add_theme_constant_override("separation", 8)
+	_chips.add_theme_constant_override("separation", 6)
 	add_child(_chips)
 	_scroll.size_flags_vertical = SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.follow_focus = true
 	add_child(_scroll)
 	_body.size_flags_horizontal = SIZE_EXPAND_FILL
 	_body.add_theme_constant_override("separation", 10)
 	_scroll.add_child(_body)
+
+func focus_default() -> void:
+	for child in _chips.get_children():
+		if child is Button and not (child as Button).disabled:
+			(child as Button).grab_focus.call_deferred()
+			return
 
 
 ## Builds the whole screen for the profile [param data] (credits, owned, look).
@@ -88,27 +99,35 @@ func update_card(data: Dictionary) -> void:
 func _build_card() -> void:
 	for child in _card.get_children():
 		child.queue_free()
-	var style := VISUAL.surface(Color("#1e2440"), 18, 14, VISUAL.LAVENDER.darkened(0.3))
+	var style := VISUAL.surface(Color("#1e2440"), 16, 10, VISUAL.LAVENDER.darkened(0.3))
 	style.set_border_width_all(2)
-	style.border_width_bottom = 5
-	style.shadow_color = Color(VISUAL.LAVENDER, 0.18)
-	style.shadow_size = 10
+	style.border_width_bottom = 4
+	style.shadow_color = Color(VISUAL.LAVENDER, 0.16)
+	style.shadow_size = 8
 	_card.add_theme_stylebox_override("panel", style)
 	var snap := PROGRESS.snapshot()
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
+	row.add_theme_constant_override("separation", 12)
 	_card.add_child(row)
-	var badge: Control = WIDGETS.LevelBadge.new(84.0)
+	var badge: Control = WIDGETS.LevelBadge.new(64.0)
 	badge.level = int(snap.level)
 	badge.size_flags_vertical = SIZE_SHRINK_CENTER
 	row.add_child(badge)
 	var info := VBoxContainer.new()
-	info.add_theme_constant_override("separation", 6)
+	info.add_theme_constant_override("separation", 4)
 	info.size_flags_horizontal = SIZE_EXPAND_FILL
 	row.add_child(info)
-	info.add_child(_name_field())
+	var name_row := HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 6)
+	var field := _name_field()
+	field.size_flags_horizontal = SIZE_EXPAND_FILL
+	name_row.add_child(field)
+	var edit_hint := VISUAL.label("✎", 16, VISUAL.MUTED)
+	edit_hint.size_flags_vertical = SIZE_SHRINK_CENTER
+	name_row.add_child(edit_hint)
+	info.add_child(name_row)
 	var bar := ProgressBar.new()
-	VISUAL.meter(bar, VISUAL.MINT, 12)
+	VISUAL.meter(bar, VISUAL.MINT, 10)
 	bar.max_value = maxf(1.0, float(snap.needed))
 	bar.value = 0.0
 	info.add_child(bar)
@@ -116,7 +135,7 @@ func _build_card() -> void:
 	var top := int(PROGRESS.tuning().get("nivel_maximo", 99))
 	var xp_line := "NÍVEL MÁXIMO" if int(snap.level) >= top else \
 		"%d / %d XP  ·  faltam %d para o NV %d" % [int(snap.into), int(snap.needed), int(snap.needed) - int(snap.into), int(snap.level) + 1]
-	info.add_child(VISUAL.label(xp_line, 14, VISUAL.MUTED, VISUAL.NUMBERS))
+	info.add_child(VISUAL.label(xp_line, 13, VISUAL.MUTED, VISUAL.NUMBERS))
 	var tiles := HBoxContainer.new()
 	tiles.add_theme_constant_override("separation", 8)
 	info.add_child(tiles)
@@ -125,7 +144,6 @@ func _build_card() -> void:
 	for id in all:
 		if id in _data.get("owned", []):
 			owned += 1
-	tiles.add_child(_tile("CRÉDITOS", str(int(_data.get("credits", 0))), VISUAL.YELLOW))
 	tiles.add_child(_tile("COLEÇÃO", "%d/%d" % [owned, all.size()], VISUAL.MINT))
 	tiles.add_child(_tile("ESTILO", "★ %d" % LOJA.style_level(_data.look.equipped), VISUAL.LAVENDER))
 	tiles.add_child(_tile("BÔNUS NV %d" % (int(snap.level) + 1), "+%d" % int(PROGRESS.tuning().get("creditos_por_nivel", 0)), VISUAL.CORAL))
@@ -138,7 +156,7 @@ func _name_field() -> LineEdit:
 	field.max_length = 24
 	field.flat = true
 	field.add_theme_font_override("font", VISUAL.DISPLAY)
-	field.add_theme_font_size_override("font_size", 34)
+	field.add_theme_font_size_override("font_size", 28)
 	field.add_theme_color_override("font_color", VISUAL.CREAM)
 	field.tooltip_text = "Clique para renomear o atleta"
 	var idle := StyleBoxFlat.new()
@@ -190,26 +208,31 @@ func _tile(title: String, value: String, tint: Color) -> PanelContainer:
 
 
 # ---------------------------------------------------------------- sections ---
-func _build_chips() -> void:
+func _build_chips(refocus_section := "") -> void:
 	for child in _chips.get_children():
 		child.queue_free()
+	var to_focus: Button = null
 	for entry in SECTIONS:
 		var chip := Button.new()
 		chip.text = entry[1]
 		var on: bool = entry[0] == _section
 		var tint: Color = {"partidas": VISUAL.YELLOW, "ficha": VISUAL.CORAL}.get(entry[0], VISUAL.LAVENDER)
-		FX.sport_button(chip, tint, 18, on)
-		chip.custom_minimum_size.y = 40
+		FX.sport_button(chip, tint, 17, on)
+		chip.custom_minimum_size.y = 36
 		chip.size_flags_horizontal = SIZE_EXPAND_FILL
 		chip.pressed.connect(func():
 			if _section == entry[0]:
 				return
 			_section = entry[0]
-			_build_chips()
+			_build_chips(entry[0])
 			_build_body()
 			_scroll.scroll_vertical = 0)
 		FX.juice(chip, 1.04)
 		_chips.add_child(chip)
+		if entry[0] == refocus_section:
+			to_focus = chip
+	if to_focus != null and not InputPrompts._pointer:
+		to_focus.grab_focus.call_deferred()
 
 func _build_body() -> void:
 	for child in _body.get_children():
@@ -358,7 +381,10 @@ func _meter(title: String, key: String, low: String, high: String) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	stack.add_child(row)
-	row.add_child(VISUAL.label(low, 13, VISUAL.MUTED))
+	var low_lbl := VISUAL.label(low, 13, VISUAL.MUTED)
+	low_lbl.custom_minimum_size.x = 76
+	low_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	row.add_child(low_lbl)
 	var slider := HSlider.new()
 	slider.min_value = -1.0
 	slider.max_value = 1.0
@@ -376,7 +402,11 @@ func _meter(title: String, key: String, low: String, high: String) -> void:
 		if key in ["height", "weight"]:
 			_refresh_mini())
 	row.add_child(slider)
-	row.add_child(VISUAL.label(high, 13, VISUAL.MUTED))
+	var high_lbl := VISUAL.label(high, 13, VISUAL.MUTED)
+	high_lbl.custom_minimum_size.x = 76
+	high_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	high_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	row.add_child(high_lbl)
 
 func _randomize(button: Button) -> void:
 	var patch := {}
@@ -576,8 +606,8 @@ func _specialty_card(id: String, info: Dictionary, on: bool, card: Dictionary, m
 	normal.border_width_bottom = 4
 	var hover := normal.duplicate() as StyleBoxFlat
 	hover.border_color = VISUAL.YELLOW
-	for state in ["normal", "focus"]:
-		button.add_theme_stylebox_override(state, normal)
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("focus", VISUAL.focus())
 	button.add_theme_stylebox_override("hover", hover)
 	button.add_theme_stylebox_override("pressed", hover)
 	var stack := VBoxContainer.new()
@@ -601,8 +631,10 @@ func _specialty_card(id: String, info: Dictionary, on: bool, card: Dictionary, m
 		if id in picked:
 			picked.erase(id)
 		elif picked.size() >= most:
-			# Full: shake and say so instead of dropping one silently.
+			# Full: shake and show a floating notice instead of failing silently.
 			FX.play(self, preload("res://game/sfx/Ui/cozy/Negative/Error_06.ogg"), -6.0)
+			var at := button.global_position + Vector2(20.0, -14.0)
+			FX.float_text(self, "LIMITE %d/%d — DESMARQUE UMA" % [most, most], at, at + Vector2(0, -54), VISUAL.CORAL)
 			var origin := button.position.x
 			var shake := button.create_tween()
 			for offset in [8.0, -6.0, 4.0, 0.0]:

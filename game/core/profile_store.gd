@@ -470,7 +470,7 @@ func _report(line: String) -> void :
 func _migrate_from_config() -> void :
 	seeded_fresh = true
 	var p: = SavedProfile.new()
-	p.name = "Profile 1"
+	p.name = "Atleta 1"
 	p.capture_from_config(GameConfig)
 	if GameConfig.character != null:
 		p.character = GameConfig.character.to_dict()

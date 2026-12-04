@@ -33,6 +33,8 @@ var embedded := false
 var _tabs: TabContainer
 var _heading: Label
 var _purse: PanelContainer
+var _section_buttons: Array[Button] = []
+var _hint_label: Label
 var _shown_credits := -1
 
 func _ready() -> void:
@@ -46,22 +48,39 @@ func _ready() -> void:
 	add_child(margin)
 	margin.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 16 if embedded else 30)
+		margin.add_theme_constant_override("margin_" + side, 12 if embedded else 24)
 	var layout := VBoxContainer.new()
-	layout.add_theme_constant_override("separation", 14)
+	layout.add_theme_constant_override("separation", 10)
 	margin.add_child(layout)
 	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 12)
 	layout.add_child(header)
 	if not embedded:
 		header.add_child(_button("Voltar", func():
 			_flush_save()
 			GameConfig.goto_scene("res://game/ui/menu.tscn")))
-	var title := VISUAL.label("PERSONALIZAR ATLETA", 44, VISUAL.CREAM, VISUAL.DISPLAY)
-	title.size_flags_horizontal = SIZE_EXPAND_FILL
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var title := VISUAL.label("PERSONALIZAR ATLETA", 34 if embedded else 44, VISUAL.CREAM, VISUAL.DISPLAY)
+	title.size_flags_horizontal = SIZE_EXPAND_FILL if not embedded else SIZE_SHRINK_BEGIN
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if embedded else HORIZONTAL_ALIGNMENT_CENTER
 	_heading = title
 	header.add_child(title)
-	# Credit counter as a gold coin pill; the number rolls when it changes.
+	if embedded:
+		var nav_gap := Control.new()
+		nav_gap.size_flags_horizontal = SIZE_EXPAND_FILL
+		header.add_child(nav_gap)
+		var nav_row := HBoxContainer.new()
+		nav_row.add_theme_constant_override("separation", 8)
+		header.add_child(nav_row)
+		var section_specs := [["PERFIL", VISUAL.LAVENDER], ["INVENTÁRIO", VISUAL.MINT], ["LOJA", VISUAL.CORAL]]
+		for i in section_specs.size():
+			var sb := Button.new()
+			sb.text = section_specs[i][0]
+			sb.custom_minimum_size = Vector2(132, 38)
+			sb.pressed.connect(func(): open_section(i))
+			FX.juice(sb, 1.04)
+			nav_row.add_child(sb)
+			_section_buttons.append(sb)
+	# Credit counter as a gold coin pill (hidden when embedded because the top bar already shows it).
 	_purse = PanelContainer.new()
 	var purse_style := VISUAL.surface(VISUAL.NIGHT, 22, 8, VISUAL.YELLOW)
 	purse_style.set_border_width_all(2)
@@ -80,6 +99,7 @@ func _ready() -> void:
 	balance.add_theme_font_size_override("font_size", 22)
 	balance.add_theme_color_override("font_color", VISUAL.YELLOW)
 	purse_row.add_child(balance)
+	_purse.visible = not embedded
 	header.add_child(_purse)
 	var split := HSplitContainer.new()
 	split.size_flags_vertical = SIZE_EXPAND_FILL
@@ -89,10 +109,15 @@ func _ready() -> void:
 	left.custom_minimum_size.x = 290
 	split.add_child(left)
 	_build_preview(left)
-	var hint := _label("Arraste para girar · Role para aproximar · Controle: analógico direito gira, LT/RT aproxima, LB/RB trocam de seção", 16)
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	left.add_child(hint)
+	_hint_label = _label("", 14)
+	_hint_label.add_theme_color_override("font_color", VISUAL.MUTED)
+	_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	left.add_child(_hint_label)
+	_refresh_hint()
+	var prompts := get_node_or_null("/root/InputPrompts")
+	if prompts != null:
+		prompts.device_changed.connect(func(_k): _refresh_hint())
 	preview_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	preview_label.hide()
 	left.add_child(preview_label)
@@ -132,11 +157,28 @@ func _ready() -> void:
 	save_timer.timeout.connect(_save)
 	_load_profile()
 
+func _refresh_hint() -> void:
+	if _hint_label == null:
+		return
+	if InputPrompts.using_gamepad():
+		_hint_label.text = "Analógico dir.: girar  ·  LT / RT: zoom  ·  LB / RB: trocar seção"
+	else:
+		_hint_label.text = "Arraste para girar  ·  Role para aproximar"
+
+func _style_section_buttons(active: int) -> void:
+	var tints := [VISUAL.LAVENDER, VISUAL.MINT, VISUAL.CORAL]
+	for i in _section_buttons.size():
+		FX.sport_button(_section_buttons[i], tints[i], 20, i == active)
+		_section_buttons[i].custom_minimum_size = Vector2(132, 38)
+
 func open_section(index: int) -> void:
 	# Credits can change outside the wardrobe (daily reward, match rewards).
 	data.credits = int(LOOK.read_profile().credits)
+	credits_changed.emit(int(data.credits))
+	status.text = ""
 	_refresh_items()
 	_tabs.current_tab = index
+	_style_section_buttons(index)
 	if index == 1:
 		inventory.reset_inventory_category()
 	_heading.text = ["PERFIL DO ATLETA", "INVENTÁRIO", "LOJA"][index]
@@ -229,11 +271,25 @@ func _build_motion_preview(parent: Control, studio: Node3D) -> void:
 	choices.size_flags_horizontal = SIZE_EXPAND_FILL
 	choices.add_item("Pose de personalização")
 	var names := MOTION.names()
-	var labels := {"dive": "Mergulho", "dive_l": "Dash lateral esquerdo",
-		"dive_r": "Dash lateral direito", "jog": "Corrida leve", "sprint": "Corrida rápida",
-		"serve": "Saque", "spike": "Cortada", "set": "Levantamento"}
+	var labels := {
+		"idle": "Parado", "idle_alt": "Parado (alternativo)", "stand": "Base",
+		"jog": "Corrida leve", "sprint": "Corrida rápida", "sprint_start": "Arrancada",
+		"run_back": "Corrida de costas", "strafe_fwd": "Deslocamento à frente",
+		"strafe_left": "Deslocamento à esquerda", "strafe_right": "Deslocamento à direita",
+		"charge": "Preparando força", "jump": "Salto", "jump_up": "Salto (subida)",
+		"jump_air": "Salto (no ar)", "jump_land": "Aterrissagem",
+		"dive": "Mergulho", "dive_l": "Mergulho à esquerda", "dive_r": "Mergulho à direita",
+		"serve": "Saque", "spike": "Cortada", "set": "Levantamento", "block": "Bloqueio",
+		"dribble": "Drible", "shoot": "Arremesso", "dunk": "Enterrada",
+		"fut_chute": "Futebol · Chute", "fut_passe": "Futebol · Passe", "fut_carrinho": "Futebol · Carrinho",
+		"fut_defesa_l": "Futebol · Defesa esquerda", "fut_defesa_r": "Futebol · Defesa direita",
+		"fut_lancamento": "Futebol · Lançamento", "fut_comemora_aviao": "Futebol · Comemoração avião",
+		"golfe_swing": "Golfe · Tacada", "golfe_swing_recupera": "Golfe · Final da tacada",
+		"golfe_putt": "Golfe · Putt", "golfe_putt_recupera": "Golfe · Final do putt",
+	}
 	for clip in names:
-		choices.add_item(labels.get(clip, clip.capitalize()))
+		var pretty: String = labels.get(clip, clip.replace("_", " ").capitalize())
+		choices.add_item(pretty)
 		choices.set_item_metadata(choices.item_count - 1, clip)
 	row.add_child(choices)
 	choices.item_selected.connect(func(index):
@@ -264,8 +320,9 @@ func _refresh_motion_arms(look: Dictionary) -> void:
 		var hand := motion_hands[i]
 		var arm := motion_arms[i]
 		hand.visible = drive_arms
-		for part in [arm.upper, arm.forearm, arm.sleeve, arm.elbow_joint]:
-			part.visible = drive_arms
+		for part in [arm.upper, arm.forearm, arm.sleeve, arm.elbow_joint, arm.wrist_joint]:
+			if part != null:
+				part.visible = drive_arms
 		var skin := StandardMaterial3D.new()
 		skin.albedo_color = look.skin
 		skin.roughness = 0.76
@@ -281,8 +338,9 @@ func _process(delta: float) -> void:
 	# Gamepad: the right stick turns the athlete and tilts the view, the
 	# triggers zoom (the mouse drags and scrolls).
 	if is_visible_in_tree() and camera != null:
-		var stick := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
-		var zoom := Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) - Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT)
+		var dev := maxi(0, InputPrompts.device_id())
+		var stick := Vector2(Input.get_joy_axis(dev, JOY_AXIS_RIGHT_X), Input.get_joy_axis(dev, JOY_AXIS_RIGHT_Y))
+		var zoom := Input.get_joy_axis(dev, JOY_AXIS_TRIGGER_RIGHT) - Input.get_joy_axis(dev, JOY_AXIS_TRIGGER_LEFT)
 		if stick.length() > 0.25 or absf(zoom) > 0.25:
 			angle -= stick.x * delta * 2.6
 			pitch = clampf(pitch + stick.y * delta * 1.6, -0.6, 0.9)
@@ -422,10 +480,15 @@ func _show_credits(credits: int) -> void:
 		FX.float_text(self, "-%d" % (before - credits), at, at + Vector2(0, 60), VISUAL.CORAL)
 
 func _preview(id: String) -> void:
-	preview_item = id
-	preview_label.text = "Provando %s" % LOOK.CATALOG[id].name
-	preview_label.show()
 	var slot: String = LOOK.CATALOG[id].slot
+	var already_wearing: bool = data.look.equipped.get(slot) == id
+	if already_wearing:
+		preview_item = ""
+		preview_label.hide()
+	else:
+		preview_item = id
+		preview_label.text = "Provando %s" % LOOK.CATALOG[id].name
+		preview_label.show()
 	angle = PI - 0.45 if slot in ["costas", "asas"] else 0.28
 	_update_camera()
 	_apply_look()
@@ -448,6 +511,8 @@ func _buy(id: String) -> void:
 	updated.owned.append(id)
 	if LOOK.save_profile(updated):
 		data = updated
+		preview_item = ""
+		preview_label.hide()
 		_refresh_items()
 		credits_changed.emit(int(data.credits))
 		shop.celebrate(id)
