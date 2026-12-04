@@ -901,20 +901,23 @@ static func _forest(rng: RandomNumberGenerator, placed: Dictionary, info: Dictio
 	var orla := _theme == "orla"
 	var count := 0
 	# More trees on the morro (its mountains wooded); the orla as before.
-	var tries := 14000 if orla else 22000
-	var most := 2600 if orla else 4200
+	var tries := 10000 if orla else 15000
+	var most := 2200 if orla else 3200
 	var spread := 1.7 if orla else 1.4
 	for k in tries:
 		if count >= most:
 			break
 		var off := 6.0 + (FAR - 400.0) * pow(rng.randf(), spread)
 		var p := _random_ring_point(off, rng)
-		# Groves and clearings (not an even sprinkle); thinner on the ridge
-		# by the course, so the view over it stays open; the morro's mountains
-		# wooded all over (rock only near the tops).
+		# Reject cheap spatial conflicts first before evaluating multi-octave ground noise.
+		if _occupied.has(_cell(p)) or _in_lake(p, 2.2):
+			continue
+		if orla and _coast_u(p) > -60.0:
+			continue
 		var zone := _zone.get_noise_2d(p.x * 2.0, p.y * 2.0)
 		var keep := 0.95 if zone > 0.1 else (0.25 if zone > -0.05 else 0.025)
-		var rise := ground(p) - _valley
+		var y0 := ground(p)
+		var rise := y0 - _valley
 		if not orla and rise > MOUNTAIN:
 			keep = maxf(keep, 0.8 - smoothstep(170.0, 260.0, rise) * 0.6)
 		if off < 140.0:
@@ -924,10 +927,8 @@ static func _forest(rng: RandomNumberGenerator, placed: Dictionary, info: Dictio
 			keep *= 0.06
 		if rng.randf() > keep:
 			continue
-		if _occupied.has(_cell(p)) or _in_lake(p, 2.2):
-			continue
-		var y := _settled(p, off)
-		if orla and (y < 2.5 or _coast_u(p) > -60.0):
+		var y := _settled(p, off, y0)
+		if orla and y < 2.5:
 			continue
 		var size := rng.randf_range(0.9, 1.4) * (1.0 + off / 700.0)
 		_put(placed, _tree_kind(rng, orla, y), Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3.ONE * size), Vector3(p.x, y - 0.2, p.y)), _pick(LEAF_TINTS, rng))
@@ -946,8 +947,8 @@ static func _forest(rng: RandomNumberGenerator, placed: Dictionary, info: Dictio
 
 ## The height a far thing stands at: where the coarse far ground mesh is
 ## (it cuts under sharp peaks), so it never floats above it.
-static func _settled(p: Vector2, off: float) -> float:
-	var y := ground(p)
+static func _settled(p: Vector2, off: float, y_cached := NAN) -> float:
+	var y := y_cached if is_finite(y_cached) else ground(p)
 	if off < 200.0:
 		return y
 	var d := 2.0 + off * 0.045

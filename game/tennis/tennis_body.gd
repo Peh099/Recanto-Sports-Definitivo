@@ -250,29 +250,33 @@ func pose(skeleton: Skeleton3D, actor: Node3D, velocity: Vector3, state: Diction
 			height = 0.10 * anatomy * tuck
 			pitch = 0.0
 			planted = tuck < 0.05
-		if lateral > 0.75 and moving_weight > 0.03:
-			# Step-close: the lead foot opens the base, the follower recovers
-			# half a cycle later. Stance travel cancels translation at the
-			# reference pace; a bounded stance prevents the old side splits.
+		var sc_w := smoothstep(0.65, 0.85, lateral)
+		if sc_w > 0.001 and moving_weight > 0.03:
+			# Smooth crossfade into step-close lateral shuffle (no pop at lateral = 0.75).
 			var stride := minf(0.14 * anatomy, _speed * contact / (2.0 * hz))
 			var across := 0.0
+			var sc_height := 0.0
 			if p < contact:
 				across = stride * (1.0 - 2.0 * p / contact)
 			else:
 				var t := (p - contact) / (1.0 - contact)
 				var tangent := -_speed * (1.0 - contact) / hz
 				across = _hermite(-stride, stride, tangent, tangent, t)
-				height = sin(t * PI) * float(tuning.lateral_step_lift) * anatomy * moving_weight
-			goal = actor.to_global(Vector3(side * 0.16 * anatomy + _direction.x * across, home.y, home.z))
-			pitch = 0.0
+				sc_height = sin(t * PI) * float(tuning.lateral_step_lift) * anatomy * moving_weight
+			var sc_goal := actor.to_global(Vector3(side * 0.16 * anatomy + _direction.x * across, home.y, home.z))
+			goal = goal.lerp(sc_goal, sc_w)
+			height = lerpf(height, sc_height, sc_w)
+			pitch = lerpf(pitch, 0.0, sc_w)
 		# On high smashes, push through the toes as the pelvis rises.
 		if grounded:
 			pitch += rise * 5.0 * smash_extension
 		var relative := actor.to_local(goal)
-		relative.x = side * maxf(side * relative.x, 0.065 * anatomy)
-		if lateral > 0.75:
+		var min_x := lerpf(0.065, 0.02, sc_w) * anatomy
+		relative.x = side * maxf(side * relative.x, min_x)
+		if sc_w > 0.01:
 			# A step-close recovery has a bounded base, never a sideways split.
-			relative.x = side * clampf(side * relative.x, 0.02 * anatomy, 0.30 * anatomy)
+			var clamped_x: float = side * clampf(side * relative.x, 0.02 * anatomy, 0.30 * anatomy)
+			relative.x = lerpf(relative.x, clamped_x, sc_w)
 		goal = actor.to_global(relative)
 		var base := goal
 		var foot_basis := basis * Basis(Vector3.UP, side * deg_to_rad(float(tuning.toe_out_degrees))) * Basis(Vector3.RIGHT, pitch)

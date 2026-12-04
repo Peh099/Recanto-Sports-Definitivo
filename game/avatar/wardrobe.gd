@@ -30,7 +30,10 @@ var motion_clip := ""
 var motion_hands: Array[MeshInstance3D] = []
 var motion_arms: Array[ARM] = []
 var embedded := false
+var initial_section := -1
 var _tabs: TabContainer
+var _viewport: SubViewport
+var _tab_dirty := [true, true, true]
 var _heading: Label
 var _purse: PanelContainer
 var _section_buttons: Array[Button] = []
@@ -40,6 +43,7 @@ var _shown_credits := -1
 func _ready() -> void:
 	theme = VISUAL.build()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	data = LOOK.read_profile()
 	var background := ColorRect.new()
 	background.color = Color(VISUAL.NIGHT, 0.92) if embedded else VISUAL.NIGHT
 	add_child(background)
@@ -146,9 +150,10 @@ func _ready() -> void:
 	profile_screen.athlete_renamed.connect(func(new_name: String): profile_renamed.emit(new_name))
 	inventory = _shop_screen(tabs, "Inventário", "inventario")
 	shop = _shop_screen(tabs, "Loja", "loja")
-	tabs.tab_changed.connect(func(index):
+	tabs.tab_changed.connect(func(index: int):
 		if index != 2:
-			_clear_preview())
+			_clear_preview()
+		_refresh_tab(index))
 	panel.add_child(status)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	save_timer.one_shot = true
@@ -173,18 +178,25 @@ func _style_section_buttons(active: int) -> void:
 
 func open_section(index: int) -> void:
 	# Credits can change outside the wardrobe (daily reward, match rewards).
-	data.credits = int(LOOK.read_profile().credits)
+	var latest_credits := int(LOOK.read_profile().credits)
+	if latest_credits != int(data.credits):
+		data.credits = latest_credits
+		_tab_dirty = [true, true, true]
 	credits_changed.emit(int(data.credits))
+	_show_credits(int(data.credits))
 	status.text = ""
-	_refresh_items()
-	_tabs.current_tab = index
-	_style_section_buttons(index)
-	if index == 1:
-		inventory.reset_inventory_category()
-	_heading.text = ["PERFIL DO ATLETA", "INVENTÁRIO", "LOJA"][index]
+	if _viewport != null:
+		_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	if index == 0:
-		# Level and match history change after every match.
-		profile_screen.show_profile(data)
+		# Level and match history can change after every match.
+		_tab_dirty[0] = true
+	if _tabs.current_tab != index:
+		_tabs.current_tab = index
+	_style_section_buttons(index)
+	_heading.text = ["PERFIL DO ATLETA", "INVENTÁRIO", "LOJA"][index]
+	if index == 1:
+		inventory.prepare_inventory_category(data)
+	_refresh_tab(index)
 
 ## Gamepad focus inside the open section: the shop and inventory pick an
 ## item card, the profile its first control.
@@ -214,6 +226,8 @@ func _dying(node: Node) -> bool:
 func close_section() -> void:
 	_flush_save()
 	_clear_preview()
+	if _viewport != null:
+		_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 func _build_preview(parent: Control) -> void:
 	var frame := SubViewportContainer.new()
@@ -222,7 +236,8 @@ func _build_preview(parent: Control) -> void:
 	parent.add_child(frame)
 	var viewport := SubViewport.new()
 	viewport.own_world_3d = true
-	viewport.msaa_3d = Viewport.MSAA_4X
+	viewport.msaa_3d = Viewport.MSAA_2X
+	_viewport = viewport
 	frame.add_child(viewport)
 	var studio := Node3D.new()
 	viewport.add_child(studio)
@@ -254,7 +269,7 @@ func _build_preview(parent: Control) -> void:
 	platform.material_override = material
 	platform.position.y = -0.07
 	studio.add_child(platform)
-	avatar = LOOK.attach(studio, {})
+	avatar = LOOK.attach(studio, data.look if data is Dictionary and data.has("look") else {})
 	_build_motion_preview(parent, studio)
 	camera = Camera3D.new()
 	camera.fov = 40
@@ -420,10 +435,15 @@ func _shop_screen(parent: TabContainer, title: String, screen_mode: String) -> L
 func _load_profile() -> void:
 	preview_item = ""
 	preview_label.hide()
-	data = LOOK.read_profile()
-	_apply_look()
-	_refresh_items()
-	profile_screen.show_profile(data)
+	if data == null or data.is_empty():
+		data = LOOK.read_profile()
+	_refresh_motion_arms(LOOK.clean(data.look))
+	_tab_dirty = [true, true, true]
+	_show_credits(int(data.credits))
+	# When embedded, open_section(initial_section) is called immediately by the launcher,
+	# so avoid building all 3 tabs twice inside _ready().
+	if not embedded or initial_section < 0:
+		_refresh_tab(_tabs.current_tab)
 	status.text = ""
 
 func _change(key: String, value: Variant) -> void:
@@ -455,12 +475,22 @@ func _save() -> void:
 	if not LOOK.save_profile(data):
 		status.text = "Não foi possível salvar a personalização."
 
+func _refresh_tab(index: int) -> void:
+	if index < 0 or index >= _tab_dirty.size() or not _tab_dirty[index]:
+		return
+	_tab_dirty[index] = false
+	if index == 0:
+		if profile_screen != null and profile_screen.is_inside_tree():
+			profile_screen.show_profile(data)
+	elif index == 1:
+		inventory.refresh(data, preview_item)
+	elif index == 2:
+		shop.refresh(data, preview_item)
+
 func _refresh_items() -> void:
 	_show_credits(int(data.credits))
-	shop.refresh(data, preview_item)
-	inventory.refresh(data, preview_item)
-	if profile_screen != null and profile_screen.is_inside_tree():
-		profile_screen.update_card(data)
+	_tab_dirty = [true, true, true]
+	_refresh_tab(_tabs.current_tab)
 
 ## Updates the coin pill: a spend rolls the number down with a "-N" popup.
 func _show_credits(credits: int) -> void:

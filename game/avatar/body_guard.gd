@@ -33,6 +33,13 @@ var _obstacles := {}
 ## Sides (+1 = ".R") whose hand must not move, by key (anchor()).
 var _anchors := {}
 var _frame := 0
+## Optional athlete root pushed horizontally out of solid world obstacles (excluding peers).
+var push_root: Node3D = null
+var push_margin := 0.015
+
+func set_push_root(node: Node3D, margin := 0.015) -> void:
+	push_root = node
+	push_margin = margin
 
 ## Adds the guard to [param target] (the SportsAvatar node) for [param with_motion].
 static func install(target: Node3D, with_motion: RefCounted) -> Node:
@@ -129,4 +136,12 @@ func _process(_delta: float) -> void:
 	var camera := get_viewport().get_camera_3d() if get_viewport() != null else null
 	if camera != null and camera.global_position.distance_to(avatar.global_position) > FAR:
 		return
-	last_report = COLLIDER.solve(motion, obstacles(), items(), anchored())
+	var world_obs := obstacles()
+	if push_root != null and is_instance_valid(push_root) and not _obstacles.is_empty():
+		var static_obs: Array = []
+		for key in _obstacles:
+			if key != "peers":
+				static_obs.append_array(_obstacles[key])
+		if not static_obs.is_empty():
+			COLLIDER.push_out(motion, push_root, static_obs, push_margin)
+	last_report = COLLIDER.solve(motion, world_obs, items(), anchored())

@@ -56,11 +56,21 @@ var freeze_stretch := false
 ## head back), e.g. under the ball at a jump shot's set point. Eased per pose call.
 var head_tilt := 0.0
 var _head_tilt_now := 0.0
+var _head_tilt_start := 0.0
 const HEAD_TILT_EASE := 0.25
+const HEAD_TILT_RATE := 17.0
+const HEAD_TURN_RATE := 8.5
 ## Head turn left/right about the neck (radians, + = toward the avatar's +x),
-## e.g. to follow the ball. Eased per pose call; reset by animate().
+## e.g. to follow the ball. Eased per frame; consumed at the end of _apply().
 var head_turn := 0.0
 var _head_turn_now := 0.0
+var _head_turn_start := 0.0
+## Axial kinetic-chain torsion channels (radians, reset at end of _apply()):
+## pelvis -> lumbar/thoracic spine -> upper chest (X-factor separation).
+var hips_yaw := 0.0
+var spine_yaw := 0.0
+var chest_yaw := 0.0
+var _last_delta := 1.0 / 60.0
 ## How alive a standing pose is (0..1, reset by animate()): the weight shifts
 ## slowly from foot to foot (the hips sway over the standing leg) and the
 ## chest breathes. A real player is never still.
@@ -124,6 +134,7 @@ const KNEES_OUT := 0.8
 var stretch_fold := 0.97
 ## Easing per pose call toward the wanted stretch, so it grows and relaxes smoothly.
 const STRETCH_EASE := 0.3
+const STRETCH_RATE := 21.0
 ## Most the hand may turn away from the forearm (degrees); the jump shot opens
 ## it so the guide hand can face the ball and the shooting wrist can snap.
 var wrist_limit := 32.0
@@ -324,9 +335,9 @@ func animate_action(clip: String, delta: float, phase: float, contact: float) ->
 func animate(clip: String, delta: float, pace := 1.0, repeat := false, phase := -1.0, grounded := false, cycle := Vector2(-1.0, 0.0), contact_gait := false, stride_direction := Vector2(0.0, 1.0), phase_lock := 0.0) -> void:
 	_basketball_stance_weight = 0.0
 	_life_time += delta
-	alive = 0.0
-	dribble_bob = 0.0
-	head_turn = 0.0
+	_last_delta = delta
+	_head_tilt_start = _head_tilt_now
+	_head_turn_start = _head_turn_now
 	_eased_from = _eased.duplicate()
 	_ease = 1.0 - exp(-POSE_EASE_RATE * delta) if delta > 0.0 else 1.0
 	# The court's stride sets the legs and the bounce itself (gait_weight is set
@@ -394,6 +405,7 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 		torso_axis = Vector3.UP.slerp(torso_axis, RUN_LEAN_MAX / clip_lean)
 	var torso := Basis(Quaternion(Vector3.UP, torso_axis))
 	var lateral := smoothstep(0.28, 0.90, absf(_stride_direction.x)) if contact_gait else 0.0
+	_breath_now = 0.0
 	if contact_gait:
 		var run := stride.y
 		var cycle := stride.x * TAU
@@ -423,6 +435,11 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 		spine_delta += Vector3(sway * SWAY_SHIFT, _breath_now * BREATH_RISE - dribble_bob * DRIBBLE_SINK, 0.0)
 		torso = Basis(Vector3.BACK, -sway * SWAY_LEAN) * torso
 		torso = Basis(Vector3.RIGHT, clip_lean + lean) * torso
+	elif alive > 0.0:
+		var sway := sin(_life_time * TAU / SWAY_PERIOD) * alive
+		_breath_now = (1.0 - cos(_life_time * TAU / BREATH_PERIOD)) * 0.5 * alive
+		spine_delta += Vector3(sway * SWAY_SHIFT * 0.6, _breath_now * BREATH_RISE, 0.0)
+		torso = Basis(Vector3.BACK, -sway * SWAY_LEAN * 0.6) * torso
 	_body = _around(hip, torso, spine_delta)
 	var thighs: Array[Transform3D] = []
 	var shins: Array[Transform3D] = []
@@ -533,6 +550,12 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 		_pose_experimental(torso, thighs, shins, shoes, spine_delta.y + correction)
 		if grounded and not contact_gait:
 			_keep_rig_above_floor()
+		alive = 0.0
+		dribble_bob = 0.0
+		head_turn = 0.0
+		hips_yaw = 0.0
+		spine_yaw = 0.0
+		chest_yaw = 0.0
 		return
 	if _gait_mesh != null:
 		_gait_mesh.display(gait_joints)
@@ -551,6 +574,9 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 		if movement != _body:
 			movement.origin.y += correction
 		part.transform = movement * _bind[part]
+	alive = 0.0
+	dribble_bob = 0.0
+	head_turn = 0.0
 
 ## Joints that must stay above the floor on a grounded clip, with their
 ## clearance as a share of the standing ankle height (the joint's own
@@ -638,16 +664,35 @@ func _pose_experimental(torso: Basis, thighs: Array[Transform3D], shins: Array[T
 	var hip := rig.find_bone("Hips")
 	lift = _eased_value("lift", lift)
 	rig.set_bone_pose_position(hip, rig.get_bone_rest(hip).origin + axis * Vector3.UP * lift / 1.72)
-	_set_model_rotation("Spine", axis, _eased_rotation("Spine", torso))
+	if not is_zero_approx(hips_yaw):
+		_set_model_rotation("Hips", axis, Basis(Vector3.UP, hips_yaw))
+	else:
+		rig.set_bone_pose_rotation(hip, Quaternion.IDENTITY)
+	var spine_basis := _eased_rotation("Spine", torso)
+	var upper_spine := rig.find_bone("UpperSpine")
+	if upper_spine >= 0:
+		var spine_q := spine_basis.get_rotation_quaternion()
+		var lower_q := Quaternion.IDENTITY.slerp(spine_q, 0.55) * Quaternion(Vector3.UP, spine_yaw * 0.5)
+		var upper_q := Quaternion.IDENTITY.slerp(spine_q, 0.45) * Quaternion(Vector3.UP, spine_yaw * 0.5)
+		_set_model_rotation("Spine", axis, Basis(lower_q))
+		_set_model_rotation("UpperSpine", axis, Basis(upper_q))
+	else:
+		_set_model_rotation("Spine", axis, spine_basis * Basis(Vector3.UP, spine_yaw))
+	# Breathing lifts and opens the chest; chest_yaw adds upper-torso X-factor.
+	var chest_basis := Basis(Vector3.UP, chest_yaw) * Basis(Vector3.RIGHT, -_breath_now * BREATH_CHEST)
+	_set_model_rotation("Chest", axis, chest_basis)
 	# The avatar faces +Z, so a negative turn about X takes the top of the head back.
-	_head_tilt_now = lerpf(_head_tilt_now, head_tilt, HEAD_TILT_EASE)
-	_head_turn_now = lerpf(_head_turn_now, clampf(head_turn + hip_look, -0.9, 0.9), HEAD_TILT_EASE * 0.5)
-	_set_model_rotation("Head", axis, Basis(Vector3.UP, _head_turn_now) * Basis(Vector3.RIGHT, -_head_tilt_now))
+	var head_a := 1.0 - exp(-HEAD_TILT_RATE * _last_delta) if _last_delta > 0.0 else 1.0
+	var turn_a := 1.0 - exp(-HEAD_TURN_RATE * _last_delta) if _last_delta > 0.0 else 1.0
+	_head_tilt_now = lerpf(_head_tilt_start, head_tilt, head_a)
+	_head_turn_now = lerpf(_head_turn_start, clampf(head_turn + hip_look, -0.9, 0.9), turn_a)
+	var neck := rig.find_bone("Neck")
+	if neck >= 0:
+		_set_model_rotation("Neck", axis, Basis(Vector3.UP, _head_turn_now * 0.35) * Basis(Vector3.RIGHT, -_head_tilt_now * 0.35))
+		_set_model_rotation("Head", axis, Basis(Vector3.UP, _head_turn_now * 0.65) * Basis(Vector3.RIGHT, -_head_tilt_now * 0.65))
+	else:
+		_set_model_rotation("Head", axis, Basis(Vector3.UP, _head_turn_now) * Basis(Vector3.RIGHT, -_head_tilt_now))
 	_sync_neck_support()
-	# Breathing lifts and opens the chest a little (arms and head ride on it).
-	_set_model_rotation("Chest", axis, Basis(Vector3.RIGHT, -_breath_now * BREATH_CHEST))
-	if _basketball_stance_weight <= 0.0:
-		_breath_now = 0.0
 	for side in 2:
 		var suffix := ".R" if side == 0 else ".L"
 		_set_model_rotation("Thigh" + suffix, axis, _eased_rotation("Thigh" + suffix, thighs[side].basis))
@@ -666,7 +711,9 @@ func _pose_experimental(torso: Basis, thighs: Array[Transform3D], shins: Array[T
 		lower_dir = _limit_elbow(upper_dir, lower_dir)
 		var upper := Basis(Quaternion(upper_rest, upper_dir))
 		var lower := Basis(Quaternion(lower_rest, lower_dir))
-		_set_model_rotation("UpperArm" + suffix, axis, torso.inverse() * upper)
+		var clav_basis := _apply_clavicle_rhythm(suffix, axis, upper_dir)
+		var chest_chain := Basis(Vector3.UP, hips_yaw) * spine_basis * Basis(Vector3.UP, spine_yaw) * chest_basis * clav_basis
+		_set_model_rotation("UpperArm" + suffix, axis, chest_chain.inverse() * upper)
 		_set_model_rotation("Forearm" + suffix, axis, upper.inverse() * lower)
 
 		_update_arm_blends(suffix)
@@ -803,7 +850,8 @@ func follow_experimental_arm(side: float, upper_direction: Vector3, lower_direct
 	var hand := rig.find_bone("Hand" + suffix)
 	if mini(upper, mini(lower, hand)) < 0 or upper_direction.is_zero_approx() or lower_direction.is_zero_approx():
 		return
-	_set_arm_stretch(suffix, lerpf(float(_stretch.get(suffix, 1.0)), 1.0, STRETCH_EASE))
+	var stretch_a := 1.0 - exp(-STRETCH_RATE * _last_delta) if _last_delta > 0.0 else 1.0
+	_set_arm_stretch(suffix, lerpf(float(_stretch.get(suffix, 1.0)), 1.0, stretch_a))
 	var world_to_rig := rig.global_basis.orthonormalized().inverse()
 	var upper_rest := rig.get_bone_rest(lower).origin.normalized()
 	var lower_rest := rig.get_bone_rest(hand).origin.normalized()
@@ -834,6 +882,15 @@ func reach_experimental_arm(side: float, world_target: Vector3, world_pole: Vect
 	var hand := rig.find_bone("Hand" + suffix)
 	if mini(upper, mini(lower, hand)) < 0:
 		return
+	var clav := rig.find_bone("Clavicle" + suffix)
+	if clav >= 0 and not freeze_stretch:
+		var chest_b := rig.get_bone_parent(clav)
+		if chest_b >= 0:
+			var clav_start := rig.get_bone_global_pose(upper).origin
+			var to_t := (rig.to_local(world_target) - clav_start).normalized()
+			var local_dir := rig.get_bone_global_pose(chest_b).basis.orthonormalized().inverse() * to_t
+			var axis_inv := rig.global_basis.orthonormalized().inverse() * _avatar.global_basis.orthonormalized()
+			_apply_clavicle_rhythm(suffix, axis_inv, axis_inv.inverse() * local_dir)
 	var start := rig.get_bone_global_pose(upper).origin
 	var target := rig.to_local(world_target)
 	var a := rig.get_bone_rest(lower).origin.length() * current_arm_length_scale()
@@ -846,8 +903,9 @@ func reach_experimental_arm(side: float, world_target: Vector3, world_pole: Vect
 	var wanted := 1.0
 	if stretch_limit > 1.0:
 		wanted = clampf(start.distance_to(target) / ((a + b) * stretch_fold), 1.0, stretch_limit)
+	var stretch_a := 1.0 - exp(-STRETCH_RATE * _last_delta) if _last_delta > 0.0 else 1.0
 	var stretch := float(_stretch.get(suffix, 1.0)) if freeze_stretch\
-	else _set_arm_stretch(suffix, lerpf(float(_stretch.get(suffix, 1.0)), wanted, STRETCH_EASE))
+	else _set_arm_stretch(suffix, lerpf(float(_stretch.get(suffix, 1.0)), wanted, stretch_a))
 	a *= stretch
 	b *= stretch
 	# Bound the elbow flexion so a wrist target close to the shoulder cannot fold the mesh back on itself.
@@ -1112,6 +1170,20 @@ func _place_arm_joints(suffix: String, factor: float) -> void:
 func arm_stretch(side: float) -> float:
 	return float(_stretch.get(".R" if side > 0.0 else ".L", 1.0))
 
+func _apply_clavicle_rhythm(suffix: String, axis: Basis, upper_dir: Vector3) -> Basis:
+	var rig := experimental_skeleton
+	var clav := rig.find_bone("Clavicle" + suffix)
+	if clav < 0:
+		return Basis.IDENTITY
+	var sgn := 1.0 if suffix == ".R" else -1.0
+	# Scapulohumeral rhythm: elevating the arm above horizontal lifts the clavicle up to ~20 deg,
+	# and reaching forward protracts it smoothly up to ~10 deg.
+	var elev := clampf((upper_dir.y - 0.12) / 0.88, 0.0, 1.0) * 0.34
+	var protract := clampf(upper_dir.z, -0.6, 0.85) * 0.16
+	var rot := Basis(Vector3.UP, -sgn * protract) * Basis(Vector3.BACK, sgn * elev)
+	_set_model_rotation("Clavicle" + suffix, axis, rot)
+	return rot
+
 func _update_arm_blends(suffix: String) -> void:
 	var rig := experimental_skeleton
 	var shoulder := rig.find_bone("ShoulderSupport" + suffix)
@@ -1170,5 +1242,9 @@ func _sync_leg_supports() -> void:
 		var toe := rig.find_bone("Toes" + suffix)
 		var foot := rig.find_bone("Foot" + suffix)
 		if toe >= 0 and foot >= 0:
-			var bend := clampf(-rig.get_bone_pose_rotation(foot).get_euler().x * 0.25, -0.12, 0.22)
-			rig.set_bone_pose_rotation(toe, Quaternion(Vector3.RIGHT, bend * gait_weight))
+			# Real heel-strike -> mid-stance -> toe-off hinge: when the foot pitches down
+			# into push-off, the toes dorsiflex cleanly so the forefoot stays planted on the floor.
+			var foot_pitch := rig.get_bone_pose_rotation(foot).get_euler().x
+			var bend := clampf(-foot_pitch * 0.55, -0.14, 0.42)
+			var w := maxf(gait_weight, 0.35 if _gait_pump else 0.0)
+			rig.set_bone_pose_rotation(toe, Quaternion(Vector3.RIGHT, bend * w))

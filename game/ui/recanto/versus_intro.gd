@@ -30,10 +30,10 @@ const ATTR := preload("res://game/core/atributos_atleta.gd")
 const SPORTS := {"basquete": ["BASQUETE", VISUAL.CORAL], "tenis": ["TÊNIS", VISUAL.MINT], "volei": ["VÔLEI", VISUAL.LAVENDER], "futebol": ["FUTEBOL", VISUAL.YELLOW], "golfe": ["GOLFE", Color("#8fdc6a")], "sinuca": ["SINUCA", VISUAL.MINT]}
 const TAGS := {"VOCÊ": VISUAL.YELLOW, "P2": VISUAL.YELLOW, "LAN": VISUAL.MINT, "CPU": VISUAL.MUTED}
 ## Seconds of each beat; the whole presentation lasts DURATION.
-const DURATION := 5.0
-const VS_AT := 0.55
-const COUNT_AT := [2.6, 3.2, 3.8]
-const GO_AT := 4.4
+const DURATION := 3.5
+const VS_AT := 0.35
+const COUNT_AT := [1.5, 2.0, 2.5]
+const GO_AT := 3.0
 ## Orthographic height of each team's 3D window, in metres.
 const VIEW_HEIGHT := 2.45
 
@@ -41,6 +41,7 @@ var setup: Dictionary = {}
 var _clock := 0.0
 var _done := false
 var _skipping := false
+var _waiting_transition := false
 var _root: Control
 var _panels: Array[Control] = []
 var _viewports: Array[SubViewport] = []
@@ -112,7 +113,19 @@ func _ready() -> void:
 	_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(_flash)
 	_root.modulate.a = 0.0
-	create_tween().tween_property(_root, "modulate:a", 1.0, 0.18)
+	if GameConfig.transitioning:
+		_waiting_transition = true
+		_root.visible = false
+		GameConfig.transition_finished.connect(_begin_presentation, CONNECT_ONE_SHOT)
+	else:
+		_begin_presentation()
+
+func _begin_presentation() -> void:
+	if _done or not is_inside_tree():
+		return
+	_waiting_transition = false
+	_root.visible = true
+	create_tween().tween_property(_root, "modulate:a", 1.0, 0.14 if GameConfig.reduce_motion else 0.18)
 	FX.play(self, FX.SFX_WHOOSH, -8.0)
 
 
@@ -190,7 +203,7 @@ func _build_team(side: int, team: Dictionary) -> void:
 	var viewport := SubViewport.new()
 	viewport.own_world_3d = true
 	viewport.transparent_bg = true
-	viewport.msaa_3d = Viewport.MSAA_4X
+	viewport.msaa_3d = Viewport.MSAA_2X
 	frame.add_child(viewport)
 	var actors: Array = []
 	var motions: Array = []
@@ -334,15 +347,15 @@ func _big(text: String, pixels: int, tint: Color) -> Label:
 
 # ---------------------------------------------------------------- timeline ---
 func _process(delta: float) -> void:
-	if _done:
+	if _done or _waiting_transition:
 		return
 	_clock += delta
 	_place_athletes(delta)
-	_beat("teams", 0.1, _teams_in)
+	_beat("teams", 0.06, _teams_in)
 	_beat("vs", VS_AT, _vs_slam)
 	for side in _plates.size():
 		for i in (_plates[side] as Array).size():
-			_beat("plate_%d_%d" % [side, i], 0.95 + 0.18 * i + 0.09 * side, _plate_in.bind(_plates[side][i]))
+			_beat("plate_%d_%d" % [side, i], 0.55 + 0.14 * i + 0.07 * side, _plate_in.bind(_plates[side][i]))
 	for i in COUNT_AT.size():
 		_beat("count_%d" % i, COUNT_AT[i], _count_pop.bind(str(COUNT_AT.size() - i), VISUAL.CREAM, 0.85))
 	_beat("go", GO_AT, _count_pop.bind("VALENDO!", VISUAL.YELLOW, 1.0))
@@ -368,28 +381,35 @@ func _place_athletes(delta: float) -> void:
 
 func _teams_in() -> void:
 	for panel in _panels:
+		if GameConfig.reduce_motion:
+			panel.create_tween().tween_property(panel, "modulate:a", 1.0, 0.18)
+			continue
 		var away: float = panel.get_meta("slide")
 		var rest := panel.position.x
 		panel.position.x = rest + away * 420.0
 		var tween := panel.create_tween().set_parallel(true)
-		tween.tween_property(panel, "position:x", rest, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		tween.tween_property(panel, "modulate:a", 1.0, 0.2)
+		tween.tween_property(panel, "position:x", rest, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tween.tween_property(panel, "modulate:a", 1.0, 0.18)
 
 func _vs_slam() -> void:
-	_vs.scale = Vector2.ONE * 3.0
 	_vs.modulate.a = 1.0
-	_vs.create_tween().tween_property(_vs, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_flash.color = Color(1, 1, 1, 0.45)
-	create_tween().tween_property(_flash, "color:a", 0.0, 0.3)
-	_shake(14.0)
+	if not GameConfig.reduce_motion:
+		_vs.scale = Vector2.ONE * 3.0
+		_vs.create_tween().tween_property(_vs, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		_flash.color = Color(1, 1, 1, 0.45)
+		create_tween().tween_property(_flash, "color:a", 0.0, 0.3)
+		_shake(14.0)
 	FX.play(self, FX.SFX_LEVEL, -8.0)
 
 func _plate_in(plate: Control) -> void:
-	plate.pivot_offset = plate.size * 0.5
-	plate.scale = Vector2(1.25, 1.25)
-	var tween := plate.create_tween().set_parallel(true)
-	tween.tween_property(plate, "modulate:a", 1.0, 0.12)
-	tween.tween_property(plate, "scale", Vector2.ONE, 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if GameConfig.reduce_motion:
+		plate.create_tween().tween_property(plate, "modulate:a", 1.0, 0.12)
+	else:
+		plate.pivot_offset = plate.size * 0.5
+		plate.scale = Vector2(1.25, 1.25)
+		var tween := plate.create_tween().set_parallel(true)
+		tween.tween_property(plate, "modulate:a", 1.0, 0.12)
+		tween.tween_property(plate, "scale", Vector2.ONE, 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	FX.play(self, FX.SFX_HOVER, -12.0, randf_range(0.95, 1.15))
 
 func _count_pop(text: String, tint: Color, pitch: float) -> void:
@@ -398,15 +418,19 @@ func _count_pop(text: String, tint: Color, pitch: float) -> void:
 	_count.text = text
 	_count.add_theme_color_override("font_color", tint)
 	_count.modulate.a = 1.0
-	_count.scale = Vector2.ONE * 1.8
-	var tween := _count.create_tween()
-	tween.tween_property(_count, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if not GameConfig.reduce_motion:
+		_count.scale = Vector2.ONE * 1.8
+		var tween := _count.create_tween()
+		tween.tween_property(_count, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	FX.play(self, FX.SFX_PRESS, -4.0, pitch)
 	if text == "VALENDO!":
-		FX.confetti(_root, _root.size * 0.5, 90, 820.0)
+		if not GameConfig.reduce_motion:
+			FX.confetti(_root, _root.size * 0.5, 90, 820.0)
 		FX.play(self, FX.SFX_SUCCESS, -6.0)
 
 func _shake(power: float) -> void:
+	if GameConfig.reduce_motion:
+		return
 	var tween := create_tween()
 	for i in 6:
 		var strength := power * (6 - i) / 6.0
@@ -418,13 +442,13 @@ func _finish() -> void:
 		return
 	_done = true
 	var fade := create_tween()
-	fade.tween_property(_root, "modulate:a", 0.0, 0.28)
+	fade.tween_property(_root, "modulate:a", 0.0, 0.14 if GameConfig.reduce_motion else 0.22)
 	fade.tween_callback(func():
 		finished.emit()
 		queue_free())
 
 func _input(event: InputEvent) -> void:
-	if _done or _skipping or not bool(setup.get("skippable", false)) or _clock < 0.4:
+	if _done or _skipping or _waiting_transition or not bool(setup.get("skippable", false)) or _clock < 0.20:
 		return
 	var press: bool = (event is InputEventKey and event.pressed and not event.echo) \
 		or (event is InputEventMouseButton and event.pressed) \
@@ -432,6 +456,4 @@ func _input(event: InputEvent) -> void:
 	if press:
 		get_viewport().set_input_as_handled()
 		_skipping = true
-		for id in ["teams", "vs", "count_0", "count_1", "count_2"]:
-			_beats[id] = true
-		_clock = maxf(_clock, GO_AT - 0.01)
+		_finish()

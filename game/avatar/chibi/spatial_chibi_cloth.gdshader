@@ -32,9 +32,10 @@ uniform vec3 hip_joint = vec3(0.069, -0.047, 0.385);
 uniform vec3 knee_joint = vec3(0.095, -0.052, 0.235);
 // Sock stripes, measured down from the sock top.
 uniform float sock_top = 0.150;
-// Socks: everything below this height is inside the shoe and is not drawn,
-// so the sock never pokes through the shoe's sides (set from the worn shoe).
+// Socks: everything below this height is inside the shoe and is not drawn;
+// above sock_hidden_above is covered by long pants so socks never poke through.
 uniform float sock_hidden_below = 0.0;
+uniform float sock_hidden_above = 10.0;
 // The shorts' waist is pushed out this far (m) so a longer jersey hem stays
 // tucked under it instead of flickering through (two colors meet there).
 uniform float waist_lift : hint_range(0.0, 0.01) = 0.004;
@@ -73,8 +74,8 @@ void vertex() {
 	if (piece == 1) {
 		// UV.y is the rest height: full lift at the waist, none down the leg.
 		float lift = waist_lift * smoothstep(hip_joint.z - waist_lift_band, hip_joint.z, UV.y);
-		// Start just below the hem so its rolled edge covers the transition.
-		float under_top = smoothstep(outer_hem - 0.013, outer_hem + 0.005, UV.y);
+		// Gently tuck only the covered band right at/above the outer hem so thighs below stay full.
+		float under_top = smoothstep(outer_hem - 0.010, outer_hem + 0.006, UV.y);
 		VERTEX += NORMAL * mix(lift, -0.010, under_top);
 	}
 	if (piece == 0) {
@@ -82,8 +83,8 @@ void vertex() {
 		float shoulder = smoothstep(0.52, 0.59, UV.y);
 		float near_opening = 1.0 - smoothstep(0.008, 0.025, UV2.y);
 		VERTEX += NORMAL * (0.0025 * shoulder * near_opening);
-		float under_waist = 1.0 - smoothstep(outer_waistband - 0.022, outer_waistband, UV.y);
-		VERTEX -= NORMAL * (0.008 * under_waist);
+		float under_waist = 1.0 - smoothstep(outer_waistband - 0.024, outer_waistband, UV.y);
+		VERTEX -= NORMAL * (0.012 * under_waist);
 	}
 }
 
@@ -93,6 +94,9 @@ void fragment() {
 	vec3 col = base_color;
 
 	if (piece == 0) {
+		if (rest.z < outer_waistband - 0.012) {
+			discard;
+		}
 		// Jersey: trim band at every opening, thin dark line on its inner side.
 		float neckline = smoothstep(0.53, 0.59, rest.z)
 			* (1.0 - smoothstep(0.07, 0.105, abs(rest.x)));
@@ -124,6 +128,9 @@ void fragment() {
 		col = col * (1.0 - coverage.r * print_mask)
 			+ (number_outline * (coverage.r - fill) + number_ink * fill) * print_mask;
 	} else if (piece == 1) {
+		if (rest.z > outer_hem + 0.003) {
+			discard;
+		}
 		// Shorts: hem and waist bands, plus a two-tone stripe down the outer side.
 		float trim = band(to_edge, trim_width * 1.2);
 		float edge = band(abs(to_edge - trim_width * 1.2), edge_width);
@@ -135,7 +142,7 @@ void fragment() {
 		col = mix(col, trim_color, max(trim, stripe));
 		col = mix(col, edge_color, max(edge, stripe_edge * (1.0 - trim)));
 	} else {
-		if (rest.z < sock_hidden_below) {
+		if (rest.z < sock_hidden_below || rest.z > sock_hidden_above) {
 			discard;
 		}
 		// Socks: two team stripes near the top.

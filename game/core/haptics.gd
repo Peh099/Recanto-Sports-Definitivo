@@ -10,7 +10,7 @@ extends RefCounted
 
 
 
-enum Kind{BUMP, SET, SPIKE, SERVE, BLOCK, DIVE_LAND, KNOCKDOWN}
+enum Kind{BUMP, SET, SPIKE, SERVE, BLOCK, DIVE_LAND, KNOCKDOWN, LIGHT, MEDIUM, HEAVY, PERFECT, IMPACT, GOAL}
 
 
 
@@ -22,6 +22,12 @@ const _PULSE: = {
 	Kind.BLOCK: [0.5, 0.65, 0.15], 
 	Kind.DIVE_LAND: [0.4, 0.55, 0.2], 
 	Kind.KNOCKDOWN: [0.7, 0.95, 0.28], 
+	Kind.LIGHT: [0.24, 0.08, 0.08],
+	Kind.MEDIUM: [0.42, 0.28, 0.12],
+	Kind.HEAVY: [0.65, 0.85, 0.19],
+	Kind.PERFECT: [0.52, 0.62, 0.15],
+	Kind.IMPACT: [0.58, 0.78, 0.17],
+	Kind.GOAL: [0.68, 0.92, 0.26],
 }
 
 

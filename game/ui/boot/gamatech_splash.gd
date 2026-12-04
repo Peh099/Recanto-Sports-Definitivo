@@ -41,6 +41,7 @@ var _leaving := false
 var _still := false
 
 func _ready() -> void:
+	preload("res://game/avatar/avatar_look.gd").preload_body_async()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var root := get_tree().root

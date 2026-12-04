@@ -19,12 +19,15 @@ const BEARD_STYLES := ["Sem barba", "Barba por fazer", "Bigode", "Cavanhaque", "
 const BEARD_MESHES := ["", "por_fazer", "bigode", "cavanhaque", "bigode_cavanhaque", "rente", "cheia", "costeletas", "longa"]
 const HAIR_STYLES := ["Volumoso clássico","Curto clássico","Raspado","Afro arredondado","Afro alto","Moicano","Topete lateral","Franja reta","Chanel","Coque alto","Rabo de cavalo","Tranças duplas","Tranças rentes","Cachos curtos","Cachos compridos","Penteado espetado","Coque duplo","Franja diagonal","Undercut","Dreads curtos"]
 const SPORTS_UNIFORMS := {
-	"uniform_basket_street": {"name": "Basquete · Rua", "slot": "roupa", "price": 105, "base": Color("#252a3d"), "accent": Color("#ff913c"), "pattern": 1},
-	"uniform_basket_sunset": {"name": "Basquete · Pôr do sol", "slot": "roupa", "price": 110, "base": Color("#79304f"), "accent": Color("#ffbf58"), "pattern": 2},
-	"uniform_tennis_club": {"name": "Tênis · Clube clássico", "slot": "roupa", "price": 105, "base": Color("#f3efe2"), "accent": Color("#268660"), "pattern": 3},
-	"uniform_tennis_court": {"name": "Tênis · Quadra azul", "slot": "roupa", "price": 110, "base": Color("#2362a4"), "accent": Color("#b5e9d8"), "pattern": 4},
-	"uniform_volley_beach": {"name": "Vôlei · Praia", "slot": "roupa", "price": 105, "base": Color("#f08a4b"), "accent": Color("#2f3f6e"), "pattern": 2},
-	"uniform_volley_night": {"name": "Vôlei · Ginásio neon", "slot": "roupa", "price": 110, "base": Color("#443f77"), "accent": Color("#78edfa"), "pattern": 1},
+	"uniform_basket_street": {"name": "Basquete · Rua", "slot": "roupa", "price": 105, "base": Color("#252a3d"), "accent": Color("#ff913c"), "shorts": Color("#1d2132"), "pattern": 1, "sport": "basquete", "desc": "Regata urbana grafite com acabamento laranja e calção escuro."},
+	"uniform_basket_sunset": {"name": "Basquete · Pôr do sol", "slot": "roupa", "price": 110, "base": Color("#79304f"), "accent": Color("#ffbf58"), "jersey_pattern": 2, "stripe": Color("#f58d46"), "shorts": Color("#542139"), "pattern": 2, "sport": "basquete", "desc": "Regata pôr do sol em vinho e dourado com faixas no peito."},
+	"uniform_basket_neon": {"name": "Basquete · Quadra neon", "slot": "roupa", "price": 135, "base": Color("#181b26"), "accent": Color("#00e5a8"), "jersey_pattern": 1, "stripe": Color("#00e5a8"), "shorts": Color("#141720"), "pattern": 1, "sport": "basquete", "desc": "Regata preta moderna com listras verde-neon e acabamento técnico."},
+	"uniform_tennis_club": {"name": "Tênis · Clube clássico", "slot": "roupa", "price": 105, "base": Color("#f3efe2"), "accent": Color("#268660"), "shorts": Color("#268660"), "pattern": 3, "sport": "tenis", "top": "top_polo", "desc": "Polo clássica creme de clube com gola verde-esmeralda e bermuda combinando."},
+	"uniform_tennis_court": {"name": "Tênis · Quadra azul", "slot": "roupa", "price": 110, "base": Color("#2362a4"), "accent": Color("#b5e9d8"), "jersey_pattern": 2, "stripe": Color("#b5e9d8"), "shorts": Color("#173d6b"), "pattern": 4, "sport": "tenis", "top": "top_polo", "desc": "Polo azul-quadra com faixas menta e bermuda marinho."},
+	"uniform_tennis_slam": {"name": "Tênis · Grand Slam", "slot": "roupa", "price": 145, "base": Color("#f5f5f2"), "accent": Color("#1d3c78"), "jersey_pattern": 2, "stripe": Color("#d94538"), "shorts": Color("#1d3c78"), "pattern": 4, "sport": "tenis", "top": "top_polo", "desc": "Polo branca de torneio com faixa vermelha e bermuda azul-marinho."},
+	"uniform_volley_beach": {"name": "Vôlei · Praia", "slot": "roupa", "price": 105, "base": Color("#f08a4b"), "accent": Color("#2f3f6e"), "shorts": Color("#233056"), "pattern": 2, "sport": "volei", "desc": "Regata solar laranja-praia com detalhes marinho e bermuda escura."},
+	"uniform_volley_night": {"name": "Vôlei · Ginásio neon", "slot": "roupa", "price": 110, "base": Color("#443f77"), "accent": Color("#78edfa"), "jersey_pattern": 1, "stripe": Color("#78edfa"), "shorts": Color("#272447"), "pattern": 1, "sport": "volei", "top": "top_tshirt", "desc": "Camisa roxa noturna com listras ciano neon e calção escuro."},
+	"uniform_volley_ouro": {"name": "Vôlei · Seleção ouro", "slot": "roupa", "price": 140, "base": Color("#f4c425"), "accent": Color("#1b6f47"), "jersey_pattern": 2, "stripe": Color("#1d4f9c"), "shorts": Color("#1d4f9c"), "pattern": 3, "sport": "volei", "top": "top_tshirt", "desc": "Camisa amarela com faixa azul e detalhes verdes de quadra."},
 	# Futebol kits: a jersey pattern of the cloth shader (1 stripes, 2 hoops,
 	# game/avatar/chibi/spatial_chibi_cloth.gdshader), its color, and shorts of
 	# their own color. Generic names, no club's colors and crest together.
@@ -72,7 +75,7 @@ const LEGACY_CATALOG := {
 	"camisa_sinuca_petroleo": {"name": "Camisa de salão azul-petróleo", "slot": "camisa", "price": 115, "part": "top_sinuca", "sport": "sinuca", "colors": [Color("#14667a"), Color("#3b8996")], "desc": "Camisa leve de manga curta, peito aberto e bolso frontal."},
 	"bermuda_sinuca_jeans": {"name": "Bermuda jeans índigo", "slot": "calça", "price": 105, "part": "shorts_sinuca", "sport": "sinuca", "colors": [Color("#243654"), Color("#425577")], "desc": "Bermuda jeans escura com barra dobrada."},
 	"chinelo_sinuca": {"name": "Chinelo de tiras cruzadas", "slot": "calçados", "price": 90, "part": "sandal_sinuca", "sport": "sinuca", "colors": [Color("#261e1a"), Color("#45372d")], "desc": "Chinelo aberto, com sola baixa e tiras cruzadas."},
-	"bone_sinuca_petroleo": {"name": "Boné azul-petróleo", "slot": "cabeça", "price": 70, "part": "cap", "sport": "sinuca", "colors": [Color("#14667a"), Color("#193a43")], "desc": "Boné azul-petróleo com aba escura."},
+	"bone_sinuca_petroleo": {"name": "Boné azul-petróleo", "slot": "cabeça", "price": 70, "part": "cap", "sport": "sinuca", "colors": [Color("#14667a"), Color("#193a43")], "hair_clip": [0.975, 0.86], "desc": "Boné azul-petróleo com aba escura."},
 	# Uniforms (color kits for the whole outfit).
 	"uniform": {"name": "Uniforme coral", "slot": "roupa", "price": 90, "base": Color("#dc624e"), "accent": Color("#fff3da"), "desc": "Kit completo em coral com detalhes creme."},
 	"uniform_ocean": {"name": "Uniforme oceano", "slot": "roupa", "price": 90, "base": Color("#2479ba"), "accent": Color("#e8f6ff"), "desc": "Azul profundo para quem joga com calma."},
@@ -81,7 +84,13 @@ const LEGACY_CATALOG := {
 	# Tops.
 	"top_tshirt": {"name": "Camiseta de aquecimento", "slot": "camisa", "price": 80, "part": "top_tshirt", "desc": "Manga curta e gola redonda para o aquecimento."},
 	"top_long": {"name": "Camisa de compressão", "slot": "camisa", "price": 110, "part": "top_long", "desc": "Manga longa justa, do ombro ao punho."},
-	"top_hoodie": {"name": "Moletom com capuz", "slot": "camisa", "price": 160, "part": "top_hoodie", "desc": "Folgado, com capuz caído nas costas."},
+	"top_hoodie": {"name": "Moletom urbano clássico", "slot": "camisa", "price": 160, "part": "top_hoodie", "colors": [Color("#283148"), Color("#1b2133"), Color("#e8edf5")], "desc": "Moletom estruturado com capuz caído, bolso canguru e cordões com ponteiras."},
+	"hoodie_menta": {"name": "Moletom urbano menta", "slot": "camisa", "price": 165, "part": "top_hoodie", "colors": [Color("#6ebfa5"), Color("#1f2736"), Color("#f4f6f8")], "desc": "Moletom com capuz verde-menta, bolso canguru escuro e cordões brancos."},
+	"hoodie_coral": {"name": "Moletom urbano coral", "slot": "camisa", "price": 165, "part": "top_hoodie", "colors": [Color("#e05a4f"), Color("#262030"), Color("#ffe0a3")], "desc": "Moletom com capuz coral vibrante, acabamento escuro e cordões creme."},
+	"colete_tech_preto": {"name": "Colete techwear preto", "slot": "camisa", "price": 175, "part": "top_colete_tech", "colors": [Color("#1d2029"), Color("#2e3342"), Color("#00e0b0")], "desc": "Colete tático urbano com gola alta, bolsos utilitários e zíper metálico."},
+	"colete_tech_areia": {"name": "Colete techwear areia", "slot": "camisa", "price": 175, "part": "top_colete_tech", "colors": [Color("#c9bea8"), Color("#303440"), Color("#d68e3a")], "desc": "Colete utilitário cor areia com bolsos contrastantes e zíper bronze."},
+	"jaqueta_track_brasil": {"name": "Jaqueta track seleção", "slot": "camisa", "price": 195, "part": "top_jaqueta_track", "colors": [Color("#1e5b44"), Color("#f6c72b"), Color("#e8edf5")], "desc": "Jaqueta esportiva retrô-moderna com listras duplas nas mangas e chevron no peito."},
+	"jaqueta_track_neon": {"name": "Jaqueta track neon", "slot": "camisa", "price": 205, "part": "top_jaqueta_track", "colors": [Color("#181b26"), Color("#00e5a8"), Color("#dfe5ef")], "desc": "Jaqueta de treino preta com faixas verde-neon e zíper prateado."},
 	"top_polo": {"name": "Camisa polo de tênis", "slot": "camisa", "price": 115, "part": "top_polo", "desc": "Manga curta com gola dobrada, clássico do tênis."},
 	# Streetwear tops (game/avatar/roupas, tools/blender/build_roupas.py).
 	"jacket_bomber": {"name": "Jaqueta bomber preta", "slot": "camisa", "price": 180, "part": "top_bomber", "colors": [Color("#1b1c1f"), Color("#2a2b2f"), Color("#c3c7cc")], "desc": "Nylon preto com gola, punhos e barra canelados. Zíper de metal."},
@@ -110,6 +119,8 @@ const LEGACY_CATALOG := {
 	"pants_track": {"name": "Calça listrada", "slot": "calça", "price": 130, "part": "pants_track", "colors": [Color("#17181b"), Color("#f2f2ef")], "desc": "Preta com duas listras brancas nas laterais."},
 	"shorts_mesh": {"name": "Bermuda de malha", "slot": "calça", "price": 100, "part": "shorts_mesh", "colors": [Color("#1f2a44"), Color("#f2f2ef")], "desc": "Malha de basquete, abaixo do joelho, faixa lateral."},
 	"shorts_mesh_wine": {"name": "Bermuda de malha vinho", "slot": "calça", "price": 100, "part": "shorts_mesh", "colors": [Color("#5b1a26"), Color("#efe6d2")], "desc": "Vinho com faixa creme."},
+	"shorts_tech_grafite": {"name": "Shorts tech grafite", "slot": "calça", "price": 115, "part": "shorts_tech", "colors": [Color("#252936"), Color("#3c4357"), Color("#00e0b0")], "desc": "Shorts esportivo técnico com painéis laterais e bolsos com zíper."},
+	"shorts_tech_creme": {"name": "Shorts tech creme", "slot": "calça", "price": 115, "part": "shorts_tech", "colors": [Color("#ebe4d5"), Color("#272b38"), Color("#e66b3a")], "desc": "Shorts técnico creme com faixas laterais escuras e zíperes laranja."},
 	# Socks.
 	"socks_low": {"name": "Meia soquete", "slot": "meias", "price": 40, "part": "socks_low", "desc": "Cano curto, quase escondida no tênis."},
 	"socks_knee": {"name": "Meião", "slot": "meias", "price": 60, "part": "socks_knee", "desc": "Sobe até logo abaixo do joelho."},
@@ -137,37 +148,46 @@ const LEGACY_CATALOG := {
 	"shoes_court_black": {"name": "Tênis de quadra preto", "slot": "calçados", "price": 150, "part": "shoes_court", "colors": [Color("#18191c"), Color("#18191c"), Color("#f4f4f2")], "desc": "Todo preto com lingueta branca no calcanhar."},
 	"shoes_runner": {"name": "Tênis chunky creme", "slot": "calçados", "price": 200, "part": "shoes_runner", "colors": [Color("#e9e2d2"), Color("#f4f4f2"), Color("#8f9196")], "desc": "Sola volumosa e camadas em cinza."},
 	"shoes_runner_grey": {"name": "Tênis chunky cinza", "slot": "calçados", "price": 200, "part": "shoes_runner", "colors": [Color("#9a9ca1"), Color("#ece6d8"), Color("#3a3b40")], "desc": "Cinza com sola creme."},
+	"tenis_runner_neon": {"name": "Tênis runner neon", "slot": "calçados", "price": 215, "part": "shoes_runner", "colors": [Color("#181b24"), Color("#f4f6f8"), Color("#00e5a8")], "desc": "Tênis chunky preto com sola branca alta e sobreposições verde-neon."},
+	"tenis_retro_menta": {"name": "Tênis retrô menta", "slot": "calçados", "price": 195, "part": "shoes_retro", "colors": [Color("#f5f5f2"), Color("#1e2330"), Color("#4ec9a3")], "desc": "Cano alto branco clássico com sobreposições verde-menta e sola escura."},
 	# Face.
 	"glasses": {"name": "Óculos redondos", "slot": "rosto", "price": 65, "part": "glasses_round", "colors": [Color("#c3c7cc"), Color("#7a8f8c"), Color("#c3c7cc")], "desc": "Aro fino de metal e lentes esfumadas."},
 	"glasses_square": {"name": "Óculos quadrados", "slot": "rosto", "price": 75, "part": "glasses_square", "colors": [Color("#3a271c"), Color("#5d5d60")], "desc": "Acetato grosso cor tartaruga."},
 	"glasses_sport": {"name": "Óculos esportivos", "slot": "rosto", "price": 115, "part": "glasses_sport", "colors": [Color("#17181b"), Color("#ff7a2f")], "desc": "Lente única envolvente e espelhada."},
 	"glasses_aviator": {"name": "Óculos aviador", "slot": "rosto", "price": 140, "part": "glasses_aviator", "colors": [Color("#d4af37"), Color("#4d5b3a"), Color("#d4af37")], "desc": "Ponte dupla de metal dourado e lentes verdes em gota."},
+	"oculos_visor_neon": {"name": "Visor cyber neon", "slot": "rosto", "price": 155, "part": "glasses_cyber", "colors": [Color("#181b24"), Color("#00e8d0"), Color("#4fffe8")], "desc": "Viseira futurista envolvente com lente espelhada ciano e haste anatômica."},
+	"oculos_visor_ouro": {"name": "Visor cyber dourado", "slot": "rosto", "price": 165, "part": "glasses_cyber", "colors": [Color("#1a1c24"), Color("#ffb52e"), Color("#f2c44d")], "desc": "Viseira esportiva futurista com lente âmbar espelhada e aros dourados."},
 	# Ears.
 	"earrings": {"name": "Brincos de brilhante", "slot": "orelhas", "price": 70, "part": "earrings", "colors": [Color("#e8ebef"), Color("#dfe8ff"), Color("#e8ebef")], "desc": "Ponto de luz em garra de prata."},
 	"headphones": {"name": "Fone no pescoço", "slot": "orelhas", "price": 130, "part": "headphones", "colors": [Color("#1d1e22"), Color("#3a3b40"), Color("#b9bcc2")], "desc": "Fone fechado preto, apoiado no pescoço."},
 	"earrings_hoop": {"name": "Brincos de argola", "slot": "orelhas", "price": 85, "part": "earrings_hoop", "colors": [Color("#d4af37")], "desc": "Argolas finas de ouro nas duas orelhas."},
 	# Neck.
-	"chain": {"name": "Corrente dourada", "slot": "pescoço", "price": 150, "part": "chain", "colors": [Color("#f5b544")], "desc": "Corrente com pingente na frente."},
-	"whistle": {"name": "Apito de treinador", "slot": "pescoço", "price": 60, "part": "whistle", "colors": [Color("#d9dde8"), Color("#26283a")], "desc": "Cordão preto e apito prateado."},
+	"chain": {"name": "Corrente cubana dourada", "slot": "pescoço", "price": 150, "part": "chain", "colors": [Color("#e8a82e"), Color("#1f2332"), Color("#ffd463")], "desc": "Corrente cubana grossa dourada com medalhão octogonal facetado."},
+	"corrente_prata_gelo": {"name": "Corrente prata gelo", "slot": "pescoço", "price": 160, "part": "chain", "colors": [Color("#d9e3f0"), Color("#22324d"), Color("#eef6ff")], "desc": "Corrente cubana prateada polida com medalhão azul-gelo."},
+	"whistle": {"name": "Apito de treinador", "slot": "pescoço", "price": 60, "part": "whistle", "colors": [Color("#222533"), Color("#1b1e29"), Color("#dde3ee")], "desc": "Cordão esportivo preto com apito metálico cromado."},
 	# Arms and wrists.
-	"sleeve_arm": {"name": "Manguito de compressão", "slot": "braços", "price": 70, "part": "sleeve_arm", "colors": [Color("#26283a")], "desc": "Manga justa no braço direito."},
-	"leg_sleeve": {"name": "Manguito de perna", "slot": "pernas", "price": 75, "part": "leg_sleeve", "colors": [Color("#26283a")], "desc": "Compressão na perna esquerda, da coxa ao tornozelo."},
-	"leg_sleeve_white": {"name": "Manguito de perna branco", "slot": "pernas", "price": 75, "part": "leg_sleeve", "colors": [Color("#eef1f8")], "desc": "Compressão na perna esquerda, da coxa ao tornozelo."},
-	"wristbands": {"name": "Munhequeiras turquesa", "slot": "pulsos", "price": 55, "part": "wristbands", "colors": [Color("#24bbbc")], "desc": "Uma em cada pulso."},
-	"wristbands_coral": {"name": "Munhequeiras coral", "slot": "pulsos", "price": 55, "part": "wristbands", "colors": [Color("#f47564")], "desc": "Uma em cada pulso."},
-	"gloves": {"name": "Luvas sem dedos", "slot": "pulsos", "price": 90, "part": "gloves", "colors": [Color("#30354b")], "desc": "Palma protegida, dedos livres."},
+	"sleeve_arm": {"name": "Manguito de compressão", "slot": "braços", "price": 70, "part": "sleeve_arm", "colors": [Color("#222532"), Color("#363b4e"), Color("#00d8b6")], "desc": "Manguito de compressão ergonômico no braço direito com faixa reflexiva."},
+	"manguito_branco_ouro": {"name": "Manguito branco e ouro", "slot": "braços", "price": 80, "part": "sleeve_arm", "colors": [Color("#f2f4f8"), Color("#cfd5e2"), Color("#eab538")], "desc": "Manguito de compressão branco no braço direito com faixa dourada."},
+	"leg_sleeve": {"name": "Manguito de perna", "slot": "pernas", "price": 75, "part": "leg_sleeve", "colors": [Color("#222532"), Color("#363b4e"), Color("#00d8b6")], "desc": "Compressão na perna esquerda com painéis e faixa lateral."},
+	"leg_sleeve_white": {"name": "Manguito de perna branco", "slot": "pernas", "price": 75, "part": "leg_sleeve", "colors": [Color("#eef1f8"), Color("#cfd6e6"), Color("#2962ff")], "desc": "Compressão branca na perna esquerda com faixa azul esportiva."},
+	"wristbands": {"name": "Munhequeiras turquesa", "slot": "pulsos", "price": 55, "part": "wristbands", "colors": [Color("#18b7bc"), Color("#f2f6fa"), Color("#0f7a82")], "desc": "Munhequeiras atoalhadas turquesa com listra central contrastante."},
+	"wristbands_coral": {"name": "Munhequeiras coral", "slot": "pulsos", "price": 55, "part": "wristbands", "colors": [Color("#f06552"), Color("#fff3e8"), Color("#b83a2d")], "desc": "Munhequeiras atoalhadas coral com listra central clara."},
+	"gloves": {"name": "Luvas táticas sem dedos", "slot": "pulsos", "price": 90, "part": "gloves", "colors": [Color("#262a3b"), Color("#191b26"), Color("#56d6b8")], "desc": "Luvas sem dedos com proteção nos nós e faixa de velcro no punho."},
+	"luvas_treino_neon": {"name": "Luvas táticas neon", "slot": "pulsos", "price": 105, "part": "gloves", "colors": [Color("#1b1e28"), Color("#00e5a8"), Color("#f2f4f8")], "desc": "Luvas sem dedos pretas com proteção verde-neon e faixa branca no punho."},
 	"watch": {"name": "Relógio esportivo digital", "slot": "pulsos", "price": 100, "part": "watch", "colors": [Color("#252936"), Color("#242c37"), Color("#78ebc7")], "desc": "Caixa quadrada, pulseira fosca e marcadores menta."},
 	"watch_digital_coral": {"name": "Relógio digital coral", "slot": "pulsos", "price": 115, "part": "watch", "colors": [Color("#b94843"), Color("#332b36"), Color("#ffc585")], "desc": "Visor escuro, marcadores âmbar e pulseira coral."},
 	"watch_analog_steel": {"name": "Relógio analógico aço", "slot": "pulsos", "price": 145, "part": "watch_round", "colors": [Color("#333845"), Color("#a1aab9"), Color("#dceaf7")], "desc": "Caixa redonda em aço, mostrador escuro e ponteiros claros."},
 	"watch_analog_gold": {"name": "Relógio analógico dourado", "slot": "pulsos", "price": 165, "part": "watch_round", "colors": [Color("#4a3027"), Color("#c8994c"), Color("#ffe2a0")], "desc": "Caixa redonda dourada e pulseira marrom."},
 	# Knees.
-	"pads": {"name": "Joelheiras", "slot": "joelhos", "price": 65, "part": "kneepads", "colors": [Color("#35405f")], "desc": "Proteção acolchoada nos joelhos."},
-	"pads_red": {"name": "Joelheiras rubi", "slot": "joelhos", "price": 70, "part": "kneepads", "colors": [Color("#b53255")], "desc": "Proteção acolchoada nos joelhos."},
-	"pads_white": {"name": "Joelheiras gelo", "slot": "joelhos", "price": 70, "part": "kneepads", "colors": [Color("#d7eefa")], "desc": "Proteção acolchoada nos joelhos."},
+	"pads": {"name": "Joelheiras anatômicas", "slot": "joelhos", "price": 65, "part": "kneepads", "colors": [Color("#29324d"), Color("#1b2133"), Color("#4fa3ff")], "desc": "Joelheiras anatômicas acolchoadas com borda reforçada e faixa azul."},
+	"pads_red": {"name": "Joelheiras rubi", "slot": "joelhos", "price": 70, "part": "kneepads", "colors": [Color("#b22d4f"), Color("#221926"), Color("#ffd06b")], "desc": "Joelheiras anatômicas rubi com acabamento escuro e detalhe dourado."},
+	"pads_white": {"name": "Joelheiras gelo", "slot": "joelhos", "price": 70, "part": "kneepads", "colors": [Color("#eaf2fa"), Color("#263047"), Color("#4fa3ff")], "desc": "Joelheiras anatômicas gelo com borda marinho e detalhe azul."},
 	# Back.
 	"pack": {"name": "Mochila estruturada", "slot": "costas", "price": 95, "part": "backpack", "colors": [Color("#1b1c1f"), Color("#3a3b40"), Color("#c3c7cc")], "desc": "Preta, com bolso frontal, zíperes de metal, alça de mão e alças acolchoadas."},
 	"pack_court": {"name": "Bolsa transversal", "slot": "costas", "price": 85, "part": "duffel", "colors": [Color("#4f5536"), Color("#1b1c1f"), Color("#c3c7cc")], "desc": "Pochete grande nas costas, alça cruzando o peito e fivela."},
-	"pack_board": {"name": "Skate nas costas", "slot": "costas", "price": 120, "part": "skateboard", "colors": [Color("#eb5b55"), Color("#252742")], "desc": "Shape preso na diagonal, rodas para fora."},
+	"mochila_tech_preta": {"name": "Mochila hardshell preta", "slot": "costas", "price": 195, "part": "backpack_tech", "colors": [Color("#1a1d26"), Color("#2d3345"), Color("#00e5a8")], "desc": "Mochila rígida aerodinâmica com placa blindada, tira peitoral e detalhe neon."},
+	"mochila_tech_branca": {"name": "Mochila hardshell branca", "slot": "costas", "price": 195, "part": "backpack_tech", "colors": [Color("#eef1f7"), Color("#252a38"), Color("#ff683b")], "desc": "Mochila rígida futurista branca com alças pretas e fivela coral."},
+	"pack_board": {"name": "Skate street nas costas", "slot": "costas", "price": 120, "part": "skateboard", "colors": [Color("#eb5b55"), Color("#1c1e28"), Color("#c8ced8")], "desc": "Shape côncavo street com lixa preta, trucks metálicos e rodas esportivas."},
 	# Futebol gear (game/avatar/futebol, tools/blender/build_futebol.py):
 	# colors = main, second (sole and studs, cuff, rim, edges), third (stripe, band, "C").
 	"chuteira_neon": {"name": "Chuteira neon", "slot": "calçados", "price": 170, "part": "shoes_cleats", "sport": "futebol", "colors": [Color("#c6f03a"), Color("#16171b"), Color("#ff5b2e")], "desc": "Cano baixo verde-limão, sola preta com travas e faixa laranja."},
@@ -189,7 +209,7 @@ const LEGACY_CATALOG := {
 	"bolsa_tacos_vermelha": {"name": "Bolsa de tacos vermelha", "slot": "costas", "price": 190, "part": "golf_bag", "sport": "golfe", "colors": [Color("#c8202b"), Color("#1c1d22"), Color("#e6c46a")], "desc": "Vermelha com base e alça pretas, tacos de cabeça dourada."},
 	"viseira_golfe": {"name": "Viseira de golfe", "slot": "cabeça", "price": 70, "part": "visor", "sport": "golfe", "colors": [Color("#f4f1e6"), Color("#2f7a4b")], "hair_band": [0.94, 0.85, 0.978, 0.89], "desc": "Faixa creme e aba verde, para o sol do Morro."},
 	"bone_golfe": {"name": "Boné de golfe", "slot": "cabeça", "price": 80, "part": "cap", "sport": "golfe", "colors": [Color("#f4f4f0"), Color("#f4f4f0"), Color("#2f7a4b")], "hair_clip": [0.975, 0.86], "desc": "Branco, aba curva e costura verde."},
-	"racket_back": {"name": "Raquete nas costas", "slot": "costas", "price": 135, "part": "racket_back", "colors": [Color("#26283a"), Color("#e0453a"), Color("#f2f2e8")], "desc": "Raquete de tênis presa na diagonal."},
+	"racket_back": {"name": "Raquete pro nas costas", "slot": "costas", "price": 135, "part": "racket_back", "sport": "tenis", "colors": [Color("#1f2334"), Color("#e0453a"), Color("#f2f2e8")], "desc": "Raquete de tênis grafite com malha de cordas, grip espiralado e capa diagonal."},
 	# Wings.
 	"wings": {"name": "Asas de nuvem", "slot": "asas", "price": 180, "part": "wings_feather", "colors": [Color("#eef2fa"), Color("#cfd8ea")], "desc": "Penas brancas em camadas: primárias, secundárias e coberteiras."},
 	"wings_sun": {"name": "Asas douradas", "slot": "asas", "price": 220, "part": "wings_feather", "colors": [Color("#f2b33d"), Color("#d4911f")], "desc": "Penas douradas em camadas, para os campeões."},
@@ -299,11 +319,28 @@ static func bot_look(index: int, color: Color) -> Dictionary:
 	return {"skin": skin[index % skin.size()], "shirt": color, "hair_style": index % 3,
 		"height": float(index % 3 - 1) * 0.28, "weight": float(index % 4 - 1) * 0.20}
 
+static func preload_body_async() -> void:
+	if experimental_model != null:
+		return
+	var use_reference: bool = ProjectSettings.get_setting("recanto/avatar/corpo", true) and ResourceLoader.exists(BODY_MODEL)
+	var model_path := BODY_MODEL if use_reference else EXPERIMENTAL_MODEL
+	if ResourceLoader.load_threaded_get_status(model_path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		ResourceLoader.load_threaded_request(model_path)
+
+static func _load_body_model(model_path: String) -> PackedScene:
+	var status := ResourceLoader.load_threaded_get_status(model_path)
+	if status == ResourceLoader.THREAD_LOAD_LOADED or status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		var loaded := ResourceLoader.load_threaded_get(model_path) as PackedScene
+		if loaded != null:
+			return loaded
+	return load(model_path) as PackedScene
+
 static func attach(parent: Node3D, source: Dictionary, match_hands := false) -> Node3D:
 	if ProjectSettings.get_setting("recanto/avatar/experimental", true):
 		var use_reference: bool = ProjectSettings.get_setting("recanto/avatar/corpo", true) and ResourceLoader.exists(BODY_MODEL)
-		if experimental_model == null or experimental_model.resource_path != (BODY_MODEL if use_reference else EXPERIMENTAL_MODEL):
-			experimental_model = load(BODY_MODEL if use_reference else EXPERIMENTAL_MODEL) as PackedScene
+		var model_path := BODY_MODEL if use_reference else EXPERIMENTAL_MODEL
+		if experimental_model == null or experimental_model.resource_path != model_path:
+			experimental_model = _load_body_model(model_path)
 		if experimental_model != null:
 			var candidate := experimental_model.instantiate() as Node3D
 			var skeletons := candidate.find_children("*", "Skeleton3D", true, false)
@@ -658,9 +695,9 @@ static var jersey_numbers: Dictionary = {}
 ## and the chosen hair cut. Every material reads the profile, so each control
 ## of the wardrobe changes what is shown.
 static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> void:
-	_install_head_items(avatar)
-	_face_shapes(avatar, look)
 	var shown := worn_parts(look)
+	_install_head_items(avatar, shown)
+	_face_shapes(avatar, look)
 	# Hats with a brim line cut the hair above it; bands (visor, headband) do not.
 	var headwear: Dictionary = CATALOG.get(look.equipped.get("cabeça", ""), {})
 	_reference_hair(avatar, look, headwear.get("hair_clip", []), headwear.get("hair_band", []))
@@ -713,6 +750,13 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 					# sock stops just over it and the foot below takes its color.
 					if worn_shoe == "shoes_low":
 						material.set_shader_parameter("sock_hidden_below", LOW_SHOE_SOCK_LINE)
+					var wearing_long_pants := false
+					for lp in WARDROBE_LAYERS.LONG_PANTS:
+						if shown.has(lp):
+							wearing_long_pants = true
+							break
+					if wearing_long_pants:
+						material.set_shader_parameter("sock_hidden_above", 0.112)
 				"Recanto_Uniform":
 					var top := piece.begins_with("top_")
 					material = _cloth(0 if top else 1, team if top else kit.get("shorts", team), trim)
@@ -724,7 +768,7 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 					material.set_shader_parameter("knee_joint", BODY_KNEE)
 					if not top and outer_hem < 10.0:
 						material.set_shader_parameter("outer_hem", outer_hem)
-					if top and tucked > -10.0:
+					if top and piece != "top_hoodie" and tucked > -10.0:
 						material.set_shader_parameter("outer_waistband", tucked)
 					if piece.begins_with("top_"):
 						material.set_shader_parameter("folded_collar", piece == "top_polo")
@@ -768,16 +812,17 @@ const FOOT_TUCKS := {"shoes_high": 0.09, "shoes_low": 0.07}
 ## lip, and the foot below it in the sock's color (no sock cloth crosses the lip).
 const LOW_SHOE_SOCK_LINE := 0.073
 
-## Height of the torso hem, excluding sleeves that hang below it.
+## Height of the torso hem of any worn outer top (excluding sleeves that hang below it).
 static func _outer_top_hem(avatar: Node3D, shown: Dictionary) -> float:
 	for node in avatar.find_children("Item__top_*", "MeshInstance3D", true, false):
 		var top := node as MeshInstance3D
 		var piece := String(top.name).substr(6)
 		if not shown.has(piece) or top.mesh == null or top.mesh.get_surface_count() == 0:
 			continue
-		var source := top.mesh.surface_get_material(0)
-		if source == null or not source.resource_name.begins_with("Item_P"):
-			continue
+		if not (piece in WARDROBE_LAYERS.OUTER_TOPS):
+			var source := top.mesh.surface_get_material(0)
+			if source == null or not source.resource_name.begins_with("Item_P"):
+				continue
 		if top.has_meta("torso_hem"):
 			return float(top.get_meta("torso_hem"))
 		var hem := 10.0
@@ -789,8 +834,8 @@ static func _outer_top_hem(avatar: Node3D, shown: Dictionary) -> float:
 		return hem
 	return 10.0
 
-## The rest height (m) a little under the top of worn pants or long shorts
-## drawn in panels, where a jersey tucks in; -10 without them.
+## The rest height (m) a little under the top of worn pants or long shorts,
+## where a fitted jersey tucks in; -10 without them.
 static func _waistband_top(avatar: Node3D, shown: Dictionary) -> float:
 	for pattern in ["Item__pants_*", "Item__shorts_*"]:
 		for node in avatar.find_children(pattern, "MeshInstance3D", true, false):
@@ -799,7 +844,10 @@ static func _waistband_top(avatar: Node3D, shown: Dictionary) -> float:
 			if not shown.has(piece) or bottom.mesh == null or bottom.mesh.get_surface_count() == 0:
 				continue
 			var source := bottom.mesh.surface_get_material(0)
-			if source == null or not source.resource_name.begins_with("Item_P"):
+			if source == null:
+				continue
+			var rname := source.resource_name
+			if not (rname.begins_with("Item_P") or rname.begins_with("Item_")):
 				continue
 			return bottom.mesh.get_aabb().end.y - WAISTBAND_TUCK
 	return -10.0
@@ -843,6 +891,16 @@ static func worn_parts(look: Dictionary) -> Dictionary:
 	if parts.has("sandal_sinuca"):
 		for id in [DEFAULT_PARTS.meias, "socks_low", "socks_knee"]:
 			parts.erase(id)
+	# Compression arm/leg sleeves live underneath full sleeves or long pants:
+	# hide them when completely covered so they never z-fight through outer cloth.
+	for top_part in WARDROBE_LAYERS.LONG_SLEEVES:
+		if parts.has(top_part):
+			parts.erase("sleeve_arm")
+			break
+	for pant_part in WARDROBE_LAYERS.LONG_PANTS:
+		if parts.has(pant_part):
+			parts.erase("leg_sleeve")
+			break
 	return parts
 
 ## Colors of each worn accessory part, from its catalog entry.
@@ -867,15 +925,15 @@ const PIECE_SETS := [["res://game/avatar/itens/itens.json", "res://game/avatar/i
 	["res://game/avatar/golas/golas.json", "res://game/avatar/golas"],
 	["res://game/avatar/sinuca/sinuca.json", "res://game/avatar/sinuca"],
 	["res://game/avatar/natal/natal.json", "res://game/avatar/natal"],
-	["res://game/avatar/relogios/relogios.json", "res://game/avatar/relogios"]]
+	["res://game/avatar/relogios/relogios.json", "res://game/avatar/relogios"],
+	["res://game/avatar/modernos/modernos.json", "res://game/avatar/modernos"]]
 static var piece_bones: Dictionary = {}
 static var piece_meshes: Dictionary = {}
 
-## Puts those pieces on the base body: a part the body already has
-## (Item__<part>) takes the new mesh; a new one gets its own node. The
-## meshes are in the skeleton's rest space, so each bone binds with its
-## inverse rest (as the hair cuts).
-static func _install_head_items(avatar: Node3D) -> void:
+## Puts only the worn pieces on the base body on demand (lazy-loaded per part):
+## a part the body already has (Item__<part>) takes the new mesh once; a new one
+## gets its own node. Meshes stay cached globally in piece_meshes.
+static func _install_head_items(avatar: Node3D, parts: Dictionary = {}) -> void:
 	if piece_bones.is_empty():
 		for entry in PIECE_SETS:
 			var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(entry[0])) if FileAccess.file_exists(entry[0]) else null
@@ -885,12 +943,16 @@ static func _install_head_items(avatar: Node3D) -> void:
 		if piece_bones.is_empty():
 			piece_bones[""] = [[], ""]
 	var rig: Skeleton3D = avatar.get_meta("motion").experimental_skeleton
-	if rig == null or rig.has_meta("head_items"):
+	if rig == null:
 		return
-	rig.set_meta("head_items", true)
-	for part in piece_bones:
+	var targets: Array = parts.keys() if not parts.is_empty() else piece_bones.keys()
+	var installed: Dictionary = rig.get_meta("installed_pieces", {})
+	for part_raw in targets:
+		var part := String(part_raw)
+		if part.is_empty() or installed.has(part) or not piece_bones.has(part):
+			continue
 		var bones: Array = piece_bones[part][0]
-		if String(part).is_empty() or bones.is_empty():
+		if bones.is_empty():
 			continue
 		if not piece_meshes.has(part):
 			piece_meshes[part] = load("%s/%s.res" % [piece_bones[part][1], part])
@@ -907,10 +969,10 @@ static func _install_head_items(avatar: Node3D) -> void:
 			skin.add_named_bind(String(name), ARM_LENGTHEN.sculpt_rest(rig, bone).affine_inverse())
 		if missing:
 			continue
-		var node := avatar.find_child("Item__" + String(part), true, false) as MeshInstance3D
+		var node := avatar.find_child("Item__" + part, true, false) as MeshInstance3D
 		if node == null:
 			node = MeshInstance3D.new()
-			node.name = "Item__" + String(part)
+			node.name = "Item__" + part
 			rig.add_child(node)
 			node.skeleton = node.get_path_to(rig)
 		node.mesh = mesh
@@ -918,12 +980,16 @@ static func _install_head_items(avatar: Node3D) -> void:
 		if node.has_meta("arm_baked"):
 			node.remove_meta("arm_baked")
 		node.visible = false
+		installed[part] = true
+	rig.set_meta("installed_pieces", installed)
 
 const PANEL_SHADER := preload("res://game/avatar/spatial_item_panels.gdshader")
 ## Parts whose first color is a satin shell (lower roughness).
-const SATIN_PARTS := ["top_puffer"]
+const SATIN_PARTS := ["top_puffer", "backpack_tech"]
 ## Parts whose third color is glossy (patent leather overlays, metal pulls).
-const GLOSSY_THIRD := {"top_bomber": 1.0, "top_varsity": 1.0, "top_puffer": 1.0, "top_windbreaker": 1.0, "shoes_retro": 0.5}
+const GLOSSY_THIRD := {"top_bomber": 1.0, "top_varsity": 1.0, "top_puffer": 1.0, "top_windbreaker": 1.0, "shoes_retro": 0.5,
+	"top_colete_tech": 0.9, "top_jaqueta_track": 0.9, "shorts_tech": 0.85, "backpack_tech": 0.9,
+	"chain": 1.0, "whistle": 1.0, "skateboard": 0.9, "racket_back": 0.6, "top_hoodie": 0.5}
 
 ## Material of the clothing and sneakers in color panels
 ## (spatial_item_panels.gdshader): the item's first, second and last colors.

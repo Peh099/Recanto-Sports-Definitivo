@@ -66,21 +66,27 @@ static func _pool_texture(id: int) -> ImageTexture:
 	if _ball_textures.has(id): return _ball_textures[id]
 	var picture := Image.create(256,128,false,Image.FORMAT_RGB8)
 	var color: Color = POOL_COLORS[id if id <= 8 else id-8]
-	for y in 128:
-		for x in 256: picture.set_pixel(x,y,Color("#f8f4dd") if id > 8 and absf(y-64.0) > 22 else color)
+	picture.fill(color)
+	if id > 8:
+		var cream := Color("#f8f4dd")
+		picture.fill_rect(Rect2i(0, 0, 256, 42), cream)
+		picture.fill_rect(Rect2i(0, 86, 256, 42), cream)
 	if id > 0:
+		var spot := Color("#fbf5df")
+		var ink := Color("#11151a")
 		for cx in [64,192]:
 			for y in range(49,80):
-				for x in range(cx-15,cx+16):
-					if Vector2(x-cx,y-64).length() <= 14: picture.set_pixel(x,y,Color("#fbf5df"))
+				var dy := float(y - 64)
+				var span := int(floor(sqrt(maxf(0.0, 196.0 - dy * dy))))
+				if span > 0:
+					picture.fill_rect(Rect2i(cx - span, y, span * 2 + 1, 1), spot)
 			var text := str(id)
 			var start: int = cx-(text.length()*8-2)/2
 			for digit in text.length():
 				var pattern: String = DIGITS[int(text[digit])]
 				for i in 15:
 					if pattern[i] == "1":
-						for dx in 2:
-							for dy in 2: picture.set_pixel(start+digit*8+(i%3)*2+dx,59+(i/3)*2+dy,Color("#11151a"))
+						picture.fill_rect(Rect2i(start + digit * 8 + (i % 3) * 2, 59 + (i / 3) * 2, 2, 2), ink)
 	var result := ImageTexture.create_from_image(picture)
 	_ball_textures[id] = result
 	return result

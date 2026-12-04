@@ -8,6 +8,9 @@ const ATHLETE_ARM := preload("res://game/avatar/athlete_arm.gd")
 const LOCOMOTION := preload("res://game/basketball/locomotion.gd")
 var locomotion_states: Dictionary = {}
 const AVATAR_LOOK := preload("res://game/avatar/avatar_look.gd")
+const ATHLETE_PHYSICS := preload("res://game/avatar/athlete_physics.gd")
+const BODY_GUARD := preload("res://game/avatar/body_guard.gd")
+const COLLIDER := preload("res://game/avatar/body_collider.gd")
 
 const HALF := Vector2(7.0, 12.0)
 const HOOP_Y := 3.05
@@ -75,6 +78,8 @@ var receive_carry_left := 0.0
 var receive_carry_from := Vector3.ZERO
 var ball_velocity: Vector3
 var camera: Camera3D
+const IMPACT_FEEL := preload("res://game/core/impact_feel.gd")
+var _feel := IMPACT_FEEL.new()
 var score := [0, 0]
 const POSSESSION_SECONDS := 24.0
 var clock: float = POSSESSION_SECONDS
@@ -366,7 +371,7 @@ func play_lan_sound(index: int, gain: float) -> void:
 	elif index == LAN_SOUNDS.size() + 2 and vine_voice != null:
 		vine_voice.stop()
 
-func _basket_sound(stream: AudioStream, gain: float = 0.0) -> void:
+func _basket_sound(stream: AudioStream, gain: float = 0.0, pitch: float = 1.0) -> void:
 	if session != null and session.hosting:
 		var sound := LAN_SOUNDS.find(stream)
 		if sound >= 0:
@@ -375,6 +380,7 @@ func _basket_sound(stream: AudioStream, gain: float = 0.0) -> void:
 	voice.stream = stream
 	voice.bus = "sfx"
 	voice.volume_db = gain
+	voice.pitch_scale = pitch * randf_range(0.95, 1.06)
 	add_child(voice)
 	voice.finished.connect(voice.queue_free)
 	voice.play()
@@ -1127,6 +1133,12 @@ func _award_basket() -> void:
 	steal_attempts.clear()
 	catch_attempts.clear()
 	_basket_sound(SCORE_AUDIO)
+	var was_dunk := dunk_actor >= 0
+	_feel.trigger(0.24 if was_dunk else (0.14 if shot_value >= 3 else 0.08),
+		0.14 if was_dunk else (0.07 if shot_value >= 3 else 0.03),
+		0.055 if was_dunk else 0.0,
+		Haptics.Kind.HEAVY if was_dunk else Haptics.Kind.GOAL,
+		1.0, session != null)
 	score[shot_team] += shot_value
 	message = "Cesta de %d pontos!" % shot_value
 	_attributes_on_basket(shot_team)
@@ -1848,6 +1860,7 @@ func _update_view(dt := 1.0 / 60.0) -> void:
 	var vine_flight := airborne and last_vine.has(local_slot)
 	_update_view_feet(hanging, finishing, vine_flight, recovering, dt)
 	tip_circle.visible = opening_tip
+	_feel.apply_shake(camera, dt)
 
 func _set_developer_third_person(enabled: bool) -> void:
 	developer_third_person = enabled
@@ -2265,6 +2278,9 @@ func _physics_process(dt: float) -> void:
 	if presenting:
 		_update_view(dt)
 		return
+	if _feel.step_hitstop(dt, session != null) <= 0.0:
+		_feel.apply_shake(camera, dt)
+		return
 	_tick_attributes(dt)
 	for vine in vine_riders.size():
 		if vine_riders[vine] < 0:
@@ -2348,10 +2364,12 @@ func _physics_process(dt: float) -> void:
 		_player_actions(dt)
 	_bots(dt)
 	_resolve_vertical_contacts(prior_heights)
+	_separate_athletes()
 	for i in roster.size():
 		var velocity: Vector3 = movement_velocity[i]
 		velocity.y = jump_speed if i == 0 else float(air_speed[i])
 		_pose_athlete(i, velocity, dt)
+	_sync_body_guards()
 	for index in catch_attempts.keys():
 		catch_attempts[index] -= dt
 		if catch_attempts[index] <= 0.0:
@@ -2381,6 +2399,46 @@ func _ball_lodged(dt: float) -> bool:
 		return false
 	lodged_left = LODGED_TIME
 	return true
+
+var _hoop_obs_cache: Array = []
+
+func _hoop_obstacles() -> Array:
+	if not _hoop_obs_cache.is_empty():
+		return _hoop_obs_cache
+	for side in [-1.0, 1.0]:
+		for piece in HOOP_SUPPORT:
+			var c: Vector3 = piece[0]
+			var sz: Vector3 = piece[1]
+			c.z *= side
+			_hoop_obs_cache.append(COLLIDER.box(Transform3D(Basis.IDENTITY, c), sz * 0.5, "poste_cesta"))
+		_hoop_obs_cache.append(COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(0.0, 3.44, side * BOARD_Z)), BOARD_SIZE * 0.5, "tabela"))
+	return _hoop_obs_cache
+
+func _separate_athletes() -> void:
+	if roster.size() < 2:
+		return
+	var entries: Array = []
+	for i in roster.size():
+		var w := 0.0 if _riding_vine(i) else 1.0
+		entries.append({"pos": roster[i].position, "radius": 0.36, "height": 1.65, "weight": w})
+	if ATHLETE_PHYSICS.separate_3d(entries, 2):
+		for i in roster.size():
+			var p: Vector3 = entries[i].pos
+			p.x = clampf(p.x, -HALF.x + 0.45, HALF.x - 0.45)
+			p.z = clampf(p.z, -HALF.y + 0.45, HALF.y - 0.45)
+			roster[i].position = p
+
+func _sync_body_guards() -> void:
+	var hoops := _hoop_obstacles()
+	for i in roster.size():
+		var g := BODY_GUARD.of(roster[i])
+		if g == null:
+			continue
+		if not g.has_meta("hoops_set"):
+			g.set_obstacles("cestas", hoops)
+			g.set_push_root(roster[i], 0.02)
+			g.set_meta("hoops_set", true)
+	ATHLETE_PHYSICS.sync_peer_guards(roster, 2.2)
 
 func _resolve_expired_clock(match_expired: bool) -> void:
 	if match_expired:
@@ -2778,7 +2836,10 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	var hop := _shot_release(index)
 	animator.head_tilt = SHOT_HEAD_TILT * _shot_lift(index) if _charging_shot(index) \
 		else (SHOT_HEAD_TILT * 0.8 if hop >= 0.0 else 0.0)
-	animator.animate(clip, dt, animation_pace, false, phase, grounded and hop < 0.0, stride, moving, stride_direction)
+	if basket_display_left > 0.0 and grounded and not moving:
+		clip = "nice1" if _team(index) == shot_team else "idle"
+		phase = -1.0
+	animator.animate(clip, dt, animation_pace, basket_display_left > 0.0, phase, grounded and hop < 0.0, stride, moving, stride_direction)
 	var shooting := _charging_shot(index) or hop >= 0.0
 	if grounded and not moving and not shooting:
 		animator.alive = 1.0
@@ -2787,7 +2848,11 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 		var to_ball := roster[index].to_local(ball.position)
 		if owner_index != index and Vector2(to_ball.x, to_ball.z).length() > 0.5:
 			animator.head_turn = clampf(atan2(-to_ball.x, -to_ball.z), -HEAD_TURN_MAX, HEAD_TURN_MAX) * -1.0
-	if grounded and _charging_shot(index):
+	if grounded and index == local_slot and jump_charge >= 0.0 and not _charging_shot(index):
+		# Counter-movement crouch anticipation while charging a jump.
+		var load_frac := clampf(jump_charge / 0.45, 0.0, 1.0)
+		animator.apply_basketball_stance(1.0, 0.0, lerpf(1.15, 2.35, load_frac), 0.06, 0.9)
+	elif grounded and _charging_shot(index):
 		# Shot dip: knees bend at the start, then extend as the ball rises to
 		# the set point; the shooting-side foot slightly ahead.
 		var shooting_hand := preferred_hand if index == local_slot else float(remote_controls.get(index, {}).get("hand", 1.0))
@@ -3180,7 +3245,7 @@ func _manual_pass(index: int, charge: float, direction: Vector3) -> void:
 	var mate := _pass_partner(index, flat_aim)
 	if mate < 0 or flat_aim.dot(Vector3(
 			roster[mate].position.x - roster[index].position.x, 0.0,
-			roster[mate].position.z - roster[index].position.z).normalized()) < 0.75:
+			roster[mate].position.z - roster[index].position.z).normalized()) < 0.55:
 		if index == local_slot:
 			pass_charge = -1.0
 		message = "Mire na direção de um companheiro para passar."
@@ -3936,8 +4001,9 @@ func _step_ball(dt: float, wait_for_bounce := false) -> void:
 	var reach := INF
 	for i in roster.size():
 		var aerial_receive := flight_kind == "pass" and i == aerial_target and roster[i].position.y > 0.35
+		var loose_auto := flight_kind == "loose" and ball.position.y <= 1.35
 		if (i == pass_thrower and (flight_kind == "pass" or (ball_from_pass and flight_time < 0.45))) or knock_time[i] > 0.0 \
-				or (_human_slot(i) and not catch_attempts.has(i) and not aerial_receive):
+				or (_human_slot(i) and not catch_attempts.has(i) and not aerial_receive and not loose_auto):
 			continue
 		if opening_tip and (roster[i].position.y <= 0.12 or ball_velocity.y >= 0.0):
 			continue
@@ -3947,7 +4013,7 @@ func _step_ball(dt: float, wait_for_bounce := false) -> void:
 		var receive_height := 1.60 if opening_tip else (1.32 if i == aerial_target else BOT_ROLES.receive_height(BOT_ROLES.tuning(), ball.position.y))
 		# Opening possession requires an airborne catch.
 		var distance := ball.position.distance_to(roster[i].position + Vector3.UP * receive_height)
-		var threshold := pass_window if flight_kind == "pass" and i == pass_target else (1.05 if _human_slot(i) else 0.74)
+		var threshold := pass_window if flight_kind == "pass" and i == pass_target else (1.05 if _human_slot(i) and catch_attempts.has(i) else 0.74)
 		if distance < minf(reach, threshold):
 			closest = i
 			reach = distance
@@ -4134,7 +4200,7 @@ func _bounce_perimeter() -> void:
 			hit = true
 	if hit:
 		ball_velocity.y *= 0.88
-		_basket_sound(BOUNCE_AUDIO, -6.0)
+		_basket_sound(BOUNCE_AUDIO, -6.0, 1.25)
 		message = "Bola na grade"
 
 func _collide_hoops(previous: Vector3) -> void:
@@ -4212,7 +4278,8 @@ func _bounce_off(contact: Vector3, radius: float, bounce: float, friction: float
 	ball_velocity = tangent * friction + normal * rebound
 	if normal_speed < -1.0 and hoop_sound_cooldown <= 0.0:
 		hoop_sound_cooldown = 0.12
-		_basket_sound(BOUNCE_AUDIO, -7.0)
+		var hit_pitch := 1.48 if caption == "No aro!" else (0.78 if caption == "Na tabela!" else 0.65)
+		_basket_sound(BOUNCE_AUDIO, -7.0, hit_pitch)
 		message = caption
 
 func _hard_pass_head_hit(previous: Vector3) -> bool:
@@ -4316,6 +4383,7 @@ func _block_shot(previous: Vector3) -> bool:
 	aerial_target = -1
 	pass_target = -1
 	_basket_sound(STEAL_AUDIO)
+	_feel.trigger(0.20, 0.12, 0.045, Haptics.Kind.IMPACT, 1.0, session != null)
 	message = "Toco! Bola solta." if arm_block else "Bloqueio com o corpo!"
 	return true
 

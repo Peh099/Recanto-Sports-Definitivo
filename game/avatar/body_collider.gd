@@ -47,7 +47,7 @@ const MAX_STEPS := 6
 const SIDES := [-1.0, 1.0]
 const ARM_PARTS := ["braço", "cotovelo", "antebraço", "punho", "palma"]
 ## Bones of one arm (with the suffix) whose local poses a fix may change.
-const ARM_BONES := ["UpperArm", "Forearm", "Hand", "WristBlend", "ElbowBlend", "ShoulderSupport",
+const ARM_BONES := ["Clavicle", "UpperArm", "Forearm", "Hand", "WristBlend", "ElbowBlend", "ShoulderSupport",
 	"UpperArmTwist", "ForearmTwist", "Fingers1", "Fingers2", "Thumb"]
 
 # --- Shapes ----------------------------------------------------------------
@@ -254,16 +254,19 @@ static func disc_points(center: Vector3, radii: Vector2, rim := 10) -> PackedVec
 		out.append(center + Vector3(cos(angle) * radii.x, sin(angle) * radii.y, 0.0) * 0.5 + center * 0.5)
 	return out
 
-## Worst gap of a held object to the body: [gap, normal, label].
-static func held_gap(item: Dictionary, body: Array) -> Array:
+## Worst gap of a held object to [param shapes] (body + world obstacles): [gap, normal, label].
+static func held_gap(item: Dictionary, shapes: Array) -> Array:
 	var node: Node3D = item.node
 	var worst := [INF, Vector3.UP, ""]
 	if not is_instance_valid(node) or not node.is_inside_tree() or not node.is_visible_in_tree():
 		return worst
+	var ignore: Array = item.get("ignore", [])
 	var xf := node.global_transform
 	for local in item.points:
 		var point: Vector3 = xf * local
-		for shape in body:
+		for shape in shapes:
+			if not ignore.is_empty() and String(shape.get("name", "")) in ignore:
+				continue
 			var hit := gap_to(shape, point)
 			var gap: float = float(hit[0]) - float(item.r)
 			if gap < float(worst[0]):
@@ -336,7 +339,9 @@ static func solve(motion: MOTION, obstacles := [], items := [], anchored := []) 
 		var node: Node3D = item.node
 		if is_instance_valid(node) and not (item.sides as Array).is_empty():
 			riding.append([item, _hand_xf(motion, float(item.sides[0])).affine_inverse() * node.global_transform])
-	# 1. Held objects out of the body: the hands holding them move out.
+	# 1. Held objects out of BOTH the body and world obstacles (nets, tables, other players).
+	var all_solids := body.duplicate()
+	all_solids.append_array(obstacles)
 	for entry in riding:
 		var item: Dictionary = entry[0]
 		var pinned := false
@@ -344,14 +349,31 @@ static func solve(motion: MOTION, obstacles := [], items := [], anchored := []) 
 			pinned = pinned or anchored.has(float(s))
 		if pinned:
 			continue
+		var hit := held_gap(item, all_solids)
+		if float(hit[0]) >= -TOLERANCE:
+			continue
+		var best := float(hit[0])
+		var snaps := {}
+		for s in item.sides:
+			snaps[float(s)] = _snapshot(motion, float(s))
 		for step in MAX_STEPS:
-			var hit := held_gap(item, body)
-			if float(hit[0]) >= -TOLERANCE:
-				break
-			_shift_hands(motion, item.sides, (hit[1] as Vector3) * (MARGIN - float(hit[0])), hit[1])
+			var push_dist := minf(MARGIN - float(hit[0]), 0.10)
+			_shift_hands(motion, item.sides, (hit[1] as Vector3) * push_dist, hit[1])
 			item.node.global_transform = _hand_xf(motion, float(item.sides[0])) * (entry[1] as Transform3D)
 			body = body_shapes(motion)
+			all_solids = body.duplicate()
+			all_solids.append_array(obstacles)
+			hit = held_gap(item, all_solids)
 			report.fixes += 1
+			if float(hit[0]) > best:
+				best = float(hit[0])
+				for s in item.sides:
+					snaps[float(s)] = _snapshot(motion, float(s))
+			if best >= -TOLERANCE:
+				break
+		for s in item.sides:
+			_restore(motion, snaps[float(s)])
+		item.node.global_transform = _hand_xf(motion, float(item.sides[0])) * (entry[1] as Transform3D)
 	# 2. Arms out of the body and the obstacles.
 	for side in SIDES:
 		var group: Array = [side]
@@ -402,8 +424,10 @@ static func solve(motion: MOTION, obstacles := [], items := [], anchored := []) 
 	var left := self_clearance(motion, obstacles)
 	report.gap = left[0]
 	report.label = left[1]
+	var final_solids := body.duplicate()
+	final_solids.append_array(obstacles)
 	for entry in riding:
-		var hit := held_gap(entry[0], body)
+		var hit := held_gap(entry[0], final_solids)
 		if float(hit[0]) < float(report.gap):
 			report.gap = hit[0]
 			report.label = hit[2]

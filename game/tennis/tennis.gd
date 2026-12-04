@@ -13,6 +13,9 @@ const ART := preload("res://game/ui/recanto/court_art.gd")
 const MOTION := preload("res://game/avatar/athlete_motion.gd")
 const ATHLETE_ARM := preload("res://game/avatar/athlete_arm.gd")
 const AVATAR_LOOK := preload("res://game/avatar/avatar_look.gd")
+const ATHLETE_PHYSICS := preload("res://game/avatar/athlete_physics.gd")
+const BODY_GUARD := preload("res://game/avatar/body_guard.gd")
+const COLLIDER := preload("res://game/avatar/body_collider.gd")
 const TENNIS_VISUAL := preload("res://game/tennis/athlete_visual.gd")
 
 const W := 4.115
@@ -103,6 +106,7 @@ var faults := 0
 var server := 0
 var first_server := 0
 var points := [0, 0]
+var last_point_winner := -1
 var games := [0, 0]
 var sets := [0, 0]
 var tiebreak := false
@@ -139,6 +143,8 @@ var gait_phase: Array[float] = []
 var tennis_visuals: Array[TENNIS_VISUAL] = []
 const PAD_CONTROLS = preload("res://game/tennis/pad_controls.gd")
 var pads_config = PAD_CONTROLS.new()
+const IMPACT_FEEL := preload("res://game/core/impact_feel.gd")
+var _feel := IMPACT_FEEL.new()
 var controller_panel: PanelContainer
 ## Keyboard and mouse keys of tennis on the "Controles" panel (teclas_painel.gd).
 var key_list: Control
@@ -192,6 +198,8 @@ var simple := false
 var difficulty := 1
 var sets_to_win := 1
 var ai_clock := [0.0, 0.0]
+var ai_block_decision := [0, 0]
+var release_expire := [-1.0, -1.0]
 var ai_target := [Vector3.ZERO, Vector3.ZERO]
 var camera: Camera3D
 var score_rows: Array = []
@@ -238,6 +246,8 @@ var rules_choice: OptionButton
 var cpu_choice: OptionButton
 var length_choice: OptionButton
 var audio: AudioStreamPlayer
+var _sfx_pool: Array[AudioStreamPlayer] = []
+var _sfx_cursor := 0
 var previous_physics_ticks := -1
 var sound_hit: AudioStream = preload("res://game/audio/sfx/tenis/raquetada.wav")
 var sound_point: AudioStream = preload("res://game/audio/sfx/tenis/ponto.wav")
@@ -345,14 +355,24 @@ func _build_court() -> void:
 	_box(Vector3(0, 0.025, 0), Vector3(0.065, 0.02, SERVICE * 2), ART.CREAM)
 	for z in [-L, L]:
 		_box(Vector3(0, 0.026, z), Vector3(0.065, 0.02, 0.3), ART.CREAM)
-	# Open mesh net, no opaque wall obscuring low balls.
+	# Open mesh net, batched into MultiMeshInstance3D (74 nodes -> 2).
 	for x in [-5.0, 5.0]:
 		_box(Vector3(x, 0.6, 0), Vector3(0.12, 1.2, 0.12), ART.MINT)
+	var net_h_xforms: Array[Transform3D] = []
 	for j in range(7):
-		_box(Vector3(0, 0.13 + j * 0.13, 0), Vector3(10, 0.012, 0.012), Color("#cbeadf"))
+		net_h_xforms.append(Transform3D(Basis.IDENTITY, Vector3(0, 0.13 + j * 0.13, 0)))
+	var net_h_box := BoxMesh.new()
+	net_h_box.size = Vector3(10, 0.012, 0.012)
+	_multimesh_batch(net_h_box, net_h_xforms, [], Color("#cbeadf"))
+	var net_v_xforms: Array[Transform3D] = []
 	for j in range(67):
-		_box(Vector3(-4.95 + j * 0.15, 0.48, 0), Vector3(0.009, 0.86, 0.009), Color("#cbeadf"))
+		net_v_xforms.append(Transform3D(Basis.IDENTITY, Vector3(-4.95 + j * 0.15, 0.48, 0)))
+	var net_v_box := BoxMesh.new()
+	net_v_box.size = Vector3(0.009, 0.86, 0.009)
+	_multimesh_batch(net_v_box, net_v_xforms, [], Color("#cbeadf"))
 	_box(Vector3(0, 0.95, 0), Vector3(10, 0.06, 0.04), ART.CREAM)
+	var side_win_xforms: Array[Transform3D] = []
+	var side_win_colors: Array[Color] = []
 	for side in [-1, 1]:
 		for row in range(3):
 			_box(Vector3(side * (8.5 + row * 0.7), 0.25 + row * 0.45, 0), Vector3(0.65, 0.5 + row * 0.9, 25), Color("#6b668f"))
@@ -367,8 +387,11 @@ func _build_court() -> void:
 			for window_row in range(3):
 				for window_column in range(3):
 					var tint := Color("#ffd59c") if (window_row + window_column + j) % 3 == 0 else Color("#798ab1")
-					_box(Vector3(x - side * 3.12, 1.25 + window_row * 1.25, z + (window_column - 1) * 1.65),
-						Vector3(0.08, 0.54, 0.72), tint)
+					side_win_xforms.append(Transform3D(Basis.IDENTITY, Vector3(x - side * 3.12, 1.25 + window_row * 1.25, z + (window_column - 1) * 1.65)))
+					side_win_colors.append(tint)
+	var side_win_box := BoxMesh.new()
+	side_win_box.size = Vector3(0.08, 0.54, 0.72)
+	_multimesh_batch(side_win_box, side_win_xforms, side_win_colors, Color.WHITE)
 	_arena_polish()
 	get_viewport().msaa_3d = Viewport.MSAA_2X
 	var sphere := SphereMesh.new()
@@ -428,8 +451,35 @@ func _surface(mesh: MeshInstance3D, color: Color) -> void:
 	material.set_shader_parameter("paint", color)
 	mesh.material_override = material
 
+func _multimesh_batch(mesh: Mesh, transforms: Array[Transform3D], colors: Array[Color], base_color: Color) -> void:
+	if transforms.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = not colors.is_empty()
+	mm.mesh = mesh
+	mm.instance_count = transforms.size()
+	for i in transforms.size():
+		mm.set_instance_transform(i, transforms[i])
+		if mm.use_colors:
+			mm.set_instance_color(i, colors[i])
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = mm
+	var mat := _material(base_color)
+	if mm.use_colors:
+		mat.vertex_color_use_as_albedo = true
+	node.material_override = mat
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
+
 func _arena_polish() -> void:
-	# Boundary advertising and stylised crowds use the game's rounded visual language.
+	# Boundary advertising and stylised crowds batched into MultiMeshInstance3D.
+	var body_xforms: Array[Transform3D] = []
+	var body_colors: Array[Color] = []
+	var head_xforms: Array[Transform3D] = []
+	var back_win_xforms: Array[Transform3D] = []
+	var back_win_colors: Array[Color] = []
+	var palette := [ART.GOLD, ART.MINT, ART.CORAL, ART.LAVENDER]
 	for side in [-1.0, 1.0]:
 		_box(Vector3(side * 7.9, 0.35, 0), Vector3(0.12, 0.7, 27), ART.NIGHT)
 		for row in range(2):
@@ -437,15 +487,9 @@ func _arena_polish() -> void:
 				var z := -11.5 + seat * 1.9
 				var x: float = side * (8.5 + row * 0.7)
 				var y := 0.6 + row * 0.55
-				var body := CapsuleMesh.new()
-				body.radius = 0.18
-				body.height = 0.5
-				var palette := [ART.GOLD, ART.MINT, ART.CORAL, ART.LAVENDER]
-				_mesh(body, Vector3(x, y + 0.25, z), palette[(seat + row) % 4])
-				var head := SphereMesh.new()
-				head.radius = 0.15
-				head.height = 0.32
-				_mesh(head, Vector3(x, y + 0.65, z), Color("#e7c8a0"))
+				body_xforms.append(Transform3D(Basis.IDENTITY, Vector3(x, y + 0.25, z)))
+				body_colors.append(palette[(seat + row) % 4])
+				head_xforms.append(Transform3D(Basis.IDENTITY, Vector3(x, y + 0.65, z)))
 		_box(Vector3(0, 0.55, side * 16.0), Vector3(15, 1.1, 0.12), ART.NIGHT)
 		for i in range(9):
 			var x := (i - 4) * 6.1
@@ -455,10 +499,21 @@ func _arena_polish() -> void:
 			for floor_index in range(2):
 				for window in range(3):
 					var tint := Color("#d4a988") if (i + floor_index + window) % 3 == 0 else Color("#697cb1")
-					_box(Vector3(x + (window - 1) * 1.31, 1.25 + floor_index * 1.2, z - side * 2.82),
-						Vector3(0.60, 0.45, 0.065), tint)
+					back_win_xforms.append(Transform3D(Basis.IDENTITY, Vector3(x + (window - 1) * 1.31, 1.25 + floor_index * 1.2, z - side * 2.82)))
+					back_win_colors.append(tint)
 		ART.tree(self, Vector3(-11.4, 0, side * 21.4), 5.4, Color("#50548d"), 804 + int(side))
 		ART.tree(self, Vector3(12.6, 0, side * 21.8), 5.9, Color("#50548d"), 818 + int(side))
+	var body_mesh := CapsuleMesh.new()
+	body_mesh.radius = 0.18
+	body_mesh.height = 0.5
+	_multimesh_batch(body_mesh, body_xforms, body_colors, Color.WHITE)
+	var head_mesh := SphereMesh.new()
+	head_mesh.radius = 0.15
+	head_mesh.height = 0.32
+	_multimesh_batch(head_mesh, head_xforms, [], Color("#e7c8a0"))
+	var back_win_box := BoxMesh.new()
+	back_win_box.size = Vector3(0.60, 0.45, 0.065)
+	_multimesh_batch(back_win_box, back_win_xforms, back_win_colors, Color.WHITE)
 	add_child(preload("res://game/tennis/court_adverts.gd").new())
 	for x in [-11.6, 11.6]:
 		for z in [-12.0, 0.0, 12.0]:
@@ -960,6 +1015,9 @@ func _reset_point() -> void:
 	for part in trail:
 		part.hide()
 	ai_clock.fill(0.7)
+	ai_block_decision.fill(0)
+	release_expire.fill(-1.0)
+	_feel.reset()
 	for i in range(player_count):
 		athletes[i].position = _spawn_position(i)
 		athletes[i].rotation.y = PI if _team(i) == 0 else 0.0
@@ -1183,8 +1241,11 @@ func _input(event: InputEvent) -> void:
 		return
 	who = _local_actor(who)
 	if not down:
+		var was_held: bool = held[who]
 		held_actions[who].erase(hold_token)
 		held[who] = not held_actions[who].is_empty()
+		if was_held and not held[who] and charging[who]:
+			release_expire[who] = time + 0.22
 		return
 	if kind < 5:
 		held_actions[who][hold_token] = true
@@ -1283,6 +1344,7 @@ func _press(who: int, kind: int, force_power: bool = false) -> void:
 		buffer[who] = time
 		charge_value[who] = 0.0
 	charging[who] = true
+	release_expire[who] = -1.0
 
 func _trick(who: int, direction: Vector2 = Vector2.ZERO) -> void:
 	if simple or _team(who) == last_hit or state != "rally" or trick_cooldown[who] > 0:
@@ -1450,6 +1512,7 @@ func _launch(i: int, kind: int, target: Vector3, charge: float, serving: bool = 
 	last_hit = _team(i)
 	last_hitter = i
 	incoming_kind = kind
+	ai_block_decision.fill(0)
 	incoming_power = charge
 	bounces = 0
 	crossed = false
@@ -1517,9 +1580,18 @@ func _launch(i: int, kind: int, target: Vector3, charge: float, serving: bool = 
 		trail_positions[j] = ball.position
 		trail[j].material_override = _material(COLORS[kind].darkened(j * 0.035), 0.25)
 	_play(sound_hit)
-	var devices := Input.get_connected_joypads()
-	if i < devices.size():
-		pads_config.rumble(devices[i], 0.55 if kind >= 5 else 0.15 + charge * 0.15)
+	var online: bool = lan != null and lan.started
+	var pad_dev := -1
+	if not _is_cpu(i):
+		var devices := Input.get_connected_joypads()
+		var local_idx := 0 if i == _local_actor(0) else (1 if local_two and i == _local_actor(1) else -1)
+		if local_idx >= 0 and local_idx < devices.size():
+			pad_dev = devices[local_idx]
+			pads_config.rumble(pad_dev, 0.55 if kind >= 5 else (0.42 if smash else 0.15 + charge * 0.15))
+		elif local_idx >= 0:
+			Haptics.pulse(Haptics.Kind.HEAVY if kind >= 5 else (Haptics.Kind.PERFECT if smash else Haptics.Kind.LIGHT), -1, 0.5 + charge * 0.5)
+	if kind >= 5 or smash:
+		_feel.trigger(0.24 if kind >= 5 else 0.18, 0.22 if kind >= 5 else 0.14, 0.05 if kind >= 5 else 0.038, -1, 1.0, online, pad_dev)
 	smoke_hits += 1
 	smoke_kinds[kind] = true
 
@@ -1532,6 +1604,8 @@ func _physics_process(delta: float) -> void:
 	_update_camera(delta)
 	for i in range(player_count): charge_display[i] = maxf(0, charge_display[i] - delta)
 	if pause or presenting:
+		return
+	if zone_owner < 0 and _feel.step_hitstop(delta, lan != null and lan.started) <= 0.0:
 		return
 	if state in ["setup", "finished"]:
 		for i in range(player_count): _update_racket(i, delta)
@@ -1605,6 +1679,10 @@ func _physics_process(delta: float) -> void:
 		if held[i] and charging[i]:
 			speed = charge_movement_speed * pace
 			charge_value[i] = minf(1.0, charge_value[i] + delta / 0.9)
+		elif not held[i] and charging[i] and release_expire[i] > 0.0 and time >= release_expire[i]:
+			charging[i] = false
+			charge_value[i] = 0.0
+			release_expire[i] = -1.0
 		if stun[i] > 0:
 			speed = 1.2
 		var moving_trick := _advance_trick(i, delta)
@@ -1636,6 +1714,7 @@ func _physics_process(delta: float) -> void:
 		swing_time[i] = maxf(0, swing_time[i] - delta)
 		serve_pose[i] = maxf(0, serve_pose[i] - delta)
 		_update_racket(i, delta)
+	_enforce_tennis_body_physics()
 	if state == "serve":
 		_ball_to_server()
 	elif state == "toss":
@@ -1651,6 +1730,8 @@ func _physics_process(delta: float) -> void:
 				_try_hit(receiver)
 				if state != "rally" or incoming_kind != flight_kind or _team(receiver) == last_hit: break
 	shadow.position = Vector3(ball.position.x, 0.045, ball.position.z)
+	var shadow_scale := lerpf(1.0, 0.38, clampf((ball.position.y - R) / 6.5, 0.0, 1.0))
+	shadow.scale = Vector3(shadow_scale, 1.0, shadow_scale)
 	_update_trail(dt)
 	_update_hud()
 	if smoke and time > 80:
@@ -1658,6 +1739,8 @@ func _physics_process(delta: float) -> void:
 		get_tree().quit(0 if smoke_hits > 10 and smoke_points > 1 and ball.position.is_finite() else 1)
 
 func _athlete_animation(i: int) -> String:
+	if state == "point" and last_point_winner >= 0:
+		return "nice1" if _team(i) == last_point_winner else ""
 	if zone_owner == i and zone_phase == "intro":
 		return "spike"
 	if trick_left[i] > 0:
@@ -1686,6 +1769,7 @@ func _step_ball(dt: float) -> void:
 		var fraction := absf(old.z) / maxf(absf(ball.position.z - old.z), 0.00001)
 		var y := lerpf(old.y, ball.position.y, fraction)
 		if y < 1.02:
+			_play(sound_hit, -9.0, 0.62)
 			if service_flight and y > 0.88:
 				net_touched = true
 				velocity *= 0.82
@@ -1712,6 +1796,7 @@ func _step_ball(dt: float) -> void:
 			return
 	if ball.position.y <= R and velocity.y < 0:
 		ball.position.y = R
+		_play(sound_hit, -12.0, 0.74)
 		if bounces == 0:
 			var inside := absf(ball.position.x) <= _court_width() + R and absf(ball.position.z) <= L + R and ball.position.z * _side(last_hit) < 0
 			if service_flight:
@@ -1834,6 +1919,7 @@ func _try_hit(i: int) -> void:
 func _damage_racket(i: int, amount: int) -> bool:
 	durability[i] -= amount
 	_message("RAQUETE DANIFICADA")
+	_feel.trigger(0.26, 0.24, 0.05, Haptics.Kind.HEAVY if not _is_cpu(i) else -1, 1.0, lan != null and lan.started)
 	if durability[i] > 0:
 		return true
 	spare[i] -= 1
@@ -1919,7 +2005,16 @@ func _cpu(i: int, delta: float) -> Vector2:
 				ai_target[i] = Vector3(pos.x, 0, pos.z)
 				break
 		if not charging[i]:
-			shot_kind[i] = rng.randi_range(0, 4)
+			# Tactical CPU shot selection: lob when opponent rushes net, drop shot when deep,
+			# otherwise mix topspin/slice/flat naturally.
+			var opp := athletes[_opponent(i)].position
+			var opp_depth := absf(opp.z)
+			if difficulty > 0 and opp_depth < 4.8 and rng.randf() < 0.55:
+				shot_kind[i] = 3 # Lob over net player
+			elif difficulty > 0 and opp_depth > 10.2 and rng.randf() < 0.32:
+				shot_kind[i] = 4 # Drop shot against deep baseline player
+			else:
+				shot_kind[i] = [0, 0, 1, 2][rng.randi() % 4]
 			buffer[i] = time
 			charging[i] = true
 			charge_value[i] = 0.0
@@ -1930,13 +2025,43 @@ func _cpu(i: int, delta: float) -> Vector2:
 		charging[i] = false
 	var distance := Vector2(ball.position.x - athletes[i].position.x, ball.position.z - athletes[i].position.z).length()
 	if incoming_kind >= 5 and distance < 1.8 and ball.position.y < 2.75:
-		if difficulty == 2 or (difficulty == 1 and rng.randf() < 0.7):
+		if ai_block_decision[i] == 0:
+			var block_chance: float = [0.25, 0.58, 0.85][difficulty]
+			ai_block_decision[i] = 1 if rng.randf() < block_chance else -1
+		if ai_block_decision[i] > 0:
 			pressed_at[i] = time
 	if not simple and energy[i] >= 100 and _can_special_return(i):
 		_begin_zone(i, 6)
 	elif difficulty > 0 and _can_zone_shot(i) and rng.randf() < delta * 0.3:
 		_begin_zone(i, 5)
-	return offset.limit_length() * ([0.72, 0.92, 1.12][difficulty])
+	return offset.limit_length() * ([0.72, 0.90, 1.00][difficulty])
+
+var _court_obs_cache: Array = []
+
+func _enforce_tennis_body_physics() -> void:
+	if athletes.is_empty():
+		return
+	if athletes.size() >= 2:
+		var entries: Array = []
+		for i in athletes.size():
+			entries.append({"pos": athletes[i].position, "radius": 0.42, "height": 1.65, "weight": 1.0})
+		if ATHLETE_PHYSICS.separate_3d(entries, 2):
+			for i in athletes.size():
+				athletes[i].position = _bounded_position(i, entries[i].pos)
+	if _court_obs_cache.is_empty():
+		_court_obs_cache = [
+			COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.49, 0.0)), Vector3(5.05, 0.49, 0.055), "rede"),
+			COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(-5.0, 0.60, 0.0)), Vector3(0.08, 0.60, 0.08), "poste_rede"),
+			COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(5.0, 0.60, 0.0)), Vector3(0.08, 0.60, 0.08), "poste_rede"),
+			COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(-7.9, 0.45, 0.0)), Vector3(0.10, 0.45, 13.5), "muro"),
+			COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(7.9, 0.45, 0.0)), Vector3(0.10, 0.45, 13.5), "muro"),
+		]
+	for i in athletes.size():
+		var g := BODY_GUARD.of(athletes[i])
+		if g != null and not g.has_meta("court_set"):
+			g.set_obstacles("quadra", _court_obs_cache)
+			g.set_meta("court_set", true)
+	ATHLETE_PHYSICS.sync_peer_guards(athletes, 2.4)
 
 func _fault(reason: String) -> void:
 	faults += 1
@@ -1957,6 +2082,7 @@ func _award_point(winner: int, reason: String) -> void:
 	smoke_points += 1
 	faults = 0
 	points[winner] += 1
+	last_point_winner = winner
 	_attributes_on_point(winner)
 	state = "point"
 	wait = 2.0
@@ -2170,10 +2296,22 @@ func _action_label(action: int, keyboard_label: String) -> String:
 	var binding: int = pads_config.binding(active_pad, action)
 	return pads_config.label(active_pad, binding) if binding >= 0 else keyboard_label
 
-func _play(stream: AudioStream) -> void:
-	if is_instance_valid(audio) and not smoke and DisplayServer.get_name() != "headless":
-		audio.stream = stream
-		audio.play()
+func _play(stream: AudioStream, volume_db := 0.0, pitch := 1.0) -> void:
+	if smoke or DisplayServer.get_name() == "headless":
+		return
+	if _sfx_pool.is_empty():
+		var bus_name := "sfx" if AudioServer.get_bus_index("sfx") >= 0 else "Master"
+		for _i in 5:
+			var p := AudioStreamPlayer.new()
+			p.bus = bus_name
+			add_child(p)
+			_sfx_pool.append(p)
+	var player: AudioStreamPlayer = _sfx_pool[_sfx_cursor % _sfx_pool.size()]
+	_sfx_cursor += 1
+	player.stream = stream
+	player.volume_db = volume_db
+	player.pitch_scale = pitch * randf_range(0.94, 1.08)
+	player.play()
 
 func _exit_tree() -> void:
 	if previous_physics_ticks > 0:
@@ -2232,6 +2370,7 @@ func _update_camera(delta: float) -> void:
 	camera_focus = camera_focus.lerp(focus_goal, weight)
 	camera.fov = lerpf(camera.fov, lens, weight)
 	camera.look_at(camera_focus)
+	_feel.apply_shake(camera, delta)
 	if aim_view:
 		var attacker_side := _side(zone_owner)
 		aim_camera.position = athletes[zone_owner].position + Vector3(0, 2.55, -attacker_side * 0.35)
@@ -2940,7 +3079,7 @@ func _serve_receiver() -> int:
 	return team if -_deuce_side()*_side(server) < 0 else team+2
 
 func _ensure_player_arrays() -> void:
-	var defaults := {"energy":0.0,"durability":3,"spare":2,"buffer":-10.0,"pressed_at":-10.0,"shot_kind":0,"charging":false,"powered":false,"held":false,"charge_value":0.0,"last_button":-1,"last_button_time":-10.0,"swing_time":0.0,"stun":0.0,"trick_left":0.0,"trick_dir":Vector2.ZERO,"trick_origin":Vector3.ZERO,"trick_target":Vector3.ZERO,"trick_duration":TRICK_DURATION,"trick_assisted":false,"trick_energy_paid":0.0,"trick_grace":0.0,"trick_recovery":0.0,"stick_trick_latched":false,"serve_pose":0.0,"motion":Vector2.ZERO,"recoil":Vector2.ZERO,"trick_pending":false,"trick_started":-10.0,"trick_cooldown":0.0,"slow_active":false,"slow_spent":0.0,"slow_used":false,"held_actions":{},"stroke_side":1.0,"ai_clock":0.7,"ai_target":Vector3.ZERO,"charge_display":0.0,"shown_charge":0.0,"shown_shot":0}
+	var defaults := {"energy":0.0,"durability":3,"spare":2,"buffer":-10.0,"pressed_at":-10.0,"shot_kind":0,"charging":false,"powered":false,"held":false,"charge_value":0.0,"last_button":-1,"last_button_time":-10.0,"swing_time":0.0,"stun":0.0,"trick_left":0.0,"trick_dir":Vector2.ZERO,"trick_origin":Vector3.ZERO,"trick_target":Vector3.ZERO,"trick_duration":TRICK_DURATION,"trick_assisted":false,"trick_energy_paid":0.0,"trick_grace":0.0,"trick_recovery":0.0,"stick_trick_latched":false,"serve_pose":0.0,"motion":Vector2.ZERO,"recoil":Vector2.ZERO,"trick_pending":false,"trick_started":-10.0,"trick_cooldown":0.0,"slow_active":false,"slow_spent":0.0,"slow_used":false,"held_actions":{},"stroke_side":1.0,"ai_clock":0.7,"ai_block_decision":0,"release_expire":-1.0,"ai_target":Vector3.ZERO,"charge_display":0.0,"shown_charge":0.0,"shown_shot":0}
 	for key in defaults:
 		var array: Array = get(key)
 		while array.size() < player_count:

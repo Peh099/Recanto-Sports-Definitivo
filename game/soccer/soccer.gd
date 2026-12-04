@@ -24,6 +24,9 @@ extends Node3D
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
+const ATHLETE_PHYSICS := preload("res://game/avatar/athlete_physics.gd")
+const BODY_GUARD := preload("res://game/avatar/body_guard.gd")
+const COLLIDER := preload("res://game/avatar/body_collider.gd")
 const PROGRESS := preload("res://game/core/progresso_atleta.gd")
 const END_SCREEN := preload("res://game/ui/recanto/fim_de_partida.gd")
 const VERSUS := preload("res://game/ui/recanto/versus_intro.gd")
@@ -121,6 +124,8 @@ class Athlete:
 	var dribble_facing := Vector3.ZERO
 	var entry_phase_offset := INF
 	var entry_phase_elapsed := 0.0
+	var lean_now := 0.0
+	var prev_fwd := 0.0
 	## On a LAN guest: 1 on fire, 2 comeback (the host's card state).
 	var mood := 0
 	## Kick waiting for the foot to meet the ball: {velocity, left, shot}.
@@ -189,6 +194,7 @@ var _rng := RandomNumberGenerator.new()
 var _in_net := 0.0
 var _dead_ball := 0.0
 var _shake := 0.0
+var _hitstop := 0.0
 var _crowd: MultiMeshInstance3D
 var _crowd_heads: MultiMeshInstance3D
 var _crowd_base: Array[Transform3D] = []
@@ -751,6 +757,10 @@ func _physics_process(dt: float) -> void:
 	if presenting or (lan == null and pause_menu != null and pause_menu.is_open()):
 		_animate_all(0.0)
 		return
+	if lan == null and _hitstop > 0.0:
+		_hitstop = maxf(0.0, _hitstop - dt)
+		_update_camera(dt)
+		return
 	state_time += dt
 	_message_left -= dt
 	_message.visible = _message_left > 0.0
@@ -890,8 +900,12 @@ func _control(seat: int, input: Dictionary, dt: float) -> void:
 			_special(me)
 	if owner_index == me.index and me.pending.is_empty():
 		if pressed.call("pass"):
+			charge = -1.0
 			_pass(me, me.intent if me.intent.length() > 0.2 else me.facing)
-		if bool(input.get("shoot", false)):
+		elif charge >= 0.0 and pressed.call("tackle"):
+			# Cancel shot charge without shooting on release.
+			charge = -1.0
+		elif bool(input.get("shoot", false)):
 			charge = minf(1.0, maxf(charge, 0.0) + dt / charge_time)
 		elif charge >= 0.0:
 			_shoot(me, charge, me.intent.z)
@@ -1254,12 +1268,19 @@ func _shoot(a: Athlete, power: float, aim: float) -> void:
 		_merit(a, "chute")
 	var goal_x := HALF_LENGTH * _side(a.team)
 	var long_shot: bool = absf(goal_x - a.node.position.x) > 10.0
-	var spread: float = (2.0 - a.attr.mult("tecnica")) * 0.45
+	var spread: float = (2.0 - a.attr.mult("tecnica")) * 0.24
 	var target := Vector3(goal_x, 0, clampf(aim + _rng.randf_range(-spread, spread), -1.15, 1.15) * GOAL_HALF * 0.8)
 	var gap := _flat(target) - _flat(ball.position)
 	var speed: float = lerpf(14.0, 27.0, power) * a.attr.mult("forca", "saque" if long_shot else "")
 	var lift := lerpf(2.0, 5.2, power) * clampf(gap.length() / 14.0, 0.5, 1.2)
 	_kick(a, gap.normalized() * speed + Vector3.UP * lift, true)
+	if power > 0.6:
+		if a.human:
+			Haptics.pulse(Haptics.Kind.HEAVY if power > 0.88 else Haptics.Kind.MEDIUM, -1, clampf(power, 0.5, 1.0))
+		if power > 0.88:
+			_shake = maxf(_shake, 0.18)
+			if lan == null:
+				_hitstop = maxf(_hitstop, 0.04)
 	if power > 0.9:
 		_show_message("CHUTAÇO!", 0.7, VISUAL.CORAL)
 
@@ -1307,7 +1328,10 @@ func _step_athletes(dt: float, live: bool) -> void:
 				top = (7.5 if a.sprinting else 4.5) * a.attr.mult("velocidade")
 			if a.fast > 0.0:
 				top *= CHAOS.speed_boost()
-			a.velocity = a.velocity.move_toward(a.intent * top, dt * accel * (CHAOS.speed_boost() if a.fast > 0.0 else 1.0))
+			var desired_v := a.intent * top
+			var is_braking := desired_v.length_squared() < a.velocity.length_squared() * 0.7 or (a.velocity.length_squared() > 0.25 and desired_v.dot(a.velocity) < 0.0)
+			var rate := (accel * 1.45 if is_braking else accel) * (CHAOS.speed_boost() if a.fast > 0.0 else 1.0)
+			a.velocity = a.velocity.move_toward(desired_v, dt * rate)
 			var drain: float = 0.22 * a.attr.stamina_cost() if can_sprint and a.fast <= 0.0 else -0.14
 			a.stamina = clampf(a.stamina - drain * dt, 0.0, 1.0)
 		pos += a.velocity * dt
@@ -1327,22 +1351,50 @@ func _step_athletes(dt: float, live: bool) -> void:
 			var turn := lerpf(14.0, 7.0, clampf(flat_v.length() / sprint_pace, 0.0, 1.0))
 			a.facing = a.facing.slerp(flat_v.normalized(), minf(1.0, dt * turn)).normalized()
 		a.node.rotation.y = atan2(a.facing.x, a.facing.z)
-	# Bodies do not overlap.
-	for i in athletes.size():
-		for j in range(i + 1, athletes.size()):
-			var gap := _flat(athletes[j].node.position) - _flat(athletes[i].node.position)
-			var d := gap.length()
-			if d < 0.7 and d > 0.001:
-				var push := gap / d * (0.7 - d) * 0.5
-				athletes[i].node.position -= push
-				athletes[j].node.position += push
+	# 3D solid body separation (players never walk or tackle through each other).
+	var sep_entries: Array = []
+	var nodes: Array = []
+	for a in athletes:
+		sep_entries.append({
+			"pos": a.node.position,
+			"radius": 0.38,
+			"height": 1.65,
+			"weight": 0.35 if a.keeper else 1.0,
+		})
+		nodes.append(a.node)
+	if ATHLETE_PHYSICS.separate_3d(sep_entries, 2):
+		for i in athletes.size():
+			var p: Vector3 = sep_entries[i].pos
+			p.x = clampf(p.x, -HALF_LENGTH + 0.35, HALF_LENGTH - 0.35)
+			p.z = clampf(p.z, -HALF_WIDTH + 0.35, HALF_WIDTH - 0.35)
+			athletes[i].node.position = p
 	# A push never moves a keeper out of the area.
 	for a in athletes:
 		if a.keeper:
 			a.node.position = _keep_in_area(a.node.position, a.team)
+	_sync_soccer_guards(nodes)
 
 ## Top speed of [param a] now (m/s): running or sprinting, bots a little
 ## slower, times the card's speed (body, style, Arranque, fatigue).
+var _field_obs_cache: Array = []
+
+func _sync_soccer_guards(nodes: Array) -> void:
+	if _field_obs_cache.is_empty():
+		for side: float in [-1.0, 1.0]:
+			var gx: float = side * HALF_LENGTH
+			# Goal posts & crossbar + side/back net walls + sidelines.
+			_field_obs_cache.append(COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(gx, GOAL_HEIGHT * 0.5, -GOAL_HALF)), Vector3(0.08, GOAL_HEIGHT * 0.5, 0.08), "trave"))
+			_field_obs_cache.append(COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(gx, GOAL_HEIGHT * 0.5, GOAL_HALF)), Vector3(0.08, GOAL_HEIGHT * 0.5, 0.08), "trave"))
+			_field_obs_cache.append(COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(gx, GOAL_HEIGHT, 0.0)), Vector3(0.08, 0.08, GOAL_HALF), "travessao"))
+			_field_obs_cache.append(COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(gx + side * GOAL_DEPTH, GOAL_HEIGHT * 0.5, 0.0)), Vector3(0.08, GOAL_HEIGHT * 0.5, GOAL_HALF), "rede_gol"))
+			_field_obs_cache.append(COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.45, side * (HALF_WIDTH + 0.45))), Vector3(HALF_LENGTH + 0.5, 0.45, 0.12), "placa"))
+	for node in nodes:
+		var g := BODY_GUARD.of(node)
+		if g != null and not g.has_meta("field_set"):
+			g.set_obstacles("campo", _field_obs_cache)
+			g.set_meta("field_set", true)
+	ATHLETE_PHYSICS.sync_peer_guards(nodes, 2.2)
+
 func _top_pace(a: Athlete, sprint: bool) -> float:
 	return (sprint_pace if sprint else run_pace) * (1.0 if a.human else bot_pace) * a.attr.mult("velocidade")
 
@@ -1487,8 +1539,11 @@ func _step_free_ball(dt: float) -> void:
 		ball_velocity.x *= roll
 		ball_velocity.z *= roll
 	if absf(ball.position.z) > HALF_WIDTH - BALL_R and _in_net == 0.0:
+		var wall_spd := absf(ball_velocity.z)
 		ball.position.z = signf(ball.position.z) * (HALF_WIDTH - BALL_R)
 		ball_velocity.z = -ball_velocity.z * 0.75
+		if wall_spd > 2.0:
+			_sound(SOUND_BOUNCE, clampf(-18.0 + wall_spd * 0.6, -18.0, -4.0), 0.76)
 	var past := absf(ball.position.x) > HALF_LENGTH - BALL_R
 	if past:
 		var side := signf(ball.position.x)
@@ -1507,8 +1562,11 @@ func _step_free_ball(dt: float) -> void:
 				ball.position.x = side * (HALF_LENGTH + GOAL_DEPTH - BALL_R)
 				ball_velocity.x *= -0.2
 		else:
+			var end_spd := absf(ball_velocity.x)
 			ball.position.x = side * (HALF_LENGTH - BALL_R)
-			ball_velocity.x = -absf(ball_velocity.x) * 0.7 * side
+			ball_velocity.x = -end_spd * 0.7 * side
+			if end_spd > 2.0:
+				_sound(SOUND_BOUNCE, clampf(-18.0 + end_spd * 0.6, -18.0, -4.0), 0.72)
 	elif _in_net != 0.0 and absf(ball.position.x) < HALF_LENGTH - BALL_R:
 		_in_net = 0.0
 	var flat := _flat(ball_velocity)
@@ -1597,6 +1655,9 @@ func _check_goal() -> void:
 				a.attr.team_lost_point()
 		_crowd_jump = celebration_time
 		_shake = 0.45
+		if lan == null:
+			_hitstop = maxf(_hitstop, 0.055)
+		Haptics.pulse(Haptics.Kind.GOAL)
 		_sound(SOUND_NET, -2.0)
 		_sound(SOUND_CHEER, -2.0)
 		_sound(SOUND_WHISTLE, -8.0)
@@ -1956,13 +2017,28 @@ func _animate_all(dt: float) -> void:
 			continue
 		a.motion.right_ankle_offset = Vector3.ZERO
 		a.motion.right_ankle_pitch = 0.0
+		a.motion.gait_weight = 0.0
+		a.motion.gait_slide = 0.0
+		a.motion.lean = 0.0
 		var carrying := owner_index == a.index and not a.keeper
 		if not carrying:
 			a.entry_phase_offset = INF
 			a.entry_phase_elapsed = 0.0
+		# Active gaze toward the ball.
+		var to_ball_local := a.node.to_local(ball.position)
+		if Vector2(to_ball_local.x, to_ball_local.z).length() > 0.6 and to_ball_local.z > -0.4:
+			a.motion.head_turn = clampf(atan2(to_ball_local.x, to_ball_local.z), -0.58, 0.58)
 		var feint := a.anim_t > 0.0 and a.anim.begins_with("fut_finta_")
 		if a.anim_t > 0.0 and not feint:
 			var phase := clampf(1.0 - a.anim_t / maxf(a.anim_len, 0.01), 0.0, 1.0)
+			# Hip-shoulder kinetic chain torsion on kicks & passes: open on windup, whip through contact.
+			if a.anim in ["fut_chute", "fut_passe", "fut_superchute"]:
+				var open_w := smoothstep(0.0, 0.35, phase) * (1.0 - smoothstep(0.38, 0.60, phase))
+				var whip_w := smoothstep(0.35, 0.65, phase) * (1.0 - smoothstep(0.75, 1.0, phase))
+				var torque := 1.0 if a.anim != "fut_passe" else 0.55
+				a.motion.hips_yaw = (open_w * 0.24 - whip_w * 0.32) * torque
+				a.motion.spine_yaw = (open_w * 0.16 - whip_w * 0.18) * torque
+				a.motion.chest_yaw = (open_w * 0.22 + whip_w * 0.20) * torque
 			if a.parry_point.is_finite() and a.anim in ["fut_defesa_r", "fut_defesa_l"]:
 				var contact_blend := 0.7 * (1.0 - smoothstep(0.0, 0.14, phase))
 				a.motion.animate(a.anim, dt, 1.0, false, phase, true, Vector2(-1.0, 0.0), false, Vector2(0.0, 1.0), contact_blend)
@@ -1976,15 +2052,22 @@ func _animate_all(dt: float) -> void:
 			else:
 				a.motion.animate(a.celebrate_clip, dt, 1.0, true, -1.0, true)
 		else:
-			var speed := _flat(a.velocity).length()
-			if speed > 0.6:
+			var flat_v := _flat(a.velocity)
+			var speed := flat_v.length()
+			# Acceleration / braking forward lean.
+			var fwd_spd := flat_v.dot(a.facing)
+			var accel := (fwd_spd - a.prev_fwd) / maxf(dt, 0.001)
+			a.prev_fwd = fwd_spd
+			a.lean_now = lerpf(a.lean_now, clampf(accel * 0.025, -0.14, 0.20), 1.0 - exp(-6.5 * dt))
+			a.motion.lean = a.lean_now
+			if speed > 0.35:
 				var clip := "sprint" if speed > 6.9 else "jog"
-				# Align the forward foot of the running clip with the ball's touch phase.
-				var stride_contact := 0.18 if clip == "sprint" else DRIBBLE_STRIDE_CONTACT
-				if carrying and clip == "sprint":
-					stride_contact -= 0.10 * smoothstep(0.0, 0.18, a.touch) * (1.0 - smoothstep(0.23, 0.48, a.touch))
 				var phase := -1.0
 				if carrying:
+					# Align the forward foot of the running clip with the ball's touch phase.
+					var stride_contact := 0.18 if clip == "sprint" else DRIBBLE_STRIDE_CONTACT
+					if clip == "sprint":
+						stride_contact -= 0.10 * smoothstep(0.0, 0.18, a.touch) * (1.0 - smoothstep(0.23, 0.48, a.touch))
 					phase = a.touch - DRIBBLE_CONTACT_PHASE + stride_contact
 					if not is_finite(a.entry_phase_offset):
 						var previous_phase: float = a.motion.loop_phase(clip)
@@ -1993,12 +2076,13 @@ func _animate_all(dt: float) -> void:
 					var correction_end := 0.46 if a.entry_phase_offset > 0.0 else 0.16
 					phase = fposmod(phase + a.entry_phase_offset * (1.0 - smoothstep(0.05, correction_end, a.entry_phase_elapsed)), 1.0)
 					a.entry_phase_elapsed += dt
-				if carrying and clip == "sprint":
-					var reach := smoothstep(0.01, 0.15, a.touch) * (1.0 - smoothstep(0.17, 0.30, a.touch))
-					a.motion.right_ankle_offset = Vector3(-0.015, 0.035, 0.065) * reach
-					a.motion.right_ankle_pitch = deg_to_rad(-50.0) * reach
-				a.motion.animate(clip, dt, clampf(speed / (7.6 if clip == "sprint" else 5.0), 0.6, 1.5), true, phase, true)
+					if clip == "sprint":
+						var reach := smoothstep(0.01, 0.15, a.touch) * (1.0 - smoothstep(0.17, 0.30, a.touch))
+						a.motion.right_ankle_offset = Vector3(-0.015, 0.035, 0.065) * reach
+						a.motion.right_ankle_pitch = deg_to_rad(-50.0) * reach
+				a.motion.animate(clip, dt, clampf(speed / (7.4 if clip == "sprint" else 4.8), 0.55, 1.55), true, phase, true)
 			else:
+				a.motion.alive = 0.85
 				a.motion.animate("idle", dt, 1.0, true, -1.0, true)
 			# Keepers wait crouched and wide; outfield players lower near the ball.
 			if a.keeper and owner_index != a.index:
@@ -2072,8 +2156,12 @@ func _update_camera(dt: float) -> void:
 	camera.position = camera.position.lerp(target, minf(1.0, dt * 3.0)) if camera.position != Vector3.ZERO else target
 	camera.look_at(Vector3(camera.position.x, 0, z - 0.6))
 	_shake = maxf(0.0, _shake - dt)
-	if _shake > 0.0:
-		camera.position += Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), 0) * _shake * 0.35
+	if _shake > 0.0 and not GameConfig.reduce_motion:
+		camera.h_offset = _rng.randf_range(-1.0, 1.0) * _shake * 0.45
+		camera.v_offset = _rng.randf_range(-1.0, 1.0) * _shake * 0.45
+	else:
+		camera.h_offset = 0.0
+		camera.v_offset = 0.0
 
 func _sound(stream: AudioStream, volume_db := 0.0, pitch := 1.0) -> void:
 	if SOUNDS.values().has(stream):

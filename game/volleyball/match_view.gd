@@ -15,6 +15,9 @@ const SOUND_BOUNCE := preload("res://game/audio/sfx/volei/quique.wav")
 const SOUND_WHISTLE := preload("res://game/audio/sfx/comum/apito.wav")
 const AIM := preload("res://game/volleyball/aim_marker.gd")
 const ANIMATOR := preload("res://game/volleyball/volley_animation.gd")
+const ATHLETE_PHYSICS := preload("res://game/avatar/athlete_physics.gd")
+const BODY_GUARD := preload("res://game/avatar/body_guard.gd")
+const COLLIDER := preload("res://game/avatar/body_collider.gd")
 const CALLOUTS := ["Minha!", "Sua!", "Levanta!", "Pra cima!", "Cuidado!", "Boa!", "Um toque!"]
 ## Camera modes (C cycles), as in the base game's camera rig: broadcast
 ## behind the own court, dynamic behind the player, TV side line, high fixed.
@@ -349,6 +352,7 @@ func refresh() -> void:
 		return
 	ball_offset *= exp(-dt / BALL_SNAP_EASE)
 	_place_athletes(dt)
+	_sync_volleyball_guards()
 	var drawn: Vector3 = m.ball.position + ball_offset
 	for s in m.seats:
 		if s.motion != null and s.motion.experimental_skeleton != null and s.node.visible:
@@ -386,6 +390,29 @@ func refresh() -> void:
 ## The Modo Caos special (seat energy, 0..1): the local player's HUD meter
 ## (hidden when [param live] is false: the replay) and the PRONTO tags of
 ## the others, shown only with the ball in play.
+var _net_obs_cache: Array = []
+
+func _sync_volleyball_guards() -> void:
+	var m := match_node
+	if _net_obs_cache.is_empty():
+		var hw := float(m.half_width)
+		var nh := float(m.net_height)
+		# Net mesh + top tape + side posts: limbs and head never pass through the net.
+		_net_obs_cache = [
+			COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(0.0, nh * 0.5 + 0.35, 0.0)), Vector3(hw + 0.15, maxf(nh * 0.5 - 0.35, 0.45), 0.055), "rede"),
+			COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(-hw - 0.25, nh * 0.55, 0.0)), Vector3(0.08, nh * 0.55, 0.08), "poste_rede"),
+			COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(hw + 0.25, nh * 0.55, 0.0)), Vector3(0.08, nh * 0.55, 0.08), "poste_rede"),
+		]
+	var nodes: Array = []
+	for s in m.seats:
+		if s.node != null and is_instance_valid(s.node):
+			nodes.append(s.node)
+			var g := BODY_GUARD.of(s.node)
+			if g != null and not g.has_meta("net_set"):
+				g.set_obstacles("rede", _net_obs_cache)
+				g.set_meta("net_set", true)
+	ATHLETE_PHYSICS.sync_peer_guards(nodes, 2.2)
+
 func _show_special(live: bool) -> void:
 	var m := match_node
 	if not _chaos_venue:

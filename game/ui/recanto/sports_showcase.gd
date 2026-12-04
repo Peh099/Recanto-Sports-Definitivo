@@ -50,6 +50,7 @@ const MENU := "res://game/ui/menu.tscn"
 const LOGO_CUE := preload("res://game/ui/boot/recanto_logo_intro.ogg")
 const LOGO_CUE_AT := 1.75
 const FX := preload("res://game/ui/recanto/menu_fx.gd")
+const KEYS := preload("res://game/core/teclas_esportes.gd")
 ## Each sport's arena shot from the game (tools/captura_fundos_esportes.gd).
 const FIGURE := preload("res://game/ui/recanto/atleta_no_fundo.gd")
 const IMPACT_SOUND := preload("res://game/sfx/hits/impactPlate_heavy_004.ogg")
@@ -67,6 +68,8 @@ var volleyball := false
 var soccer := false
 var billiards := false
 var golf := false
+var context_text := ""
+var _stage_label := ""
 var _stick_stage: Node3D
 var _stick: Node3D
 var _object_ball: MeshInstance3D
@@ -199,7 +202,7 @@ func _build_ui() -> void:
 	_viewport.transparent_bg = true
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_viewport.own_world_3d = true
-	_viewport.msaa_3d = Viewport.MSAA_4X
+	_viewport.msaa_3d = Viewport.MSAA_2X
 	container.add_child(_viewport)
 
 	if intro:
@@ -241,6 +244,18 @@ func _build_ui() -> void:
 	titles.add_child(title)
 	_sport_label = VISUAL.label("", 22, VISUAL.CORAL, VISUAL.DISPLAY)
 	titles.add_child(_sport_label)
+	if not intro and not context_text.is_empty():
+		var pill := PanelContainer.new()
+		pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		pill.add_theme_stylebox_override("panel", VISUAL.surface(Color(VISUAL.NIGHT, 0.78), 10, 1, Color(VISUAL.YELLOW, 0.55)))
+		var pad := MarginContainer.new()
+		pad.add_theme_constant_override("margin_left", 12)
+		pad.add_theme_constant_override("margin_right", 12)
+		pad.add_theme_constant_override("margin_top", 4)
+		pad.add_theme_constant_override("margin_bottom", 4)
+		pill.add_child(pad)
+		pad.add_child(VISUAL.label(context_text, 15, VISUAL.YELLOW, VISUAL.DISPLAY))
+		titles.add_child(pill)
 
 	if intro:
 		_sport_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -290,6 +305,39 @@ func _build_loading_progress() -> void:
 	VISUAL.meter(_progress, VISUAL.YELLOW, 25)
 	_progress.add_theme_stylebox_override("background", VISUAL.surface(VISUAL.NIGHT, 9, 0, VISUAL.LINE))
 	column.add_child(_progress)
+	var tips := _loading_tips()
+	if not tips.is_empty():
+		var tip_label := VISUAL.label(tips, 14, Color(VISUAL.CREAM, 0.82))
+		tip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		column.add_child(tip_label)
+		panel.offset_top = -172
+
+func _sport_key() -> String:
+	if tennis: return "tenis"
+	if volleyball: return "volei"
+	if soccer: return "futebol"
+	if billiards: return "sinuca"
+	if golf: return "golfe"
+	return "basquete"
+
+func _loading_tips() -> String:
+	if startup_loading:
+		return "Dica: pressione F1 durante qualquer partida para consultar todos os comandos."
+	var key := _sport_key()
+	match key:
+		"basquete":
+			return KEYS.fill("basquete", "{arremessar} Arremessar  ·  {passar} Passar/Enterrar  ·  {pular} Pular  ·  Solte no topo do salto para maior precisão")
+		"tenis":
+			return KEYS.fill("tenis", "{topspin} Topspin  ·  {slice} Slice  ·  {zone} Zone  ·  Antecipe a carga ao se aproximar da bola")
+		"volei":
+			return KEYS.fill("volei", "{tocar} Tocar/Cortar  ·  {pular} Pular  ·  {mergulhar} Mergulhar/Bloquear  ·  Mergulhar cancela carga de pulo")
+		"futebol":
+			return KEYS.fill("futebol", "{chutar} Chutar  ·  {passar} Passar  ·  {carrinho} Carrinho  ·  Passe ou carrinho cancela a carga do chute")
+		"sinuca":
+			return KEYS.fill("sinuca", "{tacar} / Espaço: Tacar  ·  Roda do mouse: Força  ·  {giz} Passar giz  ·  Botão direito cancela carga")
+		"golfe":
+			return KEYS.fill("golfe", "{tacada} 3 toques (força + precisão)  ·  {taco_anterior}/{taco_proximo} Trocar taco  ·  Botão direito cancela · Segure Espaço no voo para 3×")
+	return ""
 
 
 func _build_stage() -> void:
@@ -871,35 +919,45 @@ func _end_intro() -> void:
 
 
 func _reveal(duration: float) -> void:
+	var d := minf(duration, 0.10) if GameConfig.reduce_motion else duration
 	_surface.modulate.a = 0.0
-	create_tween().set_ignore_time_scale(true).tween_property(_surface, "modulate:a", 1.0, duration).set_trans(Tween.TRANS_SINE)
+	create_tween().set_ignore_time_scale(true).tween_property(_surface, "modulate:a", 1.0, d).set_trans(Tween.TRANS_SINE)
 
 
 func fade_out() -> void:
 	if not intro and _progress_target >= 100.0:
-		while _progress.value < 100.0:
-			await get_tree().process_frame
-		await get_tree().create_timer(0.23, true, false, true).timeout
+		_progress.value = 100.0
+		if _progress_text != null:
+			_progress_text.text = "100%"
+	var dur := 0.10 if GameConfig.reduce_motion else 0.18
 	var fade := create_tween().set_ignore_time_scale(true)
-	fade.tween_property(_surface, "modulate:a", 0.0, 0.26).set_trans(Tween.TRANS_SINE)
+	fade.tween_property(_surface, "modulate:a", 0.0, dur).set_trans(Tween.TRANS_SINE)
 	if _logo_voice != null and _logo_voice.playing:
-		fade.parallel().tween_property(_logo_voice, "volume_db", -45.0, 0.24)
+		fade.parallel().tween_property(_logo_voice, "volume_db", -45.0, dur)
 	await fade.finished
+
+
+func show_stage(stage: String, amount: float) -> void:
+	_stage_label = stage
+	show_progress(amount)
 
 
 func show_progress(amount: float) -> void:
 	_progress_target = maxf(_progress_target, clampf(amount, 0.0, 1.0) * 100.0)
 	if _progress_target >= 100.0:
 		_status.text = "PRONTO"
+	elif not _stage_label.is_empty():
+		_status.text = _stage_label
 	else:
-		_status.text = "PREPARANDO O JOGO" if startup_loading else "CARREGANDO"
+		_status.text = "PREPARANDO O JOGO" if startup_loading else "CARREGANDO QUADRA..."
 
 
 func load_destination(path: String) -> PackedScene:
-	show_progress(0.0)
+	show_stage("PREPARANDO O JOGO..." if startup_loading else "CARREGANDO QUADRA...", 0.05)
 	var requested := ResourceLoader.load_threaded_request(path, "PackedScene")
-	_reveal(0.20)
-	var warmup := get_tree().create_timer(1.12, true, false, true)
+	_reveal(0.16)
+	var min_floor := 0.12 if GameConfig.reduce_motion else 0.30
+	var warmup := get_tree().create_timer(min_floor, true, false, true)
 	if requested != OK:
 		await warmup.timeout
 		return null
@@ -907,11 +965,11 @@ func load_destination(path: String) -> PackedScene:
 	var status := ResourceLoader.load_threaded_get_status(path, samples)
 	while status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		if not samples.is_empty():
-			show_progress(minf(float(samples[0]), 0.96))
+			show_progress(minf(float(samples[0]) * 0.72, 0.72))
 		await get_tree().process_frame
 		status = ResourceLoader.load_threaded_get_status(path, samples)
 	if status == ResourceLoader.THREAD_LOAD_LOADED:
-		show_progress(0.96)
+		show_progress(0.74)
 	if warmup.time_left > 0.0:
 		await warmup.timeout
 	if status != ResourceLoader.THREAD_LOAD_LOADED:

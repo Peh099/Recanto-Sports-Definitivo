@@ -69,9 +69,12 @@ const FOREHAND := [
 static var _data: Dictionary = {}
 
 var sport := ""
+var _stage: Node3D
 var _camera: Camera3D
 var _sun: DirectionalLight3D
+var _fill: DirectionalLight3D
 var _actor: Node3D
+var _avatar: Node3D
 var _motion: MOTION
 var _look: Dictionary = {}
 var _hands: Array = []
@@ -102,8 +105,8 @@ static func background(name: String) -> Texture2D:
 func _init() -> void:
 	transparent_bg = true
 	own_world_3d = true
-	msaa_3d = Viewport.MSAA_4X
-	size = Vector2i(1600, 900)
+	msaa_3d = Viewport.MSAA_2X
+	size = Vector2i(1280, 720)
 	render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 ## Shows the player in [param name]'s arena ("" hides and stops drawing).
@@ -111,15 +114,6 @@ func show_sport(name: String) -> void:
 	if name == sport:
 		return
 	sport = name
-	for child in get_children():
-		child.queue_free()
-	_actor = null
-	_motion = null
-	_tennis_ball = null
-	_hit_at = Vector3.INF
-	_hands.clear()
-	_arms.clear()
-	_prop = null
 	var info: Dictionary = data().get(name, {})
 	if info.is_empty():
 		render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -132,62 +126,85 @@ func _vec(value: Variant) -> Vector3:
 	return Vector3(float(a[0]), float(a[1]), float(a[2])) if a.size() == 3 else Vector3.ZERO
 
 func _build(info: Dictionary) -> void:
-	var stage := Node3D.new()
-	add_child(stage)
-	var world := WorldEnvironment.new()
-	world.environment = Environment.new()
-	world.environment.background_mode = Environment.BG_CLEAR_COLOR
-	world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	world.environment.ambient_light_color = VISUAL.CREAM
-	world.environment.ambient_light_energy = 0.62
-	stage.add_child(world)
-	_camera = Camera3D.new()
+	if _stage == null or not is_instance_valid(_stage):
+		_stage = Node3D.new()
+		add_child(_stage)
+		var world := WorldEnvironment.new()
+		world.environment = Environment.new()
+		world.environment.background_mode = Environment.BG_CLEAR_COLOR
+		world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		world.environment.ambient_light_color = VISUAL.CREAM
+		world.environment.ambient_light_energy = 0.62
+		_stage.add_child(world)
+		_camera = Camera3D.new()
+		_camera.near = 0.05
+		_stage.add_child(_camera)
+		_camera.current = true
+		_sun = DirectionalLight3D.new()
+		_stage.add_child(_sun)
+		# A soft fill from the camera side, so the face never sinks into shadow.
+		_fill = DirectionalLight3D.new()
+		_fill.light_color = VISUAL.LAVENDER
+		_fill.light_energy = 0.35
+		_stage.add_child(_fill)
+		_actor = Node3D.new()
+		_stage.add_child(_actor)
+		_shadow_blob()
+		_look = LOOK.local_look()
+		_avatar = LOOK.attach(_actor, _look, true)
+		if _avatar == null:
+			return
+		_motion = _avatar.get_meta("motion") as MOTION
+		# The real hand turns all the way (palm down on a ball, round a handle),
+		# not only the 32° of a bare wrist.
+		_motion.measured_palm = true
+		_motion.wrist_limit = 65.0
+		for side in [-1.0, 1.0]:
+			var hand := HAND.new()
+			_actor.add_child(hand)
+			var skin := StandardMaterial3D.new()
+			skin.albedo_color = _look.skin
+			hand.setup(side, 0.068, skin)
+			LOOK.add_wristwear(hand, _look)
+			_hands.append(hand)
+			var arm := ARM.new(_actor, hand, LOOK.shirt_color(_look))
+			arm.model_motion = _motion
+			arm.wrist_offset = 0.046
+			arm.cover_shoulder(_actor)
+			_arms.append(arm)
+	else:
+		var latest_look := LOOK.local_look()
+		if latest_look != _look and _avatar != null:
+			_look = latest_look
+			LOOK.apply(_avatar, _look)
+		if _motion != null:
+			_motion.gait_feet = {}
+			_motion.gait_weight = 0.0
+			_motion.gait_bounce = 0.0
+			_motion.gait_slide = 0.0
+			_motion.reset_bind()
+			for s in [-1.0, 1.0]:
+				_motion.set_hand_wrap(s, Vector2.ZERO)
 	_camera.fov = float(info.get("fov", 50.0))
-	_camera.near = 0.05
-	stage.add_child(_camera)
 	_camera.position = _vec(info.camera)
 	_camera.look_at(_vec(info.alvo), Vector3.UP)
-	_camera.current = true
 	var sol: Dictionary = info.get("sol", {})
-	_sun = DirectionalLight3D.new()
 	_sun.light_color = Color(String(sol.get("cor", "fff3da")))
 	_sun.light_energy = float(sol.get("energia", 1.0)) * 1.15
-	stage.add_child(_sun)
 	var toward := _vec(sol.get("direcao", [-0.4, -0.8, -0.4])).normalized()
 	_sun.look_at(_sun.position + toward, Vector3.UP if absf(toward.y) < 0.98 else Vector3.FORWARD)
-	# A soft fill from the camera side, so the face never sinks into shadow.
-	var fill := DirectionalLight3D.new()
-	fill.light_color = VISUAL.LAVENDER
-	fill.light_energy = 0.35
-	stage.add_child(fill)
-	fill.look_at(fill.position + (_vec(info.atleta) - _camera.position).normalized(), Vector3.UP)
-	_actor = Node3D.new()
-	stage.add_child(_actor)
+	_fill.look_at(_fill.position + (_vec(info.atleta) - _camera.position).normalized(), Vector3.UP)
 	_actor.position = _vec(info.atleta)
 	_actor.rotation.y = float(info.get("giro", 0.0))
-	_shadow_blob()
-	_look = LOOK.local_look()
-	var avatar := LOOK.attach(_actor, _look, true)
-	if avatar == null:
-		return
-	_motion = avatar.get_meta("motion") as MOTION
-	# The real hand turns all the way (palm down on a ball, round a handle),
-	# not only the 32° of a bare wrist.
-	_motion.measured_palm = true
-	_motion.wrist_limit = 65.0
-	for side in [-1.0, 1.0]:
-		var hand := HAND.new()
-		_actor.add_child(hand)
-		var skin := StandardMaterial3D.new()
-		skin.albedo_color = _look.skin
-		hand.setup(side, 0.068, skin)
-		LOOK.add_wristwear(hand, _look)
-		_hands.append(hand)
-		var arm := ARM.new(_actor, hand, LOOK.shirt_color(_look))
-		arm.model_motion = _motion
-		arm.wrist_offset = 0.046
-		arm.cover_shoulder(_actor)
-		_arms.append(arm)
+	if _prop != null and is_instance_valid(_prop):
+		_prop.queue_free()
+		_prop = null
+	if _tennis_ball != null and is_instance_valid(_tennis_ball):
+		_tennis_ball.queue_free()
+		_tennis_ball = null
+	_hit_at = Vector3.INF
+	_time = 0.0
+	_last_phase = 0.0
 	_prop = _build_prop(String(info.get("objeto", "")))
 	if _prop != null:
 		_actor.add_child(_prop)
@@ -197,6 +214,8 @@ func _build(info: Dictionary) -> void:
 		felt.roughness = 0.8
 		_tennis_ball = _sphere(TENNIS_BALL_RADIUS, felt)
 		_actor.add_child(_tennis_ball)
+	# Pose immediately so the very first rendered frame of the new sport is clean.
+	_process(0.0)
 
 ## A soft dark disc under the feet: the avatar stands on the photographed
 ## ground (it casts no real shadow there).
@@ -272,7 +291,7 @@ func _build_prop(kind: String) -> Node3D:
 		"raquete":
 			return PROPS.tennis_racket(RACKET_HANDLE)
 		"taco_golfe":
-			return _stick(0.98, 0.012, Color("#c9ccd3"), Color("#3b4170"))
+			return _stick(0.76, 0.012, Color("#c9ccd3"), Color("#3b4170"))
 		"taco_sinuca":
 			return _stick(1.45, 0.016, Color("#c49a6c"), Color("#f2f2ee"))
 	return null
@@ -282,6 +301,8 @@ func _process(delta: float) -> void:
 		return
 	_time += delta
 	var kind := String(data().get(sport, {}).get("objeto", ""))
+	_motion.gait_feet = {}
+	_motion.gait_weight = 0.0
 	if kind == "bola_futebol":
 		# Keepy-uppy: the kicking foot comes up to the ball (poses_menu.gd).
 		POSES.juggle_leg(_actor, _motion, MAIN_SIDE, _time)
@@ -354,9 +375,12 @@ func _process(delta: float) -> void:
 		"raquete":
 			_forehand_ball(delta)
 		"taco_golfe", "taco_sinuca":
-			# Standing on its end beside the foot, the hand round the top.
-			var foot := Vector3(0.42 * MAIN_SIDE, 0.0, 0.30)
-			var up := (hand.position - foot)
+			# Standing on its end beside the foot, held cleanly at the grip in the real palm.
+			var grip: Vector3 = _actor.to_local(_motion.palm_surface(MAIN_SIDE)[0]) if _motion.experimental_skeleton != null else hand.position
+			if _motion.experimental_skeleton != null:
+				_motion.set_hand_wrap(MAIN_SIDE, Vector2(1.1, 1.0))
+			var foot := Vector3(grip.x + 0.06 * MAIN_SIDE, 0.0, grip.z + 0.05)
+			var up := grip - foot
 			_prop.position = foot
 			_prop.basis = Basis(Quaternion(Vector3.UP, up.normalized())) if up.length() > 0.1 else Basis()
 

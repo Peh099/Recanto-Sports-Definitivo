@@ -318,8 +318,10 @@ func _slide_feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: Ve
 	var lead := -signf(across) if absf(across) > 0.01 else (_slide_lead if _slide_lead != 0.0 else 1.0)
 	if lead != _slide_lead:
 		_slide_lead = lead
-		for side in _slide:
-			_slide[side].planted = false
+		# Keep the foot already planted on the new lead side anchored during rapid A<->D reversals.
+		var trail_side := -lead
+		if _slide.has(trail_side):
+			_slide[trail_side].planted = false
 	var travel := absf(across) * cycle
 	var along := velocity - right * across
 	var near := float(tuning.get("deslize_meia_base_min", 0.095))

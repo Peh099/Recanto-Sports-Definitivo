@@ -20,6 +20,8 @@ var _basketball_map_index := 0
 const GOLF_GREEN := Color("#8fdc6a")
 const FRIENDS := preload("res://game/core/bots_amigos.gd")
 const WARDROBE := preload("res://game/avatar/wardrobe.tscn")
+const LOOK := preload("res://game/avatar/avatar_look.gd")
+const LOJA := preload("res://game/avatar/loja_ui.gd")
 const HUB_SETTINGS := preload("res://game/ui/recanto/hub_settings.gd")
 const CHOICES := preload("res://game/ui/recanto/choice_buttons.gd")
 const FX := preload("res://game/ui/recanto/menu_fx.gd")
@@ -149,6 +151,9 @@ func _ready() -> void:
 	if GameConfig.has_meta("recanto_reward"):
 		_celebrate_reward.call_deferred(GameConfig.get_meta("recanto_reward"))
 		GameConfig.remove_meta("recanto_reward")
+	# Warm up the 3D athlete rig and top store icons on background threads while on the main menu.
+	LOOK.preload_body_async()
+	LOJA.preload_icons_async(16)
 
 ## Banner and animated XP/credits for the match that just ended.
 func _celebrate_reward(reward: Dictionary) -> void:
@@ -341,6 +346,7 @@ func _open_wardrobe(index: int) -> void:
 	if _wardrobe == null:
 		_wardrobe = WARDROBE.instantiate()
 		_wardrobe.set("embedded", true)
+		_wardrobe.set("initial_section", index)
 		_wardrobe_page.add_child(_wardrobe)
 		# Spending in the shop updates the header's credits right away.
 		_wardrobe.connect("credits_changed", func(_credits: int): _player_chip.roll_credits())
@@ -970,7 +976,7 @@ var _basketball_network := ""
 var _basketball_play: Button
 var _basketball_practice: Button
 var _basketball_title: Label
-const BASKETBALL_BOTS = preload("res://game/basketball/basketball.gd").BOT_NAMES
+const BASKETBALL_BOTS := ["Automático", "Luis", "Hian", "Anderson", "Edinho", "Gilvam", "Marcos", "Samuel", "Pedro"]
 const BASKETBALL_PREVIEWS := [
 	"res://game/basketball/previews/basketball.jpg",
 	"res://game/basketball/previews/jungle.jpg",
@@ -1336,7 +1342,7 @@ func _soccer_restore(previous: Dictionary) -> void:
 
 
 # -------------------------------------------------------------------- golfe ---
-const GOLF := preload("res://game/golf/golfe.gd")
+const GOLF := preload("res://game/golf/golfe_config.gd")
 var _golf_modes: Control
 var _golf_setup: Control
 var _golf_join: Control

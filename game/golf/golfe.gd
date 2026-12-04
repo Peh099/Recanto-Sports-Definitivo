@@ -41,6 +41,7 @@ const CATALOG := preload("res://game/volleyball/catalog.gd")
 const RULES := preload("res://game/golf/regras_golfe.gd")
 const BODY_GUARD := preload("res://game/avatar/body_guard.gd")
 const COLLIDER := preload("res://game/avatar/body_collider.gd")
+const ATHLETE_PHYSICS := preload("res://game/avatar/athlete_physics.gd")
 const BALL := preload("res://game/golf/bola_golfe.gd")
 const COURSE := preload("res://game/golf/campo_golfe.gd")
 const MOVES := preload("res://game/avatar/movimentos_golfe.gd")
@@ -779,6 +780,38 @@ func _place_golfers() -> void:
 		g.node.visible = not g.holed
 		g.anim = "golfe_postura"
 		g.anim_t = 0.0
+	_enforce_golfer_separation()
+
+func _enforce_golfer_separation() -> void:
+	var sep_entries: Array = []
+	var nodes: Array = []
+	for i in golfers.size():
+		var gf := golfers[i]
+		if not gf.node.visible:
+			continue
+		sep_entries.append({
+			"pos": gf.node.position,
+			"radius": 0.55,
+			"height": 1.65,
+			"weight": 0.05 if i == current else 1.0,
+		})
+		nodes.append(gf.node)
+	if ATHLETE_PHYSICS.separate_3d(sep_entries, 3):
+		var idx := 0
+		for i in golfers.size():
+			if not golfers[i].node.visible:
+				continue
+			var p: Vector3 = sep_entries[idx].pos
+			p.y = float(ground.call(p.x, p.z).h)
+			golfers[i].node.position = p
+			idx += 1
+	var pin := COURSE.pin(hole_data)
+	var pin_obs := [COLLIDER.box(Transform3D(Basis.IDENTITY, pin + Vector3.UP * 1.1), Vector3(0.05, 1.1, 0.05), "bandeira")]
+	for gf in golfers:
+		var guard := BODY_GUARD.of(gf.node)
+		if guard != null:
+			guard.set_obstacles("bandeira", pin_obs)
+	ATHLETE_PHYSICS.sync_peer_guards(nodes, 3.0)
 
 ## Where a golfer waits: behind the one playing and to the left of the line
 ## (off the shot and out of the camera's way) when close by; otherwise
@@ -868,7 +901,11 @@ func _physics_process(dt: float) -> void:
 	if is_guest():
 		_guest_frame(dt)
 		return
-	state_time += dt
+	var sim_dt := dt
+	if lan == null and not autoplay and not viewing and state in ["inicio", "bot", "voo", "resultado"]:
+		if _fast_forward_held():
+			sim_dt = dt * 3.0
+	state_time += sim_dt
 	_message_left -= dt
 	_message.visible = _message_left > 0.0
 	for g in golfers:
@@ -877,7 +914,7 @@ func _physics_process(dt: float) -> void:
 		_ride()
 	match state:
 		"inicio":
-			_overview_camera(dt)
+			_overview_camera(sim_dt)
 			if state_time > 2.8:
 				if race:
 					_race_begin()
@@ -913,9 +950,9 @@ func _physics_process(dt: float) -> void:
 			if _contact_left <= 0.0 and not _pending_launch.is_empty():
 				_launch()
 		"voo":
-			_fly(dt)
+			_fly(sim_dt)
 		"resultado":
-			_flight_camera(dt)
+			_flight_camera(sim_dt)
 			if state_time > RESULT_TIME and _rides.is_empty():
 				_next_turn()
 		"fim_buraco":
@@ -926,11 +963,20 @@ func _physics_process(dt: float) -> void:
 					_start_hole(hole_index + 1)
 				else:
 					_finish()
-	if _shake > 0.0:
+	_apply_shake(dt)
+	_update_hud()
+
+func _apply_shake(dt: float) -> void:
+	if camera == null:
+		return
+	if _shake > 0.0 and not GameConfig.reduce_motion:
 		_shake = maxf(0.0, _shake - dt)
 		camera.h_offset = _rng.randf_range(-1.0, 1.0) * _shake * 0.9
 		camera.v_offset = _rng.randf_range(-1.0, 1.0) * _shake * 0.9
-	_update_hud()
+	else:
+		_shake = 0.0
+		camera.h_offset = 0.0
+		camera.v_offset = 0.0
 
 ## A LAN guest's frame: the state comes from the host (apply_snapshot());
 ## here only the camera, the message and the HUD follow it.
@@ -961,6 +1007,7 @@ func _guest_frame(dt: float) -> void:
 			_flight_camera(dt)
 		_:
 			_aim_camera(dt)
+	_apply_shake(dt)
 	_update_hud()
 
 ## The host's state arrived (estado_lan_golfe.gd already set the fields):
@@ -1018,7 +1065,29 @@ func network_event(kind: String, args: Array) -> void:
 func _meter_speed() -> float:
 	return float(RULES.tuning().get("medidor", {}).get("velocidade", 0.85))
 
+func _fast_forward_held() -> bool:
+	if Input.is_key_pressed(KEY_SPACE) or Input.is_key_pressed(KEY_SHIFT):
+		return true
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		return true
+	for pad in Input.get_connected_joypads():
+		if Input.is_joy_button_pressed(pad, JOY_BUTTON_A) or Input.is_joy_button_pressed(pad, JOY_BUTTON_RIGHT_SHOULDER):
+			return true
+	return false
+
+func _is_cancel_swing(event: InputEvent) -> bool:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		return true
+	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_B:
+		return true
+	return KEYS.is_pause(event)
+
 func _unhandled_input(event: InputEvent) -> void:
+	if not presenting and not viewing and current >= 0 and golfers[current].own and not autoplay:
+		if _phase() in ["forca", "precisao"] and _is_cancel_swing(event):
+			local_press("cancelar")
+			get_viewport().set_input_as_handled()
+			return
 	if KEYS.is_pause(event) and state != "fim" and not presenting:
 		pause_menu.call("set_open", true)
 		get_viewport().set_input_as_handled()
@@ -1091,6 +1160,12 @@ func _press(command: String, seen_mark := NAN) -> void:
 					_set_power(at)
 				"precisao":
 					_swing_now(at)
+		"cancelar":
+			if state in ["forca", "precisao"]:
+				state = "mira"
+				mark = 0.0
+				state_time = 0.0
+				_update_landing_marker()
 		"taco_proximo", "taco_anterior":
 			if state == "mira":
 				g.club = RULES.cycle(g.club, 1 if command == "taco_proximo" else -1, g.ball.lie)
@@ -1236,8 +1311,15 @@ func _launch_ball(g: Golfer, launch: Dictionary) -> void:
 	if not race or g.own:
 		if String(RULES.club(g.club).id) == RULES.PUTTER:
 			_sound(SOUND_PUTT, -2.0)
+			if g.own:
+				Haptics.pulse(Haptics.Kind.LIGHT)
 		else:
 			_sound(SOUND_HIT, -2.0, randf_range(0.96, 1.04))
+			if g.own:
+				var perfect_hit := absf(float(launch.get("error", 1.0))) <= 0.03
+				Haptics.pulse(Haptics.Kind.PERFECT if perfect_hit else Haptics.Kind.MEDIUM)
+				if perfect_hit:
+					_shake = maxf(_shake, 0.12)
 
 func _fly(dt: float) -> void:
 	var g := golfers[current]
@@ -1258,7 +1340,7 @@ func _fly(dt: float) -> void:
 	if g.ball.bounces > bounces_before and g.ball.bounces <= 2:
 		# Bouncing on: the ground it bounces on, softer than the landing.
 		var bounce_sound: Array = GROUND_FEEL.get(String(g.ball.lie), GROUND_FEEL.fairway).sound
-		_sound(GROUND_SOUNDS[bounce_sound[0]], float(bounce_sound[1]) - 6.0, float(bounce_sound[2]))
+		_sound(GROUND_SOUNDS[bounce_sound[0]], float(bounce_sound[1]) - 6.0, float(bounce_sound[2]) * randf_range(0.94, 1.06))
 	if bounces_before == 0 and g.ball.bounces > 0:
 		# The first landing: what the ground throws up.
 		_ground_fx(g.ball.pos, String(g.ball.lie), 0.7)
@@ -1324,7 +1406,10 @@ func _ball_stopped(g: Golfer) -> void:
 			elif g.ball.pin_hits > 0:
 				name = "Bateu na bandeira e caiu! · " + name
 			_show_message(name.to_upper(), 2.2, VISUAL.YELLOW if g.strokes <= int(hole_data.par) else VISUAL.CREAM)
+			_sound(SOUND_BOUNCE, -4.0, 1.42)
 			_sound(SOUND_CHEER, -4.0)
+			if g.own:
+				Haptics.pulse(Haptics.Kind.GOAL)
 			g.anim = "golfe_comemora"
 			g.anim_t = 0.0
 		"agua":
@@ -1539,6 +1624,22 @@ func _animate(dt: float) -> void:
 			g.anim = "golfe_postura"
 		var looping: bool = g.anim in ["golfe_postura", "golfe_comemora"]
 		var phase := -1.0 if looping else clampf(g.anim_t / length, 0.0, 1.0)
+		if g.anim == "golfe_postura":
+			g.motion.alive = 0.25
+		elif g.anim == "golfe_swing":
+			# Real golf X-factor kinetic chain: shoulders coil deeper than hips on backswing,
+			# hips lead the downswing into impact, then chest & hips rotate into balanced finish,
+			# while head_turn counter-rotates to keep eyes locked on the ball through impact.
+			var rec_fade := 1.0 - smoothstep(length + back.x, length + back.y, g.anim_t)
+			var back_coil := smoothstep(0.0, 0.38, phase) * (1.0 - smoothstep(0.42, 0.62, phase))
+			var release := smoothstep(0.42, 0.72, phase)
+			var hip_coil := (back_coil * 0.42 - release * 0.58) * rec_fade
+			var chest_coil := (back_coil * 0.68 - release * 0.52) * rec_fade
+			g.motion.hips_yaw = hip_coil
+			g.motion.spine_yaw = (back_coil * 0.26 - release * 0.22) * rec_fade
+			g.motion.chest_yaw = chest_coil
+			var eye_lock := 1.0 - smoothstep(0.55, 0.80, phase)
+			g.motion.head_turn = clampf(-(hip_coil + chest_coil) * 0.65 * eye_lock, -0.75, 0.75)
 		if looping:
 			g.motion.animate(g.anim, dt, 1.0, true, -1.0, true)
 		elif g.anim in ["golfe_swing", "golfe_putt"] and g.anim_t > length + back.x:
@@ -1756,9 +1857,11 @@ func _pose_club(g: Golfer) -> void:
 	g.club_mesh.global_position = grip
 	var shaft := head - grip
 	if shaft.length_squared() > 0.0001:
+		# Keep the club physically rigid (never squash/stretch via scale.z on sloped lies).
+		var rigid_head := grip + shaft.normalized() * CLUB_LENGTH
 		var up := Vector3.FORWARD if absf(shaft.normalized().dot(Vector3.UP)) > 0.99 else Vector3.UP
-		g.club_mesh.look_at(head, up)
-		g.club_mesh.scale = Vector3(1.0, 1.0, shaft.length() / CLUB_LENGTH)
+		g.club_mesh.look_at(rigid_head, up)
+		g.club_mesh.scale = Vector3.ONE
 	# Body physics (body_guard.gd): swinging, the club rides on both hands and
 	# never goes into the body. At address and at the ball the head is on the
 	# ball, so the club is left where the shot needs it.
@@ -1804,6 +1907,9 @@ func _flight_camera(dt: float) -> void:
 	var travel := Vector3(g.ball.vel.x, 0, g.ball.vel.z)
 	var behind := travel.normalized() if travel.length() > 0.5 else aim
 	var at := ball - behind * 13.0 + Vector3.UP * (5.0 + clampf(ball.y * 0.3, 0.0, 8.0))
+	if ground.is_valid():
+		var floor_h := float(ground.call(at.x, at.z).h)
+		at.y = maxf(at.y, floor_h + 1.5)
 	_move_camera(at, ball, dt, 3.5)
 
 func _overview_camera(dt: float) -> void:
@@ -1925,11 +2031,13 @@ func _update_landing_marker() -> void:
 	if String(club.id) == RULES.PUTTER:
 		points.append(origin + direction * float(club.distancia) * power)
 	else:
-		var launch := RULES.shot(g.club, {"power": power, "error": 0.0}, direction, "fairway", Vector2.ZERO, _card(g))
+		var lie_name := String(g.ball.lie)
+		var preview_lie := lie_name if lie_name != "agua" else "fairway"
+		var launch := RULES.shot(g.club, {"power": power, "error": 0.0}, direction, preview_lie, Vector2.ZERO, _card(g))
 		var flat_ground := func(_x: float, _z: float) -> Dictionary:
-			return {"h": 0.0, "n": Vector3.UP, "lie": "fairway"}
+			return {"h": 0.0, "n": Vector3.UP, "lie": preview_lie}
 		var flight := BALL.new()
-		flight.launch(Vector3.UP * 0.02, launch.velocity, 0.0, 0.0, launch.keep)
+		flight.launch(Vector3.UP * 0.02, launch.velocity, launch.back, 0.0, launch.keep)
 		var steps := 0
 		while flight.moving() and flight.bounces == 0:
 			flight.step(BALL.DT, Vector3.ZERO, flat_ground, Vector3.INF)
@@ -2740,6 +2848,12 @@ func _press_race(g: Golfer, command: String, seen_mark := NAN) -> void:
 						_update_landing_marker()
 				"precisao":
 					_race_swing(g, RULES.swing(g.race_power, at, _card(g).tecnica))
+		"cancelar":
+			if g.race_phase in ["forca", "precisao"]:
+				g.race_phase = "mira"
+				g.race_mark = 0.0
+				if g.own:
+					_update_landing_marker()
 		"taco_proximo", "taco_anterior":
 			if g.race_phase == "mira":
 				g.club = RULES.cycle(g.club, 1 if command == "taco_proximo" else -1, g.ball.lie)
@@ -2801,6 +2915,7 @@ func _place_racer(g: Golfer) -> void:
 	if g.anim not in ["golfe_swing", "golfe_putt"]:
 		g.anim = "golfe_postura"
 		g.anim_t = 0.0
+	_enforce_golfer_separation()
 
 
 # ------------------------------------------------------------------- caos ---

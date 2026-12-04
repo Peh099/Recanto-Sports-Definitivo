@@ -6,6 +6,8 @@ const MOTION := preload("res://game/billiards/motion.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
 const FRIENDS := preload("res://game/volleyball/catalog.gd")
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+const ATHLETE_PHYSICS := preload("res://game/avatar/athlete_physics.gd")
+const COLLIDER := preload("res://game/avatar/body_collider.gd")
 const KEYS := preload("res://game/core/teclas_esportes.gd")
 const PORT := 27648
 var physics := PHYSICS.new(true)
@@ -53,7 +55,9 @@ var view_pitch := 0.28
 var view_cue: Node3D
 var view_chalk: MeshInstance3D
 var options_panel: Control
+var footer_panel: Control
 var power_panel: Control
+var tacada_button: Button
 var view_button: Button
 var aim_line: MeshInstance3D
 var ghost: MeshInstance3D
@@ -82,9 +86,12 @@ var result_panel: PanelContainer
 var pause_menu: PauseMenu
 var cue_audio: AudioStreamPlayer
 var collision_audio: AudioStreamPlayer
+var _collision_pool: Array[AudioStreamPlayer] = []
+var _collision_cursor := 0
 var last_event := 0
 var last_shot_events: Array[Dictionary] = []
 var paused := false
+var power_preset := false
 ## Olympiad match (game/net/olimpiada_lan.gd, design/olimpiada.md):
 ## {name: this computer's olympiad id; host also seats: {id: slot} of
 ## the people, expected: ids of the guests to wait for}. The break waits for
@@ -156,6 +163,15 @@ func _build_room() -> void:
 	collision_audio = AudioStreamPlayer.new()
 	collision_audio.stream = preload("res://game/audio/sfx/sinuca/bolas.wav")
 	add_child(collision_audio)
+	var bus_name := "sfx" if AudioServer.get_bus_index("sfx") >= 0 else "Master"
+	cue_audio.bus = bus_name
+	collision_audio.bus = bus_name
+	for _i in 6:
+		var p := AudioStreamPlayer.new()
+		p.stream = collision_audio.stream
+		p.bus = bus_name
+		add_child(p)
+		_collision_pool.append(p)
 
 func _build_actors(count: int) -> void:
 	for actor in actors:
@@ -321,7 +337,7 @@ func _physics_process(dt: float) -> void:
 			if state_time >= 1.2:
 				chalk[rules.turn] = 1.0
 				state = "aim"
-				ai_wait = 1.5
+				ai_wait = 0.45
 		"stroke":
 			if stroke_time >= MOTION.STROKE_CONTACT:
 				var impact := physics.shoot(shot_direction,shot_power,shot_spin,chalk[rules.turn])
@@ -334,6 +350,8 @@ func _physics_process(dt: float) -> void:
 					stable = 0
 					last_event = 0
 					cue_audio.play()
+					if _human(rules.turn):
+						Haptics.pulse(Haptics.Kind.MEDIUM if shot_power > 0.55 else Haptics.Kind.LIGHT, -1, clampf(shot_power, 0.4, 1.0))
 		"rolling":
 			physics.advance(dt)
 			_play_contacts()
@@ -354,9 +372,10 @@ func _physics_process(dt: float) -> void:
 			net_clock = 0
 
 func _prepare_turn() -> void:
-	ai_wait = 1.6
+	ai_wait = 0.55
 	stroke_time = -1
 	charging = false
+	power_preset = false
 	aim_locked = false
 	spin = Vector2.ZERO
 	bank = false
@@ -407,7 +426,7 @@ func _cpu(dt: float) -> void:
 	if ai_wait > 0: return
 	if rules.ball_in_hand:
 		_accept_command(rules.turn,{"action":"place","p":placement})
-		ai_wait = 0.7
+		ai_wait = 0.35
 		return
 	if chalk[rules.turn] < 0.65:
 		_accept_command(rules.turn,{"action":"chalk"})
@@ -439,12 +458,23 @@ func _cpu(dt: float) -> void:
 				target = ghost_point
 	called = selected
 	pocket = selected_pocket
-	angle = cue.direction_to(target).angle()
+	# Natural human-like angular variance for CPU shots (never robotic 0.000 rad aimbot).
+	var spread := 0.018 if best <= 12 else 0.045
+	angle = cue.direction_to(target).angle() + randf_range(-spread, spread)
 	var force := clampf(0.19+cue.distance_to(target)*0.11+physics.balls[selected].p.distance_to(PHYSICS.POCKETS[pocket])*0.07,0.20,0.63)
 	_accept_command(rules.turn,{"action":"shot","direction":Vector2.from_angle(angle),"power":force,"spin":Vector2.ZERO,"ball":called,"pocket":pocket,"bank":best>12})
 
 func _unhandled_input(event: InputEvent) -> void:
 	if presenting: return
+	if charging and _my_turn() and not pause_menu.is_open():
+		var cancel_charge: bool = KEYS.is_pause(event) \
+			or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT) \
+			or (event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_B)
+		if cancel_charge:
+			charging = false
+			power_preset = false
+			get_viewport().set_input_as_handled()
+			return
 	if KEYS.is_pause(event) and rules.winner < 0:
 		pause_menu.set_open(not pause_menu.is_open())
 		get_viewport().set_input_as_handled()
@@ -459,11 +489,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.keycode == KEY_SPACE and not event.echo:
 		if rules.ball_in_hand and event.pressed:
 			_command({"action":"place","p":placement})
-		elif aim_locked and event.pressed and not charging:
+		elif event.pressed and not charging:
+			aim_locked = true
+			options_panel.visible = true
 			charging = true
-			power = 0.02
-		elif aim_locked and not event.pressed and charging:
+			if not power_preset:
+				power = 0.02
+		elif not event.pressed and charging:
 			charging = false
+			power_preset = false
 			_request_shot()
 		return
 	if KEYS.pressed("sinuca","giz",event): _command({"action":"chalk"})
@@ -474,10 +508,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			if rules.ball_in_hand: _command({"action":"place","p":placement})
 			else:
 				aim_locked = true
+				options_panel.visible = true
 				charging = true
-				power = 0.02
+				if not power_preset:
+					power = 0.02
 		elif charging:
 			charging = false
+			power_preset = false
 			_request_shot()
 	if event is InputEventMouseMotion:
 		var world := _mouse_table(event.position)
@@ -488,8 +525,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				angle += event.relative.x*(0.0004 if KEYS.held("sinuca","precisao") else 0.003)
 				view_pitch = clampf(view_pitch+event.relative.y*0.001,0.16,0.72)
 	if event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP: power = minf(1,power+0.025)
-		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN: power = maxf(0.02,power-0.025)
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			power = minf(1,power+0.025)
+			power_preset = true
+		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			power = maxf(0.02,power-0.025)
+			power_preset = true
 
 func _mouse_table(pixel: Vector2) -> Vector2:
 	var origin := camera.project_ray_origin(pixel)
@@ -527,16 +568,42 @@ func _process(dt: float) -> void:
 	var behind := white+back*t
 	behind.y = 0
 	var active_goal := MOTION.nearest(behind)
+	var active_idx := rules.turn if rules.turn >= 0 and rules.turn < actors.size() else 0
+	var actor_roots: Array = []
 	for i in actors.size():
 		var active := i == rules.turn and state in ["aim","positioning","stroke","chalking","rolling"]
 		var preparing := active and (state in ["positioning","stroke"] or (state == "rolling" and stroke_time < 0.85))
 		var goal: float = active_goal if preparing else actors[i].track
-		actors[i].update(dt,goal,white if preparing else Vector3(0,TABLE.H,0),preparing,white,d,stroke_time if active else -1.0,state_time if active and state == "chalking" else 0,not preparing)
+		var extra_lane := 0.0
+		if not preparing and i != active_idx:
+			# Smooth rail-native avoidance: yield an outer passing lane and slide along the
+			# perimeter whenever the shooter is moving past or aiming in this sector (no post-update
+			# teleporting that causes leg jitter against the table or each other).
+			if state in ["positioning", "stroke", "rolling"]:
+				var arc_to_shooter := absf(wrapf(actors[i].track - actors[active_idx].track, -MOTION.PERIMETER * 0.5, MOTION.PERIMETER * 0.5))
+				var arc_to_goal := wrapf(actors[i].track - active_goal, -MOTION.PERIMETER * 0.5, MOTION.PERIMETER * 0.5)
+				if state in ["positioning", "stroke"] and absf(arc_to_goal) < 1.30:
+					var push_dir := 1.0 if arc_to_goal >= 0.0 else -1.0
+					goal = fposmod(active_goal + push_dir * 1.65, MOTION.PERIMETER)
+				# Extra radial clearance when the two athletes pass beside each other on the rail.
+				extra_lane = 0.72 * (1.0 - smoothstep(0.35, 1.55, arc_to_shooter))
+			# Also keep waiting players separated from each other in 2x2 doubles.
+			for j in actors.size():
+				if j == i or j == active_idx:
+					continue
+				var peer_arc := wrapf(actors[i].track - actors[j].track, -MOTION.PERIMETER * 0.5, MOTION.PERIMETER * 0.5)
+				if absf(peer_arc) < 0.95 and i > j:
+					var side_dir := 1.0 if peer_arc >= 0.0 else -1.0
+					goal = fposmod(actors[j].track + side_dir * 1.10, MOTION.PERIMETER)
+		actors[i].update(dt,goal,white if preparing else Vector3(0,TABLE.H,0),preparing,white,d,stroke_time if active else -1.0,state_time if active and state == "chalking" else 0,not preparing,extra_lane)
 		actors[i].cue.show()
 		actors[i].root.visible = not (camera_mode == 0 and i == rules.turn)
 		if camera_mode == 0 and i == rules.turn:
 			actors[i].cue.hide()
 			actors[i].chalk_mesh.hide()
+		actor_roots.append(actors[i].root)
+	# Register other athletes into each player's BodyGuard so held cues/arms never clip peers.
+	ATHLETE_PHYSICS.sync_peer_guards(actor_roots, 3.4)
 	_update_view(dt,_world(PHYSICS.POOL_START) if rules.ball_in_hand else white,d)
 	_draw_aim()
 	_hud()
@@ -554,8 +621,14 @@ func _update_view(dt: float, white: Vector3, direction: Vector3) -> void:
 	if camera_mode == 0:
 		camera.projection = Camera3D.PROJECTION_PERSPECTIVE
 		camera.fov = 60
-		target = white-direction*0.72+Vector3.UP*view_pitch
-		focus = white+direction*0.75+Vector3.UP*0.025
+		if state == "rolling" and stroke_time >= 0.45:
+			# Smoothly lift to follow the balls rolling across the table instead of freezing.
+			var live_white := _world(physics.balls[0].p) if physics.balls[0].live else Vector3(0, TABLE.H, 0)
+			target = white - direction * 1.15 + Vector3.UP * (view_pitch + 0.55)
+			focus = white.lerp(live_white, 0.55) + Vector3.UP * 0.025
+		else:
+			target = white-direction*0.72+Vector3.UP*view_pitch
+			focus = white+direction*0.75+Vector3.UP*0.025
 	else:
 		camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 		camera.keep_aspect = Camera3D.KEEP_HEIGHT
@@ -569,7 +642,8 @@ func _update_view(dt: float, white: Vector3, direction: Vector3) -> void:
 	camera.look_at_from_position(camera_now,focus,Vector3.UP if camera_mode == 0 else Vector3.LEFT)
 	get_node("PocketLabels").visible = camera_mode == 1
 	view_cue.visible = camera_mode == 0 and state in ["aim","positioning","stroke","chalking","rolling"] and (state != "rolling" or stroke_time < 0.85) and not rules.ball_in_hand
-	var retract := MOTION.cue_retraction(stroke_time, 0.04)
+	var rest_retract := 0.04 + (power * 0.22 if charging else 0.0)
+	var retract := MOTION.cue_retraction(stroke_time, rest_retract)
 	view_cue.position = white-direction*(PHYSICS.R+retract)+Vector3.UP*0.003
 	view_cue.basis = Basis.looking_at(direction,Vector3.UP,true)
 	view_chalk.visible = camera_mode == 0 and state == "chalking"
@@ -603,6 +677,10 @@ func _draw_aim() -> void:
 			if hit < distance:
 				distance = maxf(0,hit)
 				object = b.id
+	if object >= 0:
+		ghost.visible = true
+		ghost.position = _world(start + d * distance)
+		ghost.material_override.albedo_color = Color(1.0, 0.96, 0.72, 0.42)
 	var mesh := ImmediateMesh.new()
 	mesh.surface_begin(Mesh.PRIMITIVE_LINES)
 	mesh.surface_add_vertex(_world(start))
@@ -619,33 +697,43 @@ func _draw_aim() -> void:
 	aim_line.material_override = mat
 
 func _hud() -> void:
-	score_label.text = "%02d  ×  %02d" % [rules.scores[0],rules.scores[1]]
+	var my_turn := _my_turn()
+	score_label.text = "%02d × %02d" % [rules.scores[0], rules.scores[1]]
 	var turn_name := names[rules.turn] if rules.turn < names.size() else "Jogador"
-	turn_label.text = "%s • equipe %d\n%s" % [turn_name,rules.turn%2+1,rules.phase_label()]
-	status_label.text = rules.message+"\n"+rules.phase_label()
-	status_label.tooltip_text = status_label.text
-	status_label.text = rules.message
-	if network == "host": status_label.text += "\nLAN • porta %d • %d/%d pessoas" % [PORT,peers.size(),actors.size()]
-	elif network == "join" and local_slot < 0: status_label.text = rules.message if state == "waiting" else "Conectando à sala…"
+	turn_label.text = "%s • Eq. %d · %s" % [turn_name, rules.turn % 2 + 1, rules.phase_label()]
+	var msg := rules.message
+	if network == "host": msg += ("\n" if not msg.is_empty() else "") + "LAN • porta %d • %d/%d" % [PORT, peers.size(), actors.size()]
+	elif network == "join" and local_slot < 0: msg = rules.message if state == "waiting" else "Conectando à sala…"
+	status_label.text = msg
+	status_label.tooltip_text = msg
+	status_label.visible = not msg.is_empty()
 	var quality := chalk[rules.turn] if rules.turn < chalk.size() else 0.0
-	chalk_label.text = "GIZ %d%% • %s" % [roundi(quality*100),"aplicando…" if state == "chalking" else "mais aderência para efeitos"]
-	chalk_bar.value = quality*100
-	chalk_button.text = "Passar giz • %d%%" % roundi(quality*100)
-	power_bar.value = power*100
-	spin_label.text = "Efeito: lateral %+.0f%% / vertical %+.0f%%" % [spin.x*100,spin.y*100]
+	chalk_label.text = "GIZ %d%%" % roundi(quality * 100) + (" · aplicando…" if state == "chalking" else "")
+	chalk_bar.value = quality * 100
+	chalk_button.text = "Giz · %d%%" % roundi(quality * 100)
+	power_bar.value = power * 100
+	spin_label.text = "Lat %+.0f%% · Vert %+.0f%%" % [spin.x * 100, spin.y * 100]
 	if spin_control.hit_point != spin or spin_control.coverage != quality:
 		spin_control.hit_point = spin
 		spin_control.coverage = quality
 		spin_control.queue_redraw()
-	shot_button.disabled = not _my_turn() or rules.ball_in_hand or not aim_locked
-	chalk_button.disabled = not _my_turn()
-	place_button.visible = _my_turn() and rules.ball_in_hand
-	refuse_button.visible = _my_turn() and rules.can_refuse
 	var choose_break := state == "break_choice" and (local_slot == rules.turn if not network.is_empty() else _human(rules.turn))
+	if tacada_button != null:
+		tacada_button.visible = my_turn
+	if not my_turn and options_panel.visible:
+		options_panel.hide()
+	if footer_panel != null:
+		footer_panel.visible = my_turn or choose_break
+	shot_button.visible = my_turn and not rules.ball_in_hand
+	chalk_button.visible = my_turn
+	shot_button.disabled = not my_turn or rules.ball_in_hand or not aim_locked
+	chalk_button.disabled = not my_turn
+	place_button.visible = my_turn and rules.ball_in_hand
+	refuse_button.visible = my_turn and rules.can_refuse
 	accept_break.visible = choose_break
 	repeat_break.visible = choose_break
-	view_button.text = "Primeira pessoa [C]" if camera_mode == 1 else "Visão superior [C]"
-	power_panel.visible = not options_panel.visible or charging
+	view_button.text = "1ª pessoa [C]" if camera_mode == 1 else "Visão mesa [C]"
+	power_panel.visible = my_turn and (not options_panel.visible or charging)
 	if painel != null: painel.set_rows(_command_rows())
 	# The old result panel gave way to the shared end screen; a guest's closes
 	# when the host racks again.
@@ -656,14 +744,39 @@ func _hud() -> void:
 			get_node("FimDePartida").queue_free()
 
 func _play_contacts() -> void:
-	var volume := 0.0
-	for i in range(last_event,physics.events.size()): volume = maxf(volume,float(physics.events[i].get("speed",0)))
+	if DisplayServer.get_name() == "headless":
+		last_event = physics.events.size()
+		return
+	var played := 0
+	for i in range(last_event, physics.events.size()):
+		var ev: Dictionary = physics.events[i]
+		var kind := String(ev.get("type", ""))
+		if kind == "pocket":
+			if played < 4:
+				_play_pool_sfx(-11.0, randf_range(0.50, 0.60))
+				played += 1
+			if _human(rules.turn):
+				Haptics.pulse(Haptics.Kind.LIGHT)
+		elif kind == "rail":
+			var spd := float(ev.get("speed", 0.0))
+			if spd > 0.12 and played < 4:
+				_play_pool_sfx(clampf(-25.0 + linear_to_db(spd), -35.0, -12.0), randf_range(0.62, 0.74))
+				played += 1
+		elif kind == "contact":
+			var spd := float(ev.get("speed", 0.0))
+			if spd > 0.08 and played < 4:
+				_play_pool_sfx(clampf(-20.0 + linear_to_db(spd), -35.0, -8.0), randf_range(0.95, 1.12))
+				played += 1
 	last_event = physics.events.size()
-	if volume > 0.08 and not collision_audio.playing:
-		collision_audio.volume_db = clampf(-20+linear_to_db(volume),-35,-8)
-		# Each knock a little different (tools/audio/gerar_sfx.py sinuca/bolas).
-		collision_audio.pitch_scale = randf_range(0.94, 1.08)
-		collision_audio.play()
+
+func _play_pool_sfx(volume_db: float, pitch: float) -> void:
+	if _collision_pool.is_empty():
+		return
+	var player: AudioStreamPlayer = _collision_pool[_collision_cursor % _collision_pool.size()]
+	_collision_cursor += 1
+	player.volume_db = volume_db
+	player.pitch_scale = pitch
+	player.play()
 
 func _reward() -> void:
 	if reward_sent or DisplayServer.get_name() == "headless": return

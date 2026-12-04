@@ -30,6 +30,10 @@ var grip_metrics := {}
 var chalk_weight := 0.0
 var chalk_phase := 0.0
 var walk_weight := 0.0
+var _walk_pace := 0.0
+var _walk_vel := Vector3.ZERO
+var _carry_cue_avoid := 0.0
+var _carry_free_avoid := 0.0
 var walk_gait := GAIT.new()
 var walk_ankle := -1.0
 var carry_grip_error := 0.0
@@ -105,6 +109,7 @@ const STANCE_TURN := 0.55
 ## Share of the way the bridge elbow turns toward its corrected side each
 ## frame while walking into the stance.
 const BRIDGE_ELBOW_EASE := 0.2
+const BRIDGE_ELBOW_RATE := 13.4
 ## How fast the bridge hand moves to its settled spot (m/s).
 const BRIDGE_SETTLE_SPEED := 0.5
 const BRIDGE_MAX := 0.7
@@ -366,32 +371,42 @@ func _lane_position() -> Vector3:
 	var centerline := point(track)
 	return centerline + centerline.normalized() * lane_offset
 
-func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector3, direction: Vector3, stroke: float, chalking: float, waiting_lane := false) -> void:
+func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector3, direction: Vector3, stroke: float, chalking: float, waiting_lane := false, extra_lane := 0.0) -> void:
 	time += dt
 	chalk_weight = move_toward(chalk_weight,1.0 if chalking > 0 else 0.0,dt*5)
 	if chalking > 0: chalk_phase = chalking
 	var difference := wrapf(goal-track,-PERIMETER*0.5,PERIMETER*0.5)
-	var lane_goal := WAITING_LANE if waiting_lane else 0.0
-	var lane_step := clampf(lane_goal - lane_offset, -0.75 * dt, 0.75 * dt)
-	var step := clampf(difference, -0.75 * dt, 0.75 * dt)
+	# Keep a clean walking clearance off the table frame while traveling around the rail,
+	# then glide smoothly into lane_offset=0 at the shot.
+	var walk_clearance := 0.0 if waiting_lane else smoothstep(0.12, 0.55, absf(difference)) * 0.26
+	var lane_goal := (WAITING_LANE if waiting_lane else walk_clearance) + maxf(extra_lane, 0.0)
+	var dist_to_goal := Vector2(difference, lane_goal - lane_offset).length()
+	var target_pace := lerpf(0.32, 0.80, smoothstep(0.02, 0.22, dist_to_goal)) if dist_to_goal > 0.002 else 0.0
+	_walk_pace = move_toward(_walk_pace, target_pace, dt * 4.5)
+	var max_move := maxf(_walk_pace, 0.14) * dt
+	var lane_step := clampf(lane_goal - lane_offset, -max_move, max_move)
+	var step := clampf(difference, -max_move, max_move)
 	# Share one walking speed budget between following the rail and changing lanes.
-	var step_scale := minf(1.0, 0.75 * dt / maxf(Vector2(step, lane_step).length(), 0.000001))
+	var step_scale := minf(1.0, max_move / maxf(Vector2(step, lane_step).length(), 0.000001))
 	step *= step_scale
 	track = fposmod(track+step,PERIMETER)
 	var old := root.position
 	lane_offset += lane_step * step_scale
 	root.position = _lane_position()
-	var moving := root.position.distance_to(old) > dt*0.03
-	walk_weight = move_toward(walk_weight,1.0 if moving else 0.0,dt*4)
+	var raw_vel := (root.position - old) / maxf(dt, 0.001)
+	_walk_vel = _walk_vel.lerp(raw_vel, 1.0 - exp(-12.0 * dt))
+	var moving := raw_vel.length() > 0.03
+	walk_weight = move_toward(walk_weight,1.0 if moving else 0.0,dt*4.0)
 	var desired := root.position.direction_to(facing)
-	if moving: desired = old.direction_to(root.position)
+	if moving and _walk_vel.length() > 0.05:
+		desired = _walk_vel
 	desired.y = 0
 	if desired.length_squared() > 0.0001: root.rotation.y = lerp_angle(root.rotation.y,atan2(desired.x,desired.z),1-exp(-dt*7))
-	stance = move_toward(stance,1.0 if active and lane_offset < 0.01 and absf(difference) < 0.08 and chalking <= 0 else 0.0,dt*2.5)
+	stance = move_toward(stance,1.0 if active and lane_offset < 0.015 and absf(difference) < 0.08 and chalking <= 0 else 0.0,dt*2.5)
 	var stance_weight := smoothstep(0.0, 1.0, stance)
 	animator.alive = 0.12
 	var sk := animator.experimental_skeleton
-	_update_walk(sk, (root.position - old) / maxf(dt, 0.001), dt)
+	_update_walk(sk, raw_vel, dt)
 	animator.animate("idle",dt,1.0,true,-1.0,true)
 	if sk != null:
 		# Over the table the athlete leans as far as the big head allows: it
@@ -418,7 +433,7 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 		_aim_flat = Vector3(direction.x, 0.0, direction.z).normalized()
 		_aim_weight = stance_weight
 		_lean(sk, spine_rest, stance_weight * maxf(_lean_share, 0.0), table, dt)
-	_carry()
+	_carry(dt)
 	var back := -direction
 	# Toward the cue hand's side (the athlete's left here, CUE_SIDE).
 	var right := direction.cross(Vector3.UP) * CUE_SIDE
@@ -521,7 +536,8 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 		var goal_way := _bridge_settled_way if settled or _bridge_exit.is_finite() else _outer_pole(bridge_pole - shoulder_l, bridge - shoulder_l, -right)
 		var way := goal_way
 		if _bridge_pole_way != Vector3.ZERO:
-			way = _bridge_pole_way.normalized().slerp(goal_way.normalized(), BRIDGE_ELBOW_EASE)
+			var elbow_a := 1.0 - exp(-BRIDGE_ELBOW_RATE * dt) if dt > 0.0 else 1.0
+			way = _bridge_pole_way.normalized().slerp(goal_way.normalized(), elbow_a)
 		# Square to the arm as it is now and on its outer side: eased toward a
 		# side set for another arm line, it could lie along the arm and flip
 		# the elbow for a frame.
@@ -577,25 +593,53 @@ func _update_walk(sk: Skeleton3D, velocity: Vector3, dt: float) -> void:
 	animator.gait_right = right
 	animator.gait_knees = forward
 
-func _carry() -> void:
+func _carry(dt := 0.0) -> void:
 	var basis := root.global_basis.orthonormalized()
-	# The cue upright in the right hand beside the hip (in front of the belly
-	# it stood inside the table the athlete waits by); the free arm hangs
-	# relaxed beside the thigh (the long arm no longer folds up to the chest).
-	# Athlete space: +X is the athlete's left, the side of the ".R" bone (side
-	# +1): each hand's x carries its side.
-	_reach(CUE_HAND,root.to_global(Vector3(0.40 * CUE_HAND,0.66,0.06)),root.to_global(Vector3(0.44 * CUE_HAND,0.83,-0.03)),basis*Vector3(0,-0.2,1).normalized(),-basis.x * CUE_HAND,Vector2(1.0,1.05))
-	_reach(FREE_HAND,root.to_global(Vector3(0.22 * FREE_HAND,0.48,0.06)),root.to_global(Vector3(0.40 * FREE_HAND,0.8,-0.10)),Vector3.DOWN,-basis.x * FREE_HAND,Vector2(0.22,0.35))
+	# Smoothly tuck/lift whichever arm is on the table-facing side when walking
+	# close to the rail, just as a real player clears the table edge, so BodyGuard
+	# never has to snap the hands or cue frame-to-frame.
+	var to_table := Vector3(-root.position.x, 0.0, -root.position.z)
+	if to_table.length_squared() > 0.0001:
+		to_table = to_table.normalized()
+	var edge_dist := maxf(absf(root.position.x) - (P.HALF.x + FRAME_OUT), absf(root.position.z) - (P.HALF.y + FRAME_OUT))
+	var near_table := 1.0 - smoothstep(0.35, 0.72, edge_dist)
+	var cue_side_toward := clampf((basis.x * CUE_HAND).dot(to_table) + 0.35, 0.0, 1.0) * near_table
+	var free_side_toward := clampf((basis.x * FREE_HAND).dot(to_table) + 0.20, 0.0, 1.0) * near_table
+	var ease := 1.0 - exp(-10.0 * dt) if dt > 0.0 else 1.0
+	_carry_cue_avoid = lerpf(_carry_cue_avoid, cue_side_toward * maxf(walk_weight, 1.0 - smoothstep(0.0, 0.15, stance)), ease)
+	_carry_free_avoid = lerpf(_carry_free_avoid, free_side_toward * walk_weight, ease)
+	var free_swing := -sin(walk_gait.phase * TAU) * 0.06 * walk_weight * (1.0 - _carry_free_avoid * 0.5)
+	var cue_bob := sin(walk_gait.phase * TAU) * 0.015 * walk_weight
+	# Cue hand: upright when standing/on outer side; when walking along the table
+	# on the cue side, smoothly carry the cue level at waist height (~1.16 m, well
+	# above the 0.856 m rail) so it clears the table and head with zero jitter.
+	var cue_local := Vector3(
+		lerpf(0.36, 0.34, _carry_cue_avoid) * CUE_HAND,
+		lerpf(0.67, 0.78, _carry_cue_avoid) + cue_bob,
+		lerpf(0.07, 0.14, _carry_cue_avoid))
+	var cue_pole := Vector3(
+		0.45 * CUE_HAND,
+		lerpf(0.84, 0.90, _carry_cue_avoid),
+		lerpf(-0.06, -0.10, _carry_cue_avoid))
+	# Free hand: cleanly clear of the hip/pelvis capsule with gentle walking swing
+	# and elbow pole aligned with the stance entry pole for a seamless transition.
+	var free_local := Vector3(
+		0.35 * FREE_HAND,
+		lerpf(0.56, 0.64, _carry_free_avoid),
+		lerpf(0.08, 0.13, _carry_free_avoid) + free_swing)
+	var free_pole := Vector3(0.44 * FREE_HAND, 0.80, -0.06)
+	_reach(CUE_HAND, root.to_global(cue_local), root.to_global(cue_pole), basis * Vector3(0, -0.2, 1).normalized(), -basis.x * CUE_HAND, Vector2(1.0, 1.05))
+	_reach(FREE_HAND, root.to_global(free_local), root.to_global(free_pole), Vector3.DOWN, -basis.x * FREE_HAND, Vector2(0.22, 0.35))
 	var palm := animator.palm_surface(CUE_HAND)
-	var axis := (Vector3.UP+basis.z*0.08*walk_weight).normalized()
-	var contact: Vector3 = palm[0]+palm[1]*0.006
-	cue.position = contact+axis*CARRY_TIP
-	cue.basis = Basis.looking_at(axis,basis.z,true)
-	carry_grip_error = (cue.position-axis*CARRY_TIP).distance_to(palm[0])
+	var axis := (Vector3.UP * lerpf(1.0, 0.04, _carry_cue_avoid) + basis.z * lerpf(0.06 * walk_weight, 0.998, _carry_cue_avoid)).normalized()
+	var contact: Vector3 = palm[0] + palm[1] * 0.006
+	cue.position = contact + axis * CARRY_TIP
+	cue.basis = Basis.looking_at(axis, basis.z, true)
+	carry_grip_error = (cue.position - axis * CARRY_TIP).distance_to(palm[0])
 	var sk := animator.experimental_skeleton
-	var head := sk.global_transform*sk.get_bone_global_pose(sk.find_bone("Head"))
-	var center := head.origin+head.basis.y.normalized()*0.22
-	carry_head_clearance = Geometry3D.get_closest_point_to_segment(center,cue.position,cue.position-axis*CUE_LENGTH).distance_to(center)-0.27
+	var head := sk.global_transform * sk.get_bone_global_pose(sk.find_bone("Head"))
+	var center := head.origin + head.basis.y.normalized() * 0.22
+	carry_head_clearance = Geometry3D.get_closest_point_to_segment(center, cue.position, cue.position - axis * CUE_LENGTH).distance_to(center) - 0.27
 
 ## [param pole] is a point the elbow bends toward (world); the arm solver
 ## takes a direction, so it is measured from the shoulder (it used to be

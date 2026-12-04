@@ -230,7 +230,18 @@ func _ground_step(dt: float, intent: Intent) -> void:
 		var target_dir := look.normalized()
 		var angle := facing.signed_angle_to(target_dir, Vector3.UP)
 		facing = facing.rotated(Vector3.UP, clampf(angle, -float(_a.giro) * dt, float(_a.giro) * dt)).normalized()
-	# Jump charge.
+	# Jump charge (a dive cancels an active jump charge immediately).
+	if intent.dive and is_free():
+		if _charge_time > 0.0:
+			cancel_jump_charge()
+		if intent.dive_to != Vector3.INF:
+			# Toward the ball: stop on its spot instead of sliding past it.
+			var to := intent.dive_to - position
+			to.y = 0.0
+			start_dive(to, maxf(0.0, to.length() - 0.3))
+		else:
+			start_dive(intent.aim - position)
+		return
 	if intent.jump_held and not burned_out:
 		_charge_time += dt
 		jump_charge = minf(1.0, _charge_time / float(_a.pulo_carga))
@@ -240,14 +251,11 @@ func _ground_step(dt: float, intent: Intent) -> void:
 				jump_charge = maxf(0.0, 1.0 - (_full_time - 1.0) * 1.2)
 	elif _charge_time > 0.0:
 		_take_off()
-	if intent.dive and is_free():
-		if intent.dive_to != Vector3.INF:
-			# Toward the ball: stop on its spot instead of sliding past it.
-			var to := intent.dive_to - position
-			to.y = 0.0
-			start_dive(to, maxf(0.0, to.length() - 0.3))
-		else:
-			start_dive(intent.aim - position)
+
+func cancel_jump_charge() -> void:
+	_charge_time = 0.0
+	_full_time = 0.0
+	jump_charge = 0.0
 
 func _take_off() -> void:
 	var bam_window: Array = _a.bam
@@ -256,9 +264,11 @@ func _take_off() -> void:
 	bam = not is_bot and jump_charge >= 1.0 and _full_time >= float(bam_window[0]) and _full_time <= float(bam_window[1])
 	if bam:
 		speed = float(jump_pair[1]) * float(bam_window[2])
-		stamina = 0.0
-		burned_out = true
-		_burn_hold = float(_a.esgotado[0])
+		# Reward perfect BAM timing: high stamina cost instead of instant punitive burnout.
+		stamina = maxf(0.0, stamina - 0.55)
+		if stamina <= 0.01:
+			burned_out = true
+			_burn_hold = float(_a.esgotado[0]) * 0.65
 	launched_full = jump_charge >= 1.0
 	var carry: Array = _a.corrida_pulo
 	var keep := float(carry[1]) if _sprint_boost > 1.05 else float(carry[0])
@@ -448,6 +458,9 @@ static func separate(bodies: Array, radius: float) -> void:
 		for j in range(i + 1, bodies.size()):
 			var b = bodies[j]
 			if b.chaos_out > 0.0:
+				continue
+			# 3D check: allow an athlete jumping high to pass over a diving player on the floor.
+			if a.position.y >= b.position.y + 1.55 or b.position.y >= a.position.y + 1.55:
 				continue
 			var offset := Vector2(b.position.x - a.position.x, b.position.z - a.position.z)
 			var distance := offset.length()

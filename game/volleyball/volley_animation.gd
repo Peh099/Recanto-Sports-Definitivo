@@ -281,13 +281,19 @@ func animate(s, dt: float, ball: Vector3, clock := 0.0, ball_velocity := Vector3
 	var flat_distance := Vector2(to_ball.x, to_ball.z).length()
 	motion.head_tilt = clampf(atan2(to_ball.y - 1.2, maxf(flat_distance, 0.5)), 0.0, HEAD_TILT_MAX) \
 		if _gaze_allowed(s, clip) else 0.0
-	motion.animate(clip, dt, pace, phase < 0.0 and not clip in ONE_SHOTS, phase, grounded, stride, moving, stride_direction)
-	if clip == "land" and grounded:
-		plant_landing_feet(motion, node, b.position, face, landing_support(phase, speed))
 	if _gaze_allowed(s, clip) and flat_distance > 0.5 and to_ball.z > -0.5:
 		motion.head_turn = clampf(atan2(to_ball.x, to_ball.z), -HEAD_TURN_MAX, HEAD_TURN_MAX)
 	if grounded and clip in ["idle", "idle_alt"]:
 		motion.alive = 1.0
+	# Kinetic-chain hip-shoulder whip on volleyball spike/dump.
+	if s.action in ["spike", "spike_light"] and b.airborne:
+		var windup := smoothstep(0.0, 0.14, s.action_time) * (1.0 - smoothstep(0.14, 0.28, s.action_time))
+		var whip := smoothstep(0.14, 0.30, s.action_time) * (1.0 - smoothstep(0.32, 0.55, s.action_time))
+		motion.hips_yaw = (windup * 0.22 - whip * 0.26) * HIT_SIDE
+		motion.chest_yaw = (windup * 0.38 - whip * 0.34) * HIT_SIDE
+	motion.animate(clip, dt, pace, phase < 0.0 and not clip in ONE_SHOTS, phase, grounded, stride, moving, stride_direction)
+	if clip == "land" and grounded:
+		plant_landing_feet(motion, node, b.position, face, landing_support(phase, speed))
 	if motion.experimental_skeleton != null:
 		motion.measured_palm = true
 		motion.wrist_limit = 65.0
@@ -417,7 +423,7 @@ func _reach_arms(s, motion, node: Node3D, clip: String, phase: float, ball: Vect
 		# Recover from the hit through the front of the body to the opposite hip.
 		var u := smoothstep(CONTACT_HOLD, 0.36, since)
 		var head := TOUCH.head_center(motion)
-		var finish := node.global_position + basis * Vector3(-0.20, 0.72, 0.45)
+		var finish := node.global_position + basis * hit_x(Vector3(-0.20, 0.72, 0.45))
 		var way := attack_direction(basis)
 		var start: Vector3 = contact.at + way * (ATTACK_PALM_TRAVEL - BALL_RADIUS - TOUCH.SKIN)
 		if bool(contact.get("serve", false)):
@@ -426,10 +432,10 @@ func _reach_arms(s, motion, node: Node3D, clip: String, phase: float, ball: Vect
 			start = safe - way * (BALL_RADIUS + TOUCH.SKIN)
 		motion.stretch_limit = lerpf(REACH_STRETCH, POSE_STRETCH, u)
 		_pose_palm(motion, basis, HIT_SIDE, start.lerp(finish, u), way, basis.z)
-		_pose_palm(motion, basis, -1.0, head + basis * Vector3(-0.28, -0.5, 0.30), basis.z, Vector3.DOWN)
+		_pose_palm(motion, basis, -HIT_SIDE, head + basis * hit_x(Vector3(-0.28, -0.5, 0.30)), basis.z, Vector3.DOWN)
 	elif toss_time >= 0.0:
 		_toss_arms(motion, basis, node.global_position, ball, ball_velocity, toss_time)
-	elif since >= CONTACT_HOLD and since < PASS_RECOVERY_END and int(contact.get("kind", -1)) == KIND.SET:
+	elif since >= CONTACT_HOLD and since < PASS_RECOVERY_END and int(contact.get("kind", -1)) in [KIND.SET, KIND.BUMP]:
 		if state.get("pass_ready_clock") != contact.clock:
 			if not b.airborne:
 				_ready_platform(motion, basis, node.global_position)
@@ -444,7 +450,7 @@ func _reach_arms(s, motion, node: Node3D, clip: String, phase: float, ball: Vect
 		var rig: Skeleton3D = motion.experimental_skeleton
 		var tracking := smoothstep(PASS_RECOVERY_END, PASS_TRACKING_END, since)
 		_blend_pass_arms(rig, state.pass_ready, _pass_arm_pose(rig), tracking)
-	if since >= 0.0 and since < CONTACT_HOLD and int(contact.get("kind", -1)) == KIND.SET:
+	if since >= 0.0 and since < CONTACT_HOLD and int(contact.get("kind", -1)) in [KIND.SET, KIND.BUMP]:
 		state.pass_clock = contact.clock
 		state.pass_arms = _pass_arm_pose(motion.experimental_skeleton)
 	if b.diving > 0.0 and since >= 0.0 and since < CONTACT_HOLD and int(contact.kind) == KIND.BUMP:
@@ -523,7 +529,8 @@ func _lunge(s, st: Dictionary, motion, dt: float) -> void:
 		var gap := target - away * (BALL_RADIUS + TOUCH.SKIN) - palms
 		# The palms already carry the current lean: add what is still missing.
 		want = (st.lunge as Vector3) + gap
-		want = Vector3(want.x, 0.0, want.z).limit_length(LUNGE_FLAT) \
+		var flat_cap := LUNGE_FLAT if s.body.airborne else LUNGE_FLAT * 0.45
+		want = Vector3(want.x, 0.0, want.z).limit_length(flat_cap) \
 			+ Vector3.UP * clampf(want.y, 0.0 if not s.body.airborne else -LUNGE_UP, LUNGE_UP)
 	st.lunge = (st.lunge as Vector3).lerp(want, 1.0 - exp(-LUNGE_RATE * dt))
 

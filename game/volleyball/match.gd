@@ -101,6 +101,7 @@ const PROGRESS := preload("res://game/core/progresso_atleta.gd")
 var local_id := 0
 var rng := RandomNumberGenerator.new()
 var _accum := 0.0
+var _hitstop := 0.0
 var _landed := false
 var _server_ready := 0.0
 var _bot_serve: Dictionary = {}
@@ -497,6 +498,10 @@ func _physics_process(delta: float) -> void:
 		view.refresh()
 		return
 	if lan != null and not lan.is_host():
+		view.refresh()
+		return
+	if lan == null and _hitstop > 0.0:
+		_hitstop = maxf(0.0, _hitstop - delta)
 		view.refresh()
 		return
 	var before := referee.clock
@@ -1071,7 +1076,9 @@ func apply_lan_command(id: int, kind: String, value := 0) -> void:
 		return
 	match kind:
 		"dive":
-			if not me.body.airborne and not me.body.jump_meter().charging:
+			if not me.body.airborne:
+				if me.body.jump_meter().charging:
+					me.body.cancel_jump_charge()
 				me.intent.dive = true
 		"toss":
 			if phase == Phase.SERVE_PREP and referee.server_of(referee.serving_team) == id and _in_serve_zone(me):
@@ -1157,8 +1164,8 @@ func _do_touch(s: Seat, kind: int, charge: float, target: Vector3, options := {}
 	var launch := {}
 	var stick: Vector2 = options.get("stick", Vector2.ZERO)
 	launch.stick_y = stick.y * -side(s.team) if stick != Vector2.ZERO else 0.0
-	# Bots and chaos touches get their attacks lifted over the tape.
-	launch.clear = s.controller == "bot" or options.get("chaos", false)
+	# Fair net clearance: only chaos touches get auto-cleared over the tape.
+	launch.clear = options.get("chaos", false)
 	if s.body.airborne and stick.x != 0.0:
 		launch.curve = -stick.x * float(TUNING.get_section("bola").curva) * -side(s.team)
 	if is_serve:
@@ -1236,6 +1243,19 @@ func _do_touch(s: Seat, kind: int, charge: float, target: Vector3, options := {}
 	s.action_time = 0.0
 	view.contact_sound(kind, power)
 	view.combo(s.team, referee.touches, kind)
+	if s.id == local_id:
+		if phase == Phase.TOSSED:
+			Haptics.pulse(Haptics.Kind.SERVE)
+		else:
+			match kind:
+				KIND.SPIKE, KIND.DUMP: Haptics.pulse(Haptics.Kind.SPIKE, -1, clampf(0.6 + power * 0.4, 0.6, 1.0))
+				KIND.BUMP: Haptics.pulse(Haptics.Kind.BUMP)
+				KIND.SET: Haptics.pulse(Haptics.Kind.SET)
+				_: Haptics.pulse(Haptics.Kind.LIGHT)
+	if kind == KIND.SPIKE and power > 0.65:
+		fx.shake(0.22)
+		if lan == null:
+			_hitstop = maxf(_hitstop, 0.045)
 	if chaos != null:
 		chaos.on_touch(s, kind, touch_number, options.get("chaos", false))
 	if phase == Phase.TOSSED:
@@ -1472,6 +1492,10 @@ func _block_contact(s: Seat, offset: Vector3) -> void:
 		fx.text(ball.position + Vector3.UP * 0.5, "bloqueio quebrado!", VISUAL.CORAL, 44)
 		fx.burst(ball.position, VISUAL.MINT, 18, 1.4)
 		fx.shake(0.4)
+		if s.id == local_id:
+			Haptics.pulse(Haptics.Kind.KNOCKDOWN)
+		if lan == null:
+			_hitstop = maxf(_hitstop, 0.05)
 		view.crowd("gasp")
 		return
 	# Late blocks scatter the aim (base game: radius late × atraso_espalha).
@@ -1484,6 +1508,11 @@ func _block_contact(s: Seat, offset: Vector3) -> void:
 	if style == "stuff":
 		fx.text(ball.position + Vector3.UP * 0.4, "toco", VISUAL.YELLOW, 42)
 		fx.ring(ball.position, 1.0, VISUAL.YELLOW, 0.35, -1.0)
+		fx.shake(0.28)
+		if lan == null:
+			_hitstop = maxf(_hitstop, 0.045)
+	if s.id == local_id:
+		Haptics.pulse(Haptics.Kind.BLOCK)
 	referee.on_touch(s.id, s.team, KIND.BLOCK)
 	s.action = "block_hit"
 	s.action_time = 0.0

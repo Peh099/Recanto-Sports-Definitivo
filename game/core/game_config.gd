@@ -10,6 +10,8 @@ var _settings_path: = "user://settings.json"
 
 
 signal settings_saved
+signal transition_finished
+var transitioning := false
 
 var master_volume: = 1.0
 var sfx_volume: = 1.0
@@ -581,12 +583,17 @@ func _do_scene_change(path: String) -> void:
 	var to_sport := _recanto_sport_scene(path)
 	var from_sport := _recanto_sport_scene(current)
 	var startup := current == "res://game/ui/recanto/sports_intro.tscn" and path == "res://game/ui/menu.tscn"
-	if not startup and not to_sport and not (from_sport and path == "res://game/ui/menu.tscn"):
+	if from_sport and path == "res://game/ui/menu.tscn":
+		await _quick_curtain_change(tree, path)
+		_scene_pending = ""
+		return
+	if not startup and not to_sport:
 		_before_scene_change(tree, path)
 		tree.change_scene_to_file(path)
 		_scene_pending = ""
 		return
 
+	transitioning = true
 	var cover := preload("res://game/ui/recanto/sports_showcase.gd").new()
 	var sport_path := path if to_sport else current
 	cover.tennis = sport_path.begins_with("res://game/tennis/")
@@ -594,24 +601,81 @@ func _do_scene_change(path: String) -> void:
 	cover.soccer = sport_path.begins_with("res://game/soccer/")
 	cover.billiards = sport_path.begins_with("res://game/billiards/")
 	cover.golf = sport_path.begins_with("res://game/golf/")
+	cover.context_text = _transition_context(sport_path, startup)
 	startup_loading = startup
 	cover.startup_loading = startup
 	tree.root.add_child(cover)
 	var destination: PackedScene = await cover.load_destination(path)
 	if destination != null:
+		cover.show_stage("PREPARANDO CENÁRIO...", 0.78)
 		_before_scene_change(tree, path)
 		if tree.change_scene_to_packed(destination) == OK:
 			await tree.scene_changed
+			var next_scene := tree.current_scene
+			if next_scene != null and next_scene.has_method("prepare_async"):
+				var reporter := func(stage: String, frac: float) -> void:
+					cover.show_stage(stage, lerpf(0.78, 0.94, clampf(frac, 0.0, 1.0)))
+				await next_scene.call("prepare_async", reporter)
+			cover.show_stage("AQUECENDO GRÁFICOS...", 0.95)
+			await tree.process_frame
+			await tree.process_frame
 			cover.show_progress(1.0)
-			await tree.create_timer(0.09, true, false, true).timeout
 	else:
 		push_error("Falha ao carregar a cena: " + path)
 	await cover.fade_out()
 	cover.queue_free()
 	startup_loading = false
+	transitioning = false
+	transition_finished.emit()
 	if startup and tree.current_scene != null and tree.current_scene.scene_file_path == path:
 		MusicManager.play("recanto_menu", 0.6)
 	_scene_pending = ""
+
+func _quick_curtain_change(tree: SceneTree, path: String) -> void:
+	var fx := preload("res://game/ui/recanto/menu_fx.gd")
+	var layer := CanvasLayer.new()
+	layer.layer = 115
+	var curtain := fx.Curtain.new()
+	layer.add_child(curtain)
+	tree.root.add_child(layer)
+	var half := 0.10 if reduce_motion else 0.18
+	var tw_in := layer.create_tween().set_ignore_time_scale(true)
+	tw_in.tween_property(curtain, "progress", 1.0, half).set_trans(Tween.TRANS_SINE)
+	await tw_in.finished
+	_before_scene_change(tree, path)
+	if tree.change_scene_to_file(path) == OK:
+		await tree.scene_changed
+		await tree.process_frame
+	var tw_out := layer.create_tween().set_ignore_time_scale(true)
+	tw_out.tween_property(curtain, "progress", 2.0, half).set_trans(Tween.TRANS_SINE)
+	await tw_out.finished
+	layer.queue_free()
+
+func _transition_context(sport_path: String, startup: bool) -> String:
+	if startup:
+		return "ABRINDO O RECANTO"
+	if has_meta("olimpiada_context"):
+		var octx := String(get_meta("olimpiada_context", ""))
+		if not octx.is_empty():
+			return octx.to_upper()
+	if sport_path.begins_with("res://game/basketball/"):
+		var s: Dictionary = get_meta("basketball_settings", {})
+		var sz := int(s.get("size", 2))
+		var mode := "TREINO" if bool(s.get("practice", false)) else "%d×%d" % [sz, sz]
+		return "BASQUETE · %s" % mode
+	if sport_path.begins_with("res://game/tennis/"):
+		return "TÊNIS · PARTIDA"
+	if sport_path.begins_with("res://game/volleyball/"):
+		return "VÔLEI · QUADRA"
+	if sport_path.begins_with("res://game/soccer/"):
+		return "FUTEBOL · ARENA"
+	if sport_path.begins_with("res://game/billiards/"):
+		return "SINUCA · MESA OFICIAL"
+	if sport_path.begins_with("res://game/golf/"):
+		var gs: Dictionary = get_meta("golfe_settings", {})
+		var h := int(gs.get("holes", 3))
+		return "GOLFE · %d BURACOS" % h
+	return ""
 
 
 func _recanto_sport_scene(path: String) -> bool:

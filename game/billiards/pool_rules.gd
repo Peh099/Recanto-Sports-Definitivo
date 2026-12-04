@@ -87,7 +87,7 @@ func resolve(events: Array[Dictionary], balls: Array[Dictionary]) -> Dictionary:
 		groups[team] = first_group
 		groups[1-team] = 1-groups[team]
 	var legal_first: bool = first_group < 0 or groups[team] < 0 or first_group == groups[team]
-	if not breaking and first >= 0 and not legal_first: foul = "Primeiro contato na bola do adversÃ¡rio"
+	if not breaking and first >= 0 and not legal_first: foul = "Primeiro contato na bola do adversário"
 	if not breaking and (first < 0 or not legal_first):
 		var penalty := _lowest_opponent(balls,team)
 		if penalty > 0 and penalty != 8: balls[penalty].live = false

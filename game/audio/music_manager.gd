@@ -66,6 +66,17 @@ const TRACKS: = {
 ## (tools/musica/compor_eletrofunk.gd; credits: game/audio/musica/CREDITOS.md).
 ## Players are built in code; every track is mastered to about -16 LUFS, so
 ## one trim keeps them even.
+const LEGACY_MUSIC := {
+	"menu": "res://game/ost/preview/volleyball menu.wav",
+	"replay": "res://game/ost/replay/replay loop.wav",
+	"gym": "res://game/ost/preview/volleyball open court.wav",
+	"match": "res://game/ost/match/match (drums).wav",
+	"match_bass": "res://game/ost/match/match (bass).wav",
+	"match_l1": "res://game/ost/match/match (synths full).wav",
+	"match_l2": "res://game/ost/match/match (instruments).wav",
+	"win": "res://game/ost/replay/replay (stinger only).wav",
+}
+
 const RECANTO_MUSIC := {
 	"recanto_menu": ["res://game/audio/musica/eletrofunk_menu.ogg", 2.0],
 	"basquete": ["res://game/audio/musica/eletrofunk_basquete.ogg", 2.0],
@@ -195,9 +206,25 @@ func _player(key: String) -> AudioStreamPlayer:
 
 
 
+func _ensure_stream(key: String) -> AudioStreamPlayer:
+	var p := _player(key)
+	if p == null or p.stream != null:
+		return p
+	if RECANTO_MUSIC.has(key):
+		var stream := load(RECANTO_MUSIC[key][0]) as AudioStreamOggVorbis
+		if stream != null:
+			stream.loop = bool(TRACKS[key].loop)
+			p.stream = stream
+	elif LEGACY_MUSIC.has(key):
+		var stream := load(LEGACY_MUSIC[key]) as AudioStream
+		if stream != null:
+			p.stream = stream
+	return p
+
 func play(key: String, fade: = FULL_FADE, restart: = false) -> void :
 	if not TRACKS.has(key):
 		return
+	_ensure_stream(key)
 	_primary = key
 	_layers.clear()
 	_swell.clear()
@@ -224,7 +251,7 @@ func play_build(stage: int, fade: = FULL_FADE, at: = 0.0) -> void :
 		_floor = 0
 		for k in TRACKS:
 			_set_target(k, 1.0 if k == "match" else 0.0, fade)
-		var lead: = _player("match")
+		var lead: = _ensure_stream("match")
 		if lead != null and lead.stream != null:
 			lead.play(maxf(at, 0.0))
 	if stage >= 1:
@@ -376,7 +403,7 @@ func _set_target(key: String, tgt: float, time: float) -> void :
 	_rate[key] = absf(tgt - float(_gain.get(key, 0.0))) / maxf(time, 0.001)
 
 func _start(key: String, restart: bool) -> void :
-	var p: = _player(key)
+	var p: = _ensure_stream(key)
 	if p == null or p.stream == null:
 		return
 
@@ -431,13 +458,8 @@ func _process(delta: float) -> void :
 
 func _build_recanto_players() -> void:
 	for key in RECANTO_MUSIC:
-		var stream := load(RECANTO_MUSIC[key][0]) as AudioStreamOggVorbis
-		if stream == null:
-			continue
-		stream.loop = bool(TRACKS[key].loop)
 		var p := AudioStreamPlayer.new()
 		p.name = key
-		p.stream = stream
 		p.volume_db = float(RECANTO_MUSIC[key][1])
 		add_child(p)
 
