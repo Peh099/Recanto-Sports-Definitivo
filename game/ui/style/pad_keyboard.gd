@@ -105,26 +105,23 @@ func _build() -> void :
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(center)
 	var panel: = PanelContainer.new()
-	var fsb: = UiStyle.field_box(30)
-	fsb.set_content_margin_all(18)
-	panel.add_theme_stylebox_override("panel", fsb)
+	var recanto_visual := preload("res://game/ui/recanto/recanto_theme.gd")
+	panel.add_theme_stylebox_override("panel", recanto_visual.surface(recanto_visual.PANEL, 24, 18, recanto_visual.LAVENDER))
 	center.add_child(panel)
 	var v: = VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	panel.add_child(v)
 
 	var cap: = PanelContainer.new()
-	var csb: = UiStyle.card_box(UiStyle._AUTO, UiStyle.CAPSULE)
-	csb.content_margin_left = 22.0
-	csb.content_margin_right = 22.0
-	csb.content_margin_top = 8.0
-	csb.content_margin_bottom = 8.0
+	var csb: = recanto_visual.surface(recanto_visual.NIGHT, 14, 10, recanto_visual.LINE)
+	csb.content_margin_left = 18.0
+	csb.content_margin_right = 18.0
 	cap.add_theme_stylebox_override("panel", csb)
 	v.add_child(cap)
 	_preview = Label.new()
-	_preview.add_theme_font_override("font", UiStyle.font(UiStyle.FONT_XBOLD))
-	_preview.add_theme_font_size_override("font_size", 24)
-	_preview.add_theme_color_override("font_color", UiStyle.text())
+	_preview.add_theme_font_override("font", recanto_visual.BODY)
+	_preview.add_theme_font_size_override("font_size", 22)
+	_preview.add_theme_color_override("font_color", recanto_visual.CREAM)
 	_preview.clip_text = true
 	_preview.custom_minimum_size.x = KEY * 10 + 6 * 9
 	cap.add_child(_preview)
@@ -142,24 +139,25 @@ func _build() -> void :
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(h)
 	_keys.append([
-		_key(h, "shift", KEY * 2 + 6, _toggle_shift), 
-		_key(h, "space", KEY * 4 + 18, _type.bind(" ")), 
-		_key(h, "delete", KEY * 2 + 6, _delete), 
-		_key(h, "done", KEY * 2 + 6, _done, "blue"), 
+		_key(h, "maiúsc", KEY * 2 + 6, _toggle_shift), 
+		_key(h, "espaço", KEY * 4 + 18, _type.bind(" ")), 
+		_key(h, "apagar", KEY * 2 + 6, _delete), 
+		_key(h, "concluir", KEY * 2 + 6, _done, "primary"), 
 	])
 	var hint: = Label.new()
-	hint.text = "A type    X delete    Y space    start done    B close"
-	hint.add_theme_font_override("font", UiStyle.font(UiStyle.FONT_SEMI))
+	hint.text = "A digitar    X apagar    Y espaço    Start concluir    B fechar"
+	hint.add_theme_font_override("font", recanto_visual.BODY)
 	hint.add_theme_font_size_override("font_size", 15)
-	hint.add_theme_color_override("font_color", UiStyle.field_ink())
+	hint.add_theme_color_override("font_color", recanto_visual.MUTED)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(hint)
 	UiStyle.pop_in(panel)
 
 func _key(row: HBoxContainer, text: String, w: float, on_press: Callable, kind: = "secondary") -> Button:
+	var recanto_visual := preload("res://game/ui/recanto/recanto_theme.gd")
 	var b: = Button.new()
 	b.text = text
-	UiStyle.style_button(b, kind, 20)
+	recanto_visual.button(b, "primary" if kind == "primary" else "secondary", recanto_visual.YELLOW)
 	b.custom_minimum_size = Vector2(w, KEY)
 	b.focus_mode = Control.FOCUS_ALL
 	b.pressed.connect(on_press)

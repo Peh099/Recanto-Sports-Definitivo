@@ -117,7 +117,7 @@ const RECANTO_STYLE := preload("res://game/ui/recanto/recanto_theme.gd")
 var recanto_style := false
 var recanto_settings := false
 const RECANTO_BUSES := ["master", "music", "sfx"]
-const RECANTO_VIDEO_KEYS := ["window_mode", "window_size", "fullscreen_render_height", "vsync", "max_fps", "resolution_3d", "msaa", "show_fps"]
+const RECANTO_VIDEO_KEYS := ["window_mode", "window_size", "fullscreen_render_height", "vsync", "max_fps", "resolution_3d", "msaa", "show_fps", "reduce_motion"]
 const RECANTO_GAME_KEYS := ["basketball_mouse_sensitivity", "invert_cam_x", "invert_cam_y", "show_control_hints", "pad_when_unfocused"]
 var _recanto_original: Dictionary = {}
 var _recanto_pending: Dictionary = {}
@@ -284,8 +284,10 @@ func _build_recanto_tabs(tabs: TabContainer) -> void:
 		clampi(_recanto_pending.msaa, 0, 3),
 		_set_recanto_pending.bind("msaa"), DEFAULTS.msaa)
 	_recanto_check(video, "Mostrar contador de FPS", "show_fps")
+	_recanto_check(video, "Menos movimento nos menus", "reduce_motion")
 	var video_defaults := DEFAULTS.duplicate()
 	video_defaults["fullscreen_render_height"] = 0
+	video_defaults["reduce_motion"] = false
 	_recanto_reset_button(video, "Restaurar vídeo", RECANTO_VIDEO_KEYS, video_defaults)
 
 	var game := _tab(tabs, "Jogabilidade")
@@ -323,7 +325,11 @@ func _set_recanto_pending(value: Variant, key: String) -> void:
 
 func _refresh_recanto_apply() -> void:
 	if is_instance_valid(_recanto_apply):
-		_recanto_apply.disabled = _recanto_pending == _recanto_original
+		var dirty := _recanto_pending != _recanto_original
+		_recanto_apply.disabled = not dirty
+		if recanto_style:
+			RECANTO_STYLE.button(_recanto_apply, "primary" if dirty else "secondary", RECANTO_STYLE.YELLOW, true)
+			_recanto_apply.custom_minimum_size.y = 42
 
 
 func _apply_recanto_settings() -> void:
@@ -1411,6 +1417,27 @@ func _check_row(col: VBoxContainer, cb: CheckBox, arrow: Button) -> void :
 func _select(col: VBoxContainer, label: String, options: Array, 
 		current: int, apply: Callable, default: = -1) -> void :
 	var row: = _row(col, label)
+	if recanto_settings:
+		var ob := OptionButton.new()
+		for opt in options:
+			ob.add_item(String(opt))
+		ob.selected = clampi(current, 0, maxi(0, options.size() - 1))
+		ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var r_arrow: Button = null
+		if default >= 0:
+			r_arrow = _arrow(ob.selected != default, func():
+				if ob.selected != default:
+					ob.select(default)
+					apply.call(default)
+					if r_arrow != null and is_instance_valid(r_arrow):
+						UiStyle.set_reset_lit(r_arrow, false))
+		ob.item_selected.connect(func(i: int):
+			apply.call(i)
+			if r_arrow != null and is_instance_valid(r_arrow):
+				UiStyle.set_reset_lit(r_arrow, i != default))
+		row.add_child(ob)
+		row.add_child(r_arrow if r_arrow != null else _arrow_gap())
+		return
 	var sel: = UiSelect.new(options)
 	sel.selected = current
 	sel.size_flags_horizontal = Control.SIZE_EXPAND_FILL

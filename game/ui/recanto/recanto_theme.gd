@@ -8,6 +8,7 @@ const CORAL := Color("#ff806d")
 const MINT := Color("#60e3bb")
 const YELLOW := Color("#ffd45d")
 const LAVENDER := Color("#b7a2ff")
+const GOLF := Color("#8fdc6a")
 const LINE := Color("#424969")
 const DISPLAY := preload("res://game/ui/recanto/BarlowCondensed-ExtraBold.ttf")
 const BODY := preload("res://game/ui/recanto/DMSans.ttf")
@@ -119,10 +120,51 @@ static func world_label(label: Label3D, tint := CREAM) -> void:
 	label.outline_modulate = NIGHT
 
 static func style_settings(settings: Control) -> void:
+	settings.theme = build()
+	var toggle_on := _toggle_icon(MINT, true)
+	var toggle_off := _toggle_icon(LINE, false)
+	var sb_track := surface(NIGHT, 4, 0, NIGHT)
+	var sb_grab := surface(LINE, 4, 0, LINE)
+	var sb_hover := surface(LAVENDER, 4, 0, LAVENDER)
 	for node in settings.find_children("*", "Control", true, false):
-		if node is Button:
-			button(node, "secondary", YELLOW, false)
-			node.custom_minimum_size.y = 30
+		if node is CheckBox:
+			var cb := node as CheckBox
+			cb.add_theme_font_override("font", BODY)
+			cb.add_theme_color_override("font_color", CREAM)
+			cb.add_theme_color_override("font_hover_color", CREAM)
+			cb.add_theme_color_override("font_pressed_color", CREAM)
+			cb.add_theme_color_override("font_hover_pressed_color", CREAM)
+			cb.add_theme_color_override("font_focus_color", CREAM)
+			cb.icon = toggle_on if cb.button_pressed else toggle_off
+			if not cb.has_meta("_recanto_toggle"):
+				cb.set_meta("_recanto_toggle", true)
+				cb.toggled.connect(func(on: bool): cb.icon = toggle_on if on else toggle_off, CONNECT_DEFERRED)
+			cb.add_theme_stylebox_override("normal", surface(NIGHT, 12, 10, LINE))
+			cb.add_theme_stylebox_override("hover", surface(Color("#303857"), 12, 10, MINT))
+			cb.add_theme_stylebox_override("pressed", surface(NIGHT, 12, 10, MINT))
+			cb.add_theme_stylebox_override("hover_pressed", surface(Color("#303857"), 12, 10, MINT))
+			cb.add_theme_stylebox_override("focus", focus())
+		elif node is OptionButton:
+			var ob := node as OptionButton
+			ob.add_theme_font_override("font", BODY)
+			ob.add_theme_color_override("font_color", CREAM)
+			ob.add_theme_color_override("font_hover_color", CREAM)
+			ob.add_theme_color_override("font_pressed_color", CREAM)
+			ob.add_theme_color_override("font_focus_color", CREAM)
+			ob.add_theme_stylebox_override("normal", surface(NIGHT, 12, 10, LINE))
+			ob.add_theme_stylebox_override("hover", surface(Color("#343c60"), 12, 10, YELLOW))
+			ob.add_theme_stylebox_override("pressed", surface(Color("#303857"), 12, 10, LAVENDER))
+			ob.add_theme_stylebox_override("focus", focus())
+			ob.custom_minimum_size.y = 40
+		elif node is Button:
+			var b := node as Button
+			var is_reset := b.custom_minimum_size.x <= 40 and b.text.length() <= 2
+			button(b, "secondary", YELLOW, not is_reset)
+			if is_reset:
+				b.add_theme_font_override("font", BODY)
+				b.custom_minimum_size = Vector2(36, 36)
+			else:
+				b.custom_minimum_size.y = maxi(int(b.custom_minimum_size.y), 36)
 		elif node is Label:
 			node.add_theme_font_override("font", BODY)
 			node.add_theme_color_override("font_color", CREAM)
@@ -137,8 +179,36 @@ static func style_settings(settings: Control) -> void:
 			node.add_theme_stylebox_override("slider", _sports_slider_track(LINE))
 			node.add_theme_stylebox_override("grabber_area", _sports_slider_track(MINT))
 			node.add_theme_stylebox_override("grabber_area_highlight", _sports_slider_track(YELLOW))
+		elif node is ScrollContainer:
+			var vbar := (node as ScrollContainer).get_v_scroll_bar()
+			if vbar != null:
+				vbar.add_theme_stylebox_override("scroll", sb_track)
+				vbar.add_theme_stylebox_override("grabber", sb_grab)
+				vbar.add_theme_stylebox_override("grabber_highlight", sb_hover)
+				vbar.add_theme_stylebox_override("grabber_pressed", sb_hover)
 		elif node is PanelContainer:
 			node.add_theme_stylebox_override("panel", surface(NIGHT, 12, 8))
+
+static func _toggle_icon(bg: Color, on: bool) -> ImageTexture:
+	var w := 46
+	var h := 26
+	var r := 13.0
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var knob_cx := float(w) - r if on else r
+	var knob_r := 9.0
+	for y in h:
+		for x in w:
+			var px := float(x) + 0.5
+			var py := float(y) + 0.5
+			var dx := maxf(0.0, maxf(r - px, px - (float(w) - r)))
+			var dy := py - r
+			if dx * dx + dy * dy <= (r - 0.5) * (r - 0.5):
+				img.set_pixel(x, y, bg)
+			var kdx := px - knob_cx
+			if kdx * kdx + dy * dy <= knob_r * knob_r:
+				img.set_pixel(x, y, CREAM if on else MUTED)
+	return ImageTexture.create_from_image(img)
 
 static func _sports_slider_track(color: Color) -> StyleBoxFlat:
 	var track := surface(color, 4, 0, color)
