@@ -558,17 +558,6 @@ func goto_scene(path: String) -> void :
 
 
 
-	if path == "res://game/ui/menu.tscn" and BootLoader.running and not BootLoader.own_change:
-		return
-
-
-
-	if path == "res://game/ui/menu.tscn" and BootLoader.enabled() and not BootLoader.running\
-	and tree.current_scene != null\
-	and tree.current_scene.scene_file_path == "res://game/main/main.tscn":
-		BootLoader.begin(tree)
-		return
-
 	Engine.time_scale = 1.0
 	# Leaving a match from its pause menu would carry the pause into the next
 	# scene: its tweens, particles and page changes would never run.
