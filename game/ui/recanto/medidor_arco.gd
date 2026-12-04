@@ -32,7 +32,7 @@ const CAPTION_SIZE := 15
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	custom_minimum_size = Vector2(150, 190)
+	custom_minimum_size = Vector2(150, 206)
 	size = custom_minimum_size
 
 ## Shows [param power] (0..1) against the [param lo]..[param hi] window.

@@ -4,6 +4,7 @@ extends Node
 ## Reads the match each frame (refresh()); never changes game state.
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+const KEYS := preload("res://game/core/teclas_esportes.gd")
 const TUNING := preload("res://game/volleyball/sim/tuning.gd")
 const KIND := preload("res://game/volleyball/sim/flight.gd").Kind
 ## Volleyball's own sounds (tools/audio/gerar_sfx.py): a touch, a spike, the
@@ -175,35 +176,71 @@ func _build_hud() -> void:
 	ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var top := VBoxContainer.new()
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_theme_constant_override("separation", 6)
 	ui.add_child(top)
 	top.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	top.offset_left = -260
 	top.offset_right = 260
-	top.offset_top = 14
-	_score = _label(top, "", 40, VISUAL.CREAM)
-	_score.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_score.add_theme_stylebox_override("normal", VISUAL.surface(Color(VISUAL.NIGHT, 0.92), 10, 6, VISUAL.LINE))
+	top.offset_top = 12
+	var board := VISUAL.hud_panel(VISUAL.LAVENDER, 8)
+	board.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	top.add_child(board)
+	var board_col := VBoxContainer.new()
+	board_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	board_col.add_theme_constant_override("separation", 2)
+	board.add_child(board_col)
+	var score_row := HBoxContainer.new()
+	score_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	score_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	score_row.add_theme_constant_override("separation", 14)
+	board_col.add_child(score_row)
+	var home_lbl := VISUAL.label("CASA", 20, VISUAL.CORAL, VISUAL.DISPLAY)
+	home_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	score_row.add_child(home_lbl)
+	_score = _label(score_row, "", 36, VISUAL.CREAM)
+	_score.add_theme_font_override("font", VISUAL.NUMBERS)
 	_score.add_theme_constant_override("outline_size", 0)
-	_sets = _label(top, "", 18, VISUAL.MUTED)
+	var away_lbl := VISUAL.label("VISITANTE", 20, VISUAL.MINT, VISUAL.DISPLAY)
+	away_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	score_row.add_child(away_lbl)
+	_sets = _label(board_col, "", 15, VISUAL.MUTED)
+	_sets.add_theme_font_override("font", VISUAL.NUMBERS)
+	_sets.add_theme_constant_override("outline_size", 0)
 	_status = _label(top, "", 20, VISUAL.YELLOW)
 	_event = _label(top, "", 24, VISUAL.MINT)
-	_combo = _label(ui, "", 30, VISUAL.YELLOW)
+	_combo = _label(ui, "", 24, VISUAL.YELLOW)
 	_combo.hide()
 	_combo.add_theme_stylebox_override("normal", VISUAL.surface(Color(VISUAL.NIGHT, 0.90), 9, 8, VISUAL.LINE))
 	_combo.add_theme_constant_override("outline_size", 0)
 	_combo.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
 	_combo.offset_left = 30
+	var bottom_panel := VISUAL.hud_panel(VISUAL.LINE, 8)
+	ui.add_child(bottom_panel)
+	bottom_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	bottom_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bottom_panel.offset_left = -132
+	bottom_panel.offset_right = 132
+	bottom_panel.offset_top = -14
+	bottom_panel.offset_bottom = -14
+	var bottom_col := VBoxContainer.new()
+	bottom_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom_col.add_theme_constant_override("separation", 4)
+	bottom_panel.add_child(bottom_col)
+	if _chaos_venue:
+		_special_label = _label(bottom_col, "ESPECIAL", 14, VISUAL.CREAM)
+		_special_label.add_theme_constant_override("outline_size", 0)
+		_special = ProgressBar.new()
+		_special_fill = VISUAL.meter(_special, SPECIAL_TINT, 10)
+		_special.max_value = 1.0
+		_special.custom_minimum_size.x = 228
+		bottom_col.add_child(_special)
+	var stam_lbl := VISUAL.label("ESTAMINA", 12, VISUAL.MUTED, VISUAL.DISPLAY)
+	stam_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bottom_col.add_child(stam_lbl)
 	_stamina = ProgressBar.new()
-	VISUAL.meter(_stamina, VISUAL.MINT, 12)
-	_stamina.custom_minimum_size.x = 220
-	ui.add_child(_stamina)
-	# Low in the middle: the command card (painel_comandos.gd) has the
-	# bottom-left corner.
-	_stamina.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_stamina.offset_left = -110
-	_stamina.offset_top = -30
-	_stamina.offset_right = 110
-	_stamina.offset_bottom = -18
+	VISUAL.meter(_stamina, VISUAL.MINT, 10)
+	_stamina.custom_minimum_size.x = 228
+	bottom_col.add_child(_stamina)
 	_charge = ProgressBar.new()
 	VISUAL.meter(_charge, VISUAL.YELLOW, 10)
 	_charge.custom_minimum_size.x = 160
@@ -234,23 +271,6 @@ func _build_hud() -> void:
 	_jump_label.offset_top = 74
 	_jump_label.offset_bottom = 94
 	_jump_label.hide()
-	if _chaos_venue:
-		_special = ProgressBar.new()
-		_special_fill = VISUAL.meter(_special, SPECIAL_TINT, 12)
-		_special.max_value = 1.0
-		ui.add_child(_special)
-		_special.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-		_special.offset_left = -110
-		_special.offset_top = -52
-		_special.offset_right = 110
-		_special.offset_bottom = -40
-		_special_label = _label(ui, "ESPECIAL", 16, VISUAL.CREAM)
-		_special_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-		_special_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_special_label.offset_left = -180
-		_special_label.offset_top = -76
-		_special_label.offset_right = 180
-		_special_label.offset_bottom = -54
 	_toast = _label(ui, "", 20, VISUAL.CREAM)
 	_toast.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	_toast.offset_left = -320
@@ -379,7 +399,7 @@ func _show_special(live: bool) -> void:
 		var ready := energy >= 1.0
 		_special.value = energy
 		_special_fill.bg_color = SPECIAL_READY if ready else SPECIAL_TINT
-		_special_label.text = "ESPECIAL · PRONTO  Z / X" if ready else "ESPECIAL  %d%%" % roundi(energy * 100.0)
+		_special_label.text = KEYS.fill("volei", "ESPECIAL · PRONTO  {superataque} / {superdefesa}") if ready else "ESPECIAL  %d%%" % roundi(energy * 100.0)
 		_special_label.add_theme_color_override("font_color", SPECIAL_READY if ready else VISUAL.CREAM)
 
 func _place_athletes(dt: float) -> void:
@@ -663,8 +683,9 @@ func finish(winner: int, reward := {}) -> void:
 	preload("res://game/ui/recanto/fim_de_partida.gd").show_end(match_node, {"sport": "volei",
 		"outcome": "win" if won else "loss", "score": "CASA  %d × %d  VISITANTE" % [int(sets[0]), int(sets[1])],
 		"lines": ["placar em sets"], "reward": reward, "again": again, "waiting": lan != null and not lan.is_host(),
-		"back": func(): GameConfig.goto_scene("res://game/ui/menu.tscn")})
-	(_end.find_children("*", "Button", true, false)[0] as Button).grab_focus()
+		"back": func():
+			GameConfig.set_meta("volei_return", true)
+			GameConfig.goto_scene("res://game/ui/menu.tscn")})
 
 func land_marker(at: Vector3, landed_in: bool, after_block: bool) -> void:
 	_network_event("land_marker", [at, landed_in, after_block])
@@ -682,10 +703,10 @@ func combo(team: int, touches: int, kind: int) -> void:
 	_network_event("combo", [team, touches, kind])
 	if kind == KIND.BLOCK or touches <= 0:
 		return
-	_combo.text = "%d / 3" % touches
+	_combo.text = "TOQUES  %d / 3" % touches
 	_combo.add_theme_color_override("font_color", match_node.COLORS[team])
 	if touches == 3 and (kind == KIND.BUMP or kind == KIND.SET):
-		_combo.text = "3 / 3 ✗"
+		_combo.text = "TOQUES  3 / 3 ✗"
 
 func contact_sound(kind: int, power: float) -> void:
 	_network_event("contact_sound", [kind, power])

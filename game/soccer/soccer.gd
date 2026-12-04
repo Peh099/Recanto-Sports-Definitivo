@@ -556,7 +556,7 @@ func _led(at: Vector3, size: Vector3, side: float) -> void:
 		text.font_size = 48
 		text.outline_size = 0
 		text.position = at + Vector3(-HALF_LENGTH + 3.4 + k * 7.0, 0, side * -0.03)
-		text.rotation.y = 0.0 if side > 0 else PI
+		text.rotation.y = 0.0 if side < 0 else PI
 		add_child(text)
 
 func _animate_stadium(dt: float) -> void:
@@ -2115,11 +2115,12 @@ func _build_hud() -> void:
 	_message.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
 	_message.add_theme_constant_override("outline_size", 18)
 	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_message.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	_message.offset_left = -700
-	_message.offset_right = 700
+	_message.offset_left = -620
+	_message.offset_right = 620
 	_message.offset_top = -170
-	_message.offset_bottom = -60
+	_message.offset_bottom = -40
 	root.add_child(_message)
 	# Bars low in the middle; the command card (painel_comandos.gd) has the
 	# bottom-left corner.
@@ -2325,9 +2326,9 @@ func _back_to_menu() -> void:
 
 ## Controls for the pause menu, with the player's keys (menu CONTROLES).
 ## With the player's keys filled in (teclas_esportes.gd fill).
-const CONTROLS_TEXT := "{mover} ou analógico: mover  •  {correr} ou RT: correr\n{passar} ou A: passe (para onde você aponta)  •  {chutar} ou X: chute (segure para carregar, aponte para o canto)\n{carrinho} ou B: carrinho  •  {trocar} ou LB: trocar para o jogador mais perto da bola\nA bola rebate nas placas e no alambrado. Empate no fim: gol de ouro."
+const CONTROLS_TEXT := "{mover}: mover  •  {correr}: correr\n{passar}: passe (para onde você aponta)  •  {chutar}: chute (segure para carregar, aponte para o canto)\n{carrinho}: carrinho  •  {trocar}: trocar para o jogador mais perto da bola\nA bola rebate nas placas e no alambrado. Empate no fim: gol de ouro."
 
-const CHAOS_CONTROLS_TEXT := "\nFUTEBOL CAOS: pegue as caixas do campo (até 2 poderes) · {poder1} ou RB: poder 1 · {poder2} ou Y: poder 2 · {especial}: especial (com a bola e a barra cheia)\nGol > assistência > carrinho que rouba > chute enchem o especial."
+const CHAOS_CONTROLS_TEXT := "\nFUTEBOL CAOS: pegue as caixas do campo (até 2 poderes) · {poder1}: poder 1 · {poder2}: poder 2 · {especial}: especial (com a bola e a barra cheia)\nGol > assistência > carrinho que rouba > chute enchem o especial."
 
 static func controls_text() -> String:
 	return KEYS.fill("futebol", CONTROLS_TEXT)
@@ -2341,7 +2342,7 @@ func _keys_changed() -> void:
 	pause_menu.set_controls_text(_controls())
 
 func _unhandled_input(event: InputEvent) -> void:
-	if KEYS.is_pause(event) and state != "over":
+	if KEYS.is_pause(event) and state != "over" and not presenting:
 		pause_menu.set_open(true)
 		get_viewport().set_input_as_handled()
 

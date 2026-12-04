@@ -188,7 +188,7 @@ func _process(_delta: float) -> void:
 	# Tennis keeps its own gamepad setup: its card is for the keyboard.
 	var shown := not stop and not hidden and GameConfig.show_control_hints \
 		and not (KEYS.using_pad() and sport not in KEYS.PAD_SPORTS)
-	_card.visible = shown
+	_card.visible = shown and not _open
 	if not shown:
 		return
 	var rows := _rows.duplicate()
@@ -380,7 +380,7 @@ func _build_sheet() -> void:
 	title_box.add_child(_title)
 	head.add_child(title_box)
 	_sheet_panel = PanelContainer.new()
-	_sheet_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sheet_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_sheet_panel.add_theme_stylebox_override("panel", VISUAL.surface(Color(VISUAL.PANEL, 0.97), 16, 0, VISUAL.LINE))
 	_sheet_panel.resized.connect(func(): _sheet_panel.pivot_offset = _sheet_panel.size * 0.5)
 	column.add_child(_sheet_panel)
@@ -407,7 +407,7 @@ func _build_sheet() -> void:
 	row.add_child(_keyboard)
 	_mouse = Mouse.new()
 	row.add_child(_mouse)
-	var foot := VISUAL.label("←  →  trocar aba    ·    F1  fechar    ·    Esc › Controles  trocar teclas", 14, VISUAL.MUTED, VISUAL.NUMBERS)
+	var foot := VISUAL.label("←  →  trocar aba    ·    Esc / F1  fechar    ·    Pausa › Controles  trocar teclas", 14, VISUAL.MUTED, VISUAL.NUMBERS)
 	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var foot_box := MarginContainer.new()
 	foot_box.add_theme_constant_override("margin_bottom", 12)
@@ -507,6 +507,25 @@ func _refresh_sheet() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton and event.pressed:
+		var jb := (event as InputEventJoypadButton).button_index
+		if jb == JOY_BUTTON_BACK:
+			if _is_blocked():
+				return
+			set_open(not _open)
+			get_viewport().set_input_as_handled()
+			return
+		if _open:
+			if jb == JOY_BUTTON_B:
+				set_open(false)
+				get_viewport().set_input_as_handled()
+			elif jb in [JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_LEFT_SHOULDER]:
+				_pick_tab(_tab - 1)
+				get_viewport().set_input_as_handled()
+			elif jb in [JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_RIGHT_SHOULDER]:
+				_pick_tab(_tab + 1)
+				get_viewport().set_input_as_handled()
+		return
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	var code: int = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
@@ -514,6 +533,9 @@ func _input(event: InputEvent) -> void:
 		if _is_blocked():
 			return
 		set_open(not _open)
+		get_viewport().set_input_as_handled()
+	elif _open and code == KEY_ESCAPE:
+		set_open(false)
 		get_viewport().set_input_as_handled()
 	elif _open and code in [KEY_LEFT, KEY_RIGHT]:
 		_pick_tab(_tab + (1 if code == KEY_RIGHT else -1))
