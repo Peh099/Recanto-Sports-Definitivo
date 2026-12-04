@@ -190,8 +190,7 @@ func _build_ui() -> void:
 	leave_button = _lobby_button(actions, "Voltar", func():
 		close_session()
 		panel.hide()
-		court.menu.show()
-		court.play_button.grab_focus.call_deferred()
+		court._back()
 	, "secondary")
 	panel.hide()
 	_refresh_lobby()
@@ -701,9 +700,7 @@ func _apply_command(slot: int, data: Dictionary) -> void:
 			if not bool(data.get("value",false)) and not _can_start():
 				court._message("PREENCHA A VAGA DESCONECTADA E REINICIE A PARTIDA")
 				return
-			court.pause = bool(data.get("value",false))
-			court.menu.visible = court.pause
-			if court.pause: court.resume_button.grab_focus.call_deferred()
+			court._set_pause_open(bool(data.get("value",false)))
 
 @rpc("any_peer", "call_remote", "unreliable_ordered", 0)
 func _movement(game: int, direction: Vector2, slow: bool) -> void:

@@ -17,10 +17,10 @@ func _ready() -> void:
 	grid.columns = 2
 	add_child(grid)
 	for action in range(9):
-		_label(grid, ["Topspin", "Slice", "Flat", "Lob", "Curta (opcional)", "Zone", "Especial / cancelar", "Trick", "Zone Speed"][action], 17)
+		_label(grid, ["Topspin (efeito p/ frente)", "Slice (cortada)", "Flat (batida reta)", "Lob (balão)", "Curta (deixadinha)", "Zona (câmera lenta)", "Especial / cancelar", "Rolada (esquiva)", "Velocidade da Zona"][action], 17)
 		var button := _button(grid, "", func():
 			awaiting_binding = action
-			controller_status.text = "Pressione o botão desejado no controle. Esc cancela."
+			controller_status.text = "Pressione o botão desejado no controle. Esc ou Start cancela."
 		)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		binding_buttons.append(button)
@@ -98,8 +98,9 @@ func _input(event: InputEvent) -> void:
 	if awaiting_binding < 0 or not is_visible_in_tree():
 		return
 	if event is InputEventJoypadButton and event.pressed:
-		pads_config.set_binding(event.device, awaiting_binding, event.button_index)
-		preferred_device = event.device
+		if event.button_index != JOY_BUTTON_START:
+			pads_config.set_binding(event.device, awaiting_binding, event.button_index)
+			preferred_device = event.device
 	elif not (event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE):
 		return
 	awaiting_binding = -1

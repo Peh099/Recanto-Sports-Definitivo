@@ -243,6 +243,7 @@ var sound_hit: AudioStream = preload("res://game/audio/sfx/tenis/raquetada.wav")
 var sound_point: AudioStream = preload("res://game/audio/sfx/tenis/ponto.wav")
 var rng := RandomNumberGenerator.new()
 var smoke := false
+var pause_menu: PauseMenu
 var smoke_hits := 0
 var smoke_points := 0
 var smoke_kinds := {}
@@ -603,8 +604,8 @@ func _build_ui() -> void:
 	notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	notice.offset_left = -280
 	notice.offset_right = 280
-	notice.offset_top = 124
-	notice.offset_bottom = 152
+	notice.offset_top = 114
+	notice.offset_bottom = 148
 	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	speed_label = VISUAL.label("", 15, VISUAL.YELLOW, VISUAL.NUMBERS)
 	speed_label.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
@@ -613,7 +614,7 @@ func _build_ui() -> void:
 	speed_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	speed_label.offset_left = -100
 	speed_label.offset_right = 100
-	speed_label.offset_top = 106
+	speed_label.offset_top = 86
 	speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint_card = VISUAL.hud_panel(VISUAL.LINE, 8)
 	root.add_child(hint_card)
@@ -631,8 +632,29 @@ func _build_ui() -> void:
 	painel.accent = VISUAL.MINT
 	# Above the energy box of the bottom-left corner (match_hud.gd).
 	painel.lift = 80.0
-	painel.blocked = func(): return (menu != null and menu.visible) or pause or presenting
+	painel.blocked = func(): return (menu != null and menu.visible) or (pause_menu != null and pause_menu.is_open()) or pause or presenting
 	painel.set_tabs(_command_tabs())
+	var pause_layer := CanvasLayer.new()
+	pause_layer.layer = 10
+	add_child(pause_layer)
+	pause_menu = preload("res://game/ui/pause_menu.tscn").instantiate()
+	pause_menu.sports_style = true
+	pause_menu.sport_label = "TÊNIS"
+	pause_menu.sport_color = VISUAL.MINT
+	pause_menu.pauses_tree = false
+	pause_menu.leave_override = _back
+	pause_layer.add_child(pause_menu)
+	pause_menu.set_teams_available(false)
+	pause_menu.set_controls_text(_menu_help_text())
+	pause_menu.set_key_sport("tenis", func():
+		if is_instance_valid(pause_menu): pause_menu.set_controls_text(_menu_help_text())
+		if is_instance_valid(menu_help): menu_help.text = _menu_help_text())
+	pause_menu.opened.connect(func(): pause = true)
+	pause_menu.closed.connect(func():
+		if lan != null and lan.active and lan.started and pause:
+			lan.send_pause(false)
+		else:
+			pause = false)
 	special_overlay = preload("res://game/tennis/special_overlay.gd").new()
 	root.add_child(special_overlay)
 	var shade := ColorRect.new()
@@ -879,13 +901,25 @@ func _present_match() -> void:
 	await intro.finished
 	presenting = false
 
+func _set_pause_open(open: bool) -> void:
+	pause = open
+	if pause_menu != null:
+		if open:
+			menu.hide()
+		if pause_menu.is_open() != open:
+			pause_menu.set_open(open)
+	else:
+		menu.visible = open
+		if open:
+			resume_button.grab_focus.call_deferred()
+
 func _resume() -> void:
 	if lan != null and lan.active and lan.started:
 		lan.send_pause(false)
 		return
 	if state == "setup" or state == "finished":
 		return
-	pause = false
+	_set_pause_open(false)
 	menu.hide()
 
 func _back() -> void:
@@ -1070,25 +1104,29 @@ func _input(event: InputEvent) -> void:
 			if is_instance_valid(controller_panel) and controller_panel.visible:
 				controller_settings.focus_first()
 			elif menu.visible:
-				play_button.grab_focus.call_deferred()
+				(resume_button if state not in ["setup", "finished"] else play_button).grab_focus.call_deferred()
 	elif event is InputEventKey or event is InputEventMouseButton:
 		use_gamepad = false
 	if is_instance_valid(controller_panel) and controller_panel.visible:
-		if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_START:
+		var busy: bool = controller_settings.awaiting_binding >= 0 or (key_list != null and not String(key_list.get("waiting")).is_empty())
+		if not busy and ((event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE)
+				or (event is InputEventJoypadButton and event.pressed and event.button_index in [JOY_BUTTON_START, JOY_BUTTON_B])):
 			_close_controller_menu()
 			get_viewport().set_input_as_handled()
 		return
-	if (event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed) or (event is InputEventJoypadButton and event.button_index == JOY_BUTTON_START and event.pressed):
+	if pause_menu != null and pause_menu.is_open():
+		return
+	if (event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed and not event.echo) or (event is InputEventJoypadButton and event.button_index == JOY_BUTTON_START and event.pressed):
+		if presenting or state == "finished":
+			return
 		if lan != null and lan.started:
 			lan.send_pause(not pause)
 			return
-		if state in ["setup", "finished"] and event is InputEventJoypadButton:
+		if state == "setup" and event is InputEventJoypadButton:
 			_start_match()
-		elif state not in ["setup", "finished"]:
-			pause = not pause
-			menu.visible = pause
-			if pause:
-				resume_button.grab_focus.call_deferred()
+		elif state != "setup":
+			_set_pause_open(not pause)
+			get_viewport().set_input_as_handled()
 		return
 	if pause or state in ["setup", "finished"]:
 		return
@@ -2655,13 +2693,13 @@ func _setup_controller_menu() -> void:
 	controller_panel.add_theme_stylebox_override("panel", _menu_style())
 	menu.get_parent().add_child(controller_panel)
 	controller_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	controller_panel.offset_left = -480
-	controller_panel.offset_right = 480
-	controller_panel.offset_top = -400
-	controller_panel.offset_bottom = 400
+	controller_panel.offset_left = -450
+	controller_panel.offset_right = 450
+	controller_panel.offset_top = -340
+	controller_panel.offset_bottom = 340
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 20)
+		margin.add_theme_constant_override("margin_" + side, 16)
 	controller_panel.add_child(margin)
 	var outer := VBoxContainer.new()
 	outer.add_theme_constant_override("separation", 8)
@@ -2669,8 +2707,8 @@ func _setup_controller_menu() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	# The panel sits in a CenterContainer, which sizes it to its content.
-	scroll.custom_minimum_size = Vector2(900, 640)
+	# Fits comfortably inside the 1371x771 logical viewport (and 1280x720).
+	scroll.custom_minimum_size = Vector2(860, 540)
 	outer.add_child(scroll)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 5)
@@ -2713,13 +2751,11 @@ func _close_controller_menu() -> void:
 	controller_panel.hide()
 	menu_help.text = _menu_help_text()
 	menu.show()
-	play_button.grab_focus.call_deferred()
+	(resume_button if state not in ["setup", "finished"] else play_button).grab_focus.call_deferred()
 
 func _pad_connection_changed(device: int, connected: bool) -> void:
 	if not connected and device == active_pad and state in ["rally", "serve", "toss"]:
-		pause = true
-		menu.show()
-		resume_button.grab_focus()
+		_set_pause_open(true)
 		_message("CONTROLE DESCONECTADO • RECONECTE E CONTINUE")
 
 func _menu_style() -> StyleBoxFlat:
@@ -2820,8 +2856,8 @@ func _build_charge_bars(root: Control) -> void:
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	panel.offset_left = -128
 	panel.offset_right = 128
-	panel.offset_top = -122
-	panel.offset_bottom = -72
+	panel.offset_top = -66
+	panel.offset_bottom = -16
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 4)
 	panel.add_child(box)
