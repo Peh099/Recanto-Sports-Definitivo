@@ -88,7 +88,10 @@ static func _ring(parent: Node3D, center: Vector2, inner: float, outer: float, h
 			st.add_vertex(Vector3(p.x,height,p.y))
 	var node := MeshInstance3D.new()
 	node.mesh = st.commit()
-	node.material_override = T.material(color,0.5)
+	var metal := T.material(color,0.24)
+	metal.metallic = 0.88
+	metal.metallic_specular = 0.82
+	node.material_override = metal
 	node.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
 	parent.add_child(node)
 

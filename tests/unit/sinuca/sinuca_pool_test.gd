@@ -41,7 +41,7 @@ func test_conversao_cantada_define_grupos_e_alterna_parceiro() -> void:
 	r.resolve([contact(9),pot(9,2)],p.balls)
 	assert_int(r.groups[0]).is_equal(1)
 	assert_int(r.groups[1]).is_equal(0)
-	assert_int(r.turn).is_equal(2)
+	assert_int(r.turn).is_equal(0)
 
 func test_contato_correto_sem_tabela_e_grupo_adversario() -> void:
 	var p := P.new(true)
@@ -61,6 +61,23 @@ func test_contato_correto_sem_tabela_e_grupo_adversario() -> void:
 	assert_str(wrong.foul).is_not_empty()
 	assert_bool(r.ball_in_hand).is_true()
 	assert_bool(r.kitchen).is_false()
+
+func test_falta_remove_menor_do_adversario_e_branca_sem_penalidade_vence() -> void:
+	var p := P.new(true)
+	var r := RULES.new()
+	r.breaking = false
+	r.groups = [0,1]
+	r.begin(p.balls,1,0)
+	r.resolve([contact(9)],p.balls)
+	assert_bool(p.balls[9].live).is_false()
+	p = P.new(true)
+	r = RULES.new()
+	r.breaking = false
+	r.groups = [0,1]
+	for id in range(9,16): p.balls[id].live = false
+	r.begin(p.balls,1,0)
+	r.resolve([{"type":"pocket","ball":0,"pocket":1}],p.balls)
+	assert_int(r.winner).is_equal(1)
 
 func test_preta_antecipada_perde_e_preta_legal_vence() -> void:
 	for cleared in [false,true]:

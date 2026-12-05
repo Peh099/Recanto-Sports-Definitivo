@@ -91,15 +91,20 @@ func resolve(events: Array[Dictionary], balls: Array[Dictionary]) -> Dictionary:
 	if not breaking and (first < 0 or not legal_first):
 		var penalty := _lowest_opponent(balls,team)
 		if penalty > 0 and penalty != 8: balls[penalty].live = false
+		if penalty < 0: winner = 1-team
 	var own_pocket := pocketed.any(func(id): return id > 0 and id != 8 and (groups[team] < 0 or group(id) == groups[team]))
 	var keep: bool = foul.is_empty() and not illegal_break and ((breaking and object_potted) or (not breaking and own_pocket))
 	var was_break := breaking
 	breaking = illegal_break
 	ball_in_hand = not foul.is_empty() or illegal_break
 	kitchen = was_break and ball_in_hand
-	next_partner[team] = (turn/2+1)%team_size
 	var next_team := team if keep else 1-team
-	turn = next_team+2*next_partner[next_team]
+	if keep:
+		# A successful pocket keeps the same player at the table, including doubles.
+		turn = previous_actor
+	else:
+		next_partner[next_team] = (turn/2+1)%team_size
+		turn = next_team+2*next_partner[next_team]
 	scores = [0,0]
 	for b in balls:
 		if not b.live and group(b.id) >= 0:
