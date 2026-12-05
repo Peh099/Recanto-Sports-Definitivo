@@ -136,11 +136,12 @@ func _hook_window_resize() -> void :
 var _last_applied_size: = Vector2i.ZERO
 var _resize_save_pending: = false
 var _applying_display := false
+var _display_apply_seq := 0
 
 func _on_window_size_changed() -> void :
-
-
-	if _applying_display or window_mode != WindowMode.WINDOWED:
+	if _applying_display or window_mode == WindowMode.FULLSCREEN:
+		return
+	if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_WINDOWED:
 		return
 	var now: = DisplayServer.window_get_size()
 	if now == _last_applied_size:
@@ -1456,11 +1457,80 @@ var window_user_sized: = false
 
 const DEV_WINDOW: = "res://game/dev/dev_window.gd"
 
+const MIN_WINDOW_SIZE := Vector2i(640, 360)
+
+
 func windowed_size_limit() -> Vector2i:
+	if DisplayServer.get_name() == "headless":
+		return fullscreen_monitor_size()
 	var screen := DisplayServer.window_get_current_screen()
+	var monitor := DisplayServer.screen_get_size(screen)
+	if monitor.x > 0 and monitor.y > 0:
+		return monitor
 	var usable := DisplayServer.screen_get_usable_rect(screen).size
-	var decorations := (DisplayServer.window_get_size_with_decorations() - DisplayServer.window_get_size()).max(Vector2i.ZERO)
-	return (usable - decorations).max(Vector2i.ONE)
+	return usable.max(MIN_WINDOW_SIZE)
+
+
+func _target_window_size(borderless: bool) -> Vector2i:
+	var screen := DisplayServer.window_get_current_screen()
+	var monitor := DisplayServer.screen_get_size(screen)
+	var usable := DisplayServer.screen_get_usable_rect(screen).size
+	var max_size := monitor if (monitor.x > 0 and monitor.y > 0) else usable
+	if max_size.x <= 0 or max_size.y <= 0:
+		max_size = WINDOWED_SIZE
+	var want := window_size
+	if not window_user_sized:
+		want = max_size if borderless else WINDOWED_SIZE.min(usable.max(MIN_WINDOW_SIZE))
+	return want.clamp(MIN_WINDOW_SIZE.min(max_size), max_size)
+
+
+func _position_window(size: Vector2i, borderless: bool) -> void:
+	var screen := DisplayServer.window_get_current_screen()
+	if borderless:
+		var s_pos := DisplayServer.screen_get_position(screen)
+		var s_size := DisplayServer.screen_get_size(screen)
+		DisplayServer.window_set_position(s_pos + ((s_size - size) / 2).max(Vector2i.ZERO))
+	else:
+		var usable := DisplayServer.screen_get_usable_rect(screen)
+		var pos := usable.position + (usable.size - size) / 2
+		pos.x = maxi(usable.position.x, pos.x)
+		pos.y = maxi(usable.position.y, pos.y)
+		DisplayServer.window_set_position(pos)
+
+
+func _settle_window_rect(seq: int, size: Vector2i, borderless: bool) -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null:
+		if seq == _display_apply_seq:
+			_applying_display = false
+		return
+	# Window managers (X11/Wayland/Windows) often finish un-fullscreening
+	# asynchronously on the next frame and can revert an immediate resize.
+	for _i in 2:
+		await tree.process_frame
+		if seq != _display_apply_seq:
+			return
+	if window_mode == WindowMode.WINDOWED or window_mode == WindowMode.BORDERLESS:
+		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, borderless)
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		_last_applied_size = size
+		if DisplayServer.window_get_size() != size:
+			DisplayServer.window_set_size(size)
+		_position_window(size, borderless)
+	await tree.process_frame
+	if seq == _display_apply_seq:
+		_applying_display = false
+
+
+func _release_display_guard(seq: int) -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree != null:
+		for _i in 2:
+			await tree.process_frame
+			if seq != _display_apply_seq:
+				return
+	if seq == _display_apply_seq:
+		_applying_display = false
 
 
 func apply_display() -> void :
@@ -1469,18 +1539,11 @@ func apply_display() -> void :
 		apply_frame_cap()
 		return
 
-
-
-
 	if AppData.is_harness() and not LaunchGate.dev_args().has("--window"):
-
-
-
 		if not "--position" in OS.get_cmdline_args() and ResourceLoader.exists(DEV_WINDOW):
 			(load(DEV_WINDOW) as GDScript).place()
 		apply_render_scale()
 		return
-
 
 	var uargs: = LaunchGate.dev_args()
 	var wat: = uargs.find("--window")
@@ -1492,63 +1555,46 @@ func apply_display() -> void :
 			var forced: = Vector2i(int(wh[0]), int(wh[1]))
 			_last_applied_size = forced
 			DisplayServer.window_set_size(forced)
+			apply_render_scale()
 			return
+
+	_display_apply_seq += 1
+	var seq := _display_apply_seq
 	_applying_display = true
 	match window_mode:
 		WindowMode.WINDOWED:
-
-
-
-
-
-
+			var size := _target_window_size(false)
 			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
-			var screen: = DisplayServer.window_get_current_screen()
-			var usable: = DisplayServer.screen_get_usable_rect(screen)
-
-
-
-			var limit := windowed_size_limit()
-			var want := window_size if window_user_sized else limit
-			var size := want.clamp(Vector2i.ONE, limit)
 			_last_applied_size = size
 			DisplayServer.window_set_size(size)
-			DisplayServer.window_set_position(
-				usable.position + (usable.size - size) / 2)
-
-
+			_position_window(size, false)
 			window_size = size
-
-
-
 			window_user_sized = true
+			_settle_window_rect(seq, size, false)
 		WindowMode.BORDERLESS:
-
-
+			var size := _target_window_size(true)
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, true)
-			var screen: = DisplayServer.window_get_current_screen()
-			DisplayServer.window_set_position(
-				DisplayServer.screen_get_position(screen))
-			DisplayServer.window_set_size(DisplayServer.screen_get_size(screen))
+			_last_applied_size = size
+			DisplayServer.window_set_size(size)
+			_position_window(size, true)
+			window_size = size
+			window_user_sized = true
+			_settle_window_rect(seq, size, true)
 		WindowMode.FULLSCREEN:
-
-
-
-
-
-
-
-
+			var screen := DisplayServer.window_get_current_screen()
+			var monitor := DisplayServer.screen_get_size(screen)
 			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
-	_applying_display = false
+			if monitor.x > 0 and monitor.y > 0:
+				_last_applied_size = monitor
+				DisplayServer.window_set_position(DisplayServer.screen_get_position(screen))
+				DisplayServer.window_set_size(monitor)
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
+			_release_display_guard(seq)
 	apply_render_scale()
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync
 		else DisplayServer.VSYNC_DISABLED)
-
-
 	apply_frame_cap()
 
 
@@ -1594,44 +1640,72 @@ func fullscreen_render_size(height: int) -> Vector2i:
 
 
 func _apply_fullscreen_viewport(window: Window) -> void:
-	var target := fullscreen_render_size(fullscreen_render_height)
-	var use_preset := window_mode != WindowMode.WINDOWED and target.y < fullscreen_monitor_size().y
-	if use_preset:
-		if not _fullscreen_viewport_active:
-			_original_scale_size = window.content_scale_size
-			_original_scale_factor = window.content_scale_factor
-			_original_scale_mode = window.content_scale_mode
-			_original_scale_aspect = window.content_scale_aspect
-			_fullscreen_viewport_active = true
-		window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_IGNORE
-		window.content_scale_factor = 1.0
-		window.content_scale_size = target
-		window.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
-	elif _fullscreen_viewport_active:
-		_fullscreen_viewport_active = false
-		window.content_scale_mode = _original_scale_mode
-		window.content_scale_size = _original_scale_size
-		window.content_scale_factor = _original_scale_factor
-		window.content_scale_aspect = _original_scale_aspect
+	var base_w := int(ProjectSettings.get_setting("display/window/size/viewport_width", 1920))
+	var base_h := int(ProjectSettings.get_setting("display/window/size/viewport_height", 1080))
+	var base_scale := float(ProjectSettings.get_setting("display/window/stretch/scale", 1.4))
+	var base_size := Vector2i(base_w, base_h)
+
+	# Never switch to CONTENT_SCALE_MODE_VIEWPORT (which blurs 2D/UI).
+	# In fullscreen, if the chosen resolution has a different aspect ratio than
+	# the monitor (e.g. 4:3 or 16:10 on 16:9), apply CONTENT_SCALE_ASPECT_KEEP
+	# so real letterbox/pillarbox bars preserve the chosen resolution's framing
+	# while keeping all menus and HUD crisp in CANVAS_ITEMS.
+	if window_mode == WindowMode.FULLSCREEN:
+		var monitor := fullscreen_monitor_size()
+		var target := _target_window_size(true)
+		if monitor.x > 0 and monitor.y > 0 and target.x > 0 and target.y > 0:
+			var mon_aspect := float(monitor.x) / float(monitor.y)
+			var tgt_aspect := float(target.x) / float(target.y)
+			if absf(mon_aspect - tgt_aspect) > 0.015:
+				window.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+				window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
+				window.content_scale_size = Vector2i(maxi(1, roundi(float(base_h) * tgt_aspect)), base_h)
+				window.content_scale_factor = base_scale
+				_fullscreen_viewport_active = true
+				return
+
+	_fullscreen_viewport_active = false
+	window.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	window.content_scale_size = base_size
+	window.content_scale_factor = base_scale
+
+
+func _fullscreen_resolution_scale() -> float:
+	if window_mode != WindowMode.FULLSCREEN:
+		return 1.0
+	var monitor := fullscreen_monitor_size()
+	var target := _target_window_size(true)
+	if monitor.x <= 0 or monitor.y <= 0 or target.x <= 0 or target.y <= 0:
+		return 1.0
+	if target.x >= monitor.x and target.y >= monitor.y:
+		return 1.0
+	var mon_aspect := float(monitor.x) / float(monitor.y)
+	var tgt_aspect := float(target.x) / float(target.y)
+	# Match the exact 3D render buffer size to target (W x H) inside the fitted
+	# fullscreen area (accounting for pillarbox/letterbox if aspect differs).
+	var ratio := float(target.y) / float(monitor.y) if mon_aspect >= tgt_aspect else float(target.x) / float(monitor.x)
+	return clampf(ratio, 0.25, 1.0)
+
 
 func apply_render_scale() -> void :
 	var tree: = Engine.get_main_loop() as SceneTree
 	if tree == null or tree.root == null:
 		return
 
-
-	render_scale = resolution_3d / 100.0
 	_apply_fullscreen_viewport(tree.root)
-	var mode := Viewport.SCALING_3D_MODE_FSR if RenderingServer.get_current_rendering_method() == "forward_plus" and render_scale < 1.0 else Viewport.SCALING_3D_MODE_BILINEAR
+	var res_ratio := _fullscreen_resolution_scale()
+	render_scale = clampf((resolution_3d / 100.0) * res_ratio, 0.25, 1.0)
+	var use_fsr := RenderingServer.get_current_rendering_method() == "forward_plus" and render_scale < 0.999
+	var mode := Viewport.SCALING_3D_MODE_FSR if use_fsr else Viewport.SCALING_3D_MODE_BILINEAR
 	tree.root.scaling_3d_mode = mode
 	tree.root.scaling_3d_scale = render_scale
-
-
+	tree.root.fsr_sharpness = 0.2
 
 	for vp in tree.get_nodes_in_group(ROOT_LIKE_VIEWS):
 		(vp as Viewport).scaling_3d_mode = mode
 		(vp as Viewport).scaling_3d_scale = render_scale
-
+		(vp as Viewport).fsr_sharpness = 0.2
 
 	tree.call_group(&"contour_rigs", "sync_res_scale")
 

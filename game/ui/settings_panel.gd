@@ -377,18 +377,24 @@ func _recanto_display(col: VBoxContainer) -> void:
 	resolution.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	resolution_row.add_child(resolution)
 
+	var res_hint := Label.new()
+	res_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	res_hint.add_theme_font_size_override("font_size", 12)
+	res_hint.modulate = Color(0.82, 0.86, 0.96, 0.78)
+	col.add_child(res_hint)
+
 	var window_sizes := _window_resolution_presets()
 	if _recanto_pending.window_size not in window_sizes:
 		window_sizes.append(_recanto_pending.window_size)
+		window_sizes.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+			return a.x < b.x if a.x != b.x else a.y < b.y)
 	mode.item_selected.connect(func(index: int):
 		_set_recanto_pending(index, "window_mode")
-		_populate_resolution(resolution, _recanto_pending, window_sizes))
+		_populate_resolution(resolution, res_hint, _recanto_pending, window_sizes))
 	resolution.item_selected.connect(func(index: int):
-		if _recanto_pending.window_mode == GameConfig.WindowMode.WINDOWED:
-			_set_recanto_pending(window_sizes[index], "window_size")
-		else:
-			_set_recanto_pending(resolution.get_item_id(index), "fullscreen_render_height"))
-	_populate_resolution(resolution, _recanto_pending, window_sizes)
+		if index >= 0 and index < window_sizes.size():
+			_set_recanto_pending(window_sizes[index], "window_size"))
+	_populate_resolution(resolution, res_hint, _recanto_pending, window_sizes)
 
 func _window_resolution_presets() -> Array[Vector2i]:
 	var presets: Array[Vector2i] = [
@@ -398,37 +404,39 @@ func _window_resolution_presets() -> Array[Vector2i]:
 		Vector2i(2560, 1600), Vector2i(3440, 1440), Vector2i(3840, 2160),
 	]
 	var options: Array[Vector2i] = []
-	var limit := GameConfig.windowed_size_limit()
+	var monitor := GameConfig.fullscreen_monitor_size()
+	var limit := monitor if (monitor.x > 0 and monitor.y > 0) else GameConfig.windowed_size_limit()
 	for preset in presets:
 		if preset.x <= limit.x and preset.y <= limit.y:
 			options.append(preset)
+	if limit.x > 0 and limit.y > 0 and limit not in options:
+		options.append(limit)
 	if GameConfig.window_size not in options:
 		options.append(GameConfig.window_size)
+	options.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return a.x < b.x if a.x != b.x else a.y < b.y)
 	return options
 
 
-func _populate_resolution(select: OptionButton, pending: Dictionary, window_sizes: Array[Vector2i]) -> void:
+func _populate_resolution(select: OptionButton, hint: Label, pending: Dictionary, window_sizes: Array[Vector2i]) -> void:
 	select.clear()
-	if pending.window_mode == GameConfig.WindowMode.WINDOWED:
-		select.tooltip_text = "Dimensões da janela."
-		for size_option in window_sizes:
-			select.add_item("%d × %d" % [size_option.x, size_option.y])
-		select.select(window_sizes.find(pending.window_size))
-		return
-
+	select.disabled = false
 	var monitor := GameConfig.fullscreen_monitor_size()
-	select.add_item("%d × %d (nativa)" % [monitor.x, monitor.y], 0)
-	select.tooltip_text = "Define a resolução do quadro renderizado em tela cheia."
-	# Small buffers would leave too little space for the HUD and menus.
-	for height in [720, 768, 800, 900, 1080, 1200, 1440, 1600, 1800, 2160]:
-		if height < monitor.y:
-			var target := GameConfig.fullscreen_render_size(height)
-			select.add_item("%d × %d" % [target.x, target.y], height)
-	var current_height: int = pending.fullscreen_render_height
-	if current_height > 0 and current_height < monitor.y and select.get_item_index(current_height) < 0:
-		var saved := GameConfig.fullscreen_render_size(current_height)
-		select.add_item("%d × %d" % [saved.x, saved.y], current_height)
-	select.select(maxi(0, select.get_item_index(current_height)))
+	for size_option in window_sizes:
+		var suffix := " (nativa)" if size_option == monitor else ""
+		select.add_item("%d × %d%s" % [size_option.x, size_option.y, suffix])
+	var selected_idx := window_sizes.find(pending.window_size)
+	if selected_idx < 0:
+		selected_idx = window_sizes.size() - 1
+	select.select(selected_idx)
+	if pending.window_mode == GameConfig.WindowMode.FULLSCREEN:
+		select.tooltip_text = "Define a proporção e a resolução 3D (com FSR nítido) em tela cheia."
+		hint.text = "Em tela cheia, aplica a proporção e a resolução 3D (FSR) escolhidas mantendo os menus nítidos."
+		hint.visible = true
+	else:
+		select.tooltip_text = "Define a resolução real da janela." if pending.window_mode == GameConfig.WindowMode.WINDOWED \
+			else "Define a resolução real da janela sem bordas."
+		hint.visible = false
 
 func _build_system_tabs(tabs: TabContainer) -> void :
 	var audio: = _tab(tabs, "audio")
@@ -457,6 +465,7 @@ func _build_system_tabs(tabs: TabContainer) -> void :
 		GameConfig.apply_display.call_deferred(), int(DEFAULTS.window_mode))
 	_select(video, "resolution", _res_names(), _res_index(), func(i: int):
 		GameConfig.window_size = _res_list()[i]
+		GameConfig.window_user_sized = true
 		GameConfig.apply_display.call_deferred(), _res_list().find(DEFAULTS.window_size))
 	_check(video, "vsync", "", GameConfig.vsync, func(on: bool):
 		GameConfig.vsync = on

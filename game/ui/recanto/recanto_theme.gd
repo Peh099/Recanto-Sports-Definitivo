@@ -151,9 +151,11 @@ static func style_settings(settings: Control) -> void:
 			ob.add_theme_color_override("font_hover_color", CREAM)
 			ob.add_theme_color_override("font_pressed_color", CREAM)
 			ob.add_theme_color_override("font_focus_color", CREAM)
+			ob.add_theme_color_override("font_disabled_color", MUTED)
 			ob.add_theme_stylebox_override("normal", surface(NIGHT, 12, 10, LINE))
 			ob.add_theme_stylebox_override("hover", surface(Color("#343c60"), 12, 10, YELLOW))
 			ob.add_theme_stylebox_override("pressed", surface(Color("#303857"), 12, 10, LAVENDER))
+			ob.add_theme_stylebox_override("disabled", surface(Color(NIGHT, 0.55), 12, 10, Color(LINE, 0.5)))
 			ob.add_theme_stylebox_override("focus", focus())
 			ob.custom_minimum_size.y = 40
 		elif node is Button:
