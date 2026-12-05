@@ -146,7 +146,9 @@ static func build(parent: Node3D, physics: RefCounted) -> void:
 		well.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
 		parent.add_child(well)
 		well.position = Vector3(p.x,T.H-0.105,p.y)
-		_ring(parent,p,P.POCKET_R+0.003,P.POCKET_R+0.048,T.H+0.006,Color("#b8c2c8"))
+		# Metal plate fills the cutout around the pocket; the dark mouth stays unchanged.
+		_ring(parent,p,P.POCKET_R+0.008,P.POCKET_R+0.092,T.H-0.002,Color("#7e878b"))
+		_ring(parent,p,P.POCKET_R+0.002,P.POCKET_R+0.028,T.H+0.004,Color("#211d13"))
 		var number := Label3D.new()
 		number.text = str(i+1)
 		number.font_size = 32
