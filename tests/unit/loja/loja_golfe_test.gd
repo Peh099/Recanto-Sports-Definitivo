@@ -63,6 +63,6 @@ func test_golf_gear_covers_kits_shoes_glove_bag_and_headwear() -> void:
 	assert_int(int(slots.get("cabeça", 0))).is_equal(2)
 
 func test_the_shop_has_a_golfe_filter_and_flags_the_items_as_new() -> void:
-	assert_str(String(SHOP.SPORT_FILTERS.get("golfe", ""))).is_equal("Golfe")
+	assert_str(String(SHOP.CATEGORY_FILTERS.get("golfe", ""))).is_equal("Golfe")
 	for id in _golf():
 		assert_bool(id in SHOP.NEW_ITEMS).override_failure_message(id).is_true()

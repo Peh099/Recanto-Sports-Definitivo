@@ -1833,16 +1833,6 @@ func _pose_club(g: Golfer) -> void:
 		head = target if addressing else head.lerp(target, contact_weight)
 	if addressing:
 		g.club_address = (head - grip).normalized()
-	if ground_still.is_valid():
-		# Check the head footprint: an uphill edge can be above its centre.
-		var floor_y := _club_floor(head)
-		for offset in [Vector3(0.06, 0, 0), Vector3(-0.06, 0, 0), Vector3(0, 0, 0.06), Vector3(0, 0, -0.06)]:
-			floor_y = maxf(floor_y, _club_floor(head + offset))
-		head.y = maxf(head.y, floor_y + CLUB_CLEARANCE)
-		for fraction in [0.5, 0.75]:
-			var shaft_point := grip.lerp(head, fraction)
-			var clearance := _club_floor(shaft_point) + 0.014 - shaft_point.y
-			head.y += maxf(clearance, 0.0) / fraction
 	# The shaft never goes through the head: tilted away from it, about the
 	# hands, as far as it takes (the finish carried it across the face).
 	var face_center := COLLIDER.head_center(g.motion)
@@ -1854,13 +1844,38 @@ func _pose_club(g: Golfer) -> void:
 		var away := (near - face_center).normalized() if near.distance_to(face_center) > 0.001 else g.node.global_basis.z.normalized()
 		var reach := grip.distance_to(head)
 		head = grip + ((head - grip).normalized() + away * 0.35).normalized() * reach
-	g.club_mesh.global_position = grip
+	# Keep the club physically rigid (exact CLUB_LENGTH, never squash/stretch via
+	# scale.z) before clearing the drawn ground so the real head clears slopes.
 	var shaft := head - grip
 	if shaft.length_squared() > 0.0001:
-		# Keep the club physically rigid (never squash/stretch via scale.z on sloped lies).
-		var rigid_head := grip + shaft.normalized() * CLUB_LENGTH
+		head = grip + shaft.normalized() * CLUB_LENGTH
+	if ground_still.is_valid():
+		for _pass in 3:
+			# Check the head footprint: an uphill edge can be above its centre.
+			var floor_y := _club_floor(head)
+			for offset in [Vector3(0.06, 0, 0), Vector3(-0.06, 0, 0), Vector3(0, 0, 0.06), Vector3(0, 0, -0.06)]:
+				floor_y = maxf(floor_y, _club_floor(head + offset))
+			var min_y := maxf(head.y, floor_y + CLUB_CLEARANCE)
+			for fraction in [0.5, 0.75]:
+				var shaft_point := grip.lerp(head, fraction)
+				var clearance := _club_floor(shaft_point) + 0.014 - shaft_point.y
+				if clearance > 0.0:
+					min_y = maxf(min_y, head.y + clearance / fraction)
+			if min_y <= head.y + 0.0001:
+				break
+			var dy := clampf(min_y - grip.y, -CLUB_LENGTH, CLUB_LENGTH)
+			var horiz := sqrt(maxf(0.0, CLUB_LENGTH * CLUB_LENGTH - dy * dy))
+			var flat := Vector2(head.x - grip.x, head.z - grip.z)
+			if flat.length_squared() < 0.000001:
+				var fwd := g.node.global_basis.z
+				flat = Vector2(fwd.x, fwd.z)
+			flat = flat.normalized()
+			head = Vector3(grip.x + flat.x * horiz, grip.y + dy, grip.z + flat.y * horiz)
+	g.club_mesh.global_position = grip
+	shaft = head - grip
+	if shaft.length_squared() > 0.0001:
 		var up := Vector3.FORWARD if absf(shaft.normalized().dot(Vector3.UP)) > 0.99 else Vector3.UP
-		g.club_mesh.look_at(rigid_head, up)
+		g.club_mesh.look_at(head, up)
 		g.club_mesh.scale = Vector3.ONE
 	# Body physics (body_guard.gd): swinging, the club rides on both hands and
 	# never goes into the body. At address and at the ball the head is on the

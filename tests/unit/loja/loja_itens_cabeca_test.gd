@@ -13,15 +13,28 @@ func _catalog() -> Dictionary:
 func _rebuilt() -> Dictionary:
 	return JSON.parse_string(FileAccess.get_file_as_string(LIST))
 
+func _rebuilt_folders() -> Dictionary:
+	var out := {}
+	var piece_sets: Array = (load(LOOK) as GDScript).get("PIECE_SETS")
+	for entry in piece_sets:
+		if not FileAccess.file_exists(entry[0]):
+			continue
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(entry[0]))
+		if parsed is Dictionary:
+			for part in parsed:
+				out[part] = String(entry[1])
+	return out
+
 func test_every_head_and_face_item_uses_a_rebuilt_mesh() -> void:
 	# Arrange
-	var rebuilt := _rebuilt()
+	var rebuilt := _rebuilt_folders()
 	# Act / Assert
 	for id in _catalog():
 		var item: Dictionary = _catalog()[id]
 		if item.slot in HEAD_SLOTS:
 			assert_bool(rebuilt.has(item.part)).override_failure_message("%s (%s) sem malha refeita" % [id, item.part]).is_true()
-			assert_bool(ResourceLoader.exists("res://game/avatar/itens/%s.res" % item.part)).is_true()
+			if rebuilt.has(item.part):
+				assert_bool(ResourceLoader.exists("%s/%s.res" % [rebuilt[item.part], item.part])).is_true()
 
 func test_no_headwear_can_disappear_in_the_hair() -> void:
 	# A hat cuts the hair above its brim; a band opens the hair round it.
