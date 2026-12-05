@@ -1,6 +1,6 @@
 extends Node2D
 ## Animated broadcast bumper, drawn in the same palette and type as the lobby.
-const FONT := preload("res://game/ui/recanto/BarlowCondensed-ExtraBold.ttf")
+const FONT := preload("res://game/ui/recanto/font_display.tres")
 const BADGE := preload("res://game/logo/recanto_icon.svg")
 const ART := [preload("res://game/ui/recanto/basquete.png"), preload("res://game/ui/recanto/tenis.png"), preload("res://game/ui/recanto/volei.png")]
 const NAMES := ["BASQUETE", "TÊNIS", "VÔLEI"]

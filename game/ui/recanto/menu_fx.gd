@@ -95,10 +95,13 @@ static func sport_button(button: Button, accent: Color, pixels: int, solid := tr
 				style.draw_center = false
 		button.add_theme_stylebox_override(state, style)
 	button.add_theme_font_override("font", VISUAL.DISPLAY)
-	button.add_theme_font_size_override("font_size", pixels)
+	button.add_theme_font_size_override("font_size", VISUAL.fit_size(pixels, VISUAL.DISPLAY))
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		button.add_theme_color_override(state, ink)
 	button.add_theme_color_override("font_disabled_color", VISUAL.MUTED)
+	if not solid:
+		button.add_theme_color_override("font_outline_color", Color(VISUAL.NIGHT, 0.85))
+		button.add_theme_constant_override("outline_size", 3)
 
 ## Burst of confetti at a point of [param parent] (a Control or CanvasLayer).
 static func confetti(parent: Node, at: Vector2, amount := 90, speed := 620.0) -> void:

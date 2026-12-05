@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://3unqu43q0acy"
-path="res://.godot/imported/IBMPlexMono-SemiBold.ttf-ab0ea08685be65bc5af845eb3ff9cdfe.fontdata"
+uid="uid://06i53l2bfh7u"
+path="res://.godot/imported/Oxanium.ttf-65dcaa2a26b842a3f249d29de4e9e5fd.fontdata"
 
 [deps]
 
-source_file="res://game/ui/recanto/IBMPlexMono-SemiBold.ttf"
-dest_files=["res://.godot/imported/IBMPlexMono-SemiBold.ttf-ab0ea08685be65bc5af845eb3ff9cdfe.fontdata"]
+source_file="res://game/ui/recanto/Oxanium.ttf"
+dest_files=["res://.godot/imported/Oxanium.ttf-65dcaa2a26b842a3f249d29de4e9e5fd.fontdata"]
 
 [params]
 

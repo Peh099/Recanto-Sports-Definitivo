@@ -289,20 +289,24 @@ func _build_main_menu() -> void:
 	layout.add_child(column)
 	var kicker := VISUAL.label("TEMPORADA 1  ·  QUADRA DO RECANTO", 16, VISUAL.MINT, VISUAL.NUMBERS)
 	column.add_child(kicker)
+	var menu_stack := VBoxContainer.new()
+	menu_stack.add_theme_constant_override("separation", 14)
+	menu_stack.size_flags_horizontal = SIZE_SHRINK_BEGIN
+	column.add_child(menu_stack)
 	var play := Button.new()
 	play.text = "JOGAR"
 	FX.sport_button(play, VISUAL.YELLOW, 66)
 	_action_icon(play, "right", true, 46)
 	play.custom_minimum_size = Vector2(624, 104)
-	play.size_flags_horizontal = SIZE_SHRINK_BEGIN
+	play.size_flags_horizontal = SIZE_FILL
 	play.pressed.connect(func(): _show(_play_choose))
-	column.add_child(play)
+	menu_stack.add_child(play)
 	_pulse(play)
 	var grid := GridContainer.new()
 	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 12)
-	column.add_child(grid)
+	menu_stack.add_child(grid)
 	_quit_armed = false
 	_quit_timer = Timer.new()
 	_quit_timer.one_shot = true
@@ -322,8 +326,8 @@ func _build_main_menu() -> void:
 	]:
 		var tile := Button.new()
 		tile.text = entry[0]
-		FX.sport_button(tile, entry[2], 28, entry[3])
-		_action_icon(tile, entry[1], entry[3], 23)
+		FX.sport_button(tile, entry[2], 27, entry[3])
+		_action_icon(tile, entry[1], entry[3], 22)
 		tile.custom_minimum_size = Vector2(200, 58)
 		tile.pressed.connect(entry[4])
 		if entry[0] == "SAIR":
@@ -350,7 +354,7 @@ func _on_quit_pressed() -> void:
 	_quit_armed = true
 	if _quit_btn != null:
 		_quit_btn.text = "CONFIRMAR?"
-		FX.sport_button(_quit_btn, VISUAL.CORAL, 26, false)
+		FX.sport_button(_quit_btn, VISUAL.CORAL, 24, false)
 	if _quit_timer != null:
 		_quit_timer.start()
 
@@ -362,7 +366,7 @@ func _reset_quit() -> void:
 		_quit_timer.stop()
 	if _quit_btn != null:
 		_quit_btn.text = "SAIR"
-		FX.sport_button(_quit_btn, VISUAL.MUTED, 28, false)
+		FX.sport_button(_quit_btn, VISUAL.MUTED, 27, false)
 
 ## Slow glow pulse that keeps the main call to action alive.
 func _pulse(button: Button) -> void:
@@ -384,7 +388,7 @@ func _text_option(title: String, action: Callable, pixels: int, tint := VISUAL.C
 	focus_box.set_content_margin_all(4)
 	button.add_theme_stylebox_override("focus", focus_box)
 	button.add_theme_font_override("font", VISUAL.DISPLAY)
-	button.add_theme_font_size_override("font_size", pixels)
+	button.add_theme_font_size_override("font_size", VISUAL.fit_size(pixels, VISUAL.DISPLAY))
 	button.add_theme_color_override("font_color", tint)
 	button.add_theme_color_override("font_hover_color", VISUAL.YELLOW)
 	button.add_theme_color_override("font_pressed_color", VISUAL.MINT)
@@ -593,21 +597,26 @@ func _play_card(row: Container, title: String, description: String, accent: Colo
 	row.add_child(button)
 	var column := VBoxContainer.new()
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_theme_constant_override("separation", 10)
+	column.add_theme_constant_override("separation", 12)
 	column.mouse_filter = MOUSE_FILTER_IGNORE
 	button.add_child(column)
 	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	column.offset_left = 22
+	column.offset_right = -22
+	column.offset_top = 18
+	column.offset_bottom = -18
 	var art := CenterContainer.new()
-	art.custom_minimum_size.y = 150
+	art.custom_minimum_size.y = 148
 	art.mouse_filter = MOUSE_FILTER_IGNORE
 	column.add_child(art)
 	button.set_meta("art", art)
-	var name := VISUAL.label(title, 40, accent, VISUAL.DISPLAY)
+	var name := VISUAL.label(title, 38, accent, VISUAL.DISPLAY)
 	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name.mouse_filter = MOUSE_FILTER_IGNORE
 	column.add_child(name)
 	var text := VISUAL.label(description, 17, VISUAL.MUTED)
 	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	text.mouse_filter = MOUSE_FILTER_IGNORE
 	column.add_child(text)
 	return button

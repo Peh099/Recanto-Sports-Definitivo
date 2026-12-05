@@ -10,9 +10,17 @@ const YELLOW := Color("#ffd45d")
 const LAVENDER := Color("#b7a2ff")
 const GOLF := Color("#8fdc6a")
 const LINE := Color("#424969")
-const DISPLAY := preload("res://game/ui/recanto/BarlowCondensed-ExtraBold.ttf")
-const BODY := preload("res://game/ui/recanto/DMSans.ttf")
-const NUMBERS := preload("res://game/ui/recanto/IBMPlexMono-SemiBold.ttf")
+const DISPLAY := preload("res://game/ui/recanto/font_display.tres")
+const BODY := preload("res://game/ui/recanto/font_body.tres")
+const BODY_BOLD := preload("res://game/ui/recanto/font_body_bold.tres")
+const NUMBERS := preload("res://game/ui/recanto/font_numbers.tres")
+const DISPLAY_SCALE := 0.80
+const BODY_SCALE := 0.92
+const NUMBERS_SCALE := 0.92
+
+static func fit_size(pixels: int, face: Font) -> int:
+	var scale := DISPLAY_SCALE if face == DISPLAY else (NUMBERS_SCALE if face == NUMBERS else BODY_SCALE)
+	return maxi(10, roundi(float(pixels) * scale))
 
 static func surface(color: Color, radius: int, padding: int, border := LINE) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
@@ -26,7 +34,7 @@ static func surface(color: Color, radius: int, padding: int, border := LINE) -> 
 static func build() -> Theme:
 	var theme := Theme.new()
 	theme.default_font = BODY
-	theme.default_font_size = 18
+	theme.default_font_size = 16
 	theme.set_color("font_color", "Label", CREAM)
 	theme.set_constant("separation", "HBoxContainer", 12)
 	theme.set_constant("separation", "VBoxContainer", 12)
@@ -36,6 +44,7 @@ static func build() -> Theme:
 	theme.set_stylebox("tab_unselected", "TabContainer", surface(NIGHT, 12, 12))
 	theme.set_color("font_selected_color", "TabContainer", CREAM)
 	theme.set_color("font_unselected_color", "TabContainer", MUTED)
+	theme.set_font("font", "TabContainer", BODY_BOLD)
 	theme.set_stylebox("panel", "PopupMenu", surface(PANEL, 10, 8))
 	theme.set_stylebox("hover", "PopupMenu", surface(Color("#343c60"), 6, 4))
 	theme.set_color("font_color", "PopupMenu", CREAM)
@@ -45,6 +54,7 @@ static func build() -> Theme:
 		theme.set_stylebox("hover", type, surface(Color("#343c60"), 12, 10))
 		theme.set_stylebox("pressed", type, surface(Color("#303857"), 12, 10, LAVENDER))
 		theme.set_stylebox("focus", type, focus())
+		theme.set_font("font", type, BODY_BOLD)
 		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 			theme.set_color(state, type, CREAM)
 	theme.set_stylebox("normal", "LineEdit", surface(NIGHT, 12, 10))
@@ -87,17 +97,20 @@ static func button(control: Button, kind := "secondary", accent := YELLOW, style
 	control.add_theme_color_override("font_disabled_color", MUTED)
 	if not style_font:
 		return
-	var bold := FontVariation.new()
-	bold.base_font = BODY
-	bold.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 700}
-	control.add_theme_font_override("font", bold)
+	control.add_theme_font_override("font", BODY_BOLD)
 
 static func label(value: String, pixels: int, color := CREAM, face: Font = BODY) -> Label:
 	var result := Label.new()
+	var sized := fit_size(pixels, face)
 	result.text = value
 	result.add_theme_font_override("font", face)
-	result.add_theme_font_size_override("font_size", pixels)
+	result.add_theme_font_size_override("font_size", sized)
 	result.add_theme_color_override("font_color", color)
+	if face == DISPLAY and sized >= 18 and color != NIGHT:
+		result.add_theme_color_override("font_shadow_color", Color(NIGHT, 0.78))
+		result.add_theme_constant_override("shadow_offset_x", 0)
+		result.add_theme_constant_override("shadow_offset_y", 3 if sized >= 32 else 2)
+		result.add_theme_constant_override("shadow_outline_size", 4 if sized >= 32 else 2)
 	return result
 static func meter(bar: ProgressBar, tint: Color, height: int) -> StyleBoxFlat:
 	bar.show_percentage = false
@@ -176,7 +189,7 @@ static func style_settings(settings: Control) -> void:
 			node.add_theme_stylebox_override("tab_unselected", surface(PANEL, 10, 8))
 			node.add_theme_color_override("font_selected_color", NIGHT)
 			node.add_theme_color_override("font_unselected_color", MUTED)
-			node.add_theme_font_override("font", BODY)
+			node.add_theme_font_override("font", BODY_BOLD)
 		elif node is HSlider:
 			node.add_theme_stylebox_override("slider", _sports_slider_track(LINE))
 			node.add_theme_stylebox_override("grabber_area", _sports_slider_track(MINT))

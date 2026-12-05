@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://bfqrp5ru7k031"
-path="res://.godot/imported/DMSans.ttf-3660a9ea8da1a2ba23dce68369cbfc06.fontdata"
+uid="uid://cm3oent5pcuvd"
+path="res://.godot/imported/Fredoka.ttf-b56f77856b2d8ea935e9901c51b7c56b.fontdata"
 
 [deps]
 
-source_file="res://game/ui/recanto/DMSans.ttf"
-dest_files=["res://.godot/imported/DMSans.ttf-3660a9ea8da1a2ba23dce68369cbfc06.fontdata"]
+source_file="res://game/ui/recanto/Fredoka.ttf"
+dest_files=["res://.godot/imported/Fredoka.ttf-b56f77856b2d8ea935e9901c51b7c56b.fontdata"]
 
 [params]
 

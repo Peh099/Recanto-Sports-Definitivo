@@ -2,7 +2,7 @@ extends Node3D
 ## The same pair of display textures is shared by every court board.
 const ART := preload("res://game/ui/recanto/court_art.gd")
 const LOGO := preload("res://game/logo/recanto_icon.svg")
-const DISPLAY := preload("res://game/ui/recanto/BarlowCondensed-ExtraBold.ttf")
+const DISPLAY := preload("res://game/ui/recanto/font_display.tres")
 const DISPLAY_SIZE := Vector2i(800, 144)
 const HOLD_TIME := 5.0
 

@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://cxpn08n3rgma5"
-path="res://.godot/imported/BarlowCondensed-ExtraBold.ttf-310e7cd88d96b6f52e587901b2023a56.fontdata"
+uid="uid://dc3hljnh3wlss"
+path="res://.godot/imported/LilitaOne-Regular.ttf-4ad7ab409c1d9fbee0f34669ec64b9a0.fontdata"
 
 [deps]
 
-source_file="res://game/ui/recanto/BarlowCondensed-ExtraBold.ttf"
-dest_files=["res://.godot/imported/BarlowCondensed-ExtraBold.ttf-310e7cd88d96b6f52e587901b2023a56.fontdata"]
+source_file="res://game/ui/recanto/LilitaOne-Regular.ttf"
+dest_files=["res://.godot/imported/LilitaOne-Regular.ttf-4ad7ab409c1d9fbee0f34669ec64b9a0.fontdata"]
 
 [params]
 

@@ -32,12 +32,12 @@ const RADIUS: = 14
 const RADIUS_SOFT: = 22
 const EDGE: = 4
 
-const FONT_BLACK: = "res://game/fonts/Nunito/Nunito-Black.ttf"
-const FONT_XBOLD: = "res://game/fonts/Nunito/Nunito-ExtraBold.ttf"
-const FONT_SEMI: = "res://game/fonts/Nunito/Nunito-SemiBold.ttf"
+const FONT_BLACK: = "res://game/ui/recanto/font_display.tres"
+const FONT_XBOLD: = "res://game/ui/recanto/font_body_bold.tres"
+const FONT_SEMI: = "res://game/ui/recanto/font_body.tres"
 
-static func font(path: String) -> FontFile:
-	return load(path) as FontFile
+static func font(path: String) -> Font:
+	return load(path) as Font
 
 
 
@@ -228,18 +228,18 @@ static func style_label(l: Label, role: = "body", color: = _AUTO) -> void :
 	match role:
 		"shout":
 			l.add_theme_font_override("font", font(FONT_BLACK))
-			l.add_theme_font_size_override("font_size", 34)
+			l.add_theme_font_size_override("font_size", 28)
 		"title":
 			l.add_theme_font_override("font", font(FONT_XBOLD))
-			l.add_theme_font_size_override("font_size", 24)
+			l.add_theme_font_size_override("font_size", 21)
 		"small":
 			l.add_theme_font_override("font", font(FONT_SEMI))
-			l.add_theme_font_size_override("font_size", 13)
+			l.add_theme_font_size_override("font_size", 12)
 			if c == _AUTO:
 				c = muted()
 		_:
 			l.add_theme_font_override("font", font(FONT_SEMI))
-			l.add_theme_font_size_override("font_size", 16)
+			l.add_theme_font_size_override("font_size", 15)
 	l.add_theme_color_override("font_color", text() if c == _AUTO else c)
 
 

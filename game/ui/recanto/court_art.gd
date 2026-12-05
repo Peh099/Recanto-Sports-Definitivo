@@ -88,7 +88,7 @@ static func sign(parent: Node3D, at: Vector3, yaw: float, width: float, accent: 
 	line.size = Vector3(width, 0.06, 0.135)
 	_part(panel, line, Vector3(0, -0.44, 0), accent)
 	var letters := Label3D.new()
-	letters.font = preload("res://game/ui/recanto/BarlowCondensed-ExtraBold.ttf")
+	letters.font = preload("res://game/ui/recanto/font_display.tres")
 	letters.text = title
 	letters.font_size = 62
 	letters.pixel_size = 0.012
