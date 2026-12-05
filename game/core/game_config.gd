@@ -18,6 +18,7 @@ var sfx_volume: = 1.0
 var crowd_volume: = 1.0
 var music_volume: = 0.2
 var ambient_volume: = 0.7
+var streamer_mode: = false
 
 var character: CharacterConfig = null
 
@@ -741,7 +742,7 @@ func _save_settings() -> void :
 	var data: = {
 		"audio": {
 			"master": master_volume, "sfx": sfx_volume, "crowd": crowd_volume, 
-			"music": music_volume, "ambient": ambient_volume, 
+			"music": music_volume, "ambient": ambient_volume, "streamer_mode": streamer_mode,
 		}, 
 		"game": {
 			"crowd_enabled": crowd_enabled, "voice_enabled": voice_enabled, 
@@ -872,6 +873,7 @@ func _load_settings() -> void :
 	crowd_volume = float(audio.get("crowd", 1.0))
 	music_volume = float(audio.get("music", 0.2))
 	ambient_volume = float(audio.get("ambient", 0.7))
+	streamer_mode = bool(audio.get("streamer_mode", false))
 	crowd_enabled = bool(game.get("crowd_enabled", true))
 	voice_enabled = bool(game.get("voice_enabled", true))
 	quick_chat_voices = bool(game.get("quick_chat_voices", true))

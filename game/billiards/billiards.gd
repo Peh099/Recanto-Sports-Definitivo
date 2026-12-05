@@ -117,7 +117,7 @@ func _ready() -> void:
 	_build_ui()
 	_build_network()
 	_prepare_turn()
-	if DisplayServer.get_name() != "headless": MusicManager.play("recanto_menu",0.6)
+	if DisplayServer.get_name() != "headless": MusicManager.play("sinuca",0.6)
 	# The presentation every sport opens with; on LAN the seats fill as
 	# people join, so the room starts straight away.
 	if network.is_empty(): _present_match()

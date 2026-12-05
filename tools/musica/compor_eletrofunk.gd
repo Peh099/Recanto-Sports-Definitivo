@@ -41,6 +41,24 @@ const SONGS := {
 	"eletrofunk_volei": {"bpm": 130, "key": 53, "minor": false, "seed": 53, "energy": 1.0, "swing": 0.12,
 		"prog": [[0, "M"], [7, "M"], [2, "m"], [10, "M"]], "alt": [[9, "m"], [5, "m"], [10, "M"], [7, "M"]],
 		"kick": [0, 3, 6, 10, 12], "kick_b": [0, 3, 6, 8, 11, 14], "pad": 0.9, "whistle": 0.8},
+	# Sinuca: lo-fi funk chill de salão (96 BPM, baixo quente, acordes com 7ª).
+	"eletrofunk_sinuca": {"bpm": 96, "key": 50, "minor": true, "seed": 71, "energy": 0.45, "swing": 0.20,
+		"prog": [[0, "m"], [7, "m"], [5, "m"], [10, "M"]], "alt": [[3, "M"], [8, "M"], [5, "m"], [7, "m"]],
+		"kick": [0, 10], "kick_b": [0, 6, 10], "pad": 1.4, "whistle": 0.0, "calm": true},
+	# Golfe: tropical electro-funk solar leve (108 BPM, tom maior aberto).
+	"eletrofunk_golfe": {"bpm": 108, "key": 55, "minor": false, "seed": 83, "energy": 0.58, "swing": 0.14,
+		"prog": [[0, "M"], [9, "m"], [5, "M"], [7, "M"]], "alt": [[4, "m"], [9, "m"], [2, "m"], [7, "M"]],
+		"kick": [0, 6, 10], "kick_b": [0, 3, 10, 14], "pad": 1.25, "whistle": 0.0, "calm": true},
+	# MTG limpa / Phonk BR para playlist do menu e vôlei (130 BPM, Fá# menor, drop imediato).
+	"mtg_recanto_baile": {"bpm": 130, "key": 54, "minor": true, "seed": 197, "energy": 1.15, "swing": 0.04,
+		"prog": [[0, "m"], [3, "M"], [7, "m"], [10, "M"]], "alt": [[5, "m"], [8, "M"], [7, "m"], [0, "m"]],
+		"kick": [0, 3, 6, 10, 12], "kick_b": [0, 3, 6, 8, 11, 14], "pad": 0.35, "whistle": 0.0,
+		"mtg": true, "cowbell": 1.15, "chop": 1.15},
+	# MTG / Brazilian Phonk pesado para playlist de basquete e futebol (134 BPM).
+	"mtg_quadra_drop": {"bpm": 134, "key": 52, "minor": true, "seed": 113, "energy": 1.2, "swing": 0.05,
+		"prog": [[0, "m"], [8, "M"], [7, "m"], [5, "m"]], "alt": [[0, "m"], [3, "M"], [8, "M"], [10, "M"]],
+		"kick": [0, 3, 6, 8, 11, 14], "kick_b": [0, 3, 6, 10, 12, 14], "pad": 0.55, "whistle": 0.9,
+		"mtg": true, "cowbell": 1.1, "chop": 1.1},
 }
 ## Sections: name, bars. Their parts are in _parts().
 const ARRANGEMENT := [["intro", 4], ["A", 8], ["B", 8], ["break", 4], ["C", 8], ["A", 8], ["B", 8], ["break", 4]]
@@ -67,7 +85,7 @@ func _initialize() -> void:
 		elif name == "eletrofunk_derrota":
 			_defeat()
 		else:
-			_song(SONGS[name])
+			_song(SONGS[name], name)
 		_normalize(MASTER_RMS * (0.9 if name in ["eletrofunk_vitoria", "eletrofunk_derrota"] else 1.0))
 		_write(folder, name)
 		print("FAIXA %s %.1f s (%.1f s para compor)" % [name, _left.size() / float(SR), (Time.get_ticks_msec() - started) / 1000.0])
@@ -293,11 +311,132 @@ func _crash() -> PackedFloat32Array:
 		previous = x
 	return out
 
+## Phonk / MTG metallic cowbell tuned to a MIDI note.
+func _cowbell(note: int, seconds: float) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(int((seconds + 0.08) * SR))
+	var f1 := hz(note)
+	var f2 := f1 * 1.481
+	var p1 := 0.0
+	var p2 := 0.0
+	var bp := 0.0
+	var lp := 0.0
+	var a_hi := 1.0 - exp(-TAU * 2800.0 / SR)
+	var a_lo := 1.0 - exp(-TAU * 520.0 / SR)
+	for i in out.size():
+		var t := i / float(SR)
+		p1 = fmod(p1 + f1 / SR, 1.0)
+		p2 = fmod(p2 + f2 / SR, 1.0)
+		var raw: float = (1.0 if p1 < 0.5 else -1.0) * 0.55 + (1.0 if p2 < 0.5 else -1.0) * 0.45
+		lp += a_lo * (raw - lp)
+		bp += a_hi * ((raw - lp) - bp)
+		var env := minf(1.0, t / 0.002) * exp(-t * 11.5)
+		if t > seconds:
+			env *= maxf(0.0, 1.0 - (t - seconds) / 0.08)
+		out[i] = tanh(bp * 2.4) * env * 0.55
+	return out
+
+## Formant vocal-chop synth (clean MTG texture, zero third-party samples).
+func _vocal_chop(note: int, vowel: int, seconds: float) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(int((seconds + 0.09) * SR))
+	var f0 := hz(note)
+	# Approximate vowel formants [F1, F2] for "a", "e", "o", "i".
+	var formants := [[730.0, 1180.0], [520.0, 1850.0], [460.0, 920.0], [320.0, 2250.0]]
+	var pair: Array = formants[vowel % formants.size()]
+	var f1: float = float(pair[0])
+	var f2: float = float(pair[1])
+	var ph := 0.0
+	var r1_y1 := 0.0
+	var r1_y2 := 0.0
+	var r2_y1 := 0.0
+	var r2_y2 := 0.0
+	var c1 := 2.0 * 0.94 * cos(TAU * f1 / SR)
+	var d1 := 0.94 * 0.94
+	var c2 := 2.0 * 0.92 * cos(TAU * f2 / SR)
+	var d2 := 0.92 * 0.92
+	for i in out.size():
+		var t := i / float(SR)
+		# Slight pitch scoop at the start for a modern vocal-chop feel.
+		var vib := 1.0 + 0.006 * sin(TAU * 5.8 * t) - 0.04 * exp(-t * 42.0)
+		ph = fmod(ph + f0 * vib / SR, 1.0)
+		var src := (2.0 * ph - 1.0) * 0.7 + 0.3 * sin(TAU * ph)
+		var y1 := 0.14 * src + c1 * r1_y1 - d1 * r1_y2
+		r1_y2 = r1_y1
+		r1_y1 = y1
+		var y2 := 0.10 * src + c2 * r2_y1 - d2 * r2_y2
+		r2_y2 = r2_y1
+		r2_y1 = y2
+		var env := minf(1.0, t / 0.008) * exp(-t * 3.8)
+		if t > seconds:
+			env *= maxf(0.0, 1.0 - (t - seconds) / 0.09)
+		out[i] = tanh((y1 * 0.7 + y2 * 0.5) * 1.8) * env * 0.45
+	return out
+
+## Optional user-recorded 16-bit PCM WAV vocal chops placed in tools/musica/vocais/<song>/.
+func _load_user_chops(song_name: String) -> Array:
+	var dir_path := "res://tools/musica/vocais/%s" % song_name
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return []
+	var clips: Array = []
+	dir.list_dir_begin()
+	var fname := dir.get_next()
+	while not fname.is_empty():
+		if not dir.current_is_dir() and fname.to_lower().ends_with(".wav"):
+			var clip := _read_pcm16_wav(dir_path.path_join(fname))
+			if not clip.is_empty():
+				clips.append(clip)
+		fname = dir.get_next()
+	dir.list_dir_end()
+	return clips
+
+func _read_pcm16_wav(path: String) -> PackedFloat32Array:
+	var bytes := FileAccess.get_file_as_bytes(path)
+	if bytes.size() < 44:
+		return PackedFloat32Array()
+	var channels := bytes.decode_u16(22)
+	var bits := bytes.decode_u16(34)
+	if bits != 16 or channels < 1 or channels > 2:
+		return PackedFloat32Array()
+	var pos := 12
+	while pos + 8 <= bytes.size():
+		var tag := bytes.slice(pos, pos + 4).get_string_from_ascii()
+		var sz := bytes.decode_u32(pos + 4)
+		pos += 8
+		if tag == "data":
+			var frames := mini(sz, bytes.size() - pos) / (2 * channels)
+			var out := PackedFloat32Array()
+			out.resize(frames)
+			for i in frames:
+				var o := pos + i * 2 * channels
+				var s := float(bytes.decode_s16(o)) / 32768.0
+				if channels == 2:
+					s = 0.5 * (s + float(bytes.decode_s16(o + 2)) / 32768.0)
+				out[i] = s
+			return out
+		pos += sz + (sz & 1)
+	return PackedFloat32Array()
+
 
 # ------------------------------------------------------------- composition ---
 ## Which parts play in a section (gain per part, 0 = off).
 func _parts(section: String, song: Dictionary) -> Dictionary:
 	var e := float(song.energy)
+	if bool(song.get("mtg", false)):
+		# MTG / Phonk BR: drop imediato na intro com cowbell, tamborzão e sub-808, bem distinto do eletrofunk clássico.
+		match section:
+			"intro":
+				return {"kick": 0.95, "clap": 0.9, "hat": 0.8, "bass": 1.0, "pad": 0.2}
+			"A":
+				return {"kick": 1.15, "clap": 1.1, "hat": 1.0, "tom": e * 0.9, "bass": 1.25, "pad": 0.25}
+			"B":
+				return {"kick": 1.2, "kick_b": 1.0, "clap": 1.15, "hat": 1.0, "shaker": 0.8, "tom": e, "bass": 1.3, "stab": 0.45, "pad": 0.2}
+			"C":
+				return {"kick": 1.15, "kick_b": 1.0, "clap": 1.0, "hat": 1.0, "bass": 1.25, "arp": 0.65, "pad": 0.4, "alt": 1.0}
+			"break":
+				return {"clap": 0.7, "hat": 0.8, "tom": 0.9, "pad": 0.8, "riser": 1.1}
+		return {}
 	if bool(song.get("calm", false)):
 		# Chill track: arpeggios instead of stabs, soft drums, no crash/whistle.
 		match section:
@@ -345,7 +484,7 @@ func _hook(song: Dictionary) -> Array:
 		notes.append([s, degree, mini(next - s, 4)])
 	return notes
 
-func _song(song: Dictionary) -> void:
+func _song(song: Dictionary, song_name := "") -> void:
 	_rng.seed = int(song.seed) * 7919
 	var bpm := float(song.bpm)
 	var step := 60.0 / bpm / 4.0
@@ -358,6 +497,8 @@ func _song(song: Dictionary) -> void:
 	_right = PackedFloat32Array()
 	_left.resize(total + 4 * SR)
 	_right.resize(total + 4 * SR)
+	var user_chops := _load_user_chops(song_name) if not song_name.is_empty() else []
+	var is_mtg := bool(song.get("mtg", false))
 	var key := int(song.key)
 	var scale: Array = [0, 3, 5, 7, 10] if bool(song.minor) else [0, 2, 4, 7, 9]
 	var hook := _hook(song)
@@ -454,6 +595,30 @@ func _song(song: Dictionary) -> void:
 					_add(_cached("lead:%d:%d" % [note, int(n[2])], _pluck.bind(note, length)), when.call(s), 0.55 * float(parts.lead), 0.1)
 			if parts.get("whistle", 0.0) > 0.0 and local % 4 == 3:
 				_add(_cached("whistle", _whistle.bind(0.34)), when.call(12), 0.2 * float(parts.whistle), -0.25)
+			# MTG / Phonk BR layers: tuned cowbell pattern + rhythmic formant vocal chops (or user WAV chops).
+			if is_mtg and section in ["intro", "A", "B", "C"]:
+				var cb_gain := float(song.get("cowbell", 0.9))
+				var cb_steps := [0, 3, 6, 10, 12, 14] if section in ["intro", "B"] else [0, 6, 10, 14]
+				for idx_cb in cb_steps.size():
+					var s_cb: int = cb_steps[idx_cb]
+					if fill and s_cb >= 12:
+						continue
+					var deg: int = [0, 2, 3, 1, 4, 2][(idx_cb + local) % 6]
+					var note_cb: int = key + 24 + int(scale[deg % scale.size()])
+					_add(_cached("cb:%d" % note_cb, _cowbell.bind(note_cb, step * 1.4)), when.call(s_cb), 0.26 * cb_gain, 0.22 if idx_cb % 2 == 0 else -0.22)
+				var chop_gain := float(song.get("chop", 1.0))
+				if chop_gain > 0.0 and (section in ["B", "C"] or local % 2 == 1):
+					var chop_steps := [0, 3, 6, 8, 12] if section == "B" else [0, 6, 12]
+					for idx_ch in chop_steps.size():
+						var s_ch: int = chop_steps[idx_ch]
+						if not user_chops.is_empty():
+							var uclip: PackedFloat32Array = user_chops[(idx_ch + local) % user_chops.size()]
+							_add(uclip, when.call(s_ch), 0.55 * chop_gain, -0.15 if idx_ch % 2 == 0 else 0.15)
+						else:
+							var deg_c: int = [0, 2, 4, 3, 0][(idx_ch + local) % 5]
+							var note_c: int = key + 12 + int(scale[deg_c % scale.size()])
+							var vowel_c: int = (idx_ch + local) % 4
+							_add(_cached("vch:%d:%d" % [note_c, vowel_c], _vocal_chop.bind(note_c, vowel_c, step * 1.6)), when.call(s_ch), 0.42 * chop_gain, -0.18 if idx_ch % 2 == 0 else 0.18)
 			if parts.get("riser", 0.0) > 0.0 and local == int(part[1]) - 1:
 				_add(_cached("riser:%d" % roundi(bar * 100), _riser.bind(bar)), start, 0.2)
 		at_bar += int(part[1])

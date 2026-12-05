@@ -31,6 +31,8 @@ extends Node
 
 
 
+signal track_changed(meta: Dictionary)
+
 const TRACKS: = {
 	"menu": {"node": "MainTheme", "loop": true}, 
 	"replay": {"node": "ReplayTheme", "loop": true}, 
@@ -60,12 +62,97 @@ const TRACKS: = {
 	"volei": {"node": "volei", "loop": true},
 	"derrota": {"node": "derrota", "loop": false},
 	"futebol": {"node": "futebol", "loop": true},
+	"sinuca": {"node": "sinuca", "loop": true},
+	"golfe": {"node": "golfe", "loop": true},
 }
 
-## Original electro-funk soundtrack composed in code for the game
-## (tools/musica/compor_eletrofunk.gd; credits: game/audio/musica/CREDITOS.md).
-## Players are built in code; every track is mastered to about -16 LUFS, so
-## one trim keeps them even.
+## Curated Brazilian soundtrack playlists per context (Pixabay Content License,
+## normalized to -16 LUFS OGG in game/audio/musica/faixas/) plus 100% original
+## Recanto fallback tracks (streamer_safe = true) for Streamer Mode.
+## Credits: game/audio/musica/CREDITOS.md.
+const PLAYLISTS := {
+	"recanto_menu": [
+		{"path": "res://game/audio/musica/faixas/baile_no_ritmo.ogg", "trim": 1.5, "title": "Baile no Ritmo", "artist": "Dr. Maxwave", "style": "Funk · Baile", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/brazil_night_bounce.ogg", "trim": 1.5, "title": "Brazil Night Bounce", "artist": "OpenMindAudio", "style": "Funk Carioca", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/brazilian_phonk_1.ogg", "trim": 1.5, "title": "Brazilian Phonk I", "artist": "Sub Clair", "style": "Brazilian Phonk", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/brazilian_phonk_2.ogg", "trim": 1.5, "title": "Brazilian Phonk II", "artist": "Sub Clair", "style": "Brazilian Phonk", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/brazilian_phonk_3.ogg", "trim": 1.5, "title": "Brazilian Phonk III", "artist": "Sub Clair", "style": "Brazilian Phonk", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/brazilian_phonk_4.ogg", "trim": 1.5, "title": "Brazilian Phonk IV", "artist": "Sub Clair", "style": "Brazilian Phonk", "streamer_safe": false},
+		{"path": "res://game/audio/musica/eletrofunk_menu.ogg", "trim": 2.0, "title": "Baile do Recanto", "artist": "Recanto Original", "style": "Eletrofunk", "streamer_safe": true},
+		{"path": "res://game/audio/musica/mtg_recanto_baile.ogg", "trim": 2.0, "title": "MTG do Recanto", "artist": "Recanto Original", "style": "MTG · Funk", "streamer_safe": true},
+	],
+	"vestiario": [
+		{"path": "res://game/audio/musica/faixas/brazil_bossa.ogg", "trim": 1.5, "title": "Brazil Bossa", "artist": "EchoBrainz", "style": "Trilha · Bossa", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/copacabana.ogg", "trim": 1.5, "title": "Copacabana", "artist": "PlaylistSons", "style": "Trilha · Bossa", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/voce_e_linda_violao.ogg", "trim": 1.5, "title": "Você é Linda", "artist": "Martin Willer", "style": "Trilha · Violão", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/smile_again.ogg", "trim": 1.5, "title": "Smile Again", "artist": "NRA Lab", "style": "Trilha · Vibe", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/calendar_july_20.ogg", "trim": 1.5, "title": "Calendar July 20", "artist": "Siles Felipe", "style": "Trilha · Chill", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/a_sombra_e_a_luz.ogg", "trim": 1.5, "title": "A Sombra e a Luz", "artist": "Djelcy", "style": "Trilha · Acústica", "streamer_safe": false},
+		{"path": "res://game/audio/musica/eletrofunk_vestiario.ogg", "trim": 2.0, "title": "Vestiário Chill", "artist": "Recanto Original", "style": "Funk Melody", "streamer_safe": true},
+	],
+	"sinuca": [
+		{"path": "res://game/audio/musica/faixas/forro_do_dragao.ogg", "trim": 1.5, "title": "Forró do Dragão", "artist": "Myiopsitta Band", "style": "Forró", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/forro_da_cigana.ogg", "trim": 1.5, "title": "Forró da Cigana", "artist": "Myiopsitta Band", "style": "Forró", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/forro_vida_de_farao.ogg", "trim": 1.5, "title": "Forró Vida de Faraó", "artist": "Myiopsitta Band", "style": "Forró", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/forro_do_sol_nascente.ogg", "trim": 1.5, "title": "Forró do Sol Nascente", "artist": "Renilson B", "style": "Forró", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/pe_de_serra.ogg", "trim": 1.5, "title": "Pé de Serra", "artist": "Renilson B", "style": "Pé de Serra", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/sentimental_forro.ogg", "trim": 1.5, "title": "Sentimental Forró", "artist": "Djelcy", "style": "Forró", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/baiao_da_reflexao.ogg", "trim": 1.5, "title": "Baião da Reflexão", "artist": "Myiopsitta Band", "style": "Baião", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/festa_do_interior.ogg", "trim": 1.5, "title": "Festa do Interior", "artist": "Myiopsitta Band", "style": "Bailão", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/porto_seguro_do_amor.ogg", "trim": 1.5, "title": "Porto Seguro do Amor", "artist": "Myiopsitta Band", "style": "Arrocha", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/ninguem_foge_do_amor.ogg", "trim": 1.5, "title": "Ninguém Foge do Amor", "artist": "Myiopsitta Band", "style": "Forró · Arrocha", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/fenix_sertanejo.ogg", "trim": 1.5, "title": "Fênix", "artist": "Myiopsitta Band", "style": "Sertanejo", "streamer_safe": false},
+		{"path": "res://game/audio/musica/eletrofunk_sinuca.ogg", "trim": 2.0, "title": "Noites de Salão", "artist": "Recanto Original", "style": "Lo-fi Funk", "streamer_safe": true},
+	],
+	"basquete": [
+		{"path": "res://game/audio/musica/faixas/brazilian_phonk_1.ogg", "trim": 1.5, "title": "Brazilian Phonk I", "artist": "Sub Clair", "style": "Brazilian Phonk", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/phonk_loop.ogg", "trim": 1.5, "title": "Phonk Loop", "artist": "ShimaFM", "style": "Phonk", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/brazilian_phonk_inst_1.ogg", "trim": 1.5, "title": "Brazilian Phonk Beat I", "artist": "Sub Clair", "style": "Phonk · Inst.", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/brazilian_phonk_4.ogg", "trim": 1.5, "title": "Brazilian Phonk IV", "artist": "Sub Clair", "style": "Brazilian Phonk", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/baile_no_ritmo.ogg", "trim": 1.5, "title": "Baile no Ritmo", "artist": "Dr. Maxwave", "style": "Funk · Baile", "streamer_safe": false},
+		{"path": "res://game/audio/musica/eletrofunk_basquete.ogg", "trim": 2.0, "title": "Quadra de Rua", "artist": "Recanto Original", "style": "Eletrofunk", "streamer_safe": true},
+		{"path": "res://game/audio/musica/mtg_quadra_drop.ogg", "trim": 2.0, "title": "MTG da Quadra", "artist": "Recanto Original", "style": "MTG · Phonk BR", "streamer_safe": true},
+	],
+	"futebol": [
+		{"path": "res://game/audio/musica/faixas/football_cup_brazil_funk.ogg", "trim": 1.5, "title": "Football Cup Brazil Funk", "artist": "Artissizm", "style": "Funk · Futebol", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/brazil_football_carnival.ogg", "trim": 1.5, "title": "Brazil Football Carnival", "artist": "Viacheslav Starostin", "style": "Samba · Futebol", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/rio_carnival_samba.ogg", "trim": 1.5, "title": "Rio Carnival Samba", "artist": "HitsLab", "style": "Carnaval", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/carnaval_brasileiro.ogg", "trim": 1.5, "title": "Carnaval Brasileiro", "artist": "The Boys Beats", "style": "Carnaval · Beat", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/brazilian_phonk_3.ogg", "trim": 1.5, "title": "Brazilian Phonk III", "artist": "Sub Clair", "style": "Brazilian Phonk", "streamer_safe": false},
+		{"path": "res://game/audio/musica/eletrofunk_futebol.ogg", "trim": 2.0, "title": "Arquibancada 138", "artist": "Recanto Original", "style": "Baile Funk", "streamer_safe": true},
+		{"path": "res://game/audio/musica/mtg_quadra_drop.ogg", "trim": 2.0, "title": "MTG da Quadra", "artist": "Recanto Original", "style": "MTG · Phonk BR", "streamer_safe": true},
+	],
+	"volei": [
+		{"path": "res://game/audio/musica/faixas/rio_carnival_samba.ogg", "trim": 1.5, "title": "Rio Carnival Samba", "artist": "HitsLab", "style": "Carnaval", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/brazil_night_bounce.ogg", "trim": 1.5, "title": "Brazil Night Bounce", "artist": "OpenMindAudio", "style": "Funk Carioca", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/carnaval_brasileiro.ogg", "trim": 1.5, "title": "Carnaval Brasileiro", "artist": "The Boys Beats", "style": "Carnaval · Beat", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/brazilian_phonk_2.ogg", "trim": 1.5, "title": "Brazilian Phonk II", "artist": "Sub Clair", "style": "Brazilian Phonk", "streamer_safe": false},
+		{"path": "res://game/audio/musica/eletrofunk_volei.ogg", "trim": 2.0, "title": "Verão na Rede", "artist": "Recanto Original", "style": "Eletrofunk", "streamer_safe": true},
+		{"path": "res://game/audio/musica/mtg_recanto_baile.ogg", "trim": 2.0, "title": "MTG do Recanto", "artist": "Recanto Original", "style": "MTG · Funk", "streamer_safe": true},
+	],
+	"tenis": [
+		{"path": "res://game/audio/musica/faixas/brazilian_phonk_inst_2.ogg", "trim": 1.5, "title": "Brazilian Phonk Beat II", "artist": "Sub Clair", "style": "Phonk · Inst.", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/brazil_night_bounce.ogg", "trim": 1.5, "title": "Brazil Night Bounce", "artist": "OpenMindAudio", "style": "Funk Carioca", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/smile_again.ogg", "trim": 1.5, "title": "Smile Again", "artist": "NRA Lab", "style": "Trilha · Vibe", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/brazilian_phonk_inst_1.ogg", "trim": 1.5, "title": "Brazilian Phonk Beat I", "artist": "Sub Clair", "style": "Phonk · Inst.", "streamer_safe": false},
+		{"path": "res://game/audio/musica/eletrofunk_tenis.ogg", "trim": 2.0, "title": "Match Point Groove", "artist": "Recanto Original", "style": "Electro-Funk", "streamer_safe": true},
+	],
+	"golfe": [
+		{"path": "res://game/audio/musica/faixas/brazil_bossa.ogg", "trim": 1.5, "title": "Brazil Bossa", "artist": "EchoBrainz", "style": "Bossa Nova", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/copacabana.ogg", "trim": 1.5, "title": "Copacabana", "artist": "PlaylistSons", "style": "Bossa · Orla", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/voce_e_linda_violao.ogg", "trim": 1.5, "title": "Você é Linda", "artist": "Martin Willer", "style": "Violão BR", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/calendar_july_20.ogg", "trim": 1.5, "title": "Calendar July 20", "artist": "Siles Felipe", "style": "Chill", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/a_sombra_e_a_luz.ogg", "trim": 1.5, "title": "A Sombra e a Luz", "artist": "Djelcy", "style": "Acústica", "streamer_safe": false},
+		{"path": "res://game/audio/musica/eletrofunk_golfe.ogg", "trim": 2.0, "title": "Brisa da Orla", "artist": "Recanto Original", "style": "Tropical Funk", "streamer_safe": true},
+	],
+	"vitoria": [
+		{"path": "res://game/audio/musica/eletrofunk_vitoria.ogg", "trim": 3.0, "title": "Vitória no Baile", "artist": "Recanto Original", "style": "Vinheta", "streamer_safe": true},
+	],
+	"derrota": [
+		{"path": "res://game/audio/musica/eletrofunk_derrota.ogg", "trim": 3.0, "title": "Próxima Rodada", "artist": "Recanto Original", "style": "Vinheta", "streamer_safe": true},
+	],
+}
+
 const LEGACY_MUSIC := {
 	"menu": "res://game/ost/preview/volleyball menu.wav",
 	"replay": "res://game/ost/replay/replay loop.wav",
@@ -83,6 +170,8 @@ const RECANTO_MUSIC := {
 	"tenis": ["res://game/audio/musica/eletrofunk_tenis.ogg", 2.0],
 	"volei": ["res://game/audio/musica/eletrofunk_volei.ogg", 2.0],
 	"futebol": ["res://game/audio/musica/eletrofunk_futebol.ogg", 2.0],
+	"sinuca": ["res://game/audio/musica/eletrofunk_sinuca.ogg", 2.0],
+	"golfe": ["res://game/audio/musica/eletrofunk_golfe.ogg", 2.0],
 	"vestiario": ["res://game/audio/musica/eletrofunk_vestiario.ogg", 2.0],
 	"vitoria": ["res://game/audio/musica/eletrofunk_vitoria.ogg", 3.0],
 	"derrota": ["res://game/audio/musica/eletrofunk_derrota.ogg", 3.0],
@@ -118,6 +207,10 @@ var _lowpass: AudioEffectLowPassFilter = null
 
 var _primary: = ""
 var _layers: = {}
+var _playlist_index := {}
+var _active_meta := {}
+var _trim_db := {}
+var _stream_cache := {}
 
 
 var _intensity: = 0
@@ -206,15 +299,72 @@ func _player(key: String) -> AudioStreamPlayer:
 
 
 
-func _ensure_stream(key: String) -> AudioStreamPlayer:
+func _eligible_tracks(key: String) -> Array:
+	if not PLAYLISTS.has(key):
+		return []
+	var gc := get_node_or_null("/root/GameConfig")
+	var streamer_only: bool = gc != null and bool(gc.get("streamer_mode"))
+	var curated: Array = []
+	var safe: Array = []
+	for entry in PLAYLISTS[key]:
+		var path := String(entry.get("path", ""))
+		if path.is_empty() or not ResourceLoader.exists(path):
+			continue
+		if bool(entry.get("streamer_safe", true)):
+			safe.append(entry)
+		else:
+			curated.append(entry)
+	if streamer_only:
+		return safe
+	# Prefer the curated studio/vocal tracks when available; fall back to
+	# original synthesized tracks if none are present.
+	return curated if not curated.is_empty() else safe
+
+
+func _load_cached_ogg(path: String, loop_on: bool) -> AudioStreamOggVorbis:
+	if not _stream_cache.has(path):
+		var loaded := load(path) as AudioStreamOggVorbis
+		if loaded == null:
+			return null
+		_stream_cache[path] = loaded
+	var stream := _stream_cache[path] as AudioStreamOggVorbis
+	if stream != null:
+		stream.loop = loop_on
+	return stream
+
+
+func _ensure_stream(key: String, force_reload := false) -> AudioStreamPlayer:
 	var p := _player(key)
-	if p == null or p.stream != null:
+	if p == null or (p.stream != null and not force_reload):
 		return p
+	if PLAYLISTS.has(key):
+		var list := _eligible_tracks(key)
+		if not list.is_empty():
+			var idx := int(_playlist_index.get(key, 0)) % list.size()
+			_playlist_index[key] = idx
+			var entry: Dictionary = list[idx]
+			var wants_loop := bool(TRACKS[key].loop) and list.size() == 1
+			var stream := _load_cached_ogg(String(entry.path), wants_loop)
+			if stream != null:
+				if force_reload and p.playing:
+					p.stop()
+				p.stream = stream
+				_trim_db[key] = float(entry.get("trim", 2.0))
+				_active_meta[key] = {
+					"key": key,
+					"title": String(entry.get("title", key)),
+					"artist": String(entry.get("artist", "Recanto Original")),
+					"style": String(entry.get("style", "")),
+					"streamer_safe": bool(entry.get("streamer_safe", true)),
+					"index": idx,
+					"total": list.size(),
+				}
+				return p
 	if RECANTO_MUSIC.has(key):
-		var stream := load(RECANTO_MUSIC[key][0]) as AudioStreamOggVorbis
+		var stream := _load_cached_ogg(RECANTO_MUSIC[key][0], bool(TRACKS[key].loop))
 		if stream != null:
-			stream.loop = bool(TRACKS[key].loop)
 			p.stream = stream
+			_trim_db[key] = float(RECANTO_MUSIC[key][1])
 	elif LEGACY_MUSIC.has(key):
 		var stream := load(LEGACY_MUSIC[key]) as AudioStream
 		if stream != null:
@@ -224,17 +374,71 @@ func _ensure_stream(key: String) -> AudioStreamPlayer:
 func play(key: String, fade: = FULL_FADE, restart: = false) -> void :
 	if not TRACKS.has(key):
 		return
-	_ensure_stream(key)
+	var switching := _primary != key
+	# When re-entering a sport/context from another scene, rotate to the next
+	# track so matches don't always start on track #1.
+	if switching and PLAYLISTS.has(key):
+		var list := _eligible_tracks(key)
+		if list.size() > 1 and _playlist_index.has(key):
+			_playlist_index[key] = (int(_playlist_index[key]) + 1) % list.size()
+			_ensure_stream(key, true)
+		else:
+			_ensure_stream(key)
+	else:
+		_ensure_stream(key)
 	_primary = key
 	_layers.clear()
 	_swell.clear()
 	for k in TRACKS:
 		_set_target(k, 1.0 if k == key else 0.0, fade)
-	_start(key, restart)
+	_start(key, restart or switching)
+	if switching or restart:
+		track_changed.emit(current_track_meta())
 
 
 	if key == "match":
 		_apply_intensity(fade)
+
+
+func next_track(fade := 0.25) -> void:
+	if _primary.is_empty() or not PLAYLISTS.has(_primary):
+		return
+	var list := _eligible_tracks(_primary)
+	if list.size() <= 1:
+		return
+	var p := _player(_primary)
+	if p != null and p.playing:
+		p.stop()
+	_playlist_index[_primary] = (int(_playlist_index.get(_primary, 0)) + 1) % list.size()
+	p = _ensure_stream(_primary, true)
+	if p != null and p.stream != null:
+		_gain[_primary] = 0.08
+		_set_target(_primary, 1.0, fade)
+		p.play(0.0)
+	track_changed.emit(current_track_meta())
+
+
+func can_skip() -> bool:
+	return not _primary.is_empty() and _eligible_tracks(_primary).size() > 1
+
+
+func current_track_meta() -> Dictionary:
+	if _primary.is_empty():
+		return {}
+	return _active_meta.get(_primary, {"key": _primary, "title": _primary, "artist": "", "style": "", "streamer_safe": true, "index": 0, "total": 1})
+
+
+func apply_streamer_mode() -> void:
+	if _primary.is_empty() or not PLAYLISTS.has(_primary):
+		return
+	var p := _player(_primary)
+	if p != null and p.playing:
+		p.stop()
+	_playlist_index[_primary] = 0
+	p = _ensure_stream(_primary, true)
+	if p != null and p.stream != null:
+		p.play(0.0)
+	track_changed.emit(current_track_meta())
 
 
 
@@ -413,14 +617,18 @@ func _start(key: String, restart: bool) -> void :
 		p.play(CLIMAX_AT if key == "match" and _floor >= 2 else 0.0)
 
 func _on_track_finished(key: String) -> void :
-
-
-
 	if _tree_paused:
 		return
-
-
 	if bool(TRACKS[key].get("loop", false)) and float(_target.get(key, 0.0)) > 0.01:
+		var list := _eligible_tracks(key)
+		if list.size() > 1:
+			_playlist_index[key] = (int(_playlist_index.get(key, 0)) + 1) % list.size()
+			var p := _ensure_stream(key, true)
+			if p != null and p.stream != null:
+				p.play(0.0)
+				if key == _primary:
+					track_changed.emit(current_track_meta())
+			return
 		var p: = _player(key)
 		if p != null and p.stream != null:
 			p.play(0.0)
@@ -448,19 +656,18 @@ func _process(delta: float) -> void :
 			float(_rate[key]) * delta)
 		var g: float = float(_gain[key]) * _duck
 		if g <= 0.001:
-
-
 			if p.playing and float(_target[key]) <= 0.001:
 				p.stop()
 		else:
-			p.volume_db = linear_to_db(clampf(g, 0.0009, 4.0))
+			p.volume_db = linear_to_db(clampf(g, 0.0009, 4.0)) + float(_trim_db.get(key, 0.0))
 
 
 func _build_recanto_players() -> void:
 	for key in RECANTO_MUSIC:
 		var p := AudioStreamPlayer.new()
 		p.name = key
-		p.volume_db = float(RECANTO_MUSIC[key][1])
+		_trim_db[key] = float(RECANTO_MUSIC[key][1])
+		p.volume_db = _trim_db[key]
 		add_child(p)
 
 
@@ -476,8 +683,10 @@ func _on_scene_changed() -> void:
 		play("volei")
 	elif path.begins_with("res://game/soccer/"):
 		play("futebol")
+	elif path.begins_with("res://game/billiards/"):
+		play("sinuca")
 	elif path.begins_with("res://game/golf/"):
-		play("vestiario")   # the calmest track, until golf has its own
+		play("golfe")
 	elif path == "res://game/ui/menu.tscn" and not GameConfig.startup_loading:
 		if _primary != "recanto_menu":
 			play("recanto_menu")

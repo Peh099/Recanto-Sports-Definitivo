@@ -117,6 +117,7 @@ const RECANTO_STYLE := preload("res://game/ui/recanto/recanto_theme.gd")
 var recanto_style := false
 var recanto_settings := false
 const RECANTO_BUSES := ["master", "music", "sfx"]
+const RECANTO_AUDIO_KEYS := ["streamer_mode"]
 const RECANTO_VIDEO_KEYS := ["window_mode", "window_size", "fullscreen_render_height", "vsync", "max_fps", "resolution_3d", "msaa", "show_fps", "reduce_motion"]
 const RECANTO_GAME_KEYS := ["basketball_mouse_sensitivity", "invert_cam_x", "invert_cam_y", "show_control_hints", "pad_when_unfocused"]
 var _recanto_original: Dictionary = {}
@@ -253,7 +254,7 @@ func _build_now() -> void :
 
 func _build_recanto_tabs(tabs: TabContainer) -> void:
 	if _recanto_original.is_empty():
-		for key in RECANTO_VIDEO_KEYS + RECANTO_GAME_KEYS:
+		for key in RECANTO_AUDIO_KEYS + RECANTO_VIDEO_KEYS + RECANTO_GAME_KEYS:
 			_recanto_original[key] = GameConfig.get(key)
 		for bus in RECANTO_BUSES:
 			_recanto_original[bus] = GameConfig.get_volume(bus)
@@ -266,7 +267,10 @@ func _build_recanto_tabs(tabs: TabContainer) -> void:
 		_range(audio, audio_labels[i], 0.0, 1.0, 0.01, _recanto_pending[bus],
 			func(value: float) -> String: return "%d%%" % roundi(value * 100.0),
 			_set_recanto_pending.bind(bus), AUDIO_DEFAULTS[bus])
-	_recanto_reset_button(audio, "Restaurar áudio", RECANTO_BUSES, AUDIO_DEFAULTS)
+	_recanto_check(audio, "Modo Streamer (apenas trilhas 100% livres)", "streamer_mode")
+	var audio_defaults := AUDIO_DEFAULTS.duplicate()
+	audio_defaults["streamer_mode"] = false
+	_recanto_reset_button(audio, "Restaurar áudio", RECANTO_BUSES + RECANTO_AUDIO_KEYS, audio_defaults)
 
 	var video := _tab(tabs, "Vídeo")
 	_recanto_display(video)
@@ -358,6 +362,8 @@ func _apply_recanto_settings() -> void:
 		GameConfig.apply_frame_cap()
 	if _recanto_pending.msaa != _recanto_original.msaa:
 		GameConfig.apply_msaa()
+	if _recanto_pending.get("streamer_mode", false) != _recanto_original.get("streamer_mode", false):
+		MusicManager.apply_streamer_mode()
 	GameConfig.save_settings()
 	_recanto_original.clear()
 	_recanto_pending.clear()

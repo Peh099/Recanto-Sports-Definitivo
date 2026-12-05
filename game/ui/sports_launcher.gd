@@ -78,6 +78,9 @@ var _quit_timer: Timer
 var _pages: Array[Control] = []
 var _page_blocker: Control
 var _curtain: FX.Curtain
+var _radio_bar: PanelContainer
+var _radio_label: Label
+var _radio_next: Button
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -148,6 +151,7 @@ func _ready() -> void:
 		FX.juice(button, 1.03)
 	if not GameConfig.startup_loading and MusicManager.current() == "":
 		MusicManager.play("recanto_menu", 0.6)
+	_refresh_radio(MusicManager.current_track_meta())
 	if GameConfig.has_meta("recanto_reward"):
 		_celebrate_reward.call_deferred(GameConfig.get_meta("recanto_reward"))
 		GameConfig.remove_meta("recanto_reward")
@@ -222,8 +226,54 @@ func _build_header() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
 	row.add_child(spacer)
+	_build_radio_bar(row)
 	_player_chip = WIDGETS.PlayerChip.new()
 	row.add_child(_player_chip)
+
+
+func _build_radio_bar(parent: Control) -> void:
+	_radio_bar = PanelContainer.new()
+	_radio_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var sb := VISUAL.surface(Color("#1d223bd9"), 12, 5, Color(VISUAL.LINE, 0.72))
+	sb.content_margin_left = 11
+	sb.content_margin_right = 8
+	sb.content_margin_top = 4
+	sb.content_margin_bottom = 4
+	_radio_bar.add_theme_stylebox_override("panel", sb)
+	parent.add_child(_radio_bar)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	_radio_bar.add_child(row)
+	var note := VISUAL.label("♪", 14, VISUAL.MINT, VISUAL.DISPLAY)
+	row.add_child(note)
+	_radio_label = VISUAL.label("Baile no Ritmo · Funk · Baile", 12, VISUAL.CREAM)
+	row.add_child(_radio_label)
+	_radio_next = Button.new()
+	_radio_next.text = "⏭"
+	_radio_next.tooltip_text = "Próxima música"
+	_radio_next.custom_minimum_size = Vector2(26, 22)
+	_radio_next.focus_mode = Control.FOCUS_NONE
+	VISUAL.button(_radio_next, "secondary", VISUAL.MINT, false)
+	_radio_next.add_theme_font_size_override("font_size", 11)
+	_radio_next.pressed.connect(func():
+		FX.play(self, FX.SFX_PRESS, -14.0)
+		MusicManager.next_track())
+	row.add_child(_radio_next)
+	if not MusicManager.track_changed.is_connected(_refresh_radio):
+		MusicManager.track_changed.connect(_refresh_radio)
+
+
+func _refresh_radio(meta: Dictionary) -> void:
+	if _radio_bar == null or not is_instance_valid(_radio_bar):
+		return
+	var title := String(meta.get("title", ""))
+	if title.is_empty():
+		_radio_bar.visible = false
+		return
+	var style := String(meta.get("style", ""))
+	_radio_label.text = "%s · %s" % [title, style] if not style.is_empty() else title
+	_radio_next.visible = MusicManager.can_skip()
+	_radio_bar.visible = _visible_page != _home
 
 ## Main menu: a big PLAY button, sporty tiles for the other screens and the
 ## daily reward card on the right.
@@ -360,10 +410,10 @@ func _open_wardrobe(index: int) -> void:
 	# Already on the page (switching section): pick the music now.
 	_pick_page_music(_wardrobe_page)
 
-## Shop and inventory have their own track; the profile and the rest of the
-## menu play the main menu track.
+## Shop, inventory and profile play the soundtrack playlist; the rest of the
+## menu plays the main menu funk/phonk playlist.
 func _pick_page_music(page: Control) -> void:
-	if page == _wardrobe_page and _wardrobe_section != 0:
+	if page == _wardrobe_page:
 		if MusicManager.current() != "vestiario":
 			MusicManager.play("vestiario", 0.8)
 	elif MusicManager.current() == "vestiario":
@@ -658,6 +708,8 @@ func _apply_page(page: Control, focus := true) -> void:
 	var basketball := page in [_basketball_page, _basketball_modes, _basketball_join]
 	_header_back.visible = page not in [_home, _main_menu]
 	_player_chip.visible = page != _home
+	if _radio_bar != null:
+		_radio_bar.visible = page != _home and not MusicManager.current_track_meta().is_empty()
 	if _visible_page != null and is_inside_tree():
 		_player_chip.refresh()
 		if page == _main_menu:
