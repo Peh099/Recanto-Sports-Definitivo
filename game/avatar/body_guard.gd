@@ -20,7 +20,7 @@ const PRIORITY := 900
 ## Athletes farther than this from the camera are not checked (m).
 const FAR := 40.0
 ## Frames between looks for wardrobe meshes shown since the last bake.
-const BAKE_EVERY := 15
+const BAKE_EVERY := 90
 
 var motion: MOTION
 var avatar: Node3D

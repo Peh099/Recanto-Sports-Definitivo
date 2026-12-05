@@ -26,7 +26,7 @@ var shop: LOJA
 var save_timer := Timer.new()
 var preview_item := ""
 var preview_label := Label.new()
-var motion_clip := ""
+var motion_clip := "idle"
 var motion_hands: Array[MeshInstance3D] = []
 var motion_arms: Array[ARM] = []
 var embedded := false
@@ -284,7 +284,10 @@ func _build_motion_preview(parent: Control, studio: Node3D) -> void:
 	row.add_child(_label("Animação", 16))
 	var choices := OptionButton.new()
 	choices.size_flags_horizontal = SIZE_EXPAND_FILL
-	choices.add_item("Pose de personalização")
+	choices.add_item("Parado (vivo)")
+	choices.set_item_metadata(0, "idle")
+	choices.add_item("Pose de personalização (braços abertos)")
+	choices.set_item_metadata(1, "")
 	var names := MOTION.names()
 	var labels := {
 		"idle": "Parado", "idle_alt": "Parado (alternativo)", "stand": "Base",
@@ -303,12 +306,14 @@ func _build_motion_preview(parent: Control, studio: Node3D) -> void:
 		"golfe_putt": "Golfe · Putt", "golfe_putt_recupera": "Golfe · Final do putt",
 	}
 	for clip in names:
+		if clip == "idle":
+			continue
 		var pretty: String = labels.get(clip, clip.replace("_", " ").capitalize())
 		choices.add_item(pretty)
 		choices.set_item_metadata(choices.item_count - 1, clip)
 	row.add_child(choices)
 	choices.item_selected.connect(func(index):
-		motion_clip = "" if index == 0 else String(choices.get_item_metadata(index))
+		motion_clip = String(choices.get_item_metadata(index))
 		_apply_look()
 		_update_camera())
 	for side in [-1.0, 1.0]:
@@ -344,10 +349,16 @@ func _refresh_motion_arms(look: Dictionary) -> void:
 		hand.material_override = skin
 		arm.recolor(skin, LOOK.shirt_color(look))
 		LOOK.add_wristwear(hand, look)
+	if avatar != null and avatar.has_meta("body_guard"):
+		var bg: Node = avatar.get_meta("body_guard")
+		if is_instance_valid(bg):
+			bg.set("enabled", not motion_clip.is_empty() and motion_clip != "idle")
 	if active:
 		_pose_preview(0.0)
 
 func _process(delta: float) -> void:
+	if not is_visible_in_tree():
+		return
 	if not motion_clip.is_empty() and avatar != null:
 		_pose_preview(delta)
 	# Gamepad: the right stick turns the athlete and tilts the view, the
@@ -365,6 +376,7 @@ func _process(delta: float) -> void:
 
 func _pose_preview(delta: float) -> void:
 	var animator: MOTION = avatar.get_meta("motion")
+	animator.alive = 1.0 if motion_clip in ["idle", "idle_alt", "stand"] else 0.0
 	animator.animate(motion_clip, delta, 1.0, true, -1.0, not motion_clip.begins_with("jump_") and not motion_clip.ends_with("_air"))
 	if animator.experimental_skeleton != null:
 		return

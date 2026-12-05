@@ -184,6 +184,25 @@ var _stretch := {}
 var _thigh_dirs: Array[Vector3] = [Vector3.DOWN, Vector3.DOWN]
 var _gait_pump := false
 var _gait_run := 0.45
+## Cartoon squash-and-stretch factor on the Hips bone (1 = neutral; >1 stretch,
+## <1 squash) and smoothed floor-clearance lift to avoid 1-frame vertical pops.
+var _squash_now := 1.0
+var _floor_lift_now := 0.0
+var _bone_cache := {}
+var _bone_cache_rig_id := 0
+
+func _bone(bone_name: String) -> int:
+	if experimental_skeleton == null:
+		return -1
+	var rid := experimental_skeleton.get_instance_id()
+	if rid != _bone_cache_rig_id:
+		_bone_cache.clear()
+		_bone_cache_rig_id = rid
+	if _bone_cache.has(bone_name):
+		return int(_bone_cache[bone_name])
+	var idx := experimental_skeleton.find_bone(bone_name)
+	_bone_cache[bone_name] = idx
+	return idx
 
 static func _cleaned_clips() -> Dictionary:
 	if _cleaned.is_empty():
@@ -293,6 +312,10 @@ func reset_bind() -> void:
 		if is_instance_valid(part):
 			part.transform = _bind[part]
 	_bind.clear()
+	_eased.clear()
+	_eased_from.clear()
+	_squash_now = 1.0
+	_floor_lift_now = 0.0
 	if experimental_skeleton != null:
 		experimental_skeleton.reset_bone_poses()
 		apply_head_proportions()
@@ -338,7 +361,7 @@ func animate(clip: String, delta: float, pace := 1.0, repeat := false, phase := 
 	_last_delta = delta
 	_head_tilt_start = _head_tilt_now
 	_head_turn_start = _head_turn_now
-	_eased_from = _eased.duplicate()
+	_eased_from.assign(_eased)
 	_ease = 1.0 - exp(-POSE_EASE_RATE * delta) if delta > 0.0 else 1.0
 	# The court's stride sets the legs and the bounce itself (gait_weight is set
 	# before animate()): easing would only blunt the steps.
@@ -603,7 +626,14 @@ func _keep_rig_above_floor() -> void:
 		var height := (rig.global_transform * rig.get_bone_global_pose(bone).origin).y - floor_y
 		deficit = maxf(deficit, standing * float(FLOOR_JOINTS[joint]) - height)
 	if deficit > 0.001:
-		var up := rig.global_basis.inverse() * Vector3(0.0, deficit, 0.0)
+		_floor_lift_now = maxf(_floor_lift_now, deficit)
+	elif _floor_lift_now > 0.0005:
+		var drop_a := 1.0 - exp(-14.0 * _last_delta) if _last_delta > 0.0 else 1.0
+		_floor_lift_now = lerpf(_floor_lift_now, 0.0, drop_a)
+	else:
+		_floor_lift_now = 0.0
+	if _floor_lift_now > 0.001:
+		var up := rig.global_basis.inverse() * Vector3(0.0, _floor_lift_now, 0.0)
 		rig.set_bone_pose_position(hips, rig.get_bone_pose_position(hips) + up)
 
 func _leg_chain(hip: Vector3, target: Vector3, upper: float, lower: float) -> PackedVector3Array:
@@ -665,9 +695,26 @@ func _pose_experimental(torso: Basis, thighs: Array[Transform3D], shins: Array[T
 	lift = _eased_value("lift", lift)
 	rig.set_bone_pose_position(hip, rig.get_bone_rest(hip).origin + axis * Vector3.UP * lift / 1.72)
 	if not is_zero_approx(hips_yaw):
-		_set_model_rotation("Hips", axis, Basis(Vector3.UP, hips_yaw))
+		_set_model_rotation("Hips", axis, _eased_rotation("Hips", Basis(Vector3.UP, hips_yaw)))
 	else:
-		rig.set_bone_pose_rotation(hip, Quaternion.IDENTITY)
+		_set_model_rotation("Hips", axis, _eased_rotation("Hips", Basis.IDENTITY))
+	# Volume-preserving cartoon squash-and-stretch on Hips for lively game feel:
+	# stretches on airborne leaps, squashes gently on crouches/landings/dribbles.
+	var target_squash := 1.0
+	if _last_delta > 0.0:
+		if _air > 0.06 or _clip.begins_with("jump_rise") or _clip == "jump_fall" or _clip.begins_with("spike") or _clip == "set_air":
+			target_squash = 1.055
+		elif _clip in ["land", "charge", "sprint_start", "stop", "set_low"] or _clip.begins_with("recieve") or dribble_bob > 0.25:
+			target_squash = 0.935
+		elif _clip.begins_with("fut_comemora") or _clip in ["golfe_comemora", "nice1"]:
+			target_squash = 1.0 + sin(_time * 12.0) * 0.045
+	var sq_a := 1.0 - exp(-16.0 * _last_delta) if _last_delta > 0.0 else 1.0
+	_squash_now = lerpf(_squash_now, target_squash, sq_a)
+	if absf(_squash_now - 1.0) > 0.001:
+		var inv_xz := 1.0 / sqrt(_squash_now)
+		rig.set_bone_pose_scale(hip, Vector3(inv_xz, _squash_now, inv_xz))
+	else:
+		rig.set_bone_pose_scale(hip, Vector3.ONE)
 	var spine_basis := _eased_rotation("Spine", torso)
 	var upper_spine := rig.find_bone("UpperSpine")
 	if upper_spine >= 0:
@@ -686,12 +733,28 @@ func _pose_experimental(torso: Basis, thighs: Array[Transform3D], shins: Array[T
 	var turn_a := 1.0 - exp(-HEAD_TURN_RATE * _last_delta) if _last_delta > 0.0 else 1.0
 	_head_tilt_now = lerpf(_head_tilt_start, head_tilt, head_a)
 	_head_turn_now = lerpf(_head_turn_start, clampf(head_turn + hip_look, -0.9, 0.9), turn_a)
+	# Playful cartoon head secondary motion (gentle nod & tilt during idle, sprint and celebrations).
+	var head_roll := 0.0
+	var head_nod := 0.0
+	if _last_delta > 0.0:
+		if _gait_pump:
+			var run_w := clampf(_gait_run, 0.0, 1.0)
+			var cyc := stride.x * TAU if stride.x >= 0.0 else _time * 8.5
+			head_roll = sin(cyc) * lerpf(0.032, 0.062, run_w)
+			head_nod = cos(cyc * 2.0) * lerpf(0.020, 0.042, run_w)
+		elif _clip.begins_with("fut_comemora") or _clip in ["golfe_comemora", "nice1"]:
+			head_roll = sin(_time * 9.0) * 0.09
+			head_nod = sin(_time * 18.0) * 0.055
+		elif alive > 0.0 and (_clip.is_empty() or _clip in ["idle", "idle_alt", "stand"]):
+			head_roll = sin(_life_time * 1.45) * 0.048 * alive
+			head_nod = sin(_life_time * 2.15) * 0.024 * alive
 	var neck := rig.find_bone("Neck")
+	var total_pitch := -_head_tilt_now + head_nod
 	if neck >= 0:
-		_set_model_rotation("Neck", axis, Basis(Vector3.UP, _head_turn_now * 0.35) * Basis(Vector3.RIGHT, -_head_tilt_now * 0.35))
-		_set_model_rotation("Head", axis, Basis(Vector3.UP, _head_turn_now * 0.65) * Basis(Vector3.RIGHT, -_head_tilt_now * 0.65))
+		_set_model_rotation("Neck", axis, Basis(Vector3.UP, _head_turn_now * 0.35) * Basis(Vector3.RIGHT, total_pitch * 0.35) * Basis(Vector3.BACK, head_roll * 0.35))
+		_set_model_rotation("Head", axis, Basis(Vector3.UP, _head_turn_now * 0.65) * Basis(Vector3.RIGHT, total_pitch * 0.65) * Basis(Vector3.BACK, head_roll * 0.65))
 	else:
-		_set_model_rotation("Head", axis, Basis(Vector3.UP, _head_turn_now) * Basis(Vector3.RIGHT, -_head_tilt_now))
+		_set_model_rotation("Head", axis, Basis(Vector3.UP, _head_turn_now) * Basis(Vector3.RIGHT, total_pitch) * Basis(Vector3.BACK, head_roll))
 	_sync_neck_support()
 	for side in 2:
 		var suffix := ".R" if side == 0 else ".L"
@@ -713,8 +776,11 @@ func _pose_experimental(torso: Basis, thighs: Array[Transform3D], shins: Array[T
 		var lower := Basis(Quaternion(lower_rest, lower_dir))
 		var clav_basis := _apply_clavicle_rhythm(suffix, axis, upper_dir)
 		var chest_chain := Basis(Vector3.UP, hips_yaw) * spine_basis * Basis(Vector3.UP, spine_yaw) * chest_basis * clav_basis
-		_set_model_rotation("UpperArm" + suffix, axis, chest_chain.inverse() * upper)
-		_set_model_rotation("Forearm" + suffix, axis, upper.inverse() * lower)
+		# Ease arm transitions between clips so arms never snap/teleport in 1 frame.
+		var upper_local := _eased_rotation("UpperArm" + suffix, chest_chain.inverse() * upper)
+		var lower_local := _eased_rotation("Forearm" + suffix, upper.inverse() * lower)
+		_set_model_rotation("UpperArm" + suffix, axis, upper_local)
+		_set_model_rotation("Forearm" + suffix, axis, lower_local)
 
 		_update_arm_blends(suffix)
 	_read_pose_ankles()
@@ -838,7 +904,7 @@ func _eased_value(key: String, value: float) -> float:
 	return value
 
 func _set_model_rotation(bone: String, axis: Basis, rotation: Basis) -> void:
-	var index := experimental_skeleton.find_bone(bone)
+	var index := _bone(bone)
 	if index >= 0:
 		experimental_skeleton.set_bone_pose_rotation(index, (axis * rotation * axis.inverse()).get_rotation_quaternion())
 
@@ -1171,8 +1237,7 @@ func arm_stretch(side: float) -> float:
 	return float(_stretch.get(".R" if side > 0.0 else ".L", 1.0))
 
 func _apply_clavicle_rhythm(suffix: String, axis: Basis, upper_dir: Vector3) -> Basis:
-	var rig := experimental_skeleton
-	var clav := rig.find_bone("Clavicle" + suffix)
+	var clav := _bone("Clavicle" + suffix)
 	if clav < 0:
 		return Basis.IDENTITY
 	var sgn := 1.0 if suffix == ".R" else -1.0
@@ -1186,15 +1251,15 @@ func _apply_clavicle_rhythm(suffix: String, axis: Basis, upper_dir: Vector3) -> 
 
 func _update_arm_blends(suffix: String) -> void:
 	var rig := experimental_skeleton
-	var shoulder := rig.find_bone("ShoulderSupport" + suffix)
-	var upper := rig.find_bone("UpperArm" + suffix)
+	var shoulder := _bone("ShoulderSupport" + suffix)
+	var upper := _bone("UpperArm" + suffix)
 	if shoulder >= 0 and upper >= 0:
 		rig.set_bone_pose_rotation(shoulder, Quaternion.IDENTITY.slerp(rig.get_bone_pose_rotation(upper), 0.35))
 	_sync_twist_support("UpperArmTwist" + suffix, "UpperArm" + suffix, "Forearm" + suffix)
 	_sync_twist_support("ForearmTwist" + suffix, "Forearm" + suffix, "Hand" + suffix)
 	for names in [["ElbowBlend", "Forearm"], ["WristBlend", "Hand"]]:
-		var helper := rig.find_bone(names[0] + suffix)
-		var joint := rig.find_bone(names[1] + suffix)
+		var helper := _bone(names[0] + suffix)
+		var joint := _bone(names[1] + suffix)
 		if helper >= 0 and joint >= 0:
 			rig.set_bone_pose_rotation(helper, Quaternion.IDENTITY.slerp(rig.get_bone_pose_rotation(joint), 0.5))
 
@@ -1203,9 +1268,9 @@ func _update_arm_blends(suffix: String) -> void:
 ## Original joint transforms still locate the wrists and held sports equipment.
 func _sync_twist_support(helper_name: String, source_name: String, next_name: String) -> void:
 	var rig := experimental_skeleton
-	var helper := rig.find_bone(helper_name)
-	var source := rig.find_bone(source_name)
-	var next := rig.find_bone(next_name)
+	var helper := _bone(helper_name)
+	var source := _bone(source_name)
+	var next := _bone(next_name)
 	if helper < 0 or source < 0 or next < 0:
 		return
 	var axis := rig.get_bone_rest(next).origin.normalized()
@@ -1222,8 +1287,8 @@ func _sync_twist_support(helper_name: String, source_name: String, next_name: St
 
 func _sync_neck_support() -> void:
 	var rig := experimental_skeleton
-	var support := rig.find_bone("NeckSupport")
-	var head := rig.find_bone("Head")
+	var support := _bone("NeckSupport")
+	var head := _bone("Head")
 	if support < 0 or head < 0:
 		return
 	var offset := rig.get_bone_pose_position(head) - rig.get_bone_rest(head).origin
@@ -1235,12 +1300,12 @@ func _sync_neck_support() -> void:
 func _sync_leg_supports() -> void:
 	var rig := experimental_skeleton
 	for suffix in [".L", ".R"]:
-		var knee := rig.find_bone("KneeSupport" + suffix)
-		var shin := rig.find_bone("Shin" + suffix)
+		var knee := _bone("KneeSupport" + suffix)
+		var shin := _bone("Shin" + suffix)
 		if knee >= 0 and shin >= 0:
 			rig.set_bone_pose_rotation(knee, Quaternion.IDENTITY.slerp(rig.get_bone_pose_rotation(shin), 0.5))
-		var toe := rig.find_bone("Toes" + suffix)
-		var foot := rig.find_bone("Foot" + suffix)
+		var toe := _bone("Toes" + suffix)
+		var foot := _bone("Foot" + suffix)
 		if toe >= 0 and foot >= 0:
 			# Real heel-strike -> mid-stance -> toe-off hinge: when the foot pitches down
 			# into push-off, the toes dorsiflex cleanly so the forefoot stays planted on the floor.

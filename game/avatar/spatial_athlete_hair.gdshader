@@ -63,5 +63,21 @@ void fragment() {
 	}
 	ALBEDO = hair_color * COLOR.rgb;
 	ROUGHNESS = roughness_value;
-	SPECULAR = 0.4;
+	SPECULAR = 0.38;
+}
+
+void light() {
+	float ndl = dot(NORMAL, LIGHT);
+	float ndv = max(dot(NORMAL, VIEW), 0.0);
+	float lit = smoothstep(-0.06, 0.16, ndl * ATTENUATION);
+	vec3 shadow_col = vec3(0.50, 0.47, 0.65);
+	vec3 warm_col = vec3(1.06, 1.03, 0.98);
+	float ink = 1.0 - smoothstep(0.10, 0.24, ndv);
+	vec3 inked = mix(ALBEDO * mix(shadow_col, warm_col, lit), ALBEDO * 0.22, ink * 0.72);
+	DIFFUSE_LIGHT += inked * LIGHT_COLOR * 0.42;
+	vec3 half_v = normalize(LIGHT + VIEW);
+	float halo = smoothstep(0.86, 0.94, max(dot(NORMAL, half_v), 0.0)) * ATTENUATION;
+	float rim = pow(1.0 - ndv, 3.0) * smoothstep(0.08, 0.55, ndl) * ATTENUATION * (1.0 - ink);
+	vec3 hair_glint = mix(ALBEDO * 1.4, vec3(1.0, 0.96, 0.90), 0.22);
+	SPECULAR_LIGHT += LIGHT_COLOR * hair_glint * (halo * 0.12 + rim * 0.10);
 }

@@ -62,6 +62,15 @@ uniform int brow_style : hint_range(0, 5) = 0;
 // 0 smile, 1 neutral, 2 frown, 3 angry, 4 smirk, 5 surprised, 6 small smile,
 // 7 toothy grin, 8 laugh, 9 tongue out, 10 cat, 11 whistle, 12 side line.
 uniform int mouth_style : hint_range(0, 12) = 0;
+
+group_uniforms cartoon_life;
+// Procedural facial animation driven by athlete_expression.gd:
+// blink closes lids smoothly, eye_look darts pupils, expression_override
+// triggers humorous reactions (-1 off, 0 happy, 1 excited, 2 effort, 3 wink, 4 dizzy).
+uniform float blink : hint_range(0.0, 1.0) = 0.0;
+uniform vec2 eye_look = vec2(0.0);
+uniform int expression_override : hint_range(-1, 4) = -1;
+uniform float blush_strength : hint_range(0.0, 1.0) = 0.42;
 group_uniforms;
 
 const vec3 SCLERA = vec3(0.96, 0.95, 0.93);
@@ -99,56 +108,84 @@ float curve_line(vec2 p, float y, float w, float half_len) {
 }
 
 // Per-style eye shape: x = half width, y = half height, z = lid drop (0 open), w = lid slant.
-vec4 eye_shape() {
-	vec4 s = vec4(0.088, 0.060, 0.42, 0.40);          // classic: heavy lid slanting to the nose
-	if (eye_style == 1) s = vec4(0.068, 0.068, 0.0, 0.0);
-	else if (eye_style == 2) s = vec4(0.090, 0.048, 0.18, -0.18);
-	else if (eye_style == 3) s = vec4(0.088, 0.034, 0.10, 0.10);
-	else if (eye_style == 4) s = vec4(0.086, 0.058, 0.62, 0.0);
-	else if (eye_style == 5) s = vec4(0.074, 0.082, 0.0, 0.0);
-	else if (eye_style == 6) s = vec4(0.070, 0.040, 0.0, 0.0);
-	else if (eye_style == 7) s = vec4(0.090, 0.052, 0.36, 0.58);
-	else if (eye_style == 8) s = vec4(0.078, 0.074, 0.0, 0.0);
-	else if (eye_style == 9) s = vec4(0.074, 0.064, 0.06, 0.0);
+vec4 eye_shape(int st) {
+	// Expressive, playful cartoon classic eye: open and lively with a slight confident slant.
+	vec4 s = vec4(0.084, 0.068, 0.16, 0.16);
+	if (st == 1) s = vec4(0.070, 0.072, 0.0, 0.0);
+	else if (st == 2) s = vec4(0.090, 0.052, 0.14, -0.14);
+	else if (st == 3) s = vec4(0.088, 0.036, 0.10, 0.08);
+	else if (st == 4) s = vec4(0.086, 0.058, 0.56, 0.0);
+	else if (st == 5) s = vec4(0.076, 0.084, 0.0, 0.0);
+	else if (st == 6) s = vec4(0.074, 0.044, 0.0, 0.0);
+	else if (st == 7) s = vec4(0.090, 0.056, 0.30, 0.46);
+	else if (st == 8) s = vec4(0.080, 0.078, 0.0, 0.0);
+	else if (st == 9) s = vec4(0.076, 0.068, 0.04, 0.0);
 	s.xy *= eye_size;
 	return s;
 }
 
 // One eye; p is relative to the eye center with +x pointing away from the nose.
-vec4 eye(vec2 p) {
-	vec4 shape = eye_shape();
+// side_sign: -1 = avatar's right eye (viewer left), +1 = avatar's left eye (viewer right).
+vec4 eye(vec2 p, float side_sign) {
+	int st = eye_style;
+	bool winking = expression_override == 3 && side_sign > 0.0;
+	if (expression_override == 0) st = 6;       // happy ^ ^
+	else if (expression_override == 1) st = 5;  // excited wide O_O
+	else if (expression_override == 4) st = 5;  // dizzy wide
+
+	vec4 shape = eye_shape(st);
 	vec2 r = shape.xy;
-	if (eye_style == 6) {
-		// Happy: closed eye, an upward arc.
-		float y = 0.028 * eye_size * (1.0 - pow(p.x / r.x, 2.0)) - 0.012 * eye_size;
-		float arc = fill(curve_line(p, y, 0.007 * eye_size, r.x));
+
+	// Effort >_< squeezed cartoon chevron eyes!
+	if (expression_override == 2) {
+		float d1 = sd_stroke(p, vec2(-r.x * 0.72, 0.0), vec2(r.x * 0.72, r.y * 0.52), 0.008 * eye_size, 0.007 * eye_size);
+		float d2 = sd_stroke(p, vec2(-r.x * 0.72, 0.0), vec2(r.x * 0.72, -r.y * 0.46), 0.008 * eye_size, 0.007 * eye_size);
+		return vec4(INK, fill(min(d1, d2)));
+	}
+	// Happy closed arc ^ ^ or playful wink!
+	if (st == 6 || winking) {
+		float arch = winking ? 0.032 : 0.030;
+		float y = arch * eye_size * (1.0 - pow(p.x / r.x, 2.0)) - 0.010 * eye_size;
+		float arc = fill(curve_line(p, y, 0.0085 * eye_size, r.x * 0.96));
 		return vec4(INK, arc);
 	}
+	// Blinking smoothly squashes eye open height down to a crisp closed lash curve.
+	if (blink > 0.84) {
+		float y = -0.014 * eye_size + 0.012 * eye_size * pow(p.x / r.x, 2.0);
+		float arc = fill(curve_line(p, y, 0.0075 * eye_size, r.x * 0.98));
+		return vec4(INK, arc);
+	}
+	float lid_drop = mix(shape.z, 0.94, smoothstep(0.0, 0.85, blink));
 	float outline = sd_ellipse(p, r);
-	float lid_y = r.y * (1.0 - 2.0 * shape.z) + shape.w * p.x;
+	float lid_y = r.y * (1.0 - 2.0 * lid_drop) + shape.w * p.x * (1.0 - blink);
 	float below_lid = p.y - lid_y;
 	float open_eye = max(outline, below_lid);
 	float white = fill(open_eye);
-	// Big dark iris looking slightly in and down, as sculpted.
-	float iris_scale = eye_style == 5 ? 0.62 : 0.92;
-	vec2 iris_c = vec2(-0.012, -0.010) * eye_size;
-	float iris_r = min(r.x, r.y) * iris_scale + 0.008 * eye_size;
+	// Expressive iris with live eye_look tracking (eye_look.x is world-horizontal,
+	// mirrored by side_sign so both eyes look the same direction!).
+	float iris_scale = (st == 5) ? 0.56 : 0.84;
+	vec2 look_off = vec2(eye_look.x * side_sign * 0.022, eye_look.y * 0.016);
+	if (expression_override == 4) {
+		look_off = vec2(side_sign * 0.018, side_sign * 0.018); // goofy crossed/dizzy pupils
+	}
+	vec2 iris_c = (vec2(-0.008, -0.006) + look_off) * eye_size;
+	float iris_r = min(r.x, r.y) * iris_scale + 0.006 * eye_size;
 	float iris = fill(length(p - iris_c) - iris_r) * white;
-	float pupil = fill(length(p - iris_c) - iris_r * 0.5) * white;
-	// The classic style keeps the sculpt's flat black iris; the others get a highlight.
-	float big = eye_style == 8 ? 1.7 : 1.0;
-	float shine = fill(length(p - iris_c - vec2(0.018, 0.016) * eye_size) - 0.011 * eye_size * big) * white * float(eye_style != 0);
-	float shine2 = fill(length(p - iris_c - vec2(-0.016, -0.02) * eye_size) - 0.006 * eye_size) * white * float(eye_style == 8 || eye_style == 5);
-	float lid_line = fill(abs(below_lid) - 0.008 * eye_size) * fill(abs(p.x) - r.x * 1.08) * step(0.001, shape.z + abs(shape.w));
-	float top_line = fill(abs(outline) - 0.006 * eye_size) * step(0.0, p.y);
+	float pupil = fill(length(p - iris_c) - iris_r * 0.52) * white;
+	// Crisp cartoon double eye-sparkles on EVERY open eye style (gives life & charm!).
+	float big = (st == 8 || expression_override == 1) ? 1.45 : 1.05;
+	float shine = fill(length(p - iris_c - vec2(0.016, 0.016) * eye_size) - 0.012 * eye_size * big) * white;
+	float shine2 = fill(length(p - iris_c - vec2(-0.014, -0.016) * eye_size) - 0.0065 * eye_size * big) * white;
+	float lid_line = fill(abs(below_lid) - 0.0085 * eye_size) * fill(abs(p.x) - r.x * 1.08) * step(0.001, lid_drop + abs(shape.w));
+	float top_line = fill(abs(outline) - 0.0065 * eye_size) * step(-0.01, p.y);
+	// Bold comic rim around lower sclera for crisp cartoon readability from far away.
+	float bottom_rim = fill(abs(outline) - 0.004 * eye_size) * step(p.y, 0.0) * 0.85;
 	vec3 c = mix(SCLERA, eye_color, iris);
-	c = mix(c, eye_color * 0.25, pupil);
+	c = mix(c, eye_color * 0.22, pupil);
 	c = mix(c, vec3(1.0), max(shine, shine2));
-	// Without a lid the eye's own top outline is the lash line.
-	float no_lid = step(shape.z + abs(shape.w), 0.001);
-	float line = max(lid_line, top_line * mix(white, 1.0, no_lid));
-	if (eye_style == 9) {
-		// Three lashes flicking up and out from the outer corner.
+	float no_lid = step(lid_drop + abs(shape.w), 0.001);
+	float line = max(max(lid_line, bottom_rim), top_line * mix(white, 1.0, no_lid));
+	if (st == 9) {
 		for (int k = 0; k < 3; k++) {
 			float a = 0.35 + float(k) * 0.45;
 			vec2 base = vec2(cos(a), sin(a)) * r;
@@ -160,76 +197,106 @@ vec4 eye(vec2 p) {
 	return vec4(c, max(white, line));
 }
 
-// Brow over the eye; p as in eye(). Moves with the eye's height.
-float brow(vec2 p) {
-	vec4 shape = eye_shape();
-	vec2 q = p - vec2(0.0, shape.y - 0.060);
+// Brow over the eye; p as in eye(). Moves dynamically with expressions!
+float brow(vec2 p, float side_sign) {
+	int est = eye_style;
+	int bst = brow_style;
+	float lift = 0.0;
+	if (expression_override == 0) {
+		lift = 0.012;
+	} else if (expression_override == 1) {
+		lift = 0.020;
+		bst = 2;
+	} else if (expression_override == 2) {
+		bst = 4;
+		lift = -0.008;
+	} else if (expression_override == 3 && side_sign > 0.0) {
+		lift = -0.006;
+	} else if (expression_override == 4) {
+		bst = 3;
+		lift = 0.012;
+	}
+	vec4 shape = eye_shape(est);
+	vec2 q = p - vec2(0.0, shape.y - 0.060 + lift);
 	float w = brow_size;
-	if (brow_style == 1) {          // thick straight
+	if (bst == 1) {          // thick straight
 		return fill(sd_stroke(q, vec2(-0.08, 0.068), vec2(0.082, 0.07), 0.016 * w, 0.013 * w));
-	} else if (brow_style == 2) {   // thin arched
+	} else if (bst == 2) {   // thin arched
 		float arch = 0.022 * (1.0 - pow(q.x / 0.085, 2.0));
-		return fill(sd_stroke(q - vec2(0.0, arch), vec2(-0.08, 0.06), vec2(0.088, 0.058), 0.0065 * w, 0.003 * w));
-	} else if (brow_style == 3) {   // worried: inner end up
+		return fill(sd_stroke(q - vec2(0.0, arch), vec2(-0.08, 0.06), vec2(0.088, 0.058), 0.0075 * w, 0.004 * w));
+	} else if (bst == 3) {   // worried: inner end up
 		return fill(sd_stroke(q, vec2(-0.08, 0.088), vec2(0.084, 0.058), 0.012 * w, 0.006 * w));
-	} else if (brow_style == 4) {   // angry: inner end down
+	} else if (bst == 4) {   // angry / effort: inner end down
 		return fill(sd_stroke(q, vec2(-0.08, 0.036), vec2(0.086, 0.09), 0.015 * w, 0.006 * w));
-	} else if (brow_style == 5) {   // short round
+	} else if (bst == 5) {   // short round
 		return fill(sd_ellipse(q - vec2(-0.028, 0.072), vec2(0.032, 0.015) * w));
 	}
-	// Natural: thick, following the lid's slant.
-	float slant = shape.w * 0.9 + 0.12;
-	vec2 inner = vec2(-0.085, 0.060 - slant * 0.06);
-	vec2 outer = vec2(0.090, 0.060 + slant * 0.06);
-	float arch = 0.008 * (1.0 - pow(abs(p.x / 0.09), 2.0));
-	return fill(sd_stroke(q - vec2(0.0, arch), inner, outer, 0.013 * w, 0.006 * w));
+	// Natural: friendly expressive cartoon brow with gentle arch.
+	float slant = shape.w * 0.55 + 0.06;
+	vec2 inner = vec2(-0.082, 0.062 - slant * 0.045);
+	vec2 outer = vec2(0.086, 0.062 + slant * 0.045);
+	float arch = 0.012 * (1.0 - pow(abs(p.x / 0.09), 2.0));
+	return fill(sd_stroke(q - vec2(0.0, arch), inner, outer, 0.013 * w, 0.0065 * w));
 }
 
 // Mouth color and coverage; p relative to the mouth center.
 vec4 mouth(vec2 p) {
+	int mst = mouth_style;
+	if (expression_override == 0) mst = 8;       // big laugh!
+	else if (expression_override == 1) mst = 5;  // surprised O!
+	else if (expression_override == 2) mst = 7;  // clenched toothy grin!
+	else if (expression_override == 3) mst = 4;  // cheeky smirk!
+	else if (expression_override == 4) mst = 5;  // dizzy O!
+
 	float d;
-	if (mouth_style == 0) {          // smile
-		d = curve_line(p, 0.018 * pow(p.x / 0.045, 2.0) - 0.006, 0.0045, 0.045);
-	} else if (mouth_style == 1) {   // neutral
-		d = sd_segment(p, vec2(-0.034, 0.0), vec2(0.034, 0.0)) - 0.0042;
-	} else if (mouth_style == 2) {   // frown
-		d = curve_line(p, -0.016 * pow(p.x / 0.04, 2.0) + 0.008, 0.0045, 0.04);
-	} else if (mouth_style == 3) {   // angry
-		d = min(sd_segment(p, vec2(-0.038, 0.006), vec2(0.0, -0.004)), sd_segment(p, vec2(0.0, -0.004), vec2(0.038, 0.006))) - 0.0045;
-	} else if (mouth_style == 4) {   // smirk
-		d = max(abs(p.y - 0.024 * pow(max(p.x, 0.0) / 0.045, 2.0)) - 0.0045, abs(p.x - 0.004) - 0.042);
-	} else if (mouth_style == 5) {   // surprised
-		d = abs(sd_ellipse(p, vec2(0.018, 0.024))) - 0.004;
-	} else if (mouth_style == 7 || mouth_style == 8) {
+	if (mst == 0) {          // smile (wider, warmer cartoon smile)
+		d = curve_line(p, 0.021 * pow(p.x / 0.050, 2.0) - 0.007, 0.0052, 0.050);
+	} else if (mst == 1) {   // neutral
+		d = sd_segment(p, vec2(-0.034, 0.0), vec2(0.034, 0.0)) - 0.0046;
+	} else if (mst == 2) {   // frown
+		d = curve_line(p, -0.016 * pow(p.x / 0.04, 2.0) + 0.008, 0.0048, 0.04);
+	} else if (mst == 3) {   // angry
+		d = min(sd_segment(p, vec2(-0.038, 0.006), vec2(0.0, -0.004)), sd_segment(p, vec2(0.0, -0.004), vec2(0.038, 0.006))) - 0.0048;
+	} else if (mst == 4) {   // smirk
+		d = max(abs(p.y - 0.026 * pow(max(p.x, 0.0) / 0.048, 2.0)) - 0.005, abs(p.x - 0.004) - 0.046);
+	} else if (mst == 5) {   // surprised (filled cartoon O mouth with tongue peek)
+		float oval = sd_ellipse(p, vec2(0.022, 0.027));
+		float hole = fill(oval);
+		float rim = fill(abs(oval) - 0.004);
+		vec3 c = mix(MOUTH_INSIDE, TONGUE, fill(sd_ellipse(p - vec2(0.0, -0.016), vec2(0.014, 0.009))));
+		c = mix(c, lip_color, rim);
+		return vec4(c, max(hole, rim));
+	} else if (mst == 7 || mst == 8) {
 		// Open "D" shape: flat top, round bottom. 7 shows teeth, 8 a wide laugh.
-		float half_w = mouth_style == 7 ? 0.044 : 0.05;
-		float depth = mouth_style == 7 ? 0.026 : 0.042;
-		float bottom = -depth * (1.0 - pow(p.x / half_w, 2.0)) + 0.004;
-		float inside = max(max(p.y - 0.006, bottom - p.y), abs(p.x) - half_w);
+		float half_w = mst == 7 ? 0.046 : 0.056;
+		float depth = mst == 7 ? 0.028 : 0.046;
+		float bottom = -depth * (1.0 - pow(p.x / half_w, 2.0)) + 0.005;
+		float inside = max(max(p.y - 0.007, bottom - p.y), abs(p.x) - half_w);
 		float hole = fill(inside);
-		float rim = fill(abs(inside) - 0.0035);
-		vec3 c = mouth_style == 7 ? TEETH : MOUTH_INSIDE;
-		if (mouth_style == 7) {
-			c = mix(c, lip_color, fill(abs(p.y - (bottom * 0.5 + 0.003)) - 0.0015));   // gap between the rows
+		float rim = fill(abs(inside) - 0.004);
+		vec3 c = mst == 7 ? TEETH : MOUTH_INSIDE;
+		if (mst == 7) {
+			c = mix(c, lip_color, fill(abs(p.y - (bottom * 0.5 + 0.003)) - 0.0018));
 		} else {
-			c = mix(c, TONGUE, fill(sd_ellipse(p - vec2(0.0, -0.03), vec2(0.026, 0.012))));
+			c = mix(c, TEETH, fill(max(p.y - 0.007, -0.006 - p.y)) * hole);
+			c = mix(c, TONGUE, fill(sd_ellipse(p - vec2(0.0, -0.032), vec2(0.028, 0.014))));
 		}
 		c = mix(c, lip_color, rim);
 		return vec4(c, max(hole, rim));
-	} else if (mouth_style == 9) {   // tongue out
-		float smile = fill(curve_line(p, 0.012 * pow(p.x / 0.038, 2.0) - 0.004, 0.0042, 0.038));
-		float tongue = fill(sd_ellipse(p - vec2(0.008, -0.014), vec2(0.014, 0.016))) * step(p.y, -0.002);
+	} else if (mst == 9) {   // tongue out
+		float smile = fill(curve_line(p, 0.014 * pow(p.x / 0.040, 2.0) - 0.004, 0.0046, 0.040));
+		float tongue = fill(sd_ellipse(p - vec2(0.008, -0.015), vec2(0.015, 0.017))) * step(p.y, -0.002);
 		vec3 c = mix(lip_color, TONGUE, tongue * (1.0 - smile));
 		return vec4(c, max(smile, tongue));
-	} else if (mouth_style == 10) {  // cat ":3"
-		float x = abs(p.x) - 0.016;
-		d = curve_line(vec2(x, p.y), 0.010 * pow(x / 0.016, 2.0) - 0.008, 0.0038, 0.016);
-	} else if (mouth_style == 11) {  // whistle
-		d = abs(sd_ellipse(p - vec2(0.012, 0.0), vec2(0.010, 0.011))) - 0.0035;
-	} else if (mouth_style == 12) {  // side line
-		d = sd_segment(p, vec2(-0.03, -0.006), vec2(0.032, 0.006)) - 0.0042;
+	} else if (mst == 10) {  // cat ":3"
+		float x = abs(p.x) - 0.017;
+		d = curve_line(vec2(x, p.y), 0.011 * pow(x / 0.017, 2.0) - 0.008, 0.0042, 0.017);
+	} else if (mst == 11) {  // whistle
+		d = abs(sd_ellipse(p - vec2(0.012, 0.0), vec2(0.010, 0.011))) - 0.0038;
+	} else if (mst == 12) {  // side line
+		d = sd_segment(p, vec2(-0.03, -0.006), vec2(0.032, 0.006)) - 0.0045;
 	} else {                          // small smile
-		d = curve_line(p, 0.011 * pow(p.x / 0.028, 2.0) - 0.004, 0.004, 0.028);
+		d = curve_line(p, 0.012 * pow(p.x / 0.030, 2.0) - 0.004, 0.0045, 0.030);
 	}
 	return vec4(lip_color, fill(d));
 }
@@ -241,12 +308,19 @@ void vertex() {
 
 void fragment() {
 	vec2 rest = UV;   // (x, height)
+	float side_sign = rest.x >= 0.0 ? 1.0 : -1.0;
 	float on_face = smoothstep(face_front - face_depth, face_front - face_depth * 0.6, UV2.x) * step(face_min_height, rest.y);
 	vec2 local = vec2(abs(rest.x) - eye_center.x, rest.y - eye_center.y);
-	vec4 ey = eye(local);
-	float br = brow(local);
+	vec4 ey = eye(local, side_sign);
+	float br = brow(local, side_sign);
 	vec4 lips = mouth(vec2(rest.x, rest.y - mouth_height));
 	vec3 col = skin_tone * face_shade;
+	// Warm cartoon cheek blush right under the outer edge of each eye.
+	float blush_boost = (expression_override == 0 || expression_override == 3) ? 1.45 : 1.0;
+	vec2 cheek_p = local - vec2(0.042, -0.072);
+	float cheek = (1.0 - smoothstep(0.0, 1.0, length(cheek_p / vec2(0.048, 0.026)))) * on_face * blush_strength * blush_boost;
+	vec3 blush_tint = mix(skin_tone * vec3(1.15, 0.68, 0.66), vec3(0.96, 0.44, 0.46), 0.35);
+	col = mix(col, blush_tint, clamp(cheek * 0.55, 0.0, 0.55));
 	col = mix(col, brow_color, br * on_face);
 	col = mix(col, ey.rgb, ey.a * on_face);
 	col = mix(col, lips.rgb, lips.a * on_face);
@@ -256,6 +330,21 @@ void fragment() {
 	col = mix(col, hair_color * 0.8, cap);
 	col = mix(col, lining_color, step(rest.y, lining_below));
 	ALBEDO = col;
-	ROUGHNESS = 0.6;
-	SPECULAR = 0.35;
+	ROUGHNESS = 0.72;
+	SPECULAR = 0.25;
+}
+
+void light() {
+	float ndl = dot(NORMAL, LIGHT);
+	float ndv = max(dot(NORMAL, VIEW), 0.0);
+	float lit = smoothstep(-0.06, 0.14, ndl * ATTENUATION);
+	vec3 shadow_col = vec3(0.54, 0.48, 0.64);
+	vec3 warm_col = vec3(1.06, 1.02, 0.96);
+	// 1-pass Fresnel cartoon ink contour: crisp dark silhouette rim at zero extra draw-call cost.
+	float ink = 1.0 - smoothstep(0.14, 0.27, ndv);
+	vec3 base_lit = ALBEDO * mix(shadow_col, warm_col, lit);
+	vec3 inked = mix(base_lit, vec3(0.06, 0.07, 0.14), ink * 0.82);
+	DIFFUSE_LIGHT += inked * LIGHT_COLOR * 0.42;
+	float rim = pow(1.0 - ndv, 3.0) * smoothstep(0.08, 0.55, ndl) * ATTENUATION * (1.0 - ink);
+	SPECULAR_LIGHT += LIGHT_COLOR * mix(ALBEDO, vec3(1.0, 0.94, 0.85), 0.45) * rim * 0.12;
 }

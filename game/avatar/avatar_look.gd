@@ -11,6 +11,11 @@ const ARM_LENGTHEN := preload("res://game/avatar/arm_lengthen.gd")
 const WARDROBE_LAYERS := preload("res://game/avatar/wardrobe_layers.gd")
 const BODY_GUARD := preload("res://game/avatar/body_guard.gd")
 const HEAD_FIT := preload("res://game/avatar/head_item_fit.gd")
+const EXPRESSION := preload("res://game/avatar/athlete_expression.gd")
+const NO_SHADOW_PARTS := ["socks_low", "socks_high", "socks_knee", "earrings", "earrings_hoop",
+	"glasses_round", "glasses_square", "glasses_sport", "glasses_aviator", "glasses_cyber",
+	"watch", "watch_round", "wristbands", "gloves", "glove_golf", "glove_sinuca",
+	"chain", "whistle", "armband_captain", "sleeve_arm", "leg_sleeve", "shin_guards", "kneepads"]
 const SAVE := "user://atleta_inventario.cfg"
 const START_CREDITS := 500
 const EYE_STYLES := ["Clássico", "Redondo", "Amendoado", "Estreito", "Sonolento", "Arregalado", "Feliz", "Determinado", "Brilhante", "Cílios longos"]
@@ -361,8 +366,10 @@ static func attach(parent: Node3D, source: Dictionary, match_hands := false) -> 
 				motion.apply_head_proportions()
 				avatar.set_meta("motion", motion)
 				apply(avatar, source)
-				# Procedural body physics after every pose (body_guard.gd).
+				# Procedural body physics after every pose (body_guard.gd) and
+				# live cartoon facial expressions (athlete_expression.gd).
 				BODY_GUARD.install(avatar, motion)
+				EXPRESSION.install(avatar)
 				return avatar
 			candidate.free()
 	return attach_classic(parent, source, match_hands)
@@ -720,6 +727,8 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 			part.visible = shown.has(piece)
 			if not part.visible:
 				continue
+			if piece in NO_SHADOW_PARTS:
+				part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for surface in part.mesh.get_surface_count():
 			var source := part.mesh.surface_get_material(surface) as BaseMaterial3D
 			var material: Material = null
@@ -738,6 +747,10 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 					if shown.has("shoes_low") and not shown.has("shoes_high"):
 						material.set_shader_parameter("lining_below", LOW_SHOE_SOCK_LINE)
 						material.set_shader_parameter("lining_color", trim)
+					if avatar.has_meta("expression"):
+						var expr_ctrl: Node = avatar.get_meta("expression")
+						if is_instance_valid(expr_ctrl):
+							expr_ctrl.call("bind_face_material", material)
 				"Recanto_Socks":
 					material = _cloth(2, team, trim)
 					material.set_shader_parameter("sock_top", SOCK_TOPS.get(piece, BODY_SOCK_TOP))
@@ -1133,6 +1146,7 @@ static func _reference_beard(rig: Skeleton3D, look: Dictionary) -> void:
 			return
 		beard = MeshInstance3D.new()
 		beard.name = "BarbaFios"
+		beard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		rig.add_child(beard)
 		beard.skeleton = beard.get_path_to(rig)
 		beard.skin = Skin.new()

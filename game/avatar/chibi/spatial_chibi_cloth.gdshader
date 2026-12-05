@@ -152,5 +152,18 @@ void fragment() {
 	}
 	ALBEDO = col;
 	ROUGHNESS = roughness_value;
-	SPECULAR = 0.3;
+	SPECULAR = 0.25;
+}
+
+void light() {
+	float ndl = dot(NORMAL, LIGHT);
+	float ndv = max(dot(NORMAL, VIEW), 0.0);
+	float lit = smoothstep(-0.06, 0.14, ndl * ATTENUATION);
+	vec3 shadow_col = vec3(0.50, 0.48, 0.66);
+	vec3 warm_col = vec3(1.05, 1.02, 0.97);
+	float ink = 1.0 - smoothstep(0.14, 0.27, ndv);
+	vec3 inked = mix(ALBEDO * mix(shadow_col, warm_col, lit), vec3(0.06, 0.07, 0.14), ink * 0.82);
+	DIFFUSE_LIGHT += inked * LIGHT_COLOR * 0.41;
+	float rim = pow(1.0 - ndv, 3.0) * smoothstep(0.08, 0.55, ndl) * ATTENUATION * (1.0 - ink);
+	SPECULAR_LIGHT += LIGHT_COLOR * mix(ALBEDO, vec3(1.0), 0.35) * rim * 0.10;
 }

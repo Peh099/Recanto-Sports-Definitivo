@@ -42,9 +42,9 @@ func test_hands_room_follows_the_smaller_head() -> void:
 	assert_float(ARM.head_rise()).is_less(rise_three_quarters)
 	assert_float(ARM.head_rise()).is_greater(ARM.NECK_RISE)
 
-func test_project_uses_65_percent_head() -> void:
-	# project.godot sets the head to 65% of the sculpted size.
-	assert_float(float(_saved)).is_equal_approx(0.65, 0.001)
+func test_project_uses_cartoon_head() -> void:
+	# project.godot sets the head to 78% of the sculpted size for expressive cartoon chibi proportions.
+	assert_float(float(_saved)).is_equal_approx(0.78, 0.001)
 
 func test_volley_head_sphere_follows_the_head_size() -> void:
 	# Arrange: the sphere was measured on the 75% head.
