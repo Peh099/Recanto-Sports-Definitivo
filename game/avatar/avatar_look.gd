@@ -308,6 +308,7 @@ static func clean(source: Variant) -> Dictionary:
 	look["beard"] = clampi(int(beard), 0, BEARD_STYLES.size() - 1) if beard is int else 0
 	var beard_color: Variant = raw.get("beard_color", look.hair)
 	look["beard_color"] = Color(beard_color.r, beard_color.g, beard_color.b) if beard_color is Color else look.hair
+	look["number"] = clean_number(raw.get("number", DEFAULT_NUMBER))
 	var equipped := {}
 	var items: Variant = raw.get("equipped", {})
 	if items is Dictionary:
@@ -320,9 +321,21 @@ static func clean(source: Variant) -> Dictionary:
 	look["ficha"] = preload("res://game/core/atributos_atleta.gd").clean_ficha(raw.get("ficha", {}))
 	return look
 
+static func clean_number(value: Variant) -> int:
+	if value is int:
+		return clampi(value, MIN_NUMBER, MAX_NUMBER)
+	if value is float and is_finite(value):
+		return clampi(roundi(value), MIN_NUMBER, MAX_NUMBER)
+	if value is String:
+		var trimmed := (value as String).strip_edges()
+		if trimmed.is_valid_int():
+			return clampi(trimmed.to_int(), MIN_NUMBER, MAX_NUMBER)
+	return DEFAULT_NUMBER
+
 static func bot_look(index: int, color: Color) -> Dictionary:
 	var skin := [Color("#a86846"), Color("#e9ac83"), Color("#85563e"), Color("#d08a60")]
 	return {"skin": skin[index % skin.size()], "shirt": color, "hair_style": index % 3,
+		"number": BOT_NUMBERS[posmod(index, BOT_NUMBERS.size())],
 		"height": float(index % 3 - 1) * 0.28, "weight": float(index % 4 - 1) * 0.20}
 
 static func preload_body_async() -> void:
@@ -695,6 +708,10 @@ const BODY_HIP := Vector3(0.0554, -0.0418, 0.365)
 const BODY_KNEE := Vector3(0.0826, -0.028, 0.225)
 const BODY_SOCK_TOP := 0.165
 const JERSEY_NUMBER := "23"
+const DEFAULT_NUMBER := 23
+const MIN_NUMBER := 0
+const MAX_NUMBER := 99
+const BOT_NUMBERS := [7, 10, 11, 9, 8, 14, 4, 21, 5, 17, 12, 30]
 const JERSEY_INK := Color("#141416")
 const JERSEY_TRIM := Color("#f4f2ec")
 static var jersey_numbers: Dictionary = {}
@@ -786,7 +803,7 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 						material.set_shader_parameter("outer_waistband", tucked)
 					if piece.begins_with("top_"):
 						material.set_shader_parameter("folded_collar", piece == "top_polo")
-						material.set_shader_parameter("number_texture", _jersey_number(JERSEY_NUMBER))
+						material.set_shader_parameter("number_texture", _jersey_number(str(clean_number(look.get("number", DEFAULT_NUMBER)))))
 						material.set_shader_parameter("number_ink", JERSEY_INK)
 						material.set_shader_parameter("number_outline", JERSEY_TRIM)
 					material.set_shader_parameter("number_center", Vector2(0.0, 0.49))
@@ -1071,6 +1088,8 @@ static func _cloth(piece: int, base: Color, trim: Color) -> ShaderMaterial:
 static func _jersey_number(text: String) -> Texture2D:
 	if jersey_numbers.has(text):
 		return jersey_numbers[text]
+	if jersey_numbers.size() >= 32:
+		jersey_numbers.erase(jersey_numbers.keys()[0])
 	var blank := Image.create_empty(1, 1, false, Image.FORMAT_RGBA8)
 	blank.fill(Color.BLACK)
 	var texture := ImageTexture.create_from_image(blank)

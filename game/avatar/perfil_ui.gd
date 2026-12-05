@@ -41,6 +41,7 @@ const VOLLEY_EFFECTS := [["velocidade", "Deslocamento"], ["forca", "Ataque e saq
 const SKIN := ["#f6d7c3", "#eac3a1", "#d9a27e", "#c58c65", "#a76a48", "#89573e", "#6b3f2a", "#4a2a1c"]
 const HAIR := ["#1d1a1d", "#3b2a20", "#593d2b", "#8a5a35", "#c8914f", "#e8c77a", "#d8d8d8", "#b83a2e", "#2f5fd0", "#6a3fb8"]
 const EYES := ["#3b2a20", "#5b3a1e", "#2f6f3e", "#3a6fb0", "#6aa6d8", "#7a5ab8", "#8a8f99", "#c08a2e"]
+const JERSEY_PRESETS := [1, 7, 9, 10, 11, 23, 30, 99]
 ## Look fields the randomize button may change.
 const CHOICES := {"eye_style": LOOK.EYE_STYLES, "brow_style": LOOK.BROW_STYLES, "mouth": LOOK.MOUTH_STYLES,
 	"hair_style": LOOK.HAIR_STYLES, "beard": LOOK.BEARD_STYLES}
@@ -55,6 +56,9 @@ const SPORTS := {
 var _data: Dictionary = {}
 var _section := "rosto"
 var _mini: VBoxContainer
+var _card_number_field: LineEdit
+var _body_number_field: LineEdit
+var _preset_buttons: Dictionary = {}
 var _card := PanelContainer.new()
 var _chips := HBoxContainer.new()
 var _scroll := ScrollContainer.new()
@@ -118,13 +122,14 @@ func _build_card() -> void:
 	info.size_flags_horizontal = SIZE_EXPAND_FILL
 	row.add_child(info)
 	var name_row := HBoxContainer.new()
-	name_row.add_theme_constant_override("separation", 6)
+	name_row.add_theme_constant_override("separation", 8)
 	var field := _name_field()
 	field.size_flags_horizontal = SIZE_EXPAND_FILL
 	name_row.add_child(field)
 	var edit_hint := VISUAL.label("✎", 16, VISUAL.MUTED)
 	edit_hint.size_flags_vertical = SIZE_SHRINK_CENTER
 	name_row.add_child(edit_hint)
+	name_row.add_child(_jersey_badge())
 	info.add_child(name_row)
 	var bar := ProgressBar.new()
 	VISUAL.meter(bar, VISUAL.MINT, 10)
@@ -189,6 +194,141 @@ func _rename(field: LineEdit) -> void:
 	FX.play(self, FX.SFX_SUCCESS, -8.0)
 	athlete_renamed.emit(profile.name)
 
+func _current_number() -> int:
+	var look: Variant = _data.get("look", {})
+	if look is Dictionary:
+		return LOOK.clean_number((look as Dictionary).get("number", LOOK.DEFAULT_NUMBER))
+	return LOOK.DEFAULT_NUMBER
+
+## Compact "#23" jersey number picker in the athlete card header (0–99).
+func _jersey_badge() -> PanelContainer:
+	var pill := PanelContainer.new()
+	pill.size_flags_vertical = SIZE_SHRINK_CENTER
+	pill.tooltip_text = "Número da camisa (0–99)"
+	var style := VISUAL.surface(VISUAL.NIGHT, 12, 4, VISUAL.YELLOW.darkened(0.35))
+	style.border_width_bottom = 3
+	style.content_margin_left = 6
+	style.content_margin_right = 6
+	pill.add_theme_stylebox_override("panel", style)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 2)
+	pill.add_child(row)
+	var prev := _mini_step_button("‹", -1)
+	row.add_child(prev)
+	var hash_lbl := VISUAL.label("#", 17, VISUAL.YELLOW.darkened(0.15), VISUAL.DISPLAY)
+	hash_lbl.size_flags_vertical = SIZE_SHRINK_CENTER
+	row.add_child(hash_lbl)
+	_card_number_field = _number_edit(20, 34)
+	row.add_child(_card_number_field)
+	var next := _mini_step_button("›", 1)
+	row.add_child(next)
+	return pill
+
+func _mini_step_button(glyph: String, delta: int) -> Button:
+	var btn := Button.new()
+	btn.text = glyph
+	btn.custom_minimum_size = Vector2(24, 28)
+	btn.focus_mode = FOCUS_ALL
+	btn.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	btn.tooltip_text = "Diminuir número da camisa" if delta < 0 else "Aumentar número da camisa"
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(VISUAL.CREAM, 0.06)
+	normal.set_corner_radius_all(8)
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(VISUAL.YELLOW, 0.22)
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", hover)
+	btn.add_theme_stylebox_override("focus", VISUAL.focus())
+	btn.add_theme_font_override("font", VISUAL.DISPLAY)
+	btn.add_theme_font_size_override("font_size", 18)
+	btn.add_theme_color_override("font_color", VISUAL.CREAM)
+	btn.add_theme_color_override("font_hover_color", VISUAL.YELLOW)
+	btn.pressed.connect(func(): _step_jersey_number(delta))
+	FX.juice(btn, 1.08)
+	return btn
+
+func _number_edit(font_size: int, min_width: int) -> LineEdit:
+	var field := LineEdit.new()
+	field.text = str(_current_number())
+	field.max_length = 2
+	field.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	field.flat = true
+	field.select_all_on_focus = true
+	field.add_theme_constant_override("minimum_character_width", 2)
+	field.custom_minimum_size = Vector2(min_width, 28)
+	field.tooltip_text = "Digite o número da camisa (0–99)"
+	field.add_theme_font_override("font", VISUAL.NUMBERS)
+	field.add_theme_font_size_override("font_size", font_size)
+	field.add_theme_color_override("font_color", VISUAL.YELLOW)
+	var idle := StyleBoxFlat.new()
+	idle.bg_color = Color.TRANSPARENT
+	idle.border_width_bottom = 2
+	idle.border_color = Color(VISUAL.YELLOW, 0.18)
+	var editing := idle.duplicate() as StyleBoxFlat
+	editing.border_color = VISUAL.YELLOW
+	editing.bg_color = Color(VISUAL.NIGHT, 0.8)
+	field.add_theme_stylebox_override("normal", idle)
+	field.add_theme_stylebox_override("focus", editing)
+	field.text_changed.connect(func(raw: String):
+		var filtered := ""
+		for ch in raw:
+			if ch >= "0" and ch <= "9":
+				filtered += ch
+		if filtered != raw:
+			var caret := field.caret_column
+			field.text = filtered
+			field.caret_column = mini(caret, filtered.length()))
+	field.text_submitted.connect(func(_text: String):
+		_commit_number_field(field)
+		field.release_focus())
+	field.focus_exited.connect(func(): _commit_number_field(field))
+	return field
+
+func _step_jersey_number(delta: int) -> void:
+	var next_val := posmod(_current_number() + delta, LOOK.MAX_NUMBER - LOOK.MIN_NUMBER + 1) + LOOK.MIN_NUMBER
+	_set_jersey_number(next_val)
+
+func _commit_number_field(field: LineEdit) -> void:
+	if field == null or not is_instance_valid(field):
+		return
+	var digits := ""
+	for ch in field.text:
+		if ch >= "0" and ch <= "9":
+			digits += ch
+	if digits.is_empty():
+		field.text = str(_current_number())
+		return
+	_set_jersey_number(digits.to_int())
+
+func _set_jersey_number(value: int, animate := true) -> void:
+	var clean := LOOK.clean_number(value)
+	var prev := _current_number()
+	if _data.has("look") and _data.look is Dictionary:
+		_data.look["number"] = clean
+	_sync_number_widgets(clean, animate and clean != prev)
+	if clean != prev:
+		FX.play(self, FX.SFX_HOVER, -10.0, 1.1)
+		changed.emit("number", clean)
+
+func _sync_number_widgets(value: int, animate: bool) -> void:
+	var label := str(value)
+	for f in [_card_number_field, _body_number_field]:
+		if f != null and is_instance_valid(f):
+			if f.text != label:
+				f.text = label
+			if animate:
+				f.pivot_offset = f.size * 0.5
+				f.scale = Vector2(1.18, 1.18)
+				f.create_tween().tween_property(f, "scale", Vector2.ONE, 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	for preset in _preset_buttons:
+		var btn: Button = _preset_buttons[preset]
+		if btn != null and is_instance_valid(btn):
+			var on: bool = int(preset) == value
+			FX.sport_button(btn, VISUAL.YELLOW if on else VISUAL.LAVENDER, 14, on)
+			btn.custom_minimum_size = Vector2(0, 32)
+			btn.size_flags_horizontal = SIZE_EXPAND_FILL
+
 func _tile(title: String, value: String, tint: Color) -> PanelContainer:
 	var tile := PanelContainer.new()
 	tile.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -235,6 +375,8 @@ func _build_chips(refocus_section := "") -> void:
 		to_focus.grab_focus.call_deferred()
 
 func _build_body() -> void:
+	_body_number_field = null
+	_preset_buttons.clear()
 	for child in _body.get_children():
 		child.queue_free()
 	match _section:
@@ -260,6 +402,7 @@ func _build_body() -> void:
 			_meter("ALTURA", "height", "baixo · mais rápido e técnico", "alto · mais alcance")
 			_meter("PORTE FÍSICO", "weight", "esguio · mais rápido e fôlego", "robusto · mais força")
 			_swatches("PELE", "skin", SKIN)
+			_jersey_number_slot()
 		"ficha":
 			_build_ficha()
 		"partidas":
@@ -326,6 +469,44 @@ func _carousel(title: String, key: String, options: Array) -> void:
 			value.scale = Vector2(1.15, 1.15)
 			value.create_tween().tween_property(value, "scale", Vector2.ONE, 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 			changed.emit(key, index))
+
+## Dedicated jersey number picker in CORPO: steppers, typed 0–99 input and iconic quick picks.
+func _jersey_number_slot() -> void:
+	var stack := _slot("NÚMERO DA CAMISA")
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	stack.add_child(row)
+	var back := _arrow("‹")
+	back.pressed.connect(func(): _step_jersey_number(-1))
+	row.add_child(back)
+	var middle := HBoxContainer.new()
+	middle.size_flags_horizontal = SIZE_EXPAND_FILL
+	middle.alignment = BoxContainer.ALIGNMENT_CENTER
+	middle.add_theme_constant_override("separation", 4)
+	row.add_child(middle)
+	var hash_lbl := VISUAL.label("#", 26, VISUAL.YELLOW.darkened(0.15), VISUAL.DISPLAY)
+	hash_lbl.size_flags_vertical = SIZE_SHRINK_CENTER
+	middle.add_child(hash_lbl)
+	_body_number_field = _number_edit(28, 46)
+	middle.add_child(_body_number_field)
+	var next := _arrow("›")
+	next.pressed.connect(func(): _step_jersey_number(1))
+	row.add_child(next)
+	var presets := HBoxContainer.new()
+	presets.add_theme_constant_override("separation", 5)
+	stack.add_child(presets)
+	var current := _current_number()
+	for num in JERSEY_PRESETS:
+		var btn := Button.new()
+		btn.text = "#%d" % num
+		var on: bool = num == current
+		FX.sport_button(btn, VISUAL.YELLOW if on else VISUAL.LAVENDER, 14, on)
+		btn.custom_minimum_size = Vector2(0, 32)
+		btn.size_flags_horizontal = SIZE_EXPAND_FILL
+		btn.pressed.connect(func(): _set_jersey_number(num))
+		FX.juice(btn, 1.06)
+		presets.add_child(btn)
+		_preset_buttons[num] = btn
 
 ## A row of round color swatches and a "+" for a free color.
 func _swatches(title: String, key: String, palette: Array) -> void:
