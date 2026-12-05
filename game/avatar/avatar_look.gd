@@ -10,6 +10,7 @@ const MODEL := "res://game/avatar/atleta_base.glb"
 const ARM_LENGTHEN := preload("res://game/avatar/arm_lengthen.gd")
 const WARDROBE_LAYERS := preload("res://game/avatar/wardrobe_layers.gd")
 const BODY_GUARD := preload("res://game/avatar/body_guard.gd")
+const HEAD_FIT := preload("res://game/avatar/head_item_fit.gd")
 const SAVE := "user://atleta_inventario.cfg"
 const START_CREDITS := 500
 const EYE_STYLES := ["Clássico", "Redondo", "Amendoado", "Estreito", "Sonolento", "Arregalado", "Feliz", "Determinado", "Brilhante", "Cílios longos"]
@@ -856,7 +857,8 @@ static func _waistband_top(avatar: Node3D, shown: Dictionary) -> float:
 const WAISTBAND_TUCK := 0.008
 
 ## Face shape, ear size and nose size sliders (-1..1) drive the base body's
-## shape keys (tools/blender/rig_atleta_corpo.py, add_face_shapes).
+## shape keys (tools/blender/rig_atleta_corpo.py, add_face_shapes) and the
+## matching blend shapes baked on head/face/ear accessories (head_item_fit.gd).
 static func _face_shapes(avatar: Node3D, look: Dictionary) -> void:
 	for node in avatar.find_children("Corpo", "MeshInstance3D", true, false):
 		var body := node as MeshInstance3D
@@ -868,6 +870,11 @@ static func _face_shapes(avatar: Node3D, look: Dictionary) -> void:
 		_shape(body, &"Orelha_Pequena", maxf(0.0, -ears))
 		# The nose is half out by default: the slider makes it smaller or bigger.
 		_shape(body, &"Nariz", 0.5 + float(look.nose_size) * 0.5)
+	for node in avatar.find_children("Item__*", "MeshInstance3D", true, false):
+		var item_mesh := node as MeshInstance3D
+		var piece := String(item_mesh.name).substr(6)
+		if HEAD_FIT.supports(piece):
+			HEAD_FIT.apply_shapes(item_mesh, look)
 
 ## Mesh parts worn for a look: each equipped item's part, plus the free basics
 ## for empty clothing slots.
@@ -955,7 +962,8 @@ static func _install_head_items(avatar: Node3D, parts: Dictionary = {}) -> void:
 		if bones.is_empty():
 			continue
 		if not piece_meshes.has(part):
-			piece_meshes[part] = load("%s/%s.res" % [piece_bones[part][1], part])
+			var raw_mesh := load("%s/%s.res" % [piece_bones[part][1], part]) as Mesh
+			piece_meshes[part] = HEAD_FIT.fitted_mesh(part, raw_mesh)
 		var mesh := piece_meshes[part] as Mesh
 		if mesh == null:
 			continue
