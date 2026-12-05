@@ -12,13 +12,13 @@ Faixas obtidas no **Pixabay Music** sob a **Pixabay Content License** (uso gratu
 | `faixas/brazilian_phonk_2.ogg` | Brazilian Phonk II | Sub Clair (`577761`) | Brazilian Phonk | Menu, Vôlei |
 | `faixas/brazilian_phonk_3.ogg` | Brazilian Phonk III | Sub Clair (`585585`) | Brazilian Phonk | Menu, Futebol |
 | `faixas/brazilian_phonk_4.ogg` | Brazilian Phonk IV | Sub Clair (`594269`) | Brazilian Phonk | Menu, Basquete |
-| `faixas/brazilian_phonk_inst_1.ogg` | Brazilian Phonk Beat I | Sub Clair (`585588`) | Phonk · Inst. | Basquete, Tênis |
-| `faixas/brazilian_phonk_inst_2.ogg` | Brazilian Phonk Beat II | Sub Clair (`594708`) | Phonk · Inst. | Tênis |
-| `faixas/phonk_loop.ogg` | Phonk Loop | ShimaFM (`479180`) | Phonk | Basquete |
-| `faixas/football_cup_brazil_funk.ogg` | Football Cup Brazil Funk | Artissizm (`565894`) | Funk · Futebol | Futebol |
-| `faixas/brazil_football_carnival.ogg` | Brazil Football Carnival | Viacheslav Starostin (`412756`) | Samba · Futebol | Futebol |
-| `faixas/rio_carnival_samba.ogg` | Rio Carnival Samba | HitsLab (`477588`) | Carnaval | Futebol, Vôlei |
-| `faixas/carnaval_brasileiro.ogg` | Carnaval Brasileiro | The Boys Beats (`280862`) | Carnaval · Beat | Futebol, Vôlei |
+| `faixas/brazilian_phonk_inst_1.ogg` | Brazilian Phonk Beat I | Sub Clair (`585588`) | Phonk · Inst. | Menu, Basquete, Tênis |
+| `faixas/brazilian_phonk_inst_2.ogg` | Brazilian Phonk Beat II | Sub Clair (`594708`) | Phonk · Inst. | Menu, Tênis |
+| `faixas/phonk_loop.ogg` | Phonk Loop | ShimaFM (`479180`) | Phonk | Menu, Basquete |
+| `faixas/football_cup_brazil_funk.ogg` | Football Cup Brazil Funk | Artissizm (`565894`) | Funk · Futebol | Menu, Futebol |
+| `faixas/brazil_football_carnival.ogg` | Brazil Football Carnival | Viacheslav Starostin (`412756`) | Samba · Futebol | Menu, Futebol |
+| `faixas/rio_carnival_samba.ogg` | Rio Carnival Samba | HitsLab (`477588`) | Carnaval | Menu, Futebol, Vôlei |
+| `faixas/carnaval_brasileiro.ogg` | Carnaval Brasileiro | The Boys Beats (`280862`) | Carnaval · Beat | Menu, Futebol, Vôlei |
 | `faixas/brazil_bossa.ogg` | Brazil Bossa | EchoBrainz (`626080`) | Trilha · Bossa | Loja/Inv./Perfil, Golfe |
 | `faixas/copacabana.ogg` | Copacabana | PlaylistSons (`335536`) | Trilha · Bossa | Loja/Inv./Perfil, Golfe |
 | `faixas/voce_e_linda_violao.ogg` | Você é Linda | Martin Willer (`419777`) | Trilha · Violão | Loja/Inv./Perfil, Golfe |

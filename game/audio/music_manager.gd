@@ -74,10 +74,17 @@ const PLAYLISTS := {
 	"recanto_menu": [
 		{"path": "res://game/audio/musica/faixas/baile_no_ritmo.ogg", "trim": 1.5, "title": "Baile no Ritmo", "artist": "Dr. Maxwave", "style": "Funk · Baile", "streamer_safe": false},
 		{"path": "res://game/audio/musica/faixas/brazil_night_bounce.ogg", "trim": 1.5, "title": "Brazil Night Bounce", "artist": "OpenMindAudio", "style": "Funk Carioca", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/football_cup_brazil_funk.ogg", "trim": 1.5, "title": "Football Cup Brazil Funk", "artist": "Artissizm", "style": "Funk · Brasil", "streamer_safe": false},
 		{"path": "res://game/audio/musica/faixas/brazilian_phonk_1.ogg", "trim": 1.5, "title": "Brazilian Phonk I", "artist": "Sub Clair", "style": "Brazilian Phonk", "streamer_safe": false},
 		{"path": "res://game/audio/musica/faixas/brazilian_phonk_2.ogg", "trim": 1.5, "title": "Brazilian Phonk II", "artist": "Sub Clair", "style": "Brazilian Phonk", "streamer_safe": false},
 		{"path": "res://game/audio/musica/faixas/brazilian_phonk_3.ogg", "trim": 1.5, "title": "Brazilian Phonk III", "artist": "Sub Clair", "style": "Brazilian Phonk", "streamer_safe": false},
 		{"path": "res://game/audio/musica/faixas/brazilian_phonk_4.ogg", "trim": 1.5, "title": "Brazilian Phonk IV", "artist": "Sub Clair", "style": "Brazilian Phonk", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/phonk_loop.ogg", "trim": 1.5, "title": "Phonk Loop", "artist": "ShimaFM", "style": "Phonk", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/brazilian_phonk_inst_1.ogg", "trim": 1.5, "title": "Brazilian Phonk Beat I", "artist": "Sub Clair", "style": "Phonk · Inst.", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/brazilian_phonk_inst_2.ogg", "trim": 1.5, "title": "Brazilian Phonk Beat II", "artist": "Sub Clair", "style": "Phonk · Inst.", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/rio_carnival_samba.ogg", "trim": 1.5, "title": "Rio Carnival Samba", "artist": "HitsLab", "style": "Carnaval", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/carnaval_brasileiro.ogg", "trim": 1.5, "title": "Carnaval Brasileiro", "artist": "The Boys Beats", "style": "Carnaval · Beat", "streamer_safe": false},
+		{"path": "res://game/audio/musica/faixas/brazil_football_carnival.ogg", "trim": 1.5, "title": "Brazil Football Carnival", "artist": "Viacheslav Starostin", "style": "Samba · Brasil", "streamer_safe": false},
 		{"path": "res://game/audio/musica/eletrofunk_menu.ogg", "trim": 2.0, "title": "Baile do Recanto", "artist": "Recanto Original", "style": "Eletrofunk", "streamer_safe": true},
 		{"path": "res://game/audio/musica/mtg_recanto_baile.ogg", "trim": 2.0, "title": "MTG do Recanto", "artist": "Recanto Original", "style": "MTG · Funk", "streamer_safe": true},
 	],
@@ -207,7 +214,9 @@ var _lowpass: AudioEffectLowPassFilter = null
 
 var _primary: = ""
 var _layers: = {}
-var _playlist_index := {}
+var _rng := RandomNumberGenerator.new()
+var _playlist_order := {}
+var _playlist_pos := {}
 var _active_meta := {}
 var _trim_db := {}
 var _stream_cache := {}
@@ -246,10 +255,7 @@ var _floor: = 0
 var _tree_paused: = false
 
 func _ready() -> void :
-
-
-
-
+	_rng.randomize()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_ensure_bus()
 	_build_recanto_players()
@@ -333,6 +339,48 @@ func _load_cached_ogg(path: String, loop_on: bool) -> AudioStreamOggVorbis:
 	return stream
 
 
+func _shuffle_order(count: int, avoid_first := -1) -> Array:
+	var order: Array = []
+	for i in count:
+		order.append(i)
+	for i in range(count - 1, 0, -1):
+		var j := _rng.randi_range(0, i)
+		var tmp = order[i]
+		order[i] = order[j]
+		order[j] = tmp
+	if count > 1 and avoid_first >= 0 and int(order[0]) == avoid_first:
+		var swap_idx := _rng.randi_range(1, count - 1)
+		var tmp = order[0]
+		order[0] = order[swap_idx]
+		order[swap_idx] = tmp
+	return order
+
+
+func _current_playlist_idx(key: String, list_size: int) -> int:
+	if list_size <= 0:
+		return 0
+	var order: Array = _playlist_order.get(key, [])
+	if order.size() != list_size:
+		order = _shuffle_order(list_size)
+		_playlist_order[key] = order
+		_playlist_pos[key] = 0
+	var pos := int(_playlist_pos.get(key, 0)) % list_size
+	_playlist_pos[key] = pos
+	return int(order[pos])
+
+
+func _advance_playlist(key: String, list_size: int) -> void:
+	if list_size <= 1:
+		return
+	var prev_idx := _current_playlist_idx(key, list_size)
+	var next_pos := int(_playlist_pos.get(key, 0)) + 1
+	if next_pos >= list_size:
+		_playlist_order[key] = _shuffle_order(list_size, prev_idx)
+		_playlist_pos[key] = 0
+	else:
+		_playlist_pos[key] = next_pos
+
+
 func _ensure_stream(key: String, force_reload := false) -> AudioStreamPlayer:
 	var p := _player(key)
 	if p == null or (p.stream != null and not force_reload):
@@ -340,8 +388,7 @@ func _ensure_stream(key: String, force_reload := false) -> AudioStreamPlayer:
 	if PLAYLISTS.has(key):
 		var list := _eligible_tracks(key)
 		if not list.is_empty():
-			var idx := int(_playlist_index.get(key, 0)) % list.size()
-			_playlist_index[key] = idx
+			var idx := _current_playlist_idx(key, list.size())
 			var entry: Dictionary = list[idx]
 			var wants_loop := bool(TRACKS[key].loop) and list.size() == 1
 			var stream := _load_cached_ogg(String(entry.path), wants_loop)
@@ -376,11 +423,11 @@ func play(key: String, fade: = FULL_FADE, restart: = false) -> void :
 		return
 	var switching := _primary != key
 	# When re-entering a sport/context from another scene, rotate to the next
-	# track so matches don't always start on track #1.
+	# shuffled track so screens don't always start on the same song.
 	if switching and PLAYLISTS.has(key):
 		var list := _eligible_tracks(key)
-		if list.size() > 1 and _playlist_index.has(key):
-			_playlist_index[key] = (int(_playlist_index[key]) + 1) % list.size()
+		if list.size() > 1 and _playlist_order.has(key):
+			_advance_playlist(key, list.size())
 			_ensure_stream(key, true)
 		else:
 			_ensure_stream(key)
@@ -409,7 +456,7 @@ func next_track(fade := 0.25) -> void:
 	var p := _player(_primary)
 	if p != null and p.playing:
 		p.stop()
-	_playlist_index[_primary] = (int(_playlist_index.get(_primary, 0)) + 1) % list.size()
+	_advance_playlist(_primary, list.size())
 	p = _ensure_stream(_primary, true)
 	if p != null and p.stream != null:
 		_gain[_primary] = 0.08
@@ -429,12 +476,21 @@ func current_track_meta() -> Dictionary:
 
 
 func apply_streamer_mode() -> void:
+	_playlist_order.clear()
+	_playlist_pos.clear()
+	for key in PLAYLISTS:
+		if key == _primary:
+			continue
+		var other := _player(key)
+		if other != null:
+			if other.playing:
+				other.stop()
+			other.stream = null
 	if _primary.is_empty() or not PLAYLISTS.has(_primary):
 		return
 	var p := _player(_primary)
 	if p != null and p.playing:
 		p.stop()
-	_playlist_index[_primary] = 0
 	p = _ensure_stream(_primary, true)
 	if p != null and p.stream != null:
 		p.play(0.0)
@@ -622,7 +678,7 @@ func _on_track_finished(key: String) -> void :
 	if bool(TRACKS[key].get("loop", false)) and float(_target.get(key, 0.0)) > 0.01:
 		var list := _eligible_tracks(key)
 		if list.size() > 1:
-			_playlist_index[key] = (int(_playlist_index.get(key, 0)) + 1) % list.size()
+			_advance_playlist(key, list.size())
 			var p := _ensure_stream(key, true)
 			if p != null and p.stream != null:
 				p.play(0.0)
