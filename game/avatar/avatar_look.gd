@@ -940,6 +940,62 @@ static func worn_parts(look: Dictionary) -> Dictionary:
 			break
 	return parts
 
+## Look displayed while trying on [param preview_id] in the shop or inventory:
+## temporarily clears or adjusts equipped slots that would cover or cancel the
+## previewed item (for example an equipped shirt/shorts hiding a uniform, long
+## sleeves hiding an arm sleeve, long pants hiding a leg sleeve or socks, or
+## sandals/high shoes hiding socks).
+static func preview_look(source: Dictionary, preview_id: String) -> Dictionary:
+	var displayed: Dictionary = source.duplicate(true)
+	if preview_id.is_empty() or not CATALOG.has(preview_id):
+		return displayed
+	var equipped: Dictionary = displayed.get("equipped", {}) if displayed.get("equipped") is Dictionary else {}
+	displayed["equipped"] = equipped
+	var item: Dictionary = CATALOG[preview_id]
+	var slot := String(item.slot)
+	var part := String(item.get("part", ""))
+	equipped[slot] = preview_id
+	_clear_hidden_conflicts(equipped, slot, part)
+	if slot == "meias":
+		var pants_part := String(CATALOG.get(equipped.get("calça", ""), {}).get("part", ""))
+		if pants_part in WARDROBE_LAYERS.LONG_PANTS:
+			equipped.erase("calça")
+		var shoe_part := String(CATALOG.get(equipped.get("calçados", ""), {}).get("part", DEFAULT_PARTS.calçados))
+		if SOCK_TOPS.has(part) and SHOE_TOPS.get(shoe_part, 0.0) >= float(SOCK_TOPS[part]):
+			equipped["calçados"] = "shoes_low"
+	return displayed
+
+## Returns an updated equipped dictionary after toggling [param id]: equipping
+## an item clears mutually exclusive slots that would otherwise leave it hidden.
+static func equip_item(equipped: Dictionary, id: String) -> Dictionary:
+	var updated := equipped.duplicate(true)
+	if not CATALOG.has(id):
+		return updated
+	var item: Dictionary = CATALOG[id]
+	var slot := String(item.slot)
+	if updated.get(slot) == id:
+		updated.erase(slot)
+		return updated
+	updated[slot] = id
+	_clear_hidden_conflicts(updated, slot, String(item.get("part", "")))
+	return updated
+
+static func _clear_hidden_conflicts(equipped: Dictionary, slot: String, part: String) -> void:
+	if slot == "roupa":
+		equipped.erase("camisa")
+		equipped.erase("calça")
+	elif slot == "meias":
+		if String(CATALOG.get(equipped.get("calçados", ""), {}).get("part", "")) == "sandal_sinuca":
+			equipped.erase("calçados")
+	elif part == "sandal_sinuca":
+		equipped.erase("meias")
+	elif part == "sleeve_arm":
+		if String(CATALOG.get(equipped.get("camisa", ""), {}).get("part", "")) in WARDROBE_LAYERS.LONG_SLEEVES:
+			equipped.erase("camisa")
+	elif part == "leg_sleeve":
+		if String(CATALOG.get(equipped.get("calça", ""), {}).get("part", "")) in WARDROBE_LAYERS.LONG_PANTS:
+			equipped.erase("calça")
+
 ## Colors of each worn accessory part, from its catalog entry.
 static func _item_colors(look: Dictionary) -> Dictionary:
 	var out := {}

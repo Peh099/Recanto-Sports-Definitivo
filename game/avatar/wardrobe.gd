@@ -468,9 +468,7 @@ func _change(key: String, value: Variant) -> void:
 
 func _apply_look() -> void:
 	if avatar != null:
-		var displayed: Dictionary = data.look.duplicate(true)
-		if not preview_item.is_empty():
-			displayed.equipped[LOOK.CATALOG[preview_item].slot] = preview_item
+		var displayed: Dictionary = LOOK.preview_look(data.look, preview_item)
 		if motion_clip.is_empty():
 			avatar.remove_meta("match_hands")
 		else:
@@ -566,13 +564,12 @@ func _equip(id: String) -> void:
 	if id not in data.owned:
 		return
 	var updated := data.duplicate(true)
-	var slot: String = LOOK.CATALOG[id].slot
-	if updated.look.equipped.get(slot) == id:
-		updated.look.equipped.erase(slot)
-	else:
-		updated.look.equipped[slot] = id
+	updated.look.equipped = LOOK.equip_item(updated.look.equipped, id)
 	if LOOK.save_profile(updated):
 		data = updated
+		if preview_item == id:
+			preview_item = ""
+			preview_label.hide()
 		_apply_look()
 		_refresh_items()
 		status.text = ""
