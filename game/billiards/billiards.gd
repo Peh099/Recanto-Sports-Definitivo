@@ -481,6 +481,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if KEYS.pressed("sinuca","camera",event): toggle_view()
 	if not _my_turn() or pause_menu.is_open(): return
+	if camera_mode == 1:
+		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		if not rules.ball_in_hand and not charging:
 			aim_locked = not aim_locked
@@ -611,6 +613,8 @@ func _process(dt: float) -> void:
 func toggle_view() -> void:
 	camera_mode = 1-camera_mode
 	camera_initialized = false
+	if camera_mode == 1 and options_panel != null:
+		options_panel.hide()
 
 func _update_view(dt: float, white: Vector3, direction: Vector3) -> void:
 	if view_actor != rules.turn:
@@ -655,7 +659,7 @@ func _update_view(dt: float, white: Vector3, direction: Vector3) -> void:
 		view_chalk.transform = MOTION.chalk_pose(view_cue.position,axis,camera.global_basis.x,state_time)
 
 func _draw_aim() -> void:
-	var visible_aim := _my_turn() and not rules.ball_in_hand
+	var visible_aim := camera_mode == 0 and _my_turn() and not rules.ball_in_hand
 	aim_line.visible = visible_aim
 	ghost.visible = _my_turn() and rules.ball_in_hand
 	ghost.position = _world(placement)
@@ -726,7 +730,7 @@ func _hud() -> void:
 		footer_panel.visible = my_turn or choose_break
 	shot_button.visible = my_turn and not rules.ball_in_hand
 	chalk_button.visible = my_turn
-	shot_button.disabled = not my_turn or rules.ball_in_hand or not aim_locked
+	shot_button.disabled = not my_turn or rules.ball_in_hand or not aim_locked or camera_mode == 1
 	chalk_button.disabled = not my_turn
 	place_button.visible = my_turn and rules.ball_in_hand
 	refuse_button.visible = my_turn and rules.can_refuse

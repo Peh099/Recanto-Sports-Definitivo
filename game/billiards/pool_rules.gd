@@ -83,8 +83,13 @@ func resolve(events: Array[Dictionary], balls: Array[Dictionary]) -> Dictionary:
 		message = "Equipe %d venceu • bola 8" % (winner+1)
 		return {"foul":foul,"respot":respot,"rerack":false,"winner":winner}
 	var first_group := group(first)
-	if not breaking and foul.is_empty() and groups[team] < 0 and first_group >= 0:
-		groups[team] = first_group
+	var potted_group := -1
+	for id in pocketed:
+		if group(id) >= 0:
+			potted_group = group(id)
+			break
+	if not breaking and foul.is_empty() and groups[team] < 0 and potted_group >= 0:
+		groups[team] = potted_group
 		groups[1-team] = 1-groups[team]
 	var legal_first: bool = first_group < 0 or groups[team] < 0 or first_group == groups[team]
 	if not breaking and first >= 0 and not legal_first: foul = "Primeiro contato na bola do adversário"
