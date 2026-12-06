@@ -199,7 +199,7 @@ func _refresh_lobby() -> void:
 	if not connected:
 		status.text = "Conectando ao golfe LAN…"
 	elif not olimp.is_empty():
-		status.text = "Olimpíada · %s\nAguardando os jogadores entrarem; quem não chegar joga com um bot." % GOLF.COURSE.course_name(int(settings.course))
+		status.text = ("Grupo online" if olimp.get("group", false) else "Olimpíada") + " · %s\nEntrando na partida… quem não chegar joga com um bot." % GOLF.COURSE.course_name(int(settings.course))
 	var all_ready := true
 	for player in players.values():
 		all_ready = all_ready and bool(player.ready)

@@ -248,7 +248,7 @@ func _rebuild_roster() -> void:
 			stage_id = id
 	# Olympiad: the draw made the teams; the match starts by itself.
 	var open := olimp.is_empty()
-	lobby.apply({"title": "Basquete LAN" if open else "Basquete · Olimpíada", "stage_ids": ARENAS, "stage": stage_id,
+	lobby.apply({"title": "Basquete LAN" if open else ("Basquete · Grupo online" if olimp.get("group", false) else "Basquete · Olimpíada"), "stage_ids": ARENAS, "stage": stage_id,
 		"size": size, "home": entries[0], "away": entries[1],
 		"my_side": 1 if _slot_team(local_slot) == 0 else -1, "side_editable": open,
 		"editable": hosting and open, "can_start": hosting and open,
@@ -471,7 +471,8 @@ func broadcast_sound(sound: int, gain: float) -> void:
 func _send(id: int, value: Dictionary, mode: MultiplayerPeer.TransferMode) -> void:
 	peer.transfer_mode = mode
 	peer.set_target_peer(id)
-	peer.put_packet(var_to_bytes(value))
+	# Deflated: a 2 × 2 state (~1.3 KB raw) then fits one Steam/UDP packet.
+	peer.put_packet(var_to_bytes(value).compress(FileAccess.COMPRESSION_DEFLATE))
 
 func _process(dt: float) -> void:
 	if court == null and Input.is_action_just_pressed("ui_cancel"):
@@ -495,7 +496,7 @@ func _process(dt: float) -> void:
 		var packet := peer.get_packet()
 		if packet.size() > (8192 if hosting else 65536):
 			continue
-		var decoded: Variant = bytes_to_var(packet)
+		var decoded: Variant = bytes_to_var(packet.decompress_dynamic(1024 * 1024, FileAccess.COMPRESSION_DEFLATE))
 		if not decoded is Dictionary:
 			continue
 		var data: Dictionary = decoded

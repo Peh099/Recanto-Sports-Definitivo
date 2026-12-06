@@ -7,6 +7,8 @@ const STATE := preload("res://game/volleyball/lan_state.gd")
 const PORT := 7828
 const PROTOCOL := 1
 const BUTTONS := ["jump", "hit", "set", "block"]
+## Bytes of one snapshot piece: a compact snapshot fits one Steam/UDP packet.
+const PIECE := 1180
 var api := SceneMultiplayer.new()
 var peer: MultiplayerPeer
 var team_cards: Array[TeamCard] = []
@@ -38,6 +40,17 @@ var loading_left := 0.0
 var snapshot_age := 0.0
 var targets: Array = []
 var ball_target := Vector3.ZERO
+## Host: Caos hazard pieces as last sent (path -> [transform, visible]); only
+## the changed ones go out, on a reliable channel, 15 times a second.
+var _chaos_sent := {}
+var _chaos_left := 0.0
+var _chaos_replay := false
+## Guest: its own athlete moved here at once from its input (a copy of its
+## body), then pulled to where the host says it was for the input it last
+## processed ("acks" in the snapshot).
+var _shadow: RefCounted
+var _shadow_history := {}
+const SHADOW_SNAP := 2.5
 var lobby_screen: Control
 var status: Label
 var roster: VBoxContainer
@@ -182,7 +195,7 @@ func _refresh_lobby() -> void:
 	if not connected:
 		status.text = "Conectando ao vôlei LAN…"
 	elif not olimp.is_empty():
-		status.text = "Olimpíada · %s · %d × %d\nAguardando os jogadores entrarem; quem não chegar joga com um bot." % [
+		status.text = ("Grupo online" if olimp.get("group", false) else "Olimpíada") + " · %s · %d × %d\nEntrando na partida… quem não chegar joga com um bot." % [
 			MATCH.TABLE.venue(int(settings.map)).title, settings.team_size, settings.team_size]
 	var all_ready := true
 	for player in players.values():
@@ -377,6 +390,10 @@ func _clear_court() -> void:
 	received_sequence = -1
 	snapshots_received = 0
 	snapshot_age = 0.0
+	_chaos_sent.clear()
+	_chaos_replay = false
+	_shadow = null
+	_shadow_history.clear()
 
 @rpc("authority", "call_remote", "reliable", 0)
 func _begin(config: Dictionary, match_id: int, slot: int) -> void:
@@ -433,10 +450,17 @@ func _process(delta: float) -> void:
 		if snapshot_left <= 0.0:
 			snapshot_left = 1.0 / 30.0
 			snapshot_sequence += 1
-			var payload := var_to_bytes(STATE.pack(court)).compress(FileAccess.COMPRESSION_GZIP)
-			var count := ceili(float(payload.size()) / 1000.0)
+			var frame := STATE.pack(court)
+			var acks := {}
+			for id in players:
+				acks[int(players[id].slot)] = maxi(int(input_sequences.get(str(id) + "move", -1)),
+					int(input_sequences.get(str(id) + "edge", -1)))
+			frame.acks = acks
+			var payload := var_to_bytes(frame).compress(FileAccess.COMPRESSION_GZIP)
+			var count := ceili(float(payload.size()) / float(PIECE))
 			for index in count:
-				_snapshot_piece.rpc(generation, snapshot_sequence, index, count, payload.slice(index * 1000, (index + 1) * 1000))
+				_snapshot_piece.rpc(generation, snapshot_sequence, index, count, payload.slice(index * PIECE, (index + 1) * PIECE))
+		_send_chaos(delta)
 	else:
 		input_left -= delta
 		if input_left <= 0.0:
@@ -451,6 +475,7 @@ func _process(delta: float) -> void:
 				last_buttons = buttons
 			else:
 				_receive_input.rpc_id(1, generation, sequence, data)
+			_predict(data, 1.0 / 60.0)
 		snapshot_age += delta
 		if snapshot_age > 10.0:
 			_failed("O anfitrião parou de responder.")
@@ -460,7 +485,97 @@ func _process(delta: float) -> void:
 			var body: RefCounted = court.seats[i].body
 			body.position = body.position.lerp(targets[i], weight) if body.position.distance_to(targets[i]) < 2.0 else targets[i]
 		court.ball.position = court.ball.position.lerp(ball_target, weight) if court.ball.position.distance_to(ball_target) < 3.0 else ball_target
+		# The guest's own athlete stands where its input already took it.
+		if _shadow != null and local_slot < court.seats.size():
+			var own: RefCounted = court.seats[local_slot].body
+			own.position = Vector3(_shadow.position.x, own.position.y, _shadow.position.z)
 
+## Host: the Caos hazard pieces that changed since the last send, reliable,
+## 15 times a second. After a replay (which moves pieces on the guests)
+## everything is sent again.
+func _send_chaos(delta: float) -> void:
+	if court.chaos == null:
+		return
+	if court.replay.playing:
+		_chaos_replay = true
+		return
+	if _chaos_replay:
+		_chaos_replay = false
+		_chaos_sent.clear()
+	_chaos_left -= delta
+	if _chaos_left > 0.0:
+		return
+	_chaos_left = 1.0 / 15.0
+	var changed: Array = []
+	for piece in court.chaos.network_pieces():
+		var key := str(piece[0])
+		var value := [piece[1], piece[2]]
+		if _chaos_sent.get(key) != value:
+			_chaos_sent[key] = value
+			changed.append(piece)
+	if not changed.is_empty():
+		_chaos_pieces.rpc(generation, var_to_bytes(changed).compress(FileAccess.COMPRESSION_GZIP))
+
+@rpc("authority", "call_remote", "reliable", 2)
+func _chaos_pieces(match_id: int, packed: PackedByteArray) -> void:
+	if court == null or match_id != generation or court.chaos == null or court.replay.playing:
+		return
+	var pieces: Variant = bytes_to_var(packed.decompress_dynamic(4 * 1024 * 1024, FileAccess.COMPRESSION_GZIP))
+	if pieces is Array:
+		court.chaos.show_network_pieces(pieces)
+
+## Guest: moves the copy of its own athlete by [param data] for [param dt]
+## (the same body physics the host runs) and remembers where it got to.
+func _predict(data: Dictionary, dt: float) -> void:
+	if court == null or court.paused or court.replay.playing or local_slot >= court.seats.size():
+		_shadow = null
+		_shadow_history.clear()
+		return
+	var body: RefCounted = court.seats[local_slot].body
+	if _shadow == null:
+		_shadow = MATCH.BODY.new()
+		STATE.apply_values(_shadow, STATE.values(body, STATE.cached_fields(body)), STATE.cached_fields(body))
+	var clean := STATE.clean_input(data)
+	var intent = MATCH.BODY.Intent.new()
+	intent.move = clean.move
+	intent.stick = clean.stick
+	intent.sprint = clean.sprint
+	intent.strafe = clean.strafe
+	intent.jump_held = clean.jump
+	intent.aim = clean.aim
+	intent.lane = clean.stick.x
+	intent.block_held = clean.block
+	_shadow.step(dt, intent, float(MATCH.TUNING.get_section("atleta").gravidade))
+	_shadow_history[sequence] = _shadow.position
+	if _shadow_history.size() > 240:
+		_shadow_history.erase(_shadow_history.keys()[0])
+
+## Guest: a snapshot arrived. The host had its own athlete at [param server]
+## after input [param ack]; the copy is moved by how far it was off then.
+func _reconcile(server_body: RefCounted, ack: int) -> void:
+	if _shadow == null:
+		return
+	var keys := STATE.cached_fields(server_body)
+	var position: Vector3 = _shadow.position
+	var velocity: Vector3 = _shadow.velocity
+	# Everything but where it is and how it moves comes from the host.
+	STATE.apply_values(_shadow, STATE.values(server_body, keys), keys)
+	_shadow.position = position
+	_shadow.velocity = velocity
+	var then: Variant = _shadow_history.get(ack)
+	for key in _shadow_history.keys():
+		if int(key) <= ack:
+			_shadow_history.erase(key)
+	var error: Vector3 = server_body.position - (then if then is Vector3 else position)
+	error.y = 0.0
+	if error.length() > SHADOW_SNAP:
+		_shadow.position = Vector3(server_body.position.x, _shadow.position.y, server_body.position.z)
+		_shadow.velocity = server_body.velocity
+		_shadow_history.clear()
+	else:
+		_shadow.position += error * 0.35
+		for key in _shadow_history:
+			_shadow_history[key] += error * 0.35
 @rpc("any_peer", "call_remote", "unreliable_ordered", 1)
 func _receive_input(match_id: int, seq: int, data: Dictionary) -> void:
 	_accept_input(api.get_remote_sender_id(), match_id, seq, data, false)
@@ -519,7 +634,7 @@ func _command(match_id: int, kind: String, value: int) -> void:
 
 @rpc("authority", "call_remote", "unreliable", 1)
 func _snapshot_piece(match_id: int, seq: int, index: int, count: int, payload: PackedByteArray) -> void:
-	if hosting or match_id != generation or seq <= received_sequence or count < 1 or count > 256 or index < 0 or index >= count or payload.size() > 1000:
+	if hosting or match_id != generation or seq <= received_sequence or count < 1 or count > 256 or index < 0 or index >= count or payload.size() > PIECE:
 		return
 	if not snapshot_parts.has(seq):
 		snapshot_parts[seq] = {"count": count, "pieces": {}}
@@ -548,6 +663,8 @@ func _snapshot(match_id: int, seq: int, payload: PackedByteArray) -> void:
 	var previous_positions: Array = court.seats.map(func(s): return s.body.position)
 	var previous_ball: Vector3 = court.ball.position
 	STATE.apply(court, decoded)
+	if local_slot < court.seats.size():
+		_reconcile(court.seats[local_slot].body, int((decoded.get("acks", {}) as Dictionary).get(local_slot, -1)))
 	targets = court.seats.map(func(s): return s.body.position)
 	ball_target = court.ball.position
 	if snapshots_received > 1 and not court.replay.playing:

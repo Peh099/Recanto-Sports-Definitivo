@@ -1648,7 +1648,10 @@ func sports_group_members() -> Array:
 		var id := int(_steam.getLobbyMemberByIndex(sports_group_id, index))
 		var encoded := String(_steam.getLobbyMemberData(sports_group_id, id, "look"))
 		var decoded: Variant = bytes_to_var(Marshalls.base64_to_raw(encoded)) if not encoded.is_empty() else {}
-		members.append({"id": id, "look": decoded if decoded is Dictionary else {}, "name": String(_steam.getFriendPersonaName(id)) if id != my_steam_id() else local_display_name(),
+		var shown := String(_steam.getLobbyMemberData(sports_group_id, id, "name")).strip_edges()
+		if shown.is_empty():
+			shown = String(_steam.getFriendPersonaName(id)) if id != my_steam_id() else local_display_name()
+		members.append({"id": id, "look": decoded if decoded is Dictionary else {}, "name": shown,
 			"ready": String(_steam.getLobbyMemberData(sports_group_id, id, "ready")) == "1",
 			"owner": id == int(_steam.getLobbyOwner(sports_group_id))})
 	return members
@@ -1659,6 +1662,8 @@ func publish_sports_group_look() -> void:
 		var encoded := Marshalls.raw_to_base64(var_to_bytes(appearance))
 		if encoded.length() <= 7000:
 			_steam.setLobbyMemberData(sports_group_id, "look", encoded)
+		# The name each one plays under; the leader seats people by it.
+		_steam.setLobbyMemberData(sports_group_id, "name", local_display_name().left(24))
 
 func sports_group_ready(value: bool) -> void:
 	if sports_group_id != 0:
@@ -1681,9 +1686,30 @@ func invite_sports_group_friend(friend_id: int) -> bool:
 		return false
 	return bool(_steam.inviteUserToLobby(sports_group_id, friend_id))
 
-func launch_sports_group(kind: String) -> void:
+## Leader: the group goes to [param kind]'s room now. [param names] maps
+## each member's Steam id (as text) to the name its seat waits for.
+func launch_sports_group(kind: String, names: Dictionary = {}) -> void:
 	if owns_sports_group():
-		_steam.setLobbyData(sports_group_id, "launch", "%s:%d" % [kind, Time.get_ticks_msec()])
+		_steam.setLobbyData(sports_group_id, "launch", JSON.stringify({"kind": kind, "at": Time.get_ticks_msec(), "names": names}))
+
+## Leader: the match being set up on the "Nova partida" page (sport, choices,
+## bots, seats), so the group sees the same page; {} clears it.
+func publish_group_setup(setup: Dictionary) -> void:
+	if not owns_sports_group():
+		return
+	var text := JSON.stringify(setup) if not setup.is_empty() else ""
+	if text != String(_steam.getLobbyData(sports_group_id, "setup")):
+		_steam.setLobbyData(sports_group_id, "setup", text)
+
+## The leader's match setup ({} when there is none).
+func group_setup() -> Dictionary:
+	if sports_group_id == 0:
+		return {}
+	var text := String(_steam.getLobbyData(sports_group_id, "setup"))
+	if not text.begins_with("{"):
+		return {}
+	var parsed: Variant = JSON.parse_string(text)
+	return parsed if parsed is Dictionary else {}
 
 func follow_sports_group() -> void:
 	if sports_group_id == 0 or owns_sports_group():
@@ -1697,7 +1723,15 @@ func follow_sports_group() -> void:
 		return
 	_sports_group_launch = command
 	var transport = load("res://game/net/sport_transport.gd")
-	transport.join_invite(command.get_slice(":", 0), int(_steam.getLobbyOwner(sports_group_id)))
+	var plan: Variant = JSON.parse_string(command) if command.begins_with("{") else null
+	if plan is Dictionary:
+		# The seat the leader kept for this member, by name: the room seats
+		# people the way the olympiad does (no waiting room, no "Pronto").
+		var mine := String((plan.get("names", {}) as Dictionary).get(str(my_steam_id()), local_display_name()))
+		transport.join_invite(String(plan.get("kind", "")), int(_steam.getLobbyOwner(sports_group_id)),
+			{"olimpiada": {"name": mine, "group": true}})
+	else:
+		transport.join_invite(command.get_slice(":", 0), int(_steam.getLobbyOwner(sports_group_id)))
 
 func advertise_sport_room(owner: Node, peer: MultiplayerPeer, sport_port: int,
 		capacity: int, public_room: bool) -> void:

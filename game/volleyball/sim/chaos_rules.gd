@@ -666,6 +666,33 @@ func show_network_snapshot(pieces: Array) -> void:
 			node.global_transform = piece[1]
 			node.visible = piece[2]
 
+## Live hazards for the network: every piece as [child-index path, local
+## transform, visible]. Local transforms do not change for the pieces carried
+## by a moving parent (the plane's parts), so few change from frame to frame.
+func network_pieces() -> Array:
+	var pieces: Array = []
+	for node in hazards.find_children("*", "Node3D", true, false):
+		var indices: Array = []
+		var cursor: Node = node
+		while cursor != hazards:
+			indices.push_front(cursor.get_index())
+			cursor = cursor.get_parent()
+		pieces.append([indices, (node as Node3D).transform, (node as Node3D).visible])
+	return pieces
+
+## Guest: applies the pieces that changed (network_pieces()).
+func show_network_pieces(pieces: Array) -> void:
+	for piece in pieces:
+		var node: Node = hazards
+		for index in piece[0]:
+			if node == null or int(index) >= node.get_child_count():
+				node = null
+				break
+			node = node.get_child(int(index))
+		if node is Node3D:
+			node.transform = piece[1]
+			node.visible = piece[2]
+
 func show_network_event(args: Array) -> void:
 	var event := String(args[0])
 	var side := float(args[1])

@@ -63,6 +63,34 @@ func _run() -> void:
 			await _shot(folder, "02b-seletor-de-bot")
 			for window in menu.find_children("*", "PopupPanel", true, false):
 				window.hide()
+	# The online group (no Steam here: sample members, set by hand). The
+	# leader's view, one member ready; then that member's read-only view.
+	var setup_page: Node = menu.get("_match_setup")
+	var me_id: int = root.get_node("Net").call("my_steam_id")
+	var sample_members := [{"id": me_id, "name": "Pedrao", "owner": true, "ready": true, "look": look.local_look()},
+		{"id": 111, "name": "Hian", "owner": false, "ready": true, "look": catalog.bot_look("Hian", Color("#60e3bb"))}]
+	menu.call("_open_match", "volei")
+	setup_page.set_process(false)
+	setup_page.set("_members", sample_members)
+	setup_page.set("_members_key", setup_page.call("_members_hash", sample_members))
+	setup_page.set("network", "group")
+	setup_page.call("_rebuild_seats")
+	setup_page.call("_fit_group_play")
+	setup_page.get("_mode").text = "GRUPO ONLINE  ·  2 JOGADORES"
+	setup_page.get("_play").text = "Começar partida"
+	await _settle(3.0)
+	await _shot(folder, "09-grupo-lider")
+	var guest_members := [{"id": me_id, "name": "Hian", "owner": false, "ready": false, "look": catalog.bot_look("Hian", Color("#60e3bb"))},
+		{"id": 222, "name": "Pedrao", "owner": true, "ready": true, "look": look.local_look()}]
+	setup_page.set("guest", true)
+	setup_page.set("_members", guest_members)
+	setup_page.set("_members_key", setup_page.call("_members_hash", guest_members))
+	setup_page.set("_assign", {"1:0": str(me_id)})
+	setup_page.call("_fit")
+	await _settle(3.0)
+	await _shot(folder, "10-grupo-convidado")
+	setup_page.set("guest", false)
+	setup_page.set_process(true)
 	menu.call("_open_olympiad")
 	await _settle(3.0)
 	await _shot(folder, "08-olimpiada")

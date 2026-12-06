@@ -35,22 +35,45 @@ static func clean_input(data: Dictionary) -> Dictionary:
 		result[key] = data.get(key, false) == true
 	return result
 
+## Script variables of each object script, computed once (fields()).
+static var _field_cache := {}
+
+static func cached_fields(object: Object) -> Array[String]:
+	var script: Script = object.get_script()
+	if not _field_cache.has(script):
+		_field_cache[script] = fields(object)
+	return _field_cache[script]
+
+## [param object]'s values in [param keys] order: no field names on the wire
+## (both ends run the same build, so the order is the same).
+static func values(object: Object, keys: Array) -> Array:
+	var out := []
+	out.resize(keys.size())
+	for i in keys.size():
+		out[i] = object.get(keys[i])
+	return out
+
+static func apply_values(object: Object, data: Variant, keys: Array) -> void:
+	if not data is Array or (data as Array).size() != keys.size():
+		return
+	for i in keys.size():
+		object.set(keys[i], data[i])
+
+## One frame of the match for the guests, compact: values only, and no
+## hazard pieces (lan_session.gd sends those apart, only when they change).
 static func pack(court: Node3D) -> Dictionary:
 	var seats: Array = []
 	for seat in court.seats:
-		var entry := pack_object(seat, SEAT_FIELDS)
-		entry.body = pack_object(seat.body, fields(seat.body))
-		entry.intent = pack_object(seat.intent, fields(seat.intent))
-		entry.visible = seat.node.visible
-		seats.append(entry)
+		seats.append([values(seat, SEAT_FIELDS), values(seat.body, cached_fields(seat.body)),
+			values(seat.intent, cached_fields(seat.intent)), seat.node.visible])
 	var frame: Dictionary = court.replay.current() if court.replay.playing else {}
 	if not frame.is_empty() and court.chaos != null:
 		frame = frame.duplicate(true)
 		frame.extra.lan_chaos = court.chaos.network_snapshot(frame.extra.get("chaos", []))
-	return {"phase": court.phase, "time": court.phase_time, "paused": court.paused, "ball": pack_object(court.ball, fields(court.ball)),
-		"referee": pack_object(court.referee, fields(court.referee)), "seats": seats, "ball_visible": court.ball_node.visible,
-		"replay": frame, "focus": court.replay.focus, "progress": court.replay.progress(), "speed": court.replay.speed(),
-		"chaos": court.chaos.network_snapshot() if court.chaos != null else []}
+	return {"phase": court.phase, "time": court.phase_time, "paused": court.paused,
+		"ball": values(court.ball, cached_fields(court.ball)), "referee": values(court.referee, cached_fields(court.referee)),
+		"seats": seats, "ball_visible": court.ball_node.visible,
+		"replay": frame, "focus": court.replay.focus, "progress": court.replay.progress(), "speed": court.replay.speed()}
 
 static func apply(court: Node3D, data: Dictionary) -> void:
 	if data.get("seats", []).size() != court.seats.size():
@@ -62,16 +85,16 @@ static func apply(court: Node3D, data: Dictionary) -> void:
 	if pause_changed:
 		court.view.set_paused(court.paused)
 	# The pause overlay is local; a guest may still leave while everyone is paused.
-	apply_object(court.ball, data.ball, fields(court.ball))
-	apply_object(court.referee, data.referee, fields(court.referee))
+	apply_values(court.ball, data.ball, cached_fields(court.ball))
+	apply_values(court.referee, data.referee, cached_fields(court.referee))
 	for i in court.seats.size():
 		var seat = court.seats[i]
-		var entry: Dictionary = data.seats[i]
-		apply_object(seat, entry, SEAT_FIELDS)
-		seat.controller = "human" if i == court.local_id else ("bot" if entry.controller == "bot" else "remote")
-		apply_object(seat.body, entry.body, fields(seat.body))
-		apply_object(seat.intent, entry.intent, fields(seat.intent))
-		seat.node.visible = bool(entry.visible)
+		var entry: Array = data.seats[i]
+		apply_values(seat, entry[0], SEAT_FIELDS)
+		seat.controller = "human" if i == court.local_id else ("bot" if entry[0][SEAT_FIELDS.find("controller")] == "bot" else "remote")
+		apply_values(seat.body, entry[1], cached_fields(seat.body))
+		apply_values(seat.intent, entry[2], cached_fields(seat.intent))
+		seat.node.visible = bool(entry[3])
 	court.ball_node.visible = bool(data.ball_visible)
 	var was_playing: bool = court.replay.playing
 	court.replay.network_frame = data.replay
@@ -84,8 +107,6 @@ static func apply(court: Node3D, data: Dictionary) -> void:
 			court.view.replay_started()
 		else:
 			court.view.replay_ended()
-	if court.chaos != null and not court.replay.playing:
-		court.chaos.show_network_snapshot(data.chaos)
 	if court.phase == court.Phase.FINISHED and not court.view.get_meta("lan_finished", false):
 		court.view.set_meta("lan_finished", true)
 		var winner := 0 if int(court.referee.sets[0]) >= court.referee.sets_to_win else 1

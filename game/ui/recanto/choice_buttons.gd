@@ -55,6 +55,12 @@ class Options extends HBoxContainer:
 		for button in _buttons:
 			button.disabled = disabled
 
+	## Read-only: the choice still shows, clicks and focus pass it by.
+	func set_locked(locked: bool) -> void:
+		for button in _buttons:
+			button.mouse_filter = Control.MOUSE_FILTER_IGNORE if locked else Control.MOUSE_FILTER_STOP
+			button.focus_mode = Control.FOCUS_NONE if locked else Control.FOCUS_ALL
+
 	func option(index: int) -> Button:
 		return _buttons[index]
 

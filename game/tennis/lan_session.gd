@@ -639,7 +639,7 @@ func _begin_match(data: Dictionary) -> void:
 	court.menu.hide()
 	# A olympiad match is played once; its panel picks the next sport.
 	court.play_button.disabled = not hosting or not olimp.is_empty()
-	court.play_button.text = "PARTIDA DO OLIMPÍADA" if not olimp.is_empty() else ("REINICIAR PARTIDA LAN" if hosting else "REINÍCIO PELO ANFITRIÃO")
+	court.play_button.text = ("VOLTE AO MENU DO GRUPO" if olimp.get("group", false) else "PARTIDA DO OLIMPÍADA") if not olimp.is_empty() else ("REINICIAR PARTIDA LAN" if hosting else "REINÍCIO PELO ANFITRIÃO")
 	court._update_camera(0.0)
 	target_positions.clear()
 	roll_visuals.clear()

@@ -55,6 +55,16 @@ var _bots_by_mode := {"local": {}, "online": {}}
 var _members: Array = []
 var _members_key := 0
 var _refresh_clock := 0.0
+var _more_toggle: Button
+## Group member viewing the leader's setup (read-only, with "Pronto").
+var guest := false
+## Seats of the group's members on the leader's page ("team:slot" -> Steam id).
+var _assign := {}
+## The leader's setup as last read (guest) or published (leader).
+var _setup_text := ""
+
+## A group member left the leader's setup (it was closed by the leader).
+signal guest_closed
 
 func _ready() -> void:
 	custom_minimum_size.x = 1040
@@ -89,6 +99,7 @@ func _ready() -> void:
 	actions.add_theme_constant_override("separation", 10)
 	add_child(actions)
 	var more_toggle := Button.new()
+	_more_toggle = more_toggle
 	more_toggle.text = "Mais opções ▾"
 	VISUAL.button(more_toggle, "secondary", VISUAL.MUTED)
 	actions.add_child(more_toggle)
@@ -107,7 +118,11 @@ func _ready() -> void:
 	_play.add_theme_constant_override("icon_max_width", 22)
 	_play.add_theme_font_size_override("font_size", 22)
 	_play.custom_minimum_size = Vector2(240, 54)
-	_play.pressed.connect(_start)
+	_play.pressed.connect(func():
+		if guest:
+			_toggle_ready()
+		else:
+			_start())
 	actions.add_child(_play)
 	_more = VBoxContainer.new()
 	_more.add_theme_constant_override("separation", 8)
@@ -146,13 +161,11 @@ func _ready() -> void:
 
 ## Shows [param id]'s setup with the choices played last time.
 func open(id: String) -> void:
+	if guest:
+		guest = false
+		_setup_text = ""
 	_store()
-	sport = id
-	_notice.text = ""
-	_lan_host.set_pressed_no_signal(false)
-	_more.hide()
-	_port.visible = sport == "tenis"
-	_build_options()
+	_open_sport(id)
 	var saved: Dictionary = _memory().get(sport, {})
 	for key in saved.get("choices", {}):
 		if _choices.has(key):
@@ -164,8 +177,32 @@ func open(id: String) -> void:
 			if by_mode.get(mode) is Dictionary:
 				_bots_by_mode[mode] = (by_mode[mode] as Dictionary).duplicate()
 	_members = _group_members()
-	_members_key = hash(_members.map(func(m): return m.id))
+	_members_key = _members_hash(_members)
 	_fit()
+
+## A group member enters the leader's [param setup] (Net.group_setup()):
+## the same page, read-only, with "Pronto".
+func open_guest(setup: Dictionary) -> void:
+	guest = true
+	_setup_text = ""
+	Net.sports_group_ready(false)
+	_members = _group_members()
+	_members_key = _members_hash(_members)
+	_follow_setup(setup)
+
+## Leader leaves the page: the group's copy of it goes away.
+func close() -> void:
+	if not guest and Net.owns_sports_group():
+		Net.publish_group_setup({})
+	_setup_text = ""
+
+func _open_sport(id: String) -> void:
+	sport = id
+	_notice.text = ""
+	_lan_host.set_pressed_no_signal(false)
+	_more.hide()
+	_port.visible = sport == "tenis"
+	_build_options()
 
 ## The button that takes the focus when the page opens.
 func focus_target() -> Control:
@@ -177,13 +214,69 @@ func _process(delta: float) -> void:
 	_refresh_clock -= delta
 	if _refresh_clock > 0.0:
 		return
-	_refresh_clock = 1.0
+	_refresh_clock = 0.5
+	if guest:
+		var setup := Net.group_setup()
+		if setup.is_empty() or Net.sports_group_id == 0:
+			guest = false
+			_setup_text = ""
+			guest_closed.emit()
+			return
+		if JSON.stringify(setup) != _setup_text:
+			_follow_setup(setup)
+			return
 	var members := _group_members()
-	var key := hash(members.map(func(m): return m.id))
+	var key := _members_hash(members)
 	if key != _members_key:
 		_members_key = key
 		_members = members
 		_fit()
+
+## Who is in the group and who is ready, as one number.
+func _members_hash(members: Array) -> int:
+	return hash(members.map(func(m): return [m.id, m.ready, m.owner]))
+
+## Guest: shows the leader's [param setup]. A new setup (another sport or a
+## changed choice) asks everyone for "Pronto" again.
+func _follow_setup(setup: Dictionary) -> void:
+	var text := JSON.stringify(setup)
+	if text == _setup_text:
+		return
+	var first := _setup_text.is_empty()
+	_setup_text = text
+	if String(setup.get("sport", "")) != sport or first:
+		_open_sport(String(setup.get("sport", "")))
+	for key in (setup.get("choices", {}) as Dictionary):
+		if _choices.has(key):
+			(_choices[key] as CHOICES.Options).select(int(setup.choices[key]))
+	_bots_by_mode = {"local": {}, "online": (setup.get("bots", {}) as Dictionary).duplicate()}
+	_assign = (setup.get("assign", {}) as Dictionary).duplicate()
+	if not first:
+		Net.sports_group_ready(false)
+	_fit()
+
+## Guest: marks or clears "Pronto" on the group.
+func _toggle_ready() -> void:
+	var mine := _members.filter(func(m): return int(m.id) == Net.my_steam_id())
+	var ready := not mine.is_empty() and bool(mine[0].ready)
+	Net.sports_group_ready(not ready)
+	_refresh_clock = 0.0
+
+## Leader: the setup the group sees (sport, choices, bots, member seats).
+func _publish() -> void:
+	if guest or not Net.owns_sports_group():
+		return
+	if network != "group":
+		if not _setup_text.is_empty():
+			Net.publish_group_setup({})
+			_setup_text = ""
+		return
+	var choices := {}
+	for key in _choices:
+		choices[key] = (_choices[key] as CHOICES.Options).selected
+	var setup := {"sport": sport, "choices": choices, "bots": _bots_by_mode.online, "assign": _assign}
+	_setup_text = JSON.stringify(setup)
+	Net.publish_group_setup(setup)
 
 # ------------------------------------------------------------------ choices ---
 
@@ -299,7 +392,26 @@ func _occupants() -> Dictionary:
 	var result := {}
 	var free: Array = []
 	var layout := _layout()
-	# Members go to the rivals' first seats first, then the rest, slot by slot.
+	if guest:
+		# The leader's page: its owner in the "you" seat, the members where the
+		# leader put them (setup "assign"), its bots in the rest.
+		var by_id := {}
+		for member in _members:
+			by_id[str(member.id)] = member
+		var leader: Array = _members.filter(func(m): return bool(m.owner))
+		for team in layout:
+			for seat in team.seats:
+				var placed := String(_assign.get(seat.key, ""))
+				if seat.you and not leader.is_empty():
+					result[seat.key] = {"kind": "member", "member": leader[0]}
+				elif by_id.has(placed):
+					result[seat.key] = {"kind": "member", "member": by_id[placed]}
+				else:
+					var bot := String(_bots.get(seat.key, ""))
+					result[seat.key] = {"kind": "bot", "name": bot} if FRIENDS.is_friend(bot) else {"kind": "empty"}
+		return result
+	# Members go to the rivals' first seats first, then the rest, slot by slot
+	# (in futebol never in goal while a field seat is free).
 	var order: Array = []
 	for team in layout:
 		for seat in team.seats:
@@ -309,14 +421,20 @@ func _occupants() -> Dictionary:
 				result[seat.key] = {"kind": "p2"}
 			else:
 				order.append(seat.key)
+	var rank := func(key: String) -> int:
+		var slot := int(key.get_slice(":", 1))
+		return 99 if sport == "futebol" and slot == 0 else slot
 	order.sort_custom(func(a: String, b: String):
-		var sa := int(a.get_slice(":", 1))
-		var sb := int(b.get_slice(":", 1))
+		var sa: int = rank.call(a)
+		var sb: int = rank.call(b)
 		return sa < sb if sa != sb else a.get_slice(":", 0) > b.get_slice(":", 0))
 	var others := _members.filter(func(m): return int(m.id) != Net.my_steam_id())
+	_assign = {}
 	for key in order:
 		if network == "group" and not others.is_empty():
-			result[key] = {"kind": "member", "member": others.pop_front()}
+			var member: Dictionary = others.pop_front()
+			_assign[key] = str(member.id)
+			result[key] = {"kind": "member", "member": member}
 		else:
 			free.append(key)
 	var used: Array = []
@@ -346,33 +464,61 @@ func _local() -> bool:
 ## Fits the page to the choices and the group: network, visible choices, seats.
 func _fit() -> void:
 	var in_group := _members.size() > 1 and Net.owns_sports_group()
-	network = "host" if _lan_host.button_pressed else ("group" if in_group else "local")
+	if guest:
+		network = "guest"
+	else:
+		network = "host" if _lan_host.button_pressed else ("group" if in_group else "local")
 	_bots = _bots_by_mode["local" if _local() else "online"]
 	_title.text = "NOVA PARTIDA  ·  %s" % String(TITLES.get(sport, "")).to_upper()
 	match network:
 		"group": _mode.text = "GRUPO ONLINE  ·  %d JOGADORES" % _members.size()
+		"guest": _mode.text = "GRUPO ONLINE  ·  O LÍDER ESCOLHE"
 		"host": _mode.text = "SALA NA REDE LOCAL"
 		_: _mode.text = "PARTIDA LOCAL"
+	for key in _choices:
+		(_choices[key] as CHOICES.Options).set_locked(guest)
+	_more_toggle.visible = not guest and network != "group"
+	if guest or network == "group":
+		_more.hide()
 	if _choices.has("jogadores"):
 		_section("jogadores").visible = _local()
 	if sport == "futebol":
 		_section("tempo").visible = _pick("fim") == 0
 		_section("gols").visible = _pick("fim") == 1
 	if sport == "volei":
-		(_choices.formato as CHOICES.Options).set_disabled(_pick("quadra") == 4)
+		(_choices.formato as CHOICES.Options).set_disabled(not guest and _pick("quadra") == 4)
 	if sport == "golfe":
 		var course: Array = GOLF.COURSE.COURSES[_pick("campo")].holes
 		(_choices.buracos as CHOICES.Options).option(1).text = "Campo inteiro (%d)" % course.size()
-	if sport == "sinuca" and _pick("jogadores") == 1:
+	if guest:
+		_hint.text = "O líder escolhe as opções e os bots. Marque Pronto quando quiser jogar."
+	elif sport == "sinuca" and _pick("jogadores") == 1:
 		_hint.text = "Revezar: cada vaga é uma pessoa neste aparelho."
 	elif network == "local":
 		_hint.text = "Clique em um bot para trocar."
 	else:
 		_hint.text = "Clique em uma vaga vazia para chamar um bot."
 	_practice.visible = sport == "basquete" and _local()
-	_play.text = {"group": "Criar partida para o grupo", "host": "Criar sala LAN"}.get(network, "Jogar")
+	_play.text = {"group": "Começar partida", "host": "Criar sala LAN"}.get(network, "Jogar")
 	_rebuild_seats()
-	_store()
+	_fit_group_play()
+	if not guest:
+		_store()
+		_publish()
+
+## In a group: the leader starts once every member marked Pronto; a member's
+## button marks or clears it.
+func _fit_group_play() -> void:
+	if network == "guest":
+		var mine := _members.filter(func(m): return int(m.id) == Net.my_steam_id())
+		var ready := not mine.is_empty() and bool(mine[0].ready)
+		_play.text = "Cancelar pronto" if ready else "Pronto"
+		_play.disabled = false
+		_notice.text = "Você está pronto. Aguardando o líder começar." if ready else ""
+	elif network == "group":
+		var waiting: Array = _members.filter(func(m): return not bool(m.owner) and not bool(m.ready)).map(func(m): return String(m.name))
+		_play.disabled = not waiting.is_empty()
+		_notice.text = "Aguardando ficarem prontos: %s" % ", ".join(waiting) if not waiting.is_empty() else "Todos prontos!"
 
 func _rebuild_seats() -> void:
 	for child in _seats.get_children():
@@ -419,21 +565,26 @@ func _seat_card(seat: Dictionary, who: Dictionary) -> Button:
 			shown = "Jogador 2"
 			role = "Neste computador"
 		"member":
-			shown = String(who.member.name)
-			role = "Amigo"
-			look = who.member.get("look", {})
+			var member: Dictionary = who.member
+			var me := int(member.id) == Net.my_steam_id()
+			shown = "Você" if me else String(member.name)
+			if bool(member.owner):
+				role = "Líder do grupo"
+			else:
+				role = "Pronto ✓" if bool(member.ready) else "Aguardando…"
+			look = member.get("look", {})
 		"bot":
 			shown = String(who.name)
 			role = "Bot · " + ATTR.style_name(FRIENDS.STYLES[shown]) if role.is_empty() else role + " · bot"
 			look = CATALOG.bot_look(shown, accent)
 			tip = "%s: %s · %s\nClique para trocar." % [shown, ATTR.style_name(FRIENDS.STYLES[shown]), CATALOG.describe(shown)]
 		"empty":
-			shown = "+ Bot"
+			shown = "Bot" if guest else "+ Bot"
 			role = "Vaga livre" if role.is_empty() else role + " · livre"
-			tip = "Vaga livre. Clique para chamar um bot%s." % ("" if _local() else "; sem bot, um amigo pode ocupá-la")
+			tip = "Um bot joga nesta vaga." if guest else "Vaga livre. Clique para chamar um bot%s." % ("" if _local() else "; sem bot, um amigo pode ocupá-la")
 	var card := seat_card(shown, role, look, accent, who.kind == "empty")
 	card.tooltip_text = tip
-	if who.kind in ["bot", "empty"]:
+	if who.kind in ["bot", "empty"] and not guest:
 		card.pressed.connect(_choose_bot.bind(card, String(seat.key), accent, who.kind == "bot"))
 	else:
 		card.mouse_default_cursor_shape = Control.CURSOR_ARROW
@@ -605,6 +756,59 @@ func _online_flags() -> Dictionary:
 	var group := network == "group"
 	return {"steam": group, "public_room": false, "sports_group": group}
 
+## Group start: the name each member plays under (Steam id as text -> name,
+## made unique), the leader's included.
+func _group_names() -> Dictionary:
+	var names := {}
+	var taken: Array = []
+	for member in _members:
+		var base := String(member.name).strip_edges().left(20)
+		if base.is_empty():
+			base = "Jogador"
+		var unique := base
+		var count := 2
+		while unique in taken:
+			unique = "%s %d" % [base, count]
+			count += 1
+		taken.append(unique)
+		names[str(member.id)] = unique
+	return names
+
+## The leader's name in [method _group_names].
+func _group_me(names: Dictionary) -> String:
+	return String(names.get(str(Net.my_steam_id()), Net.local_display_name()))
+
+## Room options of a group match: the Steam room, plus every person's seat
+## ([param slot_of]: seat key -> the sport's slot). The room seats them as
+## the olympiad does: it starts once they are all in, with no waiting room.
+func _group_flags(occupants: Dictionary, slot_of: Callable) -> Dictionary:
+	var flags := _online_flags()
+	if network != "group":
+		return flags
+	var names := _group_names()
+	var me := _group_me(names)
+	var seats := {}
+	var expected: Array = []
+	for key in occupants:
+		var who: Dictionary = occupants[key]
+		if who.kind == "you":
+			seats[me] = int(slot_of.call(key))
+		elif who.kind == "member":
+			var person := String(names.get(str(who.member.id), ""))
+			seats[person] = int(slot_of.call(key))
+			expected.append(person)
+	flags["olimpiada"] = {"name": me, "seats": seats, "expected": expected, "group": true}
+	flags["group_names"] = names
+	return flags
+
+## Team seat key "team:slot" -> slot = team * size + slot (volleyball, futebol).
+func _team_major(size: int) -> Callable:
+	return func(key: String) -> int: return int(key.get_slice(":", 0)) * size + int(key.get_slice(":", 1))
+
+## Seat key -> slot = slot * 2 + team (tennis, billiards: sides alternate).
+func _side_major(key: String) -> int:
+	return int(key.get_slice(":", 1)) * 2 + int(key.get_slice(":", 0))
+
 func _start(practice := false) -> void:
 	_store()
 	var occupants := _occupants()
@@ -630,11 +834,16 @@ func _start_basketball(occupants: Dictionary, hosting: bool, flags: Dictionary, 
 		teams[size] = 0
 	var bots: Array[String] = []
 	var counters := [0, 0]
+	var slots := {}
 	for index in teams.size():
 		var team: int = teams[index]
 		var key := "%d:%d" % [team, counters[team]]
 		counters[team] += 1
+		slots[key] = index
 		bots.append("Você" if index == 0 else _seat_name(occupants, key, BASKETBALL_ANY))
+	flags = _group_flags(occupants, func(key: String) -> int: return int(slots.get(key, 0)))
+	if flags.has("olimpiada"):
+		bots[0] = String(flags.olimpiada.name)
 	var scene: String = Stage.info(BASKETBALL_ARENAS[_pick("quadra")]).venue
 	var network_name := "host" if hosting else ""
 	var settings := {"teams": teams, "duration": [0, 180, 300, 600][_pick("fim")], "scene": scene,
@@ -663,7 +872,7 @@ func _start_tennis(occupants: Dictionary, hosting: bool, flags: Dictionary) -> v
 		"local_two": not hosting and _pick("jogadores") == 1, "fill_bots": any_bot,
 		"bots": looks, "bot_names": names}
 	if hosting:
-		options.merge(flags)
+		options.merge(_group_flags(occupants, _side_major))
 	GameConfig.set_meta("tennis_entry", options)
 	GameConfig.goto_scene("res://game/tennis/tennis.tscn")
 
@@ -679,7 +888,7 @@ func _start_volleyball(occupants: Dictionary, hosting: bool, flags: Dictionary) 
 		"points": [7, 15, 25][_pick("pontos")], "allies": allies, "rivals": rivals})
 	if hosting:
 		var lan := {"network": "host"}
-		lan.merge(flags)
+		lan.merge(_group_flags(occupants, _team_major(size)))
 		GameConfig.set_meta("volleyball_lan", lan)
 		GameConfig.goto_scene("res://game/volleyball/lan_session.tscn")
 	else:
@@ -697,7 +906,7 @@ func _start_soccer(occupants: Dictionary, hosting: bool, flags: Dictionary) -> v
 		"goals": SOCCER.GOAL_TARGETS[_pick("gols")], "roster": roster, "chaos": _pick("modo") == 1}))
 	if hosting:
 		var lan := {"network": "host"}
-		lan.merge(flags)
+		lan.merge(_group_flags(occupants, _team_major(size)))
 		GameConfig.set_meta("futebol_lan", lan)
 		GameConfig.goto_scene("res://game/soccer/lan_futebol.tscn")
 	else:
@@ -707,18 +916,23 @@ func _start_soccer(occupants: Dictionary, hosting: bool, flags: Dictionary) -> v
 ## (the friend takes it in the room); empty seats are left out.
 func _start_golf(occupants: Dictionary, hosting: bool, flags: Dictionary) -> void:
 	var rivals: Array = []
+	# Golfers in seat order: you in 0, then the filled seats (empty ones left out).
+	var seat_of := {"0:0": 0}
 	for slot in range(1, 4):
 		var who: Dictionary = occupants["0:%d" % slot]
 		if who.kind == "bot":
 			rivals.append(String(who.name))
 		elif who.kind == "member":
 			rivals.append(GOLF.RANDOM)
+		else:
+			continue
+		seat_of["0:%d" % slot] = rivals.size()
 	GameConfig.set_meta("golfe_settings", GOLF.normalize({"rivals": rivals,
 		"holes": GOLF.ROUNDS[_pick("buracos")], "course": _pick("campo"),
 		"chaos": _pick("modo") == 1, "race": _pick("formato") == 1}))
 	if hosting:
 		var lan := {"network": "host"}
-		lan.merge(flags)
+		lan.merge(_group_flags(occupants, func(key: String) -> int: return int(seat_of.get(key, 0))))
 		GameConfig.set_meta("golfe_lan", lan)
 		GameConfig.goto_scene("res://game/golf/lan_golfe.tscn")
 	else:
@@ -732,9 +946,15 @@ func _start_billiards(occupants: Dictionary, hosting: bool, flags: Dictionary) -
 	for who in occupants.values():
 		if who.kind == "bot":
 			used.append(who.name)
+	flags = _group_flags(occupants, _side_major)
+	var names := _group_names() if flags.has("olimpiada") else {}
+	if flags.has("olimpiada"):
+		roster[0] = String(flags.olimpiada.name)
 	for k in range(1, size * 2):
 		var key := "%d:%d" % [k % 2, k / 2]
 		var bot := _seat_name(occupants, key, "")
+		if occupants[key].kind == "member":
+			bot = String(names.get(str(occupants[key].member.id), ""))
 		if bot.is_empty():
 			bot = _free_bot(used)
 			used.append(bot)

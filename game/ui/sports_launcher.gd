@@ -335,6 +335,7 @@ func _process(delta: float) -> void:
 	_group_refresh = 1.0
 	_ensure_group()
 	_refresh_group_bars()
+	_follow_leader()
 
 # -------------------------------------------------------------- grupo online ---
 # The online group (net.gd "sports group", a Steam lobby): it opens on its own
@@ -362,14 +363,44 @@ func _can_pick_match() -> bool:
 func _on_play_pressed() -> void:
 	if _can_pick_match():
 		_show(_play_choose)
+	elif not Net.group_setup().is_empty():
+		_open_guest(Net.group_setup())
+
+## The leader's setup this member left with Voltar: not reopened on its own
+## until the leader changes it.
+var _declined_setup := ""
+
+## A member follows the leader into its "Nova partida" page, and back out when
+## the leader closes it.
+func _follow_leader() -> void:
+	if Net.sports_group_id == 0 or Net.owns_sports_group():
+		return
+	var setup := Net.group_setup()
+	var text := JSON.stringify(setup) if not setup.is_empty() else ""
+	if text.is_empty():
+		_declined_setup = ""
+		return
+	var watching: bool = _visible_page == _match_page and bool(_match_setup.get("guest"))
+	if not watching and text != _declined_setup and _visible_page != _wardrobe_page:
+		_open_guest(setup)
+
+## Opens the leader's [param setup] read-only (match_setup.gd guest mode).
+func _open_guest(setup: Dictionary) -> void:
+	_declined_setup = ""
+	_match_setup.call("open_guest", setup)
+	if _visible_page == _match_page:
+		_apply_page(_match_page)
+	else:
+		_show(_match_page)
 
 ## JOGAR waits for the leader on the other members of a group.
 func _fit_play_button() -> void:
 	if _play_button == null:
 		return
 	var leader := _can_pick_match()
-	_play_button.text = "JOGAR" if leader else "AGUARDANDO O LÍDER"
-	_play_button.disabled = not leader
+	var open_setup := not leader and not Net.group_setup().is_empty()
+	_play_button.text = "JOGAR" if leader else ("PARTIDA DO LÍDER" if open_setup else "AGUARDANDO O LÍDER")
+	_play_button.disabled = not leader and not open_setup
 	_play_button.tooltip_text = "" if leader else "Só o líder do grupo (★) cria a próxima partida; você entra nela junto."
 
 ## A group strip (members with their portraits, invite, code) under [param parent].
@@ -384,7 +415,7 @@ func _add_group_bar(parent: Container) -> void:
 
 func _refresh_group_bars() -> void:
 	var members: Array = Net.sports_group_members() if Net.sports_group_id != 0 else []
-	var state := hash([Net.sports_group_id, Net.sports_group_pending, members, Net.owns_sports_group()])
+	var state := hash([Net.sports_group_id, Net.sports_group_pending, members, Net.owns_sports_group(), Net.group_setup()])
 	if state == _group_bar_state:
 		return
 	_group_bar_state = state
@@ -952,7 +983,13 @@ func _navigate_back() -> void:
 		_main_menu: _show(_home)
 		_play_choose, _system, _controls, _wardrobe_page: _show(_main_menu)
 		_sport_choose, _olimp_setup, _olimp_panel: _show(_play_choose)
-		_match_page: _show(_sport_choose)
+		_match_page:
+			if bool(_match_setup.get("guest")):
+				_declined_setup = JSON.stringify(Net.group_setup())
+				_show(_main_menu)
+			else:
+				_match_setup.call("close")
+				_show(_sport_choose)
 
 func _unhandled_input(event: InputEvent) -> void:
 	# LB / RB: previous / next section of the wardrobe (profile, inventory, shop).
@@ -1011,6 +1048,9 @@ func _build_match_page() -> void:
 	_match_page = _page()
 	_match_setup = MATCH_SETUP.new()
 	_box(_match_page).add_child(_match_setup)
+	_match_setup.connect("guest_closed", func():
+		if _visible_page == _match_page:
+			_show(_main_menu))
 	_match_page.set_meta("focus", _match_setup.call("focus_target"))
 
 ## Opens the "Nova partida" page of [param sport] (olimpiada.gd ids); in an

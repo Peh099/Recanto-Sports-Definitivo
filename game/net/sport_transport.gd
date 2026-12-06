@@ -9,14 +9,17 @@ const DESTINATIONS := {
 	"sport_6": ["sinuca_settings", "res://game/billiards/billiards.tscn"],
 }
 
-static func join_invite(kind: String, host_id: int) -> bool:
+## [param extra] goes into the room's options too (a group member's seat).
+static func join_invite(kind: String, host_id: int, extra: Dictionary = {}) -> bool:
 	if not DESTINATIONS.has(kind) or not Net.steam_transport_available() or Net.active:
 		return false
 	if host_id <= 0 or host_id == Net.my_steam_id():
 		return false
 	var destination: Array = DESTINATIONS[kind]
-	GameConfig.set_meta(destination[0], {"network": "join", "kind": "join",
-		"steam": true, "steam_host_id": host_id, "size": 1, "roster": []})
+	var options := {"network": "join", "kind": "join",
+		"steam": true, "steam_host_id": host_id, "size": 1, "roster": []}
+	options.merge(extra, true)
+	GameConfig.set_meta(destination[0], options)
 	GameConfig.goto_scene(destination[1])
 	return true
 
@@ -89,7 +92,7 @@ static func open(owner: Node, options: Dictionary, hosting: bool, port: int, cap
 			result = steam.call("create_client", host_id, virtual_port)
 		if int(result) == OK and hosting:
 			if bool(options.get("sports_group", false)):
-				Net.launch_sports_group("sport_%d" % virtual_port)
+				Net.launch_sports_group("sport_%d" % virtual_port, options.get("group_names", {}))
 			else:
 				Net.advertise_sport_room(owner, steam, virtual_port, capacity + 1,
 					bool(options.get("public_room", false)))

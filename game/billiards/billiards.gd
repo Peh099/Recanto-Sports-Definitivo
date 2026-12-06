@@ -882,7 +882,7 @@ func _build_network() -> void:
 		rules.message = "Aguardando jogadores prontos." if host else "Conectando à mesa Steam…"
 	if host and not olimp.is_empty():
 		state = "waiting"
-		rules.message = "Olimpíada • aguardando os jogadores entrarem; quem não chegar joga com a CPU"
+		rules.message = ("Grupo online" if olimp.get("group", false) else "Olimpíada") + " • entrando na partida; quem não chegar joga com a CPU"
 		_olimp_opened.call_deferred()
 	api.connected_to_server.connect(func(): _join.rpc_id(1,LOOK.local_look(),String(olimp.get("name",""))))
 	api.connection_failed.connect(func(): rules.message = "Conexão falhou • confira IP, porta e firewall"; state = "waiting")
