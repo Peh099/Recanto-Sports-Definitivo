@@ -12,7 +12,13 @@ const CHOICES := preload("res://game/ui/recanto/choice_buttons.gd")
 const SETUP_PAGE = preload("res://game/tennis/setup_page.gd")
 var court: Node
 var api := SceneMultiplayer.new()
-var peer: ENetMultiplayerPeer
+var peer: MultiplayerPeer
+var steam_room := false
+var public_room := false
+var sports_group := false
+var steam_host_id := 0
+var room_title: Label
+var steam_invites: HBoxContainer
 var active := false
 var hosting := false
 var connected := false
@@ -119,7 +125,10 @@ func _build_ui() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
 	margin.add_child(box)
-	box.add_child(VISUAL.label("TÊNIS LAN", 44, VISUAL.MINT, VISUAL.DISPLAY))
+	room_title = VISUAL.label("TÊNIS LAN", 44, VISUAL.MINT, VISUAL.DISPLAY)
+	box.add_child(room_title)
+	steam_invites = preload("res://game/net/sport_transport.gd").add_invite_controls(box)
+	steam_invites.hide()
 	status = _caption(box, "", 15)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	connection = HBoxContainer.new()
@@ -228,6 +237,11 @@ func open_lobby() -> void:
 	focus_default()
 
 func enter_from_menu(options: Dictionary) -> void:
+	steam_room = bool(options.get("steam", false))
+	public_room = bool(options.get("public_room", false))
+	sports_group = bool(options.get("sports_group", false))
+	steam_host_id = int(options.get("steam_host_id", 0))
+	room_title.text = "TÊNIS ONLINE" if steam_room else "TÊNIS LAN"
 	open_lobby()
 	olimp = options.get("olimpiada", {})
 	if not olimp.is_empty():
@@ -255,6 +269,8 @@ func enter_from_menu(options: Dictionary) -> void:
 			if room != null:
 				room.call("sport_room_open", "tenis")
 			_olimp_try_start()
+	elif steam_room:
+		join_room()
 	else:
 		address.text = String(options.address)
 		port.value = int(options.port)
@@ -296,8 +312,14 @@ func _format_changed(index: int) -> void:
 
 func _new_peer(server: bool) -> int:
 	if peer != null: peer.close()
-	peer = ENetMultiplayerPeer.new()
-	var error: int = peer.create_server(int(port.value), 3, 3) if server else peer.create_client(address.text.strip_edges(), int(port.value), 3)
+	peer = null
+	var options := {"steam": steam_room, "steam_host_id": steam_host_id, "public_room": public_room,
+		"sports_group": sports_group,
+		"address": address.text.strip_edges()}
+	var connection_result := preload("res://game/net/sport_transport.gd").open(
+		self, options, server, int(port.value), 3, 3, 1)
+	peer = connection_result.peer
+	var error := int(connection_result.error)
 	if error != OK: return error
 	api.multiplayer_peer = peer
 	return OK
@@ -308,7 +330,7 @@ func host_room() -> void:
 	settings = {"count":2 if format_choice.selected == 0 else 4, "simple":rules.selected, "length":length.selected, "difficulty":cpu.selected, "replace_bot":replace_bot.button_pressed}
 	var error := _new_peer(true)
 	if error != OK:
-		status.text = "Não foi possível abrir a porta UDP %d (erro %d)." % [port.value,error]
+		status.text = ("Não foi possível hospedar pelo Steam (%d)." % error) if steam_room else ("Não foi possível abrir a porta UDP %d (erro %d)." % [port.value,error])
 		return
 	active = true
 	hosting = true
@@ -327,7 +349,7 @@ func host_room() -> void:
 
 func join_room() -> void:
 	if active: return
-	if address.text.strip_edges().is_empty():
+	if not steam_room and address.text.strip_edges().is_empty():
 		status.text = "Informe o IP do PC que criou a sala."
 		return
 	last_error = ""
@@ -478,9 +500,10 @@ func _refresh_lobby() -> void:
 	if not is_instance_valid(status): return
 	var my_id := api.get_unique_id()
 	var in_room := active and seats.has(my_id)
+	steam_invites.visible = steam_room and hosting and in_room and not started
 	var count := int(settings.get("count", 2))
-	connection.visible = not in_room
-	connection_actions.visible = not in_room
+	connection.visible = not in_room and not steam_room
+	connection_actions.visible = not in_room and not steam_room
 	host_options.visible = in_room and hosting
 	court_banner.visible = in_room
 	team_frame.visible = in_room
@@ -505,7 +528,7 @@ func _refresh_lobby() -> void:
 	fill_bots.disabled = started
 	replace_bot.disabled = started
 	if not in_room:
-		if not active: status.text = "Crie uma sala ou entre pelo IP do anfitrião."
+		if not active: status.text = "Volte ao menu para conectar novamente." if steam_room else "Crie uma sala ou entre pelo IP do anfitrião."
 		return
 	var bots_enabled := fill_bots.button_pressed if hosting else bool(settings.get("fill_bots", false))
 	var portraits := DisplayServer.get_name() != "headless"
@@ -541,7 +564,7 @@ func _refresh_lobby() -> void:
 		for ip in IP.get_local_addresses():
 			if ":" not in ip and not ip.begins_with("127.") and not ip.begins_with("169.254."):
 				addresses.append(ip)
-		status.text = "IP %s   ·   UDP %d" % [", ".join(addresses), port.value]
+		status.text = ("Código do anfitrião • %d" % Net.my_steam_id()) if steam_room else ("IP %s   ·   UDP %d" % [", ".join(addresses), port.value])
 	else:
 		status.text = "Escolha seu lado e marque pronto." if not started else "Partida em andamento."
 
@@ -567,6 +590,8 @@ func _set_ready(value: bool) -> void:
 
 func host_start() -> void:
 	if not _can_start(): return
+	if steam_room:
+		Net.mark_sport_room_started()
 	settings = _lobby_data().settings
 	var match_looks := {}
 	for slot in range(int(settings.count)):
@@ -921,6 +946,8 @@ func _server_lost() -> void:
 	_failed("O anfitrião desconectou. Crie outra sala ou conecte novamente.")
 
 func close_session() -> void:
+	if steam_room and hosting:
+		Net.close_sport_room()
 	active = false
 	started = false
 	hosting = false

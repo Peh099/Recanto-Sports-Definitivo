@@ -42,6 +42,11 @@ var local_slot := 0
 var host := true
 var network := ""
 var peers := {1:0}
+var steam_ready: Dictionary = {}
+var steam_ready_button: Button
+var steam_start_button: Button
+var steam_portraits: HBoxContainer
+var _steam_portrait_state := 0
 var api: SceneMultiplayer
 var last_requests := {}
 var remote_state := {}
@@ -701,12 +706,21 @@ func _draw_aim() -> void:
 	aim_line.material_override = mat
 
 func _hud() -> void:
+	if steam_portraits != null:
+		_refresh_steam_portraits()
 	var my_turn := _my_turn()
 	score_label.text = "%02d × %02d" % [rules.scores[0], rules.scores[1]]
 	var turn_name := names[rules.turn] if rules.turn < names.size() else "Jogador"
 	turn_label.text = "%s • Eq. %d · %s" % [turn_name, rules.turn % 2 + 1, rules.phase_label()]
 	var msg := rules.message
-	if network == "host": msg += ("\n" if not msg.is_empty() else "") + "LAN • porta %d • %d/%d" % [PORT, peers.size(), actors.size()]
+	if steam_start_button != null:
+		steam_start_button.visible = state == "waiting"
+		steam_start_button.disabled = not _steam_can_start()
+	if steam_ready_button != null:
+		steam_ready_button.visible = state == "waiting" and local_slot > 0
+	if network == "host":
+		var connection_label := "Steam" if bool(settings.get("steam", false)) else "LAN • porta %d" % PORT
+		msg += ("\n" if not msg.is_empty() else "") + "%s • %d/%d" % [connection_label, peers.size(), actors.size()]
 	elif network == "join" and local_slot < 0: msg = rules.message if state == "waiting" else "Conectando à sala…"
 	status_label.text = msg
 	status_label.tooltip_text = msg
@@ -860,13 +874,17 @@ func _build_network() -> void:
 	if network.is_empty(): return
 	api = SceneMultiplayer.new()
 	get_tree().set_multiplayer(api,get_path())
-	var peer := ENetMultiplayerPeer.new()
-	var error := peer.create_server(PORT,actors.size()-1) if host else peer.create_client(String(settings.get("address","127.0.0.1")),PORT)
+	var transport := preload("res://game/net/sport_transport.gd").open(self, settings, host, PORT, actors.size() - 1, 0, 6)
+	var peer := transport.peer as MultiplayerPeer
+	var error := int(transport.error)
 	if error != OK:
 		rules.message = "Não foi possível abrir a conexão: %s" % error_string(error)
 		state = "waiting"
 		return
 	api.multiplayer_peer = peer
+	if bool(settings.get("steam", false)):
+		state = "waiting"
+		rules.message = "Aguardando jogadores prontos." if host else "Conectando à mesa Steam…"
 	if host and not olimp.is_empty():
 		state = "waiting"
 		rules.message = "Olimpíada • aguardando os jogadores entrarem; quem não chegar joga com a CPU"
@@ -874,7 +892,53 @@ func _build_network() -> void:
 	api.connected_to_server.connect(func(): _join.rpc_id(1,LOOK.local_look(),String(olimp.get("name",""))))
 	api.connection_failed.connect(func(): rules.message = "Conexão falhou • confira IP, porta e firewall"; state = "waiting")
 	api.server_disconnected.connect(func(): rules.message = "O anfitrião desconectou"; state = "waiting"; local_slot = -1)
-	api.peer_disconnected.connect(func(id): peers.erase(id); last_requests.erase(id))
+	api.peer_disconnected.connect(func(id):
+		peers.erase(id)
+		last_requests.erase(id)
+		steam_ready.erase(id))
+
+func _refresh_steam_portraits() -> void:
+	var current := hash([names, looks])
+	if current == _steam_portrait_state:
+		return
+	_steam_portrait_state = current
+	for child in steam_portraits.get_children():
+		steam_portraits.remove_child(child)
+		child.queue_free()
+	for index in mini(names.size(), looks.size()):
+		var item := Button.new()
+		item.text = names[index]
+		item.disabled = true
+		steam_portraits.add_child(item)
+		preload("res://game/avatar/athlete_portrait.gd").set_button_icon(item, looks[index])
+
+func _steam_can_start() -> bool:
+	if not host or api == null or api.multiplayer_peer == null or state != "waiting" or peers.size() < 2:
+		return false
+	for id in peers:
+		if id != 1 and not bool(steam_ready.get(id, false)):
+			return false
+	return true
+
+func _start_steam_match() -> void:
+	if not _steam_can_start():
+		return
+	Net.mark_sport_room_started()
+	state = "aim"
+	rules.message = ""
+	_prepare_turn()
+
+func _toggle_steam_ready() -> void:
+	if local_slot > 0 and state == "waiting":
+		_set_steam_ready.rpc_id(1, steam_ready_button.button_pressed)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _set_steam_ready(value: bool) -> void:
+	if not host or state != "waiting" or not bool(settings.get("steam", false)):
+		return
+	var sender := api.get_remote_sender_id()
+	if peers.has(sender):
+		steam_ready[sender] = value
 
 ## Olympiad host: the room is open, so the olympiad sends the others
 ## here; with nobody to wait for, the break is now.
@@ -901,6 +965,9 @@ func _join(look: Dictionary, wanted := "") -> void:
 	if not host: return
 	var sender := api.get_remote_sender_id()
 	if peers.has(sender): return
+	if bool(settings.get("steam", false)) and state != "waiting":
+		api.multiplayer_peer.disconnect_peer(sender)
+		return
 	if not olimp.is_empty():
 		# Olympiad: the slot the draw gave this person (also mid-match).
 		var fixed := int(olimp.seats.get(wanted,-1))

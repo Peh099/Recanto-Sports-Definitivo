@@ -642,7 +642,7 @@ static func steam_app_id() -> int:
 				STEAM_APP_ID_PLAYTEST, STEAM_APP_ID_DEMO]:
 			return int(launched)
 
-	if OS.has_feature("spacewar"):
+	if LaunchGate.is_spacewar():
 		return STEAM_APP_ID_SPACEWAR
 	if OS.has_feature("demo"):
 		return STEAM_APP_ID_DEMO
@@ -795,6 +795,9 @@ func _process(_delta: float) -> void :
 			_quick_ad_answer()
 	if _steam != null:
 		_steam.run_callbacks()
+	if sports_group_id != 0 and Time.get_ticks_msec() >= _sports_group_poll_at:
+		_sports_group_poll_at = Time.get_ticks_msec() + 250
+		follow_sports_group()
 	var now: = Time.get_ticks_msec()
 
 
@@ -1073,7 +1076,34 @@ func _on_steam_lobby_joined(lobby_id: int, _perm: int, _locked: bool,
 		invite_join_failed.emit(_lobby_refusal_text(response))
 		return
 	var host_id: = int(String(_steam.getLobbyData(lobby_id, "host_id")))
+	var kind := String(_steam.getLobbyData(lobby_id, "kind"))
+	var compatible := proto_ok(int(String(_steam.getLobbyData(lobby_id, "proto"))))
+	var same_game := String(_steam.getLobbyData(lobby_id, "game")) == steam_game_key()
+	if kind == "sports_group" and same_game and compatible and not active:
+		var enter_group := func():
+			if sports_group_id == lobby_id:
+				GameConfig.goto_scene("res://game/ui/menu.tscn")
+				return
+			leave_sports_group()
+			sports_group_id = lobby_id
+			publish_sports_group_look()
+			_sports_group_launch = String(_steam.getLobbyData(lobby_id, "launch"))
+			Engine.set_meta("recanto_entered", true)
+			GameConfig.goto_scene("res://game/ui/menu.tscn")
+		if OnlineTerms.require(enter_group):
+			enter_group.call()
+		return
 	_steam.leaveLobby(lobby_id)
+	if kind.begins_with("sport_"):
+		if not same_game or not compatible or active or host_id <= 0 or host_id == my_steam_id():
+			invite_join_failed.emit("Não foi possível entrar nessa sala esportiva.")
+			return
+		var enter := func():
+			if not preload("res://game/net/sport_transport.gd").join_invite(kind, host_id):
+				invite_join_failed.emit("Modalidade online indisponível nesta versão.")
+		if OnlineTerms.require(enter):
+			enter.call()
+		return
 	if host_id != 0 and host_id != my_steam_id():
 
 
@@ -1285,7 +1315,7 @@ func cancel_code_join() -> void :
 func host_game_steam(player_name: String) -> Error:
 
 
-	if not steam_transport_available():
+	if _sport_lobby_pending or sports_group_pending or not steam_transport_available():
 		return ERR_UNAVAILABLE
 	if active:
 		_teardown("restart")
@@ -1564,7 +1594,7 @@ func _lan_ip() -> String:
 	return "127.0.0.1"
 
 func _steam_open_lobby() -> void :
-	if _steam == null or steam_lobby_id != 0:
+	if _steam == null or steam_lobby_id != 0 or _sport_lobby_pending or sports_group_pending:
 		return
 
 	_steam.createLobby(2, MAX_PLAYERS)
@@ -1579,7 +1609,181 @@ func _start_steam_host(lobby_id: int) -> void :
 	_steam.setLobbyData(lobby_id, "steam", "1")
 	_steam.setLobbyData(lobby_id, "host_id", str(_steam.getSteamID()))
 
+var _sport_lobby_pending := false
+var _sport_lobby_owner: WeakRef
+var _sport_lobby_kind := ""
+var _sport_lobby_id := 0
+var _sport_room_started := false
+var _sport_room_capacity := 0
+var _sport_room_members: Dictionary = {}
+var sports_group_id := 0
+var sports_group_pending := false
+var _sports_group_cancelled := false
+var _sports_group_launch := ""
+var _sports_group_poll_at := 0
+
+func create_sports_group() -> bool:
+	if not steam_transport_available() or active or _sport_lobby_pending or sports_group_pending or sports_group_id != 0:
+		return false
+	sports_group_pending = true
+	_sports_group_cancelled = false
+	_steam.createLobby(0, 6)
+	return true
+
+func leave_sports_group() -> void:
+	_sports_group_cancelled = sports_group_pending
+	if sports_group_id != 0:
+		_steam.leaveLobby(sports_group_id)
+	sports_group_id = 0
+	_sports_group_launch = ""
+
+func owns_sports_group() -> bool:
+	return sports_group_id != 0 and int(_steam.getLobbyOwner(sports_group_id)) == my_steam_id()
+
+func sports_group_members() -> Array:
+	var members := []
+	if sports_group_id == 0:
+		return members
+	for index in int(_steam.getNumLobbyMembers(sports_group_id)):
+		var id := int(_steam.getLobbyMemberByIndex(sports_group_id, index))
+		var encoded := String(_steam.getLobbyMemberData(sports_group_id, id, "look"))
+		var decoded: Variant = bytes_to_var(Marshalls.base64_to_raw(encoded)) if not encoded.is_empty() else {}
+		members.append({"id": id, "look": decoded if decoded is Dictionary else {}, "name": String(_steam.getFriendPersonaName(id)) if id != my_steam_id() else local_display_name(),
+			"ready": String(_steam.getLobbyMemberData(sports_group_id, id, "ready")) == "1",
+			"owner": id == int(_steam.getLobbyOwner(sports_group_id))})
+	return members
+
+func publish_sports_group_look() -> void:
+	if sports_group_id != 0:
+		var appearance := preload("res://game/avatar/avatar_look.gd").local_look()
+		var encoded := Marshalls.raw_to_base64(var_to_bytes(appearance))
+		if encoded.length() <= 7000:
+			_steam.setLobbyMemberData(sports_group_id, "look", encoded)
+
+func sports_group_ready(value: bool) -> void:
+	if sports_group_id != 0:
+		_steam.setLobbyMemberData(sports_group_id, "ready", "1" if value else "0")
+
+func remove_sports_group_member(id: int) -> void:
+	if owns_sports_group() and id != my_steam_id() and id > 0:
+		_steam.setLobbyData(sports_group_id, "removed_%d" % id, "1")
+
+func invite_sports_group() -> bool:
+	if sports_group_id == 0 or not _steam.has_method("activateGameOverlayInviteDialog"):
+		return false
+	if _steam.has_method("isOverlayEnabled") and not bool(_steam.isOverlayEnabled()):
+		return false
+	_steam.activateGameOverlayInviteDialog(sports_group_id)
+	return true
+
+func invite_sports_group_friend(friend_id: int) -> bool:
+	if sports_group_id == 0 or friend_id <= 0 or not _steam.has_method("inviteUserToLobby"):
+		return false
+	return bool(_steam.inviteUserToLobby(sports_group_id, friend_id))
+
+func launch_sports_group(kind: String) -> void:
+	if owns_sports_group():
+		_steam.setLobbyData(sports_group_id, "launch", "%s:%d" % [kind, Time.get_ticks_msec()])
+
+func follow_sports_group() -> void:
+	if sports_group_id == 0 or owns_sports_group():
+		return
+	if String(_steam.getLobbyData(sports_group_id, "removed_%d" % my_steam_id())) == "1":
+		leave_sports_group()
+		GameConfig.goto_scene("res://game/ui/menu.tscn")
+		return
+	var command := String(_steam.getLobbyData(sports_group_id, "launch"))
+	if command.is_empty() or command == _sports_group_launch:
+		return
+	_sports_group_launch = command
+	var transport = load("res://game/net/sport_transport.gd")
+	transport.join_invite(command.get_slice(":", 0), int(_steam.getLobbyOwner(sports_group_id)))
+
+func advertise_sport_room(owner: Node, peer: MultiplayerPeer, sport_port: int,
+		capacity: int, public_room: bool) -> void:
+	if _steam == null or active or _sport_lobby_pending or _sport_lobby_id != 0:
+		return
+	_sport_lobby_pending = true
+	_sport_room_started = false
+	_sport_lobby_owner = weakref(owner)
+	_sport_lobby_kind = "sport_%d" % sport_port
+	_sport_room_capacity = capacity
+	_sport_room_members.clear()
+	peer.peer_connected.connect(func(id: int):
+		_sport_room_members[id] = true
+		_publish_sport_room_slots())
+	peer.peer_disconnected.connect(func(id: int):
+		_sport_room_members.erase(id)
+		_publish_sport_room_slots())
+	owner.tree_exiting.connect(close_sport_room, CONNECT_ONE_SHOT)
+	_steam.createLobby(2 if public_room else 0, capacity)
+
+func _publish_sport_room_slots() -> void:
+	if _sport_lobby_id == 0:
+		return
+	_steam.setLobbyData(_sport_lobby_id, "humans", str(_sport_room_members.size() + 1))
+	_steam.setLobbyData(_sport_lobby_id, "cap", str(_sport_room_capacity))
+
+func invite_to_sport_room() -> bool:
+	if _steam == null:
+		return false
+	var lobby_id := sports_group_id if sports_group_id != 0 else _sport_lobby_id
+	if lobby_id == 0:
+		return false
+	if not _steam.has_method("activateGameOverlayInviteDialog"):
+		return false
+	if _steam.has_method("isOverlayEnabled") and not bool(_steam.call("isOverlayEnabled")):
+		return false
+	_steam.activateGameOverlayInviteDialog(lobby_id)
+	return true
+
+func invite_sport_friend(friend_id: int) -> bool:
+	if _steam == null or friend_id <= 0 or not _steam.has_method("inviteUserToLobby"):
+		return false
+	var lobby_id := sports_group_id if sports_group_id != 0 else _sport_lobby_id
+	return lobby_id != 0 and bool(_steam.inviteUserToLobby(lobby_id, friend_id))
+
+func close_sport_room() -> void:
+	_sport_lobby_owner = null
+	if _sport_lobby_id != 0:
+		_steam.leaveLobby(_sport_lobby_id)
+		_sport_lobby_id = 0
+
+func mark_sport_room_started() -> void:
+	_sport_room_started = true
+	if _sport_lobby_id != 0:
+		_steam.setLobbyData(_sport_lobby_id, "state", "game")
+
 func _on_steam_lobby_created(result: int, lobby_id: int) -> void :
+	if sports_group_pending:
+		sports_group_pending = false
+		if result == 1:
+			if _sports_group_cancelled:
+				_steam.leaveLobby(lobby_id)
+				return
+			sports_group_id = lobby_id
+			_steam.setLobbyData(lobby_id, "game", steam_game_key())
+			_steam.setLobbyData(lobby_id, "kind", "sports_group")
+			_steam.setLobbyData(lobby_id, "proto", str(wire_proto()))
+			publish_sports_group_look()
+		return
+	if _sport_lobby_pending:
+		_sport_lobby_pending = false
+		if result != 1:
+			return
+		if _sport_lobby_owner == null or _sport_lobby_owner.get_ref() == null:
+			_steam.leaveLobby(lobby_id)
+			return
+		_sport_lobby_id = lobby_id
+		_steam.setLobbyData(lobby_id, "game", steam_game_key())
+		_steam.setLobbyData(lobby_id, "kind", _sport_lobby_kind)
+		_steam.setLobbyData(lobby_id, "name", local_display_name())
+		_steam.setLobbyData(lobby_id, "proto", str(wire_proto()))
+		_steam.setLobbyData(lobby_id, "steam", "1")
+		_steam.setLobbyData(lobby_id, "host_id", str(my_steam_id()))
+		_steam.setLobbyData(lobby_id, "state", "game" if _sport_room_started else "lobby")
+		_publish_sport_room_slots()
+		return
 	if result != 1:
 
 
@@ -1816,6 +2020,9 @@ func _on_steam_lobby_list(lobbies: Array) -> void :
 
 
 		var lobby_kind: = String(_steam.getLobbyData(lobby_id, "kind"))
+		if lobby_kind.begins_with("sport_") and (lobby_kind != _lobby_req_kind
+				or String(_steam.getLobbyData(lobby_id, "state")) != "lobby"):
+			continue
 		rows.append({
 			"name": String(_steam.getLobbyData(lobby_id, "name")), 
 			"ip": ip, 

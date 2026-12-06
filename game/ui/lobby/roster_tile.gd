@@ -650,7 +650,12 @@ func _load_face(cfg: Variant) -> void :
 	if key == _cfg_key and _face.texture != null:
 		return
 	_cfg_key = key
-	var tex: ImageTexture = await CharacterPortrait.head_cached(cfg, self, "lobby")
+	var appearance: Variant = (cfg as Dictionary).get("sports_avatar", {})
+	var tex: Texture2D
+	if appearance is Dictionary and not appearance.is_empty():
+		tex = await preload("res://game/avatar/athlete_portrait.gd").render(appearance, self)
+	else:
+		tex = await CharacterPortrait.head_cached(cfg, self, "lobby")
 
 	if not is_instance_valid(self) or key != _cfg_key:
 		return

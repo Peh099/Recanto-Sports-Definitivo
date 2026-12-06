@@ -329,11 +329,19 @@ func _prepare_chaos_effects() -> void:
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	shade.add_child(label)
+	get_tree().create_timer(12.0).timeout.connect(func():
+		if is_instance_valid(overlay) and not _effects_ready:
+			push_warning("Preparação visual do modo Caos excedeu o tempo; continuando a partida.")
+			overlay.queue_free()
+			_effects_ready = true)
 	await get_tree().process_frame
-	if DisplayServer.get_name() != "headless":
-		await RenderingServer.frame_post_draw
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		chaos.hazards.weather.prepare(half_width, half_length)
+		if is_instance_valid(overlay): overlay.queue_free()
+		_effects_ready = true
+		return
 	await preload("res://game/volleyball/venues/chaos_warmup.gd").run(chaos.hazards, half_width, half_length)
-	overlay.queue_free()
+	if is_instance_valid(overlay): overlay.queue_free()
 	_effects_ready = true
 
 ## Seats for both teams: the human first at home, then the bots picked

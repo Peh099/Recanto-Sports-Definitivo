@@ -1881,7 +1881,8 @@ func apply_msaa() -> void :
 
 
 
-	tree.root.msaa_2d = MSAA_2D if root_ui_aa else Viewport.MSAA_DISABLED
+	var supports_ui_msaa := RenderingServer.get_current_rendering_method() != "gl_compatibility"
+	tree.root.msaa_2d = MSAA_2D if root_ui_aa and supports_ui_msaa else Viewport.MSAA_DISABLED
 
 
 

@@ -9,6 +9,8 @@ class Options extends HBoxContainer:
 	var _buttons: Array[Button] = []
 	var _accents: Array[Color] = []
 	var _tint_icons := false
+	## Label size of the buttons (smaller for long lists of long names).
+	var font_pixels := 23
 
 	func configure(labels: Array, icon_name: String, accents: Array[Color] = []) -> void:
 		add_theme_constant_override("separation", 8)
@@ -44,7 +46,7 @@ class Options extends HBoxContainer:
 				for state in ["normal", "hover", "pressed", "focus", "hover_pressed"]:
 					button.add_theme_color_override("icon_" + state + "_color", ink)
 			button.add_theme_font_override("font", VISUAL.DISPLAY)
-			button.add_theme_font_size_override("font_size", 23)
+			button.add_theme_font_size_override("font_size", font_pixels)
 			button.add_theme_color_override("font_shadow_color", Color(Color.BLACK, 0.48) if not active else Color(_accents[i].lightened(0.55), 0.62))
 			button.add_theme_constant_override("shadow_offset_y", 1)
 			button.custom_minimum_size.y = 43
