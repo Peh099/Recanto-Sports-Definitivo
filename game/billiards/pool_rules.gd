@@ -6,8 +6,10 @@ var next_partner := [0,0]
 var groups := [-1,-1]
 var scores := [0,0]
 var breaking := true
-var ball_in_hand := true
-var kitchen := true
+## The cue ball has a fixed start/reset spot; this ruleset never exposes
+## free ball-in-hand placement.
+var ball_in_hand := false
+var kitchen := false
 var winner := -1
 var message := "Saída • abra o triângulo"
 var phase := "open"
@@ -81,7 +83,7 @@ func resolve(events: Array[Dictionary], balls: Array[Dictionary]) -> Dictionary:
 	if not breaking and (8 in pocketed or eight_off):
 		winner = team if targets == [8] and foul.is_empty() and not eight_off else 1-team
 		message = "Equipe %d venceu • bola 8" % (winner+1)
-		return {"foul":foul,"respot":respot,"rerack":false,"winner":winner}
+		return {"foul":foul,"respot":respot,"rerack":false,"reset_white":not foul.is_empty(),"winner":winner}
 	var first_group := group(first)
 	var potted_group := -1
 	for id in pocketed:
@@ -101,8 +103,8 @@ func resolve(events: Array[Dictionary], balls: Array[Dictionary]) -> Dictionary:
 	var keep: bool = foul.is_empty() and not illegal_break and ((breaking and object_potted) or (not breaking and own_pocket))
 	var was_break := breaking
 	breaking = illegal_break
-	ball_in_hand = not foul.is_empty() or illegal_break
-	kitchen = was_break and ball_in_hand
+	ball_in_hand = false
+	kitchen = false
 	var next_team := team if keep else 1-team
 	if keep:
 		# A successful pocket keeps the same player at the table, including doubles.
@@ -116,8 +118,8 @@ func resolve(events: Array[Dictionary], balls: Array[Dictionary]) -> Dictionary:
 			for t in 2:
 				if groups[t] == group(b.id): scores[t] += 1
 	phase = "open" if groups[0] < 0 else "groups"
-	message = "Saída insuficiente • novo triângulo para a equipe %d" % (next_team+1) if illegal_break else ("Falta • %s • branca na mão" % foul if not foul.is_empty() else ("Bola convertida • continua a equipe %d" % (team+1) if keep else "Vez da equipe %d" % (next_team+1)))
-	return {"foul":foul,"respot":respot,"rerack":illegal_break,"winner":winner}
+	message = "Saída insuficiente • novo triângulo para a equipe %d" % (next_team+1) if illegal_break else ("Falta • %s • branca no ponto fixo" % foul if not foul.is_empty() else ("Bola convertida • continua a equipe %d" % (team+1) if keep else "Vez da equipe %d" % (next_team+1)))
+	return {"foul":foul,"respot":respot,"rerack":illegal_break,"reset_white":not foul.is_empty() or illegal_break,"winner":winner}
 
 func _lowest_opponent(balls: Array[Dictionary], team: int) -> int:
 	var wanted: int = 1-groups[team] if groups[team] >= 0 else -1
