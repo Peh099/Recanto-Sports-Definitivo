@@ -20,6 +20,7 @@ Faixas obtidas no **Pixabay Music** sob a **Pixabay Content License** (uso gratu
 | `faixas/rio_carnival_samba.ogg` | Rio Carnival Samba | HitsLab (`477588`) | Carnaval | Menu, Futebol, Vôlei |
 | `faixas/carnaval_brasileiro.ogg` | Carnaval Brasileiro | The Boys Beats (`280862`) | Carnaval · Beat | Menu, Futebol, Vôlei |
 | `faixas/brazil_bossa.ogg` | Brazil Bossa | EchoBrainz (`626080`) | Trilha · Bossa | Loja/Inv./Perfil, Golfe |
+| `faixas/brazil_competition_funk.ogg` | Brazil Competition Funk | SweetFinger (`481472`) | Funk brasileiro | Loja |
 | `faixas/copacabana.ogg` | Copacabana | PlaylistSons (`335536`) | Trilha · Bossa | Loja/Inv./Perfil, Golfe |
 | `faixas/voce_e_linda_violao.ogg` | Você é Linda | Martin Willer (`419777`) | Trilha · Violão | Loja/Inv./Perfil, Golfe |
 | `faixas/smile_again.ogg` | Smile Again | NRA Lab (`452111`) | Trilha · Vibe | Loja/Inv./Perfil, Tênis |
@@ -36,6 +37,8 @@ Faixas obtidas no **Pixabay Music** sob a **Pixabay Content License** (uso gratu
 | `faixas/porto_seguro_do_amor.ogg` | Porto Seguro do Amor | Myiopsitta Band (`599896`) | Arrocha | Sinuca |
 | `faixas/ninguem_foge_do_amor.ogg` | Ninguém Foge do Amor | Myiopsitta Band (`567455`) | Forró · Arrocha | Sinuca |
 | `faixas/fenix_sertanejo.ogg` | Fênix | Myiopsitta Band (`571644`) | Sertanejo | Sinuca |
+
+`Brazil Competition Funk` tem registro de Content ID e fica fora do Modo Streamer. Guarde o comprovante de licença do download junto aos registros do projeto. [Faixa no Pixabay](https://pixabay.com/music/funk-brazil-competition-funk-481472/) · [Licença Pixabay](https://pixabay.com/service/license-summary/).
 
 ## Trilha original do projeto (Modo Streamer e vinhetas)
 

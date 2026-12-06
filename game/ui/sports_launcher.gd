@@ -405,6 +405,11 @@ func _open_wardrobe(index: int) -> void:
 		# Spending in the shop updates the header's credits right away.
 		_wardrobe.connect("credits_changed", func(_credits: int): _player_chip.roll_credits())
 		_wardrobe.connect("profile_renamed", func(_name: String): _player_chip.refresh())
+		_wardrobe.connect("section_changed", func(section: int):
+			_wardrobe_section = section
+			if _visible_page == _wardrobe_page:
+				_pick_page_music(_wardrobe_page)
+		)
 	_wardrobe.call("open_section", index)
 	_wardrobe_section = index
 	var switching := _visible_page == _wardrobe_page
@@ -414,13 +419,13 @@ func _open_wardrobe(index: int) -> void:
 	# Already on the page (switching section): pick the music now.
 	_pick_page_music(_wardrobe_page)
 
-## Shop, inventory and profile play the soundtrack playlist; the rest of the
-## menu plays the main menu funk/phonk playlist.
+## The shop has its own track; profile and inventory share the wardrobe playlist.
 func _pick_page_music(page: Control) -> void:
 	if page == _wardrobe_page:
-		if MusicManager.current() != "vestiario":
-			MusicManager.play("vestiario", 0.8)
-	elif MusicManager.current() == "vestiario":
+		var track := "loja" if _wardrobe_section == 2 else "vestiario"
+		if MusicManager.current() != track:
+			MusicManager.play(track, 0.8)
+	elif MusicManager.current() in ["vestiario", "loja"]:
 		MusicManager.play("recanto_menu", 0.8)
 
 func _page_margin() -> MarginContainer:
