@@ -95,10 +95,15 @@ func resolve(events: Array[Dictionary], balls: Array[Dictionary]) -> Dictionary:
 		groups[1-team] = 1-groups[team]
 	var legal_first: bool = first_group < 0 or groups[team] < 0 or first_group == groups[team]
 	if not breaking and first >= 0 and not legal_first: foul = "Primeiro contato na bola do adversário"
+	var black_penalty := false
 	if not breaking and (first < 0 or not legal_first):
 		var penalty := _lowest_opponent(balls,team)
 		if penalty > 0 and penalty != 8: balls[penalty].live = false
-		if penalty < 0: winner = 1-team
+		if penalty < 0:
+			# With no colored ball left for the opponent, the foul reaches the
+			# black: the fouling side loses immediately.
+			black_penalty = true
+			winner = 1-team
 	var own_pocket := pocketed.any(func(id): return id > 0 and id != 8 and (groups[team] < 0 or group(id) == groups[team]))
 	var keep: bool = foul.is_empty() and not illegal_break and ((breaking and object_potted) or (not breaking and own_pocket))
 	var was_break := breaking
@@ -119,6 +124,7 @@ func resolve(events: Array[Dictionary], balls: Array[Dictionary]) -> Dictionary:
 				if groups[t] == group(b.id): scores[t] += 1
 	phase = "open" if groups[0] < 0 else "groups"
 	var foul_message := "Falta • %s" % foul
+	if black_penalty: foul_message += " • penalidade na preta"
 	if scratch: foul_message += " • branca no ponto fixo"
 	message = "Saída insuficiente • novo triângulo para a equipe %d" % (next_team+1) if illegal_break else (foul_message if not foul.is_empty() else ("Bola convertida • continua a equipe %d" % (team+1) if keep else "Vez da equipe %d" % (next_team+1)))
 	return {"foul":foul,"respot":respot,"rerack":illegal_break,"reset_white":scratch or illegal_break,"winner":winner}

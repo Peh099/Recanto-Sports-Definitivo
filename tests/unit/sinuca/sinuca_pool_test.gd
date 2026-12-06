@@ -105,6 +105,19 @@ func test_branca_na_caçapa_penaliza_menor_bola_adversaria() -> void:
 	assert_bool(p.balls[9].live).is_false()
 	assert_bool(r.ball_in_hand).is_false()
 
+func test_falta_na_ultima_colorida_aplica_penalidade_na_preta() -> void:
+	var p := P.new(true)
+	var r := RULES.new()
+	r.breaking = false
+	r.groups = [0,1]
+	for id in range(10,16): p.balls[id].live = false
+	p.balls[9].live = false # last colored ball of the opponent was pocketed
+	r.begin(p.balls,1,0)
+	var verdict := r.resolve([contact(9),pot(9)],p.balls)
+	assert_int(r.winner).is_equal(1)
+	assert_str(verdict.foul).is_not_empty()
+	assert_str(r.message).contains("penalidade na preta")
+
 func test_tacada_sem_contato_apenas_passa_a_vez_sem_reposicionar_branca() -> void:
 	var p := P.new(true)
 	var r := RULES.new()
