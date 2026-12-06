@@ -23,13 +23,25 @@ func test_branca_livre_apos_falta_e_atras_da_linha_na_saida() -> void:
 	assert_bool(p.can_place(Vector2(0,0),false)).is_true()
 	assert_bool(p.can_place(P.POOL_START,true)).is_true()
 
-func test_grupos_nao_sao_escolhidos_na_saida() -> void:
+func test_primeira_bola_na_saida_define_o_grupo() -> void:
 	var p := P.new(true)
 	var r := RULES.new()
 	r.begin(p.balls,1,0)
 	r.resolve([contact(1),pot(1)],p.balls)
-	assert_int(r.groups[0]).is_equal(-1)
+	assert_int(r.groups[0]).is_equal(0)
+	assert_int(r.groups[1]).is_equal(1)
 	assert_bool(r.breaking).is_false()
+
+func test_duplas_alternam_jogadores_individualmente_ao_passar() -> void:
+	var p := P.new(true)
+	var r := RULES.new()
+	r.setup(2)
+	r.breaking = false
+	r.groups = [0,1]
+	for expected in [1,2,3,0]:
+		r.begin(p.balls,1,0)
+		r.resolve([contact(1)],p.balls)
+		assert_int(r.turn).is_equal(expected)
 
 func test_conversao_cantada_define_grupos_e_alterna_parceiro() -> void:
 	var p := P.new(true)

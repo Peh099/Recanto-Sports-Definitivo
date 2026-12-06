@@ -88,7 +88,7 @@ func resolve(events: Array[Dictionary], balls: Array[Dictionary]) -> Dictionary:
 		if group(id) >= 0:
 			potted_group = group(id)
 			break
-	if not breaking and foul.is_empty() and groups[team] < 0 and potted_group >= 0:
+	if foul.is_empty() and groups[team] < 0 and potted_group >= 0:
 		groups[team] = potted_group
 		groups[1-team] = 1-groups[team]
 	var legal_first: bool = first_group < 0 or groups[team] < 0 or first_group == groups[team]
@@ -108,8 +108,8 @@ func resolve(events: Array[Dictionary], balls: Array[Dictionary]) -> Dictionary:
 		# A successful pocket keeps the same player at the table, including doubles.
 		turn = previous_actor
 	else:
-		next_partner[next_team] = (turn/2+1)%team_size
-		turn = next_team+2*next_partner[next_team]
+		# Passes rotate individual players in order: 0,1,2,3 (or 0,1 in singles).
+		turn = (previous_actor + 1) % (team_size * 2)
 	scores = [0,0]
 	for b in balls:
 		if not b.live and group(b.id) >= 0:
