@@ -88,7 +88,10 @@ static func _ring(parent: Node3D, center: Vector2, inner: float, outer: float, h
 			st.add_vertex(Vector3(p.x,height,p.y))
 	var node := MeshInstance3D.new()
 	node.mesh = st.commit()
-	node.material_override = T.material(color,0.5)
+	var metal := T.material(color,0.24)
+	metal.metallic = 0.88
+	metal.metallic_specular = 0.82
+	node.material_override = metal
 	node.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
 	parent.add_child(node)
 
@@ -143,6 +146,8 @@ static func build(parent: Node3D, physics: RefCounted) -> void:
 		well.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
 		parent.add_child(well)
 		well.position = Vector3(p.x,T.H-0.105,p.y)
+		# Metal plate fills the cutout around the pocket; the dark mouth stays unchanged.
+		_ring(parent,p,P.POCKET_R+0.008,P.POCKET_R+0.092,T.H-0.002,Color("#7e878b"))
 		_ring(parent,p,P.POCKET_R+0.002,P.POCKET_R+0.028,T.H+0.004,Color("#211d13"))
 		var number := Label3D.new()
 		number.text = str(i+1)
