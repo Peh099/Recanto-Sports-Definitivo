@@ -71,6 +71,11 @@ func place(p: Vector2, kitchen := false) -> bool:
 	balls[0].merge({"p":p,"v":Vector2.ZERO,"w":Vector3.ZERO,"live":true,"pocket":-1},true)
 	return true
 
+## Bar-pool rule used by Recanto: the cue ball always returns to the fixed
+## opening spot after a scratch.  It is not ball-in-hand placement.
+func reset_white() -> void:
+	balls[0].merge({"p":POOL_START,"v":Vector2.ZERO,"w":Vector3.ZERO,"live":true,"pocket":-1},true)
+
 func shoot(direction: Vector2, power: float, offset: Vector2, chalk: float) -> Dictionary:
 	if moving() or not balls[0].live or not direction.is_finite() or direction.length_squared() < 0.5 or not offset.is_finite() or not is_finite(power): return {}
 	direction = direction.normalized()

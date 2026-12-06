@@ -250,7 +250,7 @@ func _button(parent: Node, title: String, callback: Callable) -> Button:
 
 func _controls_text() -> String:
 	if InputPrompts.using_gamepad():
-		return KEYS.fill("sinuca", "Analógico esq.: mirar ou posicionar a branca  •  {precisao}: ajuste fino\n{tacar}: segurar força e soltar para dar a tacada\n{giz}: passar giz  •  {camera}: trocar visão  •  {recusar}: centralizar efeito\nStart: pausar e trocar controles")
+		return KEYS.fill("sinuca", "Analógico esq.: mirar  •  {precisao}: ajuste fino\n{tacar}: segurar força e soltar para dar a tacada\n{giz}: passar giz  •  {camera}: trocar visão  •  {recusar}: centralizar efeito\nStart: pausar e trocar controles")
 	return KEYS.fill("sinuca", "Arrastar botão dir. ou {esquerda}/{direita}: mirar  •  {precisao}: precisão\nBotão esq.: travar/destravar mira  •  Espaço (segurar): força e tacada\n{giz}: passar giz  •  {camera}: visão superior  •  Roda do mouse: ajustar força\nEsc: pausar e trocar controles  •  F1: ver todos os comandos")
 
 func _build_ui() -> void:
@@ -287,7 +287,7 @@ func _accept_command(actor: int, data: Dictionary) -> bool:
 			physics.rack()
 			rules.turn = rules.previous_actor
 			rules.breaking = true
-			rules.ball_in_hand = true
+			rules.ball_in_hand = false
 		state = "aim"
 		rules.message = "Saída bloqueada repetida" if data.action == "break_repeat" else "Mesa aceita • partida continua"
 		_prepare_turn()
@@ -299,10 +299,7 @@ func _accept_command(actor: int, data: Dictionary) -> bool:
 			state_time = 0
 			return true
 		"place":
-			if not rules.ball_in_hand or not data.get("p") is Vector2: return false
-			if not physics.place(data.p,rules.kitchen): return false
-			rules.ball_in_hand = false
-			return true
+			return false
 		"refuse":
 			if not rules.refuse(): return false
 			_prepare_turn()
@@ -422,6 +419,8 @@ func _resolve() -> void:
 		respots.sort()
 		respots.reverse()
 		for id in respots: _respot(id)
+	if bool(verdict.get("reset_white", false)):
+		physics.reset_white()
 	state = "finished" if rules.winner >= 0 else "aim"
 	_prepare_turn()
 	if state == "finished": _reward()
@@ -849,8 +848,6 @@ func _command_rows() -> Array:
 	var view := ["camera","Visão superior" if camera_mode == 0 else "Primeira pessoa"]
 	if not _my_turn():
 		return [view]
-	if rules.ball_in_hand:
-		return [["mover","Mover a branca"],["mira","Posicionar com o mouse"],["confirmar","Confirmar a branca"],["camera","Ver a mesa"]]
 	if charging:
 		return [["tecla:Space","Solte para tacar"]]
 	if aim_locked:
@@ -866,8 +863,6 @@ func _command_tabs() -> Array:
 			["esquerda","Ajuste fino à esquerda"],["direita","Ajuste fino à direita"],["precisao","Segure: precisão"],["camera","Trocar câmera"],["esc","Pausa e controles"]]},
 		{"title":"Tacada","color":VISUAL.YELLOW,"items":[["tecla:Space","Segure: força · solte: taca"],["roda","Ajustar a força"],
 			["frente","Mais força"],["tras","Menos força"],["recusar","Centralizar efeito"],["giz","Passar giz"]]},
-		{"title":"Branca na mão","color":VISUAL.CORAL,"items":[["mover","Mover a branca"],["mira","Posicionar com o mouse"],
-			["confirmar","Confirmar a branca"],["camera","Ver a mesa"]]},
 	]
 
 func _build_network() -> void:
