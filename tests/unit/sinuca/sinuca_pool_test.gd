@@ -105,6 +105,17 @@ func test_branca_na_caçapa_penaliza_menor_bola_adversaria() -> void:
 	assert_bool(p.balls[9].live).is_false()
 	assert_bool(r.ball_in_hand).is_false()
 
+func test_tacada_sem_contato_apenas_passa_a_vez_sem_reposicionar_branca() -> void:
+	var p := P.new(true)
+	var r := RULES.new()
+	r.breaking = false
+	r.groups = [0,1]
+	r.begin(p.balls,1,0)
+	var verdict := r.resolve([],p.balls)
+	assert_str(verdict.foul).is_not_empty()
+	assert_bool(verdict.reset_white).is_false()
+	assert_bool(r.ball_in_hand).is_false()
+
 func test_preta_antecipada_perde_e_preta_legal_vence() -> void:
 	for cleared in [false,true]:
 		var p := P.new(true)
