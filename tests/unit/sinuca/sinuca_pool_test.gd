@@ -104,6 +104,7 @@ func test_branca_na_caçapa_penaliza_menor_bola_adversaria() -> void:
 	r.resolve([contact(1),{"type":"pocket","ball":0,"pocket":1}],p.balls)
 	assert_bool(p.balls[9].live).is_false()
 	assert_bool(r.ball_in_hand).is_false()
+	assert_int(r.turn).is_equal(1)
 
 func test_falta_na_ultima_colorida_aplica_penalidade_na_preta() -> void:
 	var p := P.new(true)
