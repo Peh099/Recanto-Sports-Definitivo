@@ -408,16 +408,7 @@ func _fill_group_bar(bar: HBoxContainer, members: Array) -> void:
 		return
 	var leader := Net.owns_sports_group()
 	for member in members:
-		var chip := Button.new()
-		chip.text = String(member.name) + ("  ★" if member.owner else "")
-		VISUAL.button(chip, "secondary", VISUAL.YELLOW if member.owner else VISUAL.MINT)
-		chip.custom_minimum_size.y = 56
-		chip.tooltip_text = "Líder do grupo: escolhe as partidas." if member.owner else "No grupo."
-		PORTRAIT.set_button_icon(chip, member.get("look", {}))
-		if leader and not member.owner:
-			chip.tooltip_text += "\nClique para remover do grupo."
-			chip.pressed.connect(_confirm_group_remove.bind(chip, int(member.id), String(member.name)))
-		bar.add_child(chip)
+		bar.add_child(_group_bubble(member, leader))
 	var invite := _menu_btn("+ Convidar", "secondary", func(): pass)
 	invite.pressed.connect(func():
 		if not Net.invite_sports_group():
@@ -451,17 +442,68 @@ func _add_code_entry(bar: HBoxContainer) -> void:
 	code.text_submitted.connect(func(_text: String): enter.call())
 	bar.add_child(_menu_btn("Entrar", "secondary", enter))
 
-func _confirm_group_remove(anchor: Control, id: int, member_name: String) -> void:
-	var popup := PopupMenu.new()
-	add_child(popup)
-	popup.add_item("Remover %s do grupo" % member_name)
-	popup.index_pressed.connect(func(_index: int):
-		Net.remove_sports_group_member(id)
-		_group_bar_state = 0)
-	popup.popup_hide.connect(popup.queue_free)
-	popup.position = Vector2i(anchor.global_position + Vector2(0, anchor.size.y))
-	popup.popup()
-
+## One member of the group: a round avatar with the name under it; ★ on the
+## leader; for the leader, a ✕ on the others that takes them out of the group.
+func _group_bubble(member: Dictionary, leader: bool) -> Control:
+	var is_owner := bool(member.owner)
+	var accent: Color = VISUAL.YELLOW if is_owner else VISUAL.MINT
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 2)
+	column.custom_minimum_size.x = 76
+	column.tooltip_text = "%s · líder do grupo: escolhe as partidas." % member.name if is_owner else "%s · no grupo." % member.name
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(60, 60)
+	holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	holder.mouse_filter = Control.MOUSE_FILTER_PASS
+	column.add_child(holder)
+	var disc := Panel.new()
+	var ring := VISUAL.surface(accent.darkened(0.55), 30, 0, accent)
+	ring.set_border_width_all(3)
+	disc.add_theme_stylebox_override("panel", ring)
+	disc.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	disc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(disc)
+	disc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var face := TextureRect.new()
+	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	disc.add_child(face)
+	face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var look: Variant = member.get("look", {})
+	if look is Dictionary and not (look as Dictionary).is_empty():
+		MATCH_SETUP.portrait(face, look)
+	if is_owner:
+		var star := VISUAL.label("★", 18, VISUAL.YELLOW, VISUAL.DISPLAY)
+		star.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.add_child(star)
+		star.position = Vector2(42, 38)
+	elif leader:
+		var remove := Button.new()
+		remove.text = "✕"
+		remove.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		for state in [["normal", VISUAL.CORAL], ["hover", VISUAL.CORAL.lightened(0.2)], ["pressed", VISUAL.CORAL.darkened(0.2)], ["focus", VISUAL.CORAL.lightened(0.2)]]:
+			var dot := VISUAL.surface(state[1], 12, 0, VISUAL.NIGHT)
+			dot.set_border_width_all(2)
+			remove.add_theme_stylebox_override(state[0], dot)
+		remove.add_theme_color_override("font_color", VISUAL.NIGHT)
+		remove.add_theme_color_override("font_hover_color", VISUAL.NIGHT)
+		remove.custom_minimum_size = Vector2(24, 24)
+		remove.add_theme_font_size_override("font_size", 13)
+		remove.tooltip_text = "Remover %s do grupo" % member.name
+		var id := int(member.id)
+		remove.pressed.connect(func():
+			Net.remove_sports_group_member(id)
+			_group_bar_state = 0)
+		holder.add_child(remove)
+		remove.size = Vector2(24, 24)
+		remove.position = Vector2(40, -4)
+	var title := VISUAL.label(String(member.name), 14, VISUAL.CREAM, VISUAL.DISPLAY)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.clip_text = true
+	title.custom_minimum_size.x = 76
+	column.add_child(title)
+	return column
 func _show_group_invites(anchor: Control) -> void:
 	var popup := PopupMenu.new()
 	add_child(popup)

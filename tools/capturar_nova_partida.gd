@@ -21,6 +21,21 @@ func _run() -> void:
 	menu.call("_enter_menu")
 	await _settle(1.0)
 	await _shot(folder, "01-menu-principal")
+	# The group strip's member bubbles, with sample members (no Steam here).
+	var strip := HBoxContainer.new()
+	strip.add_theme_constant_override("separation", 10)
+	strip.position = Vector2(64, 600)
+	menu.add_child(strip)
+	var catalog: GDScript = load("res://game/volleyball/catalog.gd")
+	var look: GDScript = load("res://game/avatar/avatar_look.gd")
+	var sample := [{"id": 1, "name": "Pedrao", "owner": true, "look": look.local_look()},
+		{"id": 2, "name": "Hian", "owner": false, "look": catalog.bot_look("Hian", Color("#60e3bb"))},
+		{"id": 3, "name": "Samuel", "owner": false, "look": catalog.bot_look("Samuel", Color("#60e3bb"))}]
+	for member in sample:
+		strip.add_child(menu.call("_group_bubble", member, true))
+	await _settle(3.0)
+	await _shot(folder, "01b-grupo-bolinhas")
+	strip.queue_free()
 	var args := OS.get_cmdline_user_args()
 	var at := args.find("--iniciar")
 	if at != -1 and at + 1 < args.size():
