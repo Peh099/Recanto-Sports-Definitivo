@@ -8,7 +8,9 @@ const PORT := 7828
 const PROTOCOL := 1
 const BUTTONS := ["jump", "hit", "set", "block"]
 var api := SceneMultiplayer.new()
-var peer := ENetMultiplayerPeer.new()
+var peer: MultiplayerPeer
+var team_cards: Array[TeamCard] = []
+var steam_room := false
 var hosting := false
 var started := false
 var connected := false
@@ -66,16 +68,16 @@ func _ready() -> void:
 		settings.team_size = 2
 	hosting = options.get("network", "host") == "host"
 	olimp = options.get("olimpiada", {})
+	steam_room = bool(options.get("steam", false))
 	_build_ui()
-	var error: Error
 	var port := clampi(int(options.get("port", PORT)), 1024, 65535)
+	var transport := preload("res://game/net/sport_transport.gd").open(self, options, hosting, port, int(settings.team_size) * 2 - 1, 3, 2)
+	peer = transport.peer
+	var error := int(transport.error)
 	if hosting:
-		error = peer.create_server(port, int(settings.team_size) * 2 - 1, 3)
 		var slot := int(olimp.seats[olimp.name]) if not olimp.is_empty() else 0
 		players[1] = {"slot": slot, "name": _my_name(), "look": LOOK.local_look(), "ready": true}
 		local_slot = slot
-	else:
-		error = peer.create_client(String(options.get("address", "127.0.0.1")), port, 3)
 	if error != OK:
 		_failed("Falha ao abrir a conexão (%d). A porta pode estar em uso." % error)
 		return
@@ -131,12 +133,25 @@ func _build_ui() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 14)
 	panel.add_child(box)
-	box.add_child(VISUAL.label("VÔLEI LAN", 40, VISUAL.CREAM, VISUAL.DISPLAY))
+	box.add_child(VISUAL.label("VÔLEI ONLINE" if steam_room else "VÔLEI LAN", 40, VISUAL.CREAM, VISUAL.DISPLAY))
+	if steam_room and hosting:
+		box.add_child(VISUAL.label("Código Steam • %d" % Net.my_steam_id(), 18, VISUAL.MINT))
+		preload("res://game/net/sport_transport.gd").add_invite_controls(box)
 	status = Label.new()
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(status)
 	roster = VBoxContainer.new()
 	box.add_child(roster)
+	var team_row := HBoxContainer.new()
+	team_row.add_theme_constant_override("separation", 8)
+	roster.add_child(team_row)
+	for team in 2:
+		var card := TeamCard.new()
+		card.recanto_colors = true
+		card.setup(1 if team == 0 else -1)
+		card.join_pressed.connect(_choose_team.bind(team))
+		team_row.add_child(card)
+		team_cards.append(card)
 	ready_button = _button(box, "Pronto", _toggle_ready)
 	ready_button.visible = not hosting and olimp.is_empty()
 	start_button = _button(box, "Iniciar partida", _host_start)
@@ -161,19 +176,9 @@ func _button(parent: Node, text: String, action: Callable) -> Button:
 	return button
 
 func _refresh_lobby() -> void:
-	# The seat buttons are rebuilt: a gamepad keeps its place in the list.
-	var focused := roster.get_viewport().gui_get_focus_owner() if roster.is_inside_tree() else null
-	var keep := focused.get_index() if focused != null and focused.get_parent() == roster else -1
-	for child in roster.get_children():
-		roster.remove_child(child)
-		child.queue_free()
-	if keep >= 0:
-		(func():
-			if keep < roster.get_child_count():
-				(roster.get_child(keep) as Control).grab_focus()).call_deferred()
 	status.text = "%s · %d × %d · %d conectados\n%s" % [MATCH.TABLE.venue(int(settings.map)).title,
 		settings.team_size, settings.team_size, players.size(),
-		"Compartilhe seu IP da rede/VPN. Escolha uma vaga; as outras serão bots." if hosting else "Escolha uma vaga e marque Pronto. Aguardando o anfitrião."]
+		("Convide jogadores e escolha um lado." if steam_room else "Compartilhe seu IP da rede/VPN. Escolha uma vaga; as outras serão bots.") if hosting else "Escolha uma vaga e marque Pronto. Aguardando o anfitrião."]
 	if not connected:
 		status.text = "Conectando ao vôlei LAN…"
 	elif not olimp.is_empty():
@@ -185,17 +190,41 @@ func _refresh_lobby() -> void:
 	start_button.disabled = not connected or not all_ready or court != null
 	var mine: Dictionary = players.get(api.get_unique_id(), {}) if connected else {}
 	ready_button.text = "Cancelar pronto" if mine.get("ready", false) else "Pronto"
-	for slot in int(settings.team_size) * 2:
-		var occupant: Dictionary = {}
+	var size := int(settings.team_size)
+	for team in 2:
+		var entries: Array = []
+		var available := false
+		for slot in range(team * size, (team + 1) * size):
+			var occupant: Dictionary = {}
+			var peer_id := 0
+			for id in players:
+				if int(players[id].slot) == slot:
+					occupant = players[id]
+					peer_id = int(id)
+					break
+			if occupant.is_empty():
+				available = true
+				entries.append({"kind": "cpu", "name": "Bot"})
+			else:
+				entries.append({"kind": "human", "name": occupant.name,
+					"cfg": {"sports_avatar": occupant.look}, "host": peer_id == 1,
+					"you": peer_id == api.get_unique_id()})
+		team_cards[team].set_roster(entries, size, false)
+		team_cards[team].set_selected(int(mine.get("slot", -1)) / size == team and not mine.is_empty(),
+			connected and court == null, "full" if not available else "")
+		team_cards[team].join_button().text = "Escolher lado" if available else "Equipe cheia"
+
+func _choose_team(team: int) -> void:
+	var size := int(settings.team_size)
+	for slot in range(team * size, (team + 1) * size):
+		var occupied := false
 		for player in players.values():
 			if int(player.slot) == slot:
-				occupant = player
-		var title := "%s · vaga %d: %s" % ["CASA" if slot < int(settings.team_size) else "VISITANTE",
-			slot % int(settings.team_size) + 1, "Bot" if occupant.is_empty() else String(occupant.name) + (" ✓" if occupant.ready else " · aguardando")]
-		var button := _button(roster, title, _choose_slot.bind(slot))
-		button.disabled = not connected or (not occupant.is_empty() and slot != int(mine.get("slot", -1)))
-		if slot == int(mine.get("slot", -1)):
-			button.text += " · Você"
+				occupied = true
+				break
+		if not occupied:
+			_choose_slot(slot)
+			return
 
 func _connected() -> void:
 	connected = true
@@ -287,6 +316,8 @@ func _host_start() -> void:
 	for player in players.values():
 		if not player.ready:
 			return
+	if steam_room:
+		Net.mark_sport_room_started()
 	generation += 1
 	settings.erase("lineup")
 	settings.humans = {}
@@ -572,7 +603,7 @@ func _peer_left(id: int) -> void:
 func _failed(reason: String) -> void:
 	started = false
 	connected = false
-	peer.close()
+	if peer != null: peer.close()
 	if is_instance_valid(court):
 		court.queue_free()
 		court = null
@@ -583,4 +614,4 @@ func _failed(reason: String) -> void:
 
 func _exit_tree() -> void:
 	started = false
-	peer.close()
+	if peer != null: peer.close()

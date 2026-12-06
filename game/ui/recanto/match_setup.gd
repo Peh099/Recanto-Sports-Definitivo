@@ -1,0 +1,774 @@
+extends VBoxContainer
+## "Nova partida": the one setup page of every sport (basquete, tenis, volei,
+## futebol, golfe, sinuca). The sport's choices on top, then the seats: each
+## one a card with a portrait (you, the people of the online group, or a
+## friend bot); an empty seat takes a bot with a click. Play starts a local
+## match, a match for the online group (the leader hosts it over Steam, the
+## group follows) or a LAN room; joining a LAN room by IP sits under
+## "Mais opções". The match reads the same GameConfig metas as before
+## (basketball_settings, tennis_entry, recanto_volleyball, futebol_settings,
+## golfe_settings, sinuca_settings).
+
+const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+const CHOICES := preload("res://game/ui/recanto/choice_buttons.gd")
+const PORTRAIT := preload("res://game/avatar/athlete_portrait.gd")
+const LOOK := preload("res://game/avatar/avatar_look.gd")
+const CATALOG := preload("res://game/volleyball/catalog.gd")
+const SOCCER := preload("res://game/soccer/regras_futebol.gd")
+const GOLF := preload("res://game/golf/golfe_config.gd")
+const FRIENDS := preload("res://game/core/bots_amigos.gd")
+const ATTR := preload("res://game/core/atributos_atleta.gd")
+const TENNIS_SETUP := preload("res://game/tennis/setup_page.gd")
+
+const TITLES := {"basquete": "Basquete", "tenis": "Tênis", "volei": "Vôlei",
+	"futebol": "Futebol", "golfe": "Golfe", "sinuca": "Sinuca"}
+const BASKETBALL_ARENAS := ["basketball_2v2", "basketball_jungle", "basketball_space"]
+## Basketball's "any bot" name (basketball_session.gd).
+const BASKETBALL_ANY := "Automático"
+const GOLF_COLORS := [Color("#8fdc6a"), Color("#ffd45d"), Color("#b7a2ff"), Color("#ff806d")]
+## Saved choices and bots of each sport, across matches.
+const MEMORY_KEY := "recanto_match_setup"
+const SEAT_SIZE := Vector2(118, 158)
+
+## Sport shown ("basquete", "tenis", …).
+var sport := ""
+## "local", "group" (the online group, hosted by its leader) or "host" (LAN room).
+var network := "local"
+
+var _title: Label
+var _mode: Label
+var _options: HFlowContainer
+var _choices := {}
+var _seats: HBoxContainer
+var _hint: Label
+var _play: Button
+var _practice: Button
+var _lan_host: CheckButton
+var _ip: LineEdit
+var _port: SpinBox
+var _more: VBoxContainer
+var _notice: Label
+## Bot of each seat ("team:slot" -> name, "" for an empty seat), for the
+## current network: local matches and online rooms keep their own picks.
+var _bots := {}
+var _bots_by_mode := {"local": {}, "online": {}}
+var _members: Array = []
+var _members_key := 0
+var _refresh_clock := 0.0
+
+func _ready() -> void:
+	custom_minimum_size.x = 1040
+	add_theme_constant_override("separation", 10)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 16)
+	add_child(head)
+	_title = VISUAL.label("NOVA PARTIDA", 46, VISUAL.CREAM, VISUAL.DISPLAY)
+	_title.size_flags_horizontal = SIZE_EXPAND_FILL
+	head.add_child(_title)
+	_mode = VISUAL.label("", 18, VISUAL.MINT, VISUAL.NUMBERS)
+	_mode.size_flags_vertical = SIZE_SHRINK_CENTER
+	head.add_child(_mode)
+	# The choices flow into rows and wrap when a row would pass the page.
+	_options = HFlowContainer.new()
+	_options.add_theme_constant_override("h_separation", 10)
+	_options.add_theme_constant_override("v_separation", 8)
+	add_child(_options)
+	var seats_head := HBoxContainer.new()
+	add_child(seats_head)
+	seats_head.add_child(VISUAL.label("JOGADORES", 17, VISUAL.MUTED, VISUAL.NUMBERS))
+	_hint = VISUAL.label("", 15, VISUAL.MUTED)
+	_hint.size_flags_horizontal = SIZE_EXPAND_FILL
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	seats_head.add_child(_hint)
+	_seats = HBoxContainer.new()
+	_seats.add_theme_constant_override("separation", 12)
+	_seats.alignment = BoxContainer.ALIGNMENT_CENTER
+	add_child(_seats)
+	# Mais opções on the left; Treino and a compact Jogar on the right.
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 10)
+	add_child(actions)
+	var more_toggle := Button.new()
+	more_toggle.text = "Mais opções ▾"
+	VISUAL.button(more_toggle, "secondary", VISUAL.MUTED)
+	actions.add_child(more_toggle)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
+	actions.add_child(spacer)
+	_practice = Button.new()
+	_practice.text = "Treino"
+	VISUAL.button(_practice, "secondary")
+	_practice.tooltip_text = "Pratique arremessos sem bots."
+	_practice.pressed.connect(_start.bind(true))
+	actions.add_child(_practice)
+	_play = Button.new()
+	VISUAL.button(_play, "primary")
+	_play.icon = UiStyle.icon("right", false, true)
+	_play.add_theme_constant_override("icon_max_width", 22)
+	_play.add_theme_font_size_override("font_size", 22)
+	_play.custom_minimum_size = Vector2(240, 54)
+	_play.pressed.connect(_start)
+	actions.add_child(_play)
+	_more = VBoxContainer.new()
+	_more.add_theme_constant_override("separation", 8)
+	_more.hide()
+	add_child(_more)
+	more_toggle.pressed.connect(func():
+		_more.visible = not _more.visible
+		more_toggle.text = "Mais opções ▴" if _more.visible else "Mais opções ▾")
+	_more.add_child(VISUAL.label("REDE LOCAL (LAN / VPN)", 17, VISUAL.MUTED, VISUAL.NUMBERS))
+	_lan_host = CheckButton.new()
+	_lan_host.text = "Hospedar uma sala na rede local em vez de jogar aqui"
+	_lan_host.toggled.connect(func(_on: bool): _fit())
+	_more.add_child(_lan_host)
+	var join_row := HBoxContainer.new()
+	join_row.add_theme_constant_override("separation", 8)
+	_more.add_child(join_row)
+	_ip = LineEdit.new()
+	_ip.placeholder_text = "IP do anfitrião"
+	_ip.size_flags_horizontal = SIZE_EXPAND_FILL
+	_ip.text_submitted.connect(func(_text: String): _join_lan())
+	join_row.add_child(_ip)
+	_port = SpinBox.new()
+	_port.min_value = 1024
+	_port.max_value = 65535
+	_port.value = 7827
+	_port.prefix = "UDP "
+	join_row.add_child(_port)
+	var join := Button.new()
+	join.text = "Entrar na LAN"
+	VISUAL.button(join, "secondary")
+	join.pressed.connect(_join_lan)
+	join_row.add_child(join)
+	_notice = VISUAL.label("", 16, VISUAL.YELLOW)
+	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(_notice)
+
+## Shows [param id]'s setup with the choices played last time.
+func open(id: String) -> void:
+	_store()
+	sport = id
+	_notice.text = ""
+	_lan_host.set_pressed_no_signal(false)
+	_more.hide()
+	_port.visible = sport == "tenis"
+	_build_options()
+	var saved: Dictionary = _memory().get(sport, {})
+	for key in saved.get("choices", {}):
+		if _choices.has(key):
+			(_choices[key] as CHOICES.Options).select(int(saved.choices[key]))
+	var by_mode: Variant = saved.get("bots", {})
+	_bots_by_mode = {"local": {}, "online": {}}
+	if by_mode is Dictionary:
+		for mode in _bots_by_mode:
+			if by_mode.get(mode) is Dictionary:
+				_bots_by_mode[mode] = (by_mode[mode] as Dictionary).duplicate()
+	_members = _group_members()
+	_members_key = hash(_members.map(func(m): return m.id))
+	_fit()
+
+## The button that takes the focus when the page opens.
+func focus_target() -> Control:
+	return _play
+
+func _process(delta: float) -> void:
+	if not is_visible_in_tree() or sport.is_empty():
+		return
+	_refresh_clock -= delta
+	if _refresh_clock > 0.0:
+		return
+	_refresh_clock = 1.0
+	var members := _group_members()
+	var key := hash(members.map(func(m): return m.id))
+	if key != _members_key:
+		_members_key = key
+		_members = members
+		_fit()
+
+# ------------------------------------------------------------------ choices ---
+
+func _build_options() -> void:
+	for child in _options.get_children():
+		_options.remove_child(child)
+		child.queue_free()
+	_choices.clear()
+	var side: Array[Color] = [VISUAL.CORAL, VISUAL.MINT]
+	match sport:
+		"basquete":
+			_choice("quadra", "Quadra", ["Urbana", "Selva", "Órbita"])
+			_choice("formato", "Equipes", ["1 × 1", "2 × 2", "3 × 3"], 1, "multiplayer")
+			_choice("lado", "Seu lado", ["Casa", "Visitante"], 0, "singleplayer", side)
+			_choice("fim", "Fim da partida", ["11 pts", "3 min", "5 min", "10 min"], 0, "target")
+		"tenis":
+			_choice("formato", "Equipes", ["1 × 1", "2 × 2"], 0, "multiplayer")
+			_choice("lado", "Seu lado", ["Casa", "Visitante"], 0, "singleplayer", side)
+			var length := _choice("duracao", "Duração", ["1 set", "Melhor de 3", "Torneio"], 0, "trophy")
+			for index in TENNIS_SETUP.DURATION_DETAILS.size():
+				length.option(index).tooltip_text = TENNIS_SETUP.DURATION_DETAILS[index]
+			_choice("regras", "Regras", ["Especiais", "Simples"], 0, "star")
+			_choice("nivel", "Nível dos bots", ["Iniciante", "Normal", "Difícil"], 1, "gamepad")
+			_choice("jogadores", "Neste computador", ["Só eu", "2 jogadores"], 0, "gamepad")
+		"volei":
+			_choice("quadra", "Quadra", CATALOG.VENUES.map(func(venue: Array): return venue[0]))
+			_choice("formato", "Equipes", ["2 × 2", "3 × 3"], 1, "multiplayer")
+			_choice("pontos", "Pontos", ["7", "15", "25"], 1, "target")
+		"futebol":
+			_choice("formato", "Equipes", SOCCER.SIZE_LABELS, SOCCER.SIZES.find(4), "multiplayer")
+			_choice("lado", "Seu lado", ["Casa", "Visitante"], 0, "singleplayer", side)
+			var chaos := _choice("modo", "Modo", ["Normal", "Caos"], 0, "", [VISUAL.YELLOW, VISUAL.CORAL])
+			chaos.tooltip_text = "Caos: caixas de poder pelo campo e um especial que enche com gols, assistências, roubadas e chutes."
+			_choice("fim", "Fim da partida", ["Por tempo", "Por gols"], 0, "target")
+			_choice("tempo", "Tempo de jogo", SOCCER.DURATION_LABELS)
+			_choice("gols", "Primeiro a (até %d min)" % (SOCCER.GOALS_TIME_LIMIT / 60), SOCCER.GOAL_LABELS, 1)
+		"golfe":
+			var courses: Array = []
+			for i in GOLF.COURSE.course_count():
+				courses.append(GOLF.COURSE.course_name(i))
+			_choice("campo", "Campo", courses)
+			var chaos := _choice("modo", "Modo", ["Normal", "Caos"], 0, "", [VISUAL.GOLF, VISUAL.CORAL])
+			chaos.tooltip_text = "Caos: uma carta maluca por buraco, bolas que se empurram e o Terremoto."
+			var race := _choice("formato", "Formato", ["Tacadas", "Corrida"], 0, "", [VISUAL.GOLF, VISUAL.MINT])
+			race.tooltip_text = "Corrida: todos jogam ao mesmo tempo; quem acerta o buraco primeiro ganha mais pontos."
+			_choice("buracos", "Buracos", ["3 buracos", "Campo inteiro"], 0, "target")
+		"sinuca":
+			var size := _choice("formato", "Equipes", ["1 × 1", "2 × 2"], 0, "multiplayer")
+			size.tooltip_text = "Em duplas, os parceiros alternam a cada tacada."
+			var seats := _choice("jogadores", "Neste computador", ["Contra bots", "Revezar"], 0, "gamepad", [VISUAL.MINT, VISUAL.YELLOW])
+			seats.tooltip_text = "Revezar: pessoas no mesmo aparelho passam o controle a cada vez."
+
+func _choice(key: String, title: String, labels: Array, default := 0, icon := "",
+		accents: Array[Color] = []) -> CHOICES.Options:
+	var options := CHOICES.add_to(_options, title, labels, icon, accents)
+	# Long lists of long names (the volleyball courts) take a smaller label.
+	var letters := 0
+	for text in labels:
+		letters += String(text).length()
+	if letters > 52:
+		options.font_pixels = 18
+	options.select(default)
+	options.item_selected.connect(func(_index: int): _fit())
+	_choices[key] = options
+	return options
+
+func _pick(key: String) -> int:
+	return (_choices[key] as CHOICES.Options).selected if _choices.has(key) else 0
+
+func _section(key: String) -> Control:
+	return (_choices[key] as Control).get_parent().get_parent() as Control
+
+# -------------------------------------------------------------------- seats ---
+
+## Team cards of the sport: {title, accent, seats: [{key, role, you, p2}]}.
+func _layout() -> Array:
+	var teams: Array = []
+	if sport == "golfe":
+		var seats: Array = []
+		for slot in 4:
+			seats.append({"key": "0:%d" % slot, "role": "" if slot == 0 else "Rival %d" % slot,
+				"you": slot == 0, "p2": false, "accent": GOLF_COLORS[slot]})
+		return [{"title": "NO CAMPO", "accent": VISUAL.GOLF, "seats": seats}]
+	var size := _team_size()
+	var mine := _pick("lado") if _choices.has("lado") else 0
+	var own_slot := SOCCER.own_slot(size) if sport == "futebol" else 0
+	var second := sport == "tenis" and _local() and _pick("jogadores") == 1
+	for team in 2:
+		var accent: Color = VISUAL.CORAL if team == 0 else VISUAL.MINT
+		var seats: Array = []
+		for slot in size:
+			var role := ""
+			if sport == "futebol":
+				role = "Goleiro" if slot == 0 else "Linha"
+			elif sport == "sinuca":
+				role = ("Parceiro" if slot > 0 else "") if team == mine else "Rival"
+			var you := team == mine and slot == own_slot
+			seats.append({"key": "%d:%d" % [team, slot], "role": role, "you": you,
+				"p2": second and team != mine and slot == 0, "accent": accent})
+		teams.append({"title": "CASA" if team == 0 else "VISITANTE", "accent": accent, "seats": seats})
+	return teams
+
+func _team_size() -> int:
+	match sport:
+		"basquete": return _pick("formato") + 1
+		"tenis", "sinuca": return _pick("formato") + 1
+		"volei": return 2 if _pick("quadra") == 4 else _pick("formato") + 2
+		"futebol": return SOCCER.SIZES[_pick("formato")]
+	return 1
+
+## Who sits where: "you", "p2", "member" (with its member dict), "bot" (name) or "empty".
+func _occupants() -> Dictionary:
+	var result := {}
+	var free: Array = []
+	var layout := _layout()
+	# Members go to the rivals' first seats first, then the rest, slot by slot.
+	var order: Array = []
+	for team in layout:
+		for seat in team.seats:
+			if seat.you:
+				result[seat.key] = {"kind": "you"}
+			elif seat.p2:
+				result[seat.key] = {"kind": "p2"}
+			else:
+				order.append(seat.key)
+	order.sort_custom(func(a: String, b: String):
+		var sa := int(a.get_slice(":", 1))
+		var sb := int(b.get_slice(":", 1))
+		return sa < sb if sa != sb else a.get_slice(":", 0) > b.get_slice(":", 0))
+	var others := _members.filter(func(m): return int(m.id) != Net.my_steam_id())
+	for key in order:
+		if network == "group" and not others.is_empty():
+			result[key] = {"kind": "member", "member": others.pop_front()}
+		else:
+			free.append(key)
+	var used: Array = []
+	for key in free:
+		var bot := String(_bots.get(key, ""))
+		if bot in used:
+			bot = ""
+		if bot.is_empty() and _local() and (sport != "golfe" or key == "0:1"):
+			bot = _free_bot(used)
+			_bots[key] = bot
+		if bot.is_empty():
+			result[key] = {"kind": "empty"}
+		else:
+			used.append(bot)
+			result[key] = {"kind": "bot", "name": bot}
+	return result
+
+func _free_bot(used: Array) -> String:
+	var names: Array = FRIENDS.STYLES.keys().filter(func(n): return n not in used and n not in _bots.values())
+	if names.is_empty():
+		names = FRIENDS.STYLES.keys().filter(func(n): return n not in used)
+	return String(names.pick_random()) if not names.is_empty() else ""
+
+func _local() -> bool:
+	return network == "local"
+
+## Fits the page to the choices and the group: network, visible choices, seats.
+func _fit() -> void:
+	var in_group := _members.size() > 1 and Net.owns_sports_group()
+	network = "host" if _lan_host.button_pressed else ("group" if in_group else "local")
+	_bots = _bots_by_mode["local" if _local() else "online"]
+	_title.text = "NOVA PARTIDA  ·  %s" % String(TITLES.get(sport, "")).to_upper()
+	match network:
+		"group": _mode.text = "GRUPO ONLINE  ·  %d JOGADORES" % _members.size()
+		"host": _mode.text = "SALA NA REDE LOCAL"
+		_: _mode.text = "PARTIDA LOCAL"
+	if _choices.has("jogadores"):
+		_section("jogadores").visible = _local()
+	if sport == "futebol":
+		_section("tempo").visible = _pick("fim") == 0
+		_section("gols").visible = _pick("fim") == 1
+	if sport == "volei":
+		(_choices.formato as CHOICES.Options).set_disabled(_pick("quadra") == 4)
+	if sport == "golfe":
+		var course: Array = GOLF.COURSE.COURSES[_pick("campo")].holes
+		(_choices.buracos as CHOICES.Options).option(1).text = "Campo inteiro (%d)" % course.size()
+	if sport == "sinuca" and _pick("jogadores") == 1:
+		_hint.text = "Revezar: cada vaga é uma pessoa neste aparelho."
+	elif network == "local":
+		_hint.text = "Clique em um bot para trocar."
+	else:
+		_hint.text = "Clique em uma vaga vazia para chamar um bot."
+	_practice.visible = sport == "basquete" and _local()
+	_play.text = {"group": "Criar partida para o grupo", "host": "Criar sala LAN"}.get(network, "Jogar")
+	_rebuild_seats()
+	_store()
+
+func _rebuild_seats() -> void:
+	for child in _seats.get_children():
+		_seats.remove_child(child)
+		child.queue_free()
+	var occupants := _occupants()
+	var bot_seats := 0
+	for team in _layout():
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", VISUAL.surface(VISUAL.NIGHT, 14, 10, team.accent))
+		_seats.add_child(card)
+		var column := VBoxContainer.new()
+		column.add_theme_constant_override("separation", 6)
+		card.add_child(column)
+		var title := VISUAL.label(team.title, 22, team.accent, VISUAL.DISPLAY)
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		column.add_child(title)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		column.add_child(row)
+		for seat in team.seats:
+			var who: Dictionary = occupants[seat.key]
+			if who.kind == "bot":
+				bot_seats += 1
+			row.add_child(_seat_card(seat, who))
+	_play.disabled = sport == "golfe" and network == "local" and bot_seats == 0
+	if _play.disabled:
+		_notice.text = "Chame ao menos um rival para jogar."
+	elif _notice.text == "Chame ao menos um rival para jogar.":
+		_notice.text = ""
+
+func _seat_card(seat: Dictionary, who: Dictionary) -> Button:
+	var accent: Color = seat.accent
+	var shown := ""
+	var role := String(seat.role)
+	var look := {}
+	var tip := ""
+	match String(who.kind):
+		"you":
+			shown = Net.local_display_name() if network == "group" else "Você"
+			role = "Líder do grupo" if network == "group" else (role if not role.is_empty() and sport == "futebol" else "Seu lugar")
+			look = LOOK.local_look()
+		"p2":
+			shown = "Jogador 2"
+			role = "Neste computador"
+		"member":
+			shown = String(who.member.name)
+			role = "Amigo"
+			look = who.member.get("look", {})
+		"bot":
+			shown = String(who.name)
+			role = "Bot · " + ATTR.style_name(FRIENDS.STYLES[shown]) if role.is_empty() else role + " · bot"
+			look = CATALOG.bot_look(shown, accent)
+			tip = "%s: %s · %s\nClique para trocar." % [shown, ATTR.style_name(FRIENDS.STYLES[shown]), CATALOG.describe(shown)]
+		"empty":
+			shown = "+ Bot"
+			role = "Vaga livre" if role.is_empty() else role + " · livre"
+			tip = "Vaga livre. Clique para chamar um bot%s." % ("" if _local() else "; sem bot, um amigo pode ocupá-la")
+	var card := seat_card(shown, role, look, accent, who.kind == "empty")
+	card.tooltip_text = tip
+	if who.kind in ["bot", "empty"]:
+		card.pressed.connect(_choose_bot.bind(card, String(seat.key), accent, who.kind == "bot"))
+	else:
+		card.mouse_default_cursor_shape = Control.CURSOR_ARROW
+	return card
+
+## A seat card: a round portrait of [param look] (a big "+" when
+## [param empty]), the name and a short role line. Shared with the Olympiad.
+static func seat_card(shown: String, role: String, look: Dictionary, accent: Color, empty := false) -> Button:
+	var card := Button.new()
+	card.focus_mode = Control.FOCUS_ALL
+	VISUAL.button(card, "secondary", accent, false)
+	card.custom_minimum_size = SEAT_SIZE
+	var column := VBoxContainer.new()
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_theme_constant_override("separation", 2)
+	card.add_child(column)
+	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	column.offset_top = 6
+	column.offset_bottom = -6
+	var frame := PanelContainer.new()
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	frame.add_theme_stylebox_override("panel", VISUAL.surface(accent.darkened(0.55), 48, 0, accent))
+	column.add_child(frame)
+	if empty:
+		var plus := VISUAL.label("+", 54, accent, VISUAL.DISPLAY)
+		plus.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		plus.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		plus.custom_minimum_size = Vector2(92, 92)
+		frame.add_child(plus)
+	else:
+		var face := TextureRect.new()
+		face.custom_minimum_size = Vector2(92, 92)
+		face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		frame.add_child(face)
+		if not look.is_empty():
+			portrait(face, look)
+	for line in [[shown, 18, VISUAL.CREAM, VISUAL.DISPLAY], [role, 13, VISUAL.MUTED, VISUAL.BODY]]:
+		var label := VISUAL.label(line[0], line[1], line[2], line[3])
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.clip_text = true
+		label.custom_minimum_size.x = SEAT_SIZE.x - 10
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		column.add_child(label)
+	return card
+
+## Draws [param look]'s portrait into [param face] when it is ready.
+static func portrait(face: TextureRect, look: Dictionary) -> void:
+	var texture := await PORTRAIT.render(look, face)
+	if is_instance_valid(face) and texture != null:
+		face.texture = texture
+
+func _choose_bot(card: Button, key: String, accent: Color, has_bot: bool) -> void:
+	var taken: Array = []
+	for other in _bots:
+		if other != key and not String(_bots[other]).is_empty():
+			taken.append(_bots[other])
+	var optional := not _local() or (sport == "golfe" and key != "0:1")
+	bot_picker(self, card, accent, String(_bots.get(key, "")), taken, has_bot and optional, func(bot: String):
+		_bots[key] = bot
+		_fit())
+
+## The bot picker: a grid of the friends, each with its portrait, name and
+## style ([param taken] greyed out, [param current] lit), plus "Deixar vaga
+## livre" when [param allow_empty]. It opens below [param anchor], or above it
+## when there is no room, always inside the window; [param on_pick] gets the
+## name ("" for an empty seat). Shared with the Olympiad.
+static func bot_picker(host: Node, anchor: Control, accent: Color, current: String, taken: Array,
+		allow_empty: bool, on_pick: Callable) -> void:
+	var popup := PopupPanel.new()
+	popup.add_theme_stylebox_override("panel", VISUAL.surface(VISUAL.PANEL, 16, 12, accent))
+	host.add_child(popup)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 8)
+	popup.add_child(column)
+	column.add_child(VISUAL.label("ESCOLHA O BOT", 17, VISUAL.CREAM, VISUAL.DISPLAY))
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	column.add_child(grid)
+	var pick := func(bot: String):
+		popup.hide()
+		on_pick.call(bot)
+	var first: Button
+	for bot in FRIENDS.STYLES.keys():
+		var option := Button.new()
+		VISUAL.button(option, "primary" if bot == current else "secondary", accent, false)
+		option.custom_minimum_size = Vector2(132, 124)
+		option.disabled = bot in taken
+		option.tooltip_text = "%s: %s" % [bot, CATALOG.describe(bot)] if not option.disabled else "%s já está em outra vaga." % bot
+		option.pressed.connect(pick.bind(bot))
+		grid.add_child(option)
+		if first == null and not option.disabled:
+			first = option
+		var inner := VBoxContainer.new()
+		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inner.alignment = BoxContainer.ALIGNMENT_CENTER
+		inner.add_theme_constant_override("separation", 0)
+		option.add_child(inner)
+		inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var face := TextureRect.new()
+		face.custom_minimum_size = Vector2(64, 64)
+		face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		face.modulate = Color(1, 1, 1, 0.35) if option.disabled else Color.WHITE
+		inner.add_child(face)
+		var ink: Color = VISUAL.NIGHT if bot == current else VISUAL.CREAM
+		var title := VISUAL.label(bot, 17, ink, VISUAL.DISPLAY)
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inner.add_child(title)
+		var style := VISUAL.label(ATTR.style_name(FRIENDS.STYLES[bot]), 13, ink if bot == current else VISUAL.MUTED)
+		style.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		style.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inner.add_child(style)
+		portrait(face, CATALOG.bot_look(bot, accent))
+	if allow_empty:
+		var empty := Button.new()
+		empty.text = "Deixar vaga livre"
+		VISUAL.button(empty, "secondary", VISUAL.MUTED)
+		empty.pressed.connect(pick.bind(""))
+		column.add_child(empty)
+	popup.popup_hide.connect(popup.queue_free)
+	# Fit inside the window: below the anchor, else above it.
+	var window := anchor.get_viewport().get_visible_rect().size
+	var wanted := column.get_combined_minimum_size() + Vector2(24, 24)
+	var place := anchor.get_global_transform_with_canvas().origin
+	var below := place.y + anchor.size.y + 6
+	var y := below if below + wanted.y <= window.y else place.y - wanted.y - 6
+	var x := clampf(place.x + anchor.size.x / 2 - wanted.x / 2, 8, maxf(8, window.x - wanted.x - 8))
+	popup.popup(Rect2i(Vector2i(int(x), int(clampf(y, 8, maxf(8, window.y - wanted.y - 8)))), Vector2i(wanted)))
+	if first != null:
+		first.grab_focus.call_deferred()
+
+# ----------------------------------------------------------------- memory ---
+
+func _memory() -> Dictionary:
+	return GameConfig.get_meta(MEMORY_KEY, {})
+
+func _store() -> void:
+	if sport.is_empty():
+		return
+	var memory := _memory()
+	var choices := {}
+	for key in _choices:
+		choices[key] = (_choices[key] as CHOICES.Options).selected
+	memory[sport] = {"choices": choices, "bots": _bots_by_mode.duplicate(true)}
+	GameConfig.set_meta(MEMORY_KEY, memory)
+
+func _group_members() -> Array:
+	if Net.sports_group_id == 0:
+		return []
+	return Net.sports_group_members()
+
+# ------------------------------------------------------------------ launch ---
+
+## Name in seat [param key] for the match: the bot, or [param fallback] (a bot the
+## match picks; on the network a person takes the seat first).
+func _seat_name(occupants: Dictionary, key: String, fallback: String) -> String:
+	var who: Dictionary = occupants.get(key, {"kind": "empty"})
+	return String(who.name) if who.kind == "bot" else fallback
+
+func _online_flags() -> Dictionary:
+	var group := network == "group"
+	return {"steam": group, "public_room": false, "sports_group": group}
+
+func _start(practice := false) -> void:
+	_store()
+	var occupants := _occupants()
+	var hosting := network != "local"
+	var flags := _online_flags()
+	match sport:
+		"basquete": _start_basketball(occupants, hosting, flags, practice)
+		"tenis": _start_tennis(occupants, hosting, flags)
+		"volei": _start_volleyball(occupants, hosting, flags)
+		"futebol": _start_soccer(occupants, hosting, flags)
+		"golfe": _start_golf(occupants, hosting, flags)
+		"sinuca": _start_billiards(occupants, hosting, flags)
+
+## Slot 0 is the player; teams[i] says each slot's team (basketball_session.gd).
+func _start_basketball(occupants: Dictionary, hosting: bool, flags: Dictionary, practice: bool) -> void:
+	var size := _team_size()
+	var side := _pick("lado")
+	var teams: Array[int] = []
+	for index in size * 2:
+		teams.append(0 if index < size else 1)
+	if side == 1:
+		teams[0] = 1
+		teams[size] = 0
+	var bots: Array[String] = []
+	var counters := [0, 0]
+	for index in teams.size():
+		var team: int = teams[index]
+		var key := "%d:%d" % [team, counters[team]]
+		counters[team] += 1
+		bots.append("Você" if index == 0 else _seat_name(occupants, key, BASKETBALL_ANY))
+	var scene: String = Stage.info(BASKETBALL_ARENAS[_pick("quadra")]).venue
+	var network_name := "host" if hosting else ""
+	var settings := {"teams": teams, "duration": [0, 180, 300, 600][_pick("fim")], "scene": scene,
+		"size": size, "bots": bots, "home": size, "away": size, "network": network_name,
+		"address": "", "practice": practice}
+	settings.merge(flags)
+	GameConfig.set_meta("basketball_settings", settings)
+	GameConfig.goto_scene("res://game/basketball/basketball_session.tscn" if hosting else scene)
+
+## Tennis slots alternate sides: slot = seat * 2 + side (tennis.gd).
+func _start_tennis(occupants: Dictionary, hosting: bool, flags: Dictionary) -> void:
+	var size := _team_size()
+	var names := {}
+	var any_bot := false
+	for side in 2:
+		for seat in size:
+			var key := "%d:%d" % [side, seat]
+			if occupants.get(key, {}).get("kind") == "bot":
+				names[seat * 2 + side] = String(occupants[key].name)
+				any_bot = true
+	var looks: Array[Dictionary] = []
+	for slot in 4:
+		looks.append(GameConfig.bot_character(slot % 2, slot).to_dict())
+	var options := {"kind": "host" if hosting else "local", "team": _pick("lado"), "count": size * 2,
+		"length": _pick("duracao"), "simple": _pick("regras"), "difficulty": _pick("nivel"),
+		"local_two": not hosting and _pick("jogadores") == 1, "fill_bots": any_bot,
+		"bots": looks, "bot_names": names}
+	if hosting:
+		options.merge(flags)
+	GameConfig.set_meta("tennis_entry", options)
+	GameConfig.goto_scene("res://game/tennis/tennis.tscn")
+
+func _start_volleyball(occupants: Dictionary, hosting: bool, flags: Dictionary) -> void:
+	var size := _team_size()
+	var allies: Array = []
+	var rivals: Array = []
+	for slot in size:
+		if slot > 0:
+			allies.append(_seat_name(occupants, "0:%d" % slot, CATALOG.RANDOM))
+		rivals.append(_seat_name(occupants, "1:%d" % slot, CATALOG.RANDOM))
+	GameConfig.set_meta("recanto_volleyball", {"map": _pick("quadra"), "team_size": size,
+		"points": [7, 15, 25][_pick("pontos")], "allies": allies, "rivals": rivals})
+	if hosting:
+		var lan := {"network": "host"}
+		lan.merge(flags)
+		GameConfig.set_meta("volleyball_lan", lan)
+		GameConfig.goto_scene("res://game/volleyball/lan_session.tscn")
+	else:
+		GameConfig.goto_scene("res://game/volleyball/volleyball.tscn")
+
+func _start_soccer(occupants: Dictionary, hosting: bool, flags: Dictionary) -> void:
+	var size := _team_size()
+	var roster: Array = [[], []]
+	for team in 2:
+		for slot in size:
+			var key := "%d:%d" % [team, slot]
+			roster[team].append(SOCCER.YOU if occupants[key].kind == "you" else _seat_name(occupants, key, SOCCER.RANDOM))
+	GameConfig.set_meta("futebol_settings", SOCCER.normalize({"size": size, "side": _pick("lado"),
+		"mode": "gols" if _pick("fim") == 1 else "tempo", "duration": SOCCER.DURATIONS[_pick("tempo")],
+		"goals": SOCCER.GOAL_TARGETS[_pick("gols")], "roster": roster, "chaos": _pick("modo") == 1}))
+	if hosting:
+		var lan := {"network": "host"}
+		lan.merge(flags)
+		GameConfig.set_meta("futebol_lan", lan)
+		GameConfig.goto_scene("res://game/soccer/lan_futebol.tscn")
+	else:
+		GameConfig.goto_scene("res://game/soccer/soccer.tscn")
+
+## Golf seats are the rivals: a bot by name, a friend of the group as "any"
+## (the friend takes it in the room); empty seats are left out.
+func _start_golf(occupants: Dictionary, hosting: bool, flags: Dictionary) -> void:
+	var rivals: Array = []
+	for slot in range(1, 4):
+		var who: Dictionary = occupants["0:%d" % slot]
+		if who.kind == "bot":
+			rivals.append(String(who.name))
+		elif who.kind == "member":
+			rivals.append(GOLF.RANDOM)
+	GameConfig.set_meta("golfe_settings", GOLF.normalize({"rivals": rivals,
+		"holes": GOLF.ROUNDS[_pick("buracos")], "course": _pick("campo"),
+		"chaos": _pick("modo") == 1, "race": _pick("formato") == 1}))
+	if hosting:
+		var lan := {"network": "host"}
+		lan.merge(flags)
+		GameConfig.set_meta("golfe_lan", lan)
+		GameConfig.goto_scene("res://game/golf/lan_golfe.tscn")
+	else:
+		GameConfig.goto_scene("res://game/golf/golfe.tscn")
+
+## Billiards roster: you first, then seat k on team k % 2 (billiards.gd).
+func _start_billiards(occupants: Dictionary, hosting: bool, flags: Dictionary) -> void:
+	var size := _team_size()
+	var roster: Array[String] = ["Você"]
+	var used: Array = []
+	for who in occupants.values():
+		if who.kind == "bot":
+			used.append(who.name)
+	for k in range(1, size * 2):
+		var key := "%d:%d" % [k % 2, k / 2]
+		var bot := _seat_name(occupants, key, "")
+		if bot.is_empty():
+			bot = _free_bot(used)
+			used.append(bot)
+		roster.append(bot)
+	var settings := {"size": size, "hotseat": not hosting and _pick("jogadores") == 1,
+		"network": "host" if hosting else "", "address": "", "roster": roster}
+	settings.merge(flags)
+	GameConfig.set_meta("sinuca_settings", settings)
+	GameConfig.goto_scene("res://game/billiards/billiards.tscn")
+
+func _join_lan() -> void:
+	var address := _ip.text.strip_edges()
+	if address.is_empty():
+		_ip.grab_focus()
+		return
+	match sport:
+		"basquete":
+			GameConfig.set_meta("basketball_settings", {"network": "join", "address": address,
+				"teams": [0, 1], "size": 1, "bots": [], "duration": 0, "practice": false,
+				"home": 1, "away": 1, "scene": Stage.info(BASKETBALL_ARENAS[0]).venue})
+			GameConfig.goto_scene("res://game/basketball/basketball_session.tscn")
+		"tenis":
+			GameConfig.set_meta("tennis_entry", {"kind": "join", "address": address, "port": int(_port.value)})
+			GameConfig.goto_scene("res://game/tennis/tennis.tscn")
+		"volei":
+			GameConfig.set_meta("volleyball_lan", {"network": "join", "address": address})
+			GameConfig.goto_scene("res://game/volleyball/lan_session.tscn")
+		"futebol":
+			GameConfig.set_meta("futebol_lan", {"network": "join", "address": address})
+			GameConfig.goto_scene("res://game/soccer/lan_futebol.tscn")
+		"golfe":
+			GameConfig.set_meta("golfe_lan", {"network": "join", "address": address})
+			GameConfig.goto_scene("res://game/golf/lan_golfe.tscn")
+		"sinuca":
+			GameConfig.set_meta("sinuca_settings", {"size": 1, "hotseat": false, "network": "join",
+				"address": address, "roster": []})
+			GameConfig.goto_scene("res://game/billiards/billiards.tscn")
