@@ -487,6 +487,8 @@ func _start_rally(rotate: bool) -> void:
 	_block_follow_until = 0.0
 	_pending_attacker = -1
 	_bot_serve = {}
+	for b in bots:
+		b.reset()
 	_last_spike_time = -INF
 	_last_spike_team = -1
 	_ball_taken_out = false
@@ -1406,17 +1408,24 @@ func _world(team: int) -> Dictionary:
 				attackers.append(s.body.position)
 	return {"members": members, "opponents": opponents, "ball": ball, "touches": referee.touches,
 		"touch_team": referee.touch_team, "last_toucher": referee.last_toucher, "half_width": half_width,
-		"half_length": half_length, "net_height": net_height, "clock": referee.clock, "attackers": attackers}
+		"half_length": half_length, "net_height": net_height, "clock": referee.clock, "attackers": attackers,
+		"serving": phase == Phase.SERVE_PREP or phase == Phase.TOSSED}
 
 func _bot_brains(dt: float) -> void:
 	for team in 2:
 		bots[team].tick(dt, _world(team))
 
 func _bot_intent(s: Seat) -> void:
-	if phase == Phase.TOSSED and s.id == referee.server_of(referee.serving_team):
-		s.intent.move = Vector2.ZERO
+	if phase == Phase.SERVE_PREP or phase == Phase.TOSSED:
+		s.intent.sprint = false
 		s.intent.jump_held = false
 		s.intent.dive = false
+		s.intent.block_held = false
+		s.intent.aim = Vector3(s.body.position.x, 1.5, -side(s.team) * 4.0)
+		if s.id == referee.server_of(referee.serving_team):
+			s.intent.move = Vector2.ZERO
+		else:
+			s.intent.move = s.body.arrival_move(s.home)
 		return
 	var brain = bots[s.team]
 	var plan = brain.plans.get(s.id)

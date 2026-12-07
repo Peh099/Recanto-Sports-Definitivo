@@ -54,6 +54,17 @@ func _init(team_index: int, level: String, seed_value: int) -> void:
 func side() -> float:
 	return 1.0 if team == 0 else -1.0
 
+## Clears stale plans and rally state between points so bots stay in formation
+## until the next serve is struck into live play.
+func reset() -> void:
+	plans.clear()
+	receiver = -1
+	attacker = -1
+	_think_left = 0.0
+	_last_touches = -1
+	_block_try = false
+	_blocker_up = -1
+
 ## Aim error radius grows with difficulty and shrinks as the rally gets long.
 func aim_error(rally_time: float) -> float:
 	var ramp: Array = _bots.agressividade
@@ -90,6 +101,20 @@ func _think(world: Dictionary) -> void:
 	var members: Array = world.members
 	var half_l := float(world.half_length)
 	var half_w := float(world.half_width)
+	receiver = -1
+	attacker = -1
+	plans.clear()
+	for m in members:
+		plans[m.id] = Plan.new()
+	# Before the serve is struck (prep or toss in the air), every bot holds its
+	# initial formation spot instead of chasing the toss or shifting early.
+	if bool(world.get("serving", false)):
+		_blocker_up = -1
+		for m in members:
+			var plan: Plan = plans[m.id]
+			plan.mode = Mode.IDLE
+			plan.spot = m.home
+		return
 	var on_our_side: bool = ball.side == side() or (ball.velocity.z * side() > 0.5 and absf(ball.position.z) < 4.0)
 	var landing: Vector3 = ball.predict_at_height(0.9)
 	# The rivals still own the ball (their first or second touch, on their
@@ -97,11 +122,6 @@ func _think(world: Dictionary) -> void:
 	var rival_hold: bool = not ball.frozen and int(world.touch_team) != team \
 		and int(world.touches) in [1, 2] and float(ball.position.z) * side() < 0.0
 	var incoming: bool = not ball.frozen and on_our_side and not rival_hold
-	receiver = -1
-	attacker = -1
-	plans.clear()
-	for m in members:
-		plans[m.id] = Plan.new()
 	var touches := int(world.touches) if int(world.touch_team) == team else 0
 	# With the set in the air the third touch belongs to the attacker alone:
 	# whoever (but the setter) is closest to where the set meets the hand.

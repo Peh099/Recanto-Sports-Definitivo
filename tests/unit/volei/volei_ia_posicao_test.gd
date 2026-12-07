@@ -129,3 +129,28 @@ func test_diggers_spread_out_against_a_rival_attack() -> void:
 	var spot_b: Vector3 = brain.plans[2].spot
 	assert_float(_flat(spot_a, spot_b)).is_greater(2.0)
 	assert_float(signf(spot_a.x) * signf(spot_b.x)).is_less(0.0)
+
+func test_bots_hold_initial_formation_before_serve_and_clear_stale_plans_on_reset() -> void:
+	# Arrange: previous rally leaves an active receive plan and blocker state.
+	var brain := BOT.new(0, "normal", 1)
+	var home := Vector3(-1.5, 0.0, 5.5)
+	var mate := _member(1, home, false, home)
+	var tossed := _ball(Vector3(1.5, 2.2, 9.8), Vector3(0.0, 4.0, 0.0))
+	brain._blocker_up = 1
+	brain._think(_world([mate], _incoming(), 1, 0))
+	assert_int(brain.receiver).is_equal(1)
+	# Act: reset for the new rally, then think while the serve is still being prepared/tossed.
+	brain.reset()
+	assert_bool(brain.plans.is_empty()).is_true()
+	assert_int(brain.receiver).is_equal(-1)
+	var w := _world([mate], tossed, 0, 0)
+	w["serving"] = true
+	brain._think(w)
+	# Assert: bot stays on its exact initial home spot without chasing the toss.
+	var plan = brain.plans[1]
+	assert_int(plan.mode).is_equal(BOT.Mode.IDLE)
+	assert_vector(plan.spot).is_equal(home)
+	assert_bool(plan.sprint).is_false()
+	assert_bool(plan.dive).is_false()
+	assert_bool(plan.block).is_false()
+	assert_int(brain.receiver).is_equal(-1)
