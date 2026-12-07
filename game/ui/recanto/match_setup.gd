@@ -10,6 +10,8 @@ extends VBoxContainer
 ## golfe_settings, sinuca_settings).
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+const FX := preload("res://game/ui/recanto/menu_fx.gd")
+const TRANSPORT := preload("res://game/net/sport_transport.gd")
 const CHOICES := preload("res://game/ui/recanto/choice_buttons.gd")
 const PORTRAIT := preload("res://game/avatar/athlete_portrait.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
@@ -37,13 +39,17 @@ var network := "local"
 
 var _title: Label
 var _mode: Label
+var _mode_badge: PanelContainer
 var _options: HFlowContainer
 var _choices := {}
 var _seats: HBoxContainer
 var _hint: Label
 var _play: Button
 var _practice: Button
+var _group_invite: Button
+var _group_copy: Button
 var _lan_host: CheckButton
+var _lan_ip_hint: Label
 var _ip: LineEdit
 var _port: SpinBox
 var _more: VBoxContainer
@@ -58,6 +64,8 @@ var _refresh_clock := 0.0
 var _more_toggle: Button
 ## Group member viewing the leader's setup (read-only, with "Pronto").
 var guest := false
+## Dev capture helper: allows previewing leader group mode without Steam.
+var _preview_group := false
 ## Seats of the group's members on the leader's page ("team:slot" -> Steam id).
 var _assign := {}
 ## The leader's setup as last read (guest) or published (leader).
@@ -75,9 +83,12 @@ func _ready() -> void:
 	_title = VISUAL.label("NOVA PARTIDA", 46, VISUAL.CREAM, VISUAL.DISPLAY)
 	_title.size_flags_horizontal = SIZE_EXPAND_FILL
 	head.add_child(_title)
-	_mode = VISUAL.label("", 18, VISUAL.MINT, VISUAL.NUMBERS)
-	_mode.size_flags_vertical = SIZE_SHRINK_CENTER
-	head.add_child(_mode)
+	_mode_badge = PanelContainer.new()
+	_mode_badge.size_flags_vertical = SIZE_SHRINK_CENTER
+	_mode_badge.add_theme_stylebox_override("panel", _badge_style(VISUAL.LINE))
+	head.add_child(_mode_badge)
+	_mode = VISUAL.label("", 16, VISUAL.MINT, VISUAL.NUMBERS)
+	_mode_badge.add_child(_mode)
 	# The choices flow into rows and wrap when a row would pass the page.
 	_options = HFlowContainer.new()
 	_options.add_theme_constant_override("h_separation", 10)
@@ -94,7 +105,7 @@ func _ready() -> void:
 	_seats.add_theme_constant_override("separation", 12)
 	_seats.alignment = BoxContainer.ALIGNMENT_CENTER
 	add_child(_seats)
-	# Mais opções on the left; Treino and a compact Jogar on the right.
+	# Mais opções (or quick group invite/copy) on the left; Treino and Jogar on the right.
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 10)
 	add_child(actions)
@@ -102,18 +113,49 @@ func _ready() -> void:
 	_more_toggle = more_toggle
 	more_toggle.text = "Mais opções ▾"
 	VISUAL.button(more_toggle, "secondary", VISUAL.MUTED)
+	FX.juice(more_toggle, 1.03)
 	actions.add_child(more_toggle)
+	_group_invite = Button.new()
+	_group_invite.text = "+ Convidar"
+	_group_invite.tooltip_text = "Convide amigos do Steam para este grupo sem sair desta tela."
+	VISUAL.button(_group_invite, "secondary", VISUAL.MINT)
+	FX.juice(_group_invite, 1.03)
+	_group_invite.pressed.connect(func():
+		if Net.sports_group_id == 0:
+			return
+		if not Net.invite_sports_group():
+			TRANSPORT.show_friends_popup(self, _group_invite, func(friend_id: int):
+				if Net.invite_sports_group_friend(friend_id):
+					TRANSPORT.flash_button(_group_invite, "Convite enviado ✓", "+ Convidar", VISUAL.MINT)
+				else:
+					TRANSPORT.flash_button(_group_invite, "Falha ao convidar", "+ Convidar", VISUAL.CORAL)))
+	_group_invite.hide()
+	actions.add_child(_group_invite)
+	_group_copy = Button.new()
+	_group_copy.text = "Copiar código"
+	_group_copy.tooltip_text = "Copia o código do grupo para enviar a um amigo."
+	VISUAL.button(_group_copy, "secondary", VISUAL.YELLOW)
+	FX.juice(_group_copy, 1.03)
+	_group_copy.pressed.connect(func():
+		if Net.sports_group_id == 0:
+			return
+		DisplayServer.clipboard_set(str(Net.sports_group_id))
+		TRANSPORT.flash_button(_group_copy, "Código copiado ✓", "Copiar código", VISUAL.MINT))
+	_group_copy.hide()
+	actions.add_child(_group_copy)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
 	actions.add_child(spacer)
 	_practice = Button.new()
 	_practice.text = "Treino"
 	VISUAL.button(_practice, "secondary")
+	FX.juice(_practice, 1.03)
 	_practice.tooltip_text = "Pratique arremessos sem bots."
 	_practice.pressed.connect(_start.bind(true))
 	actions.add_child(_practice)
 	_play = Button.new()
 	VISUAL.button(_play, "primary")
+	FX.juice(_play, 1.03)
 	_play.icon = UiStyle.icon("right", false, true)
 	_play.add_theme_constant_override("icon_max_width", 22)
 	_play.add_theme_font_size_override("font_size", 22)
@@ -130,17 +172,22 @@ func _ready() -> void:
 	add_child(_more)
 	more_toggle.pressed.connect(func():
 		_more.visible = not _more.visible
-		more_toggle.text = "Mais opções ▴" if _more.visible else "Mais opções ▾")
+		more_toggle.text = "Mais opções ▴" if _more.visible else "Mais opções ▾"
+		if _more.visible:
+			_lan_host.grab_focus.call_deferred())
 	_more.add_child(VISUAL.label("REDE LOCAL (LAN / VPN)", 17, VISUAL.MUTED, VISUAL.NUMBERS))
 	_lan_host = CheckButton.new()
 	_lan_host.text = "Hospedar uma sala na rede local em vez de jogar aqui"
 	_lan_host.toggled.connect(func(_on: bool): _fit())
 	_more.add_child(_lan_host)
+	_lan_ip_hint = VISUAL.label("", 14, VISUAL.MINT)
+	_lan_ip_hint.hide()
+	_more.add_child(_lan_ip_hint)
 	var join_row := HBoxContainer.new()
 	join_row.add_theme_constant_override("separation", 8)
 	_more.add_child(join_row)
 	_ip = LineEdit.new()
-	_ip.placeholder_text = "IP do anfitrião"
+	_ip.placeholder_text = "IP do anfitrião (ex.: 192.168.0.10)"
 	_ip.size_flags_horizontal = SIZE_EXPAND_FILL
 	_ip.text_submitted.connect(func(_text: String): _join_lan())
 	join_row.add_child(_ip)
@@ -153,6 +200,7 @@ func _ready() -> void:
 	var join := Button.new()
 	join.text = "Entrar na LAN"
 	VISUAL.button(join, "secondary")
+	FX.juice(join, 1.03)
 	join.pressed.connect(_join_lan)
 	join_row.add_child(join)
 	_notice = VISUAL.label("", 16, VISUAL.YELLOW)
@@ -196,17 +244,72 @@ func close() -> void:
 		Net.publish_group_setup({})
 	_setup_text = ""
 
+## Guest leaves the leader's setup: clears Pronto so the leader sees it right away.
+func close_guest() -> void:
+	if guest:
+		Net.sports_group_ready(false)
+		guest = false
+	_setup_text = ""
+
 func _open_sport(id: String) -> void:
 	sport = id
 	_notice.text = ""
 	_lan_host.set_pressed_no_signal(false)
 	_more.hide()
+	_more_toggle.text = "Mais opções ▾"
 	_port.visible = sport == "tenis"
 	_build_options()
 
-## The button that takes the focus when the page opens.
+## The button that takes the focus when the page opens (never a disabled one).
 func focus_target() -> Control:
+	if _play != null and _play.visible and not _play.disabled:
+		return _play
+	for container in [_seats, _options]:
+		if container == null:
+			continue
+		for button in container.find_children("*", "Button", true, false):
+			var b := button as Button
+			if b.visible and not b.disabled and b.focus_mode != Control.FOCUS_NONE:
+				return b
+	if _group_invite != null and _group_invite.visible and not _group_invite.disabled:
+		return _group_invite
 	return _play
+
+static func _badge_style(accent: Color) -> StyleBoxFlat:
+	var sb := VISUAL.surface(Color(VISUAL.NIGHT, 0.92), 12, 6, accent)
+	sb.content_margin_left = 12
+	sb.content_margin_right = 12
+	return sb
+
+func _local_player_name() -> String:
+	var net_name := Net.local_display_name().strip_edges()
+	if not net_name.is_empty() and net_name.to_lower() != "you":
+		return net_name
+	var store := get_tree().root.get_node_or_null("ProfileStore") if is_inside_tree() else null
+	var profile: Variant = store.call("active") if store != null else null
+	var prof_name := String(profile.name).strip_edges() if profile != null else ""
+	return prof_name if not prof_name.is_empty() else "Você"
+
+func _human_names_lower() -> Array:
+	var out: Array = []
+	for member in _members:
+		var n := String(member.get("name", "")).strip_edges().to_lower()
+		if not n.is_empty():
+			out.append(n)
+	return out
+
+static func _local_lan_ip() -> String:
+	for addr in IP.get_local_addresses():
+		var a := String(addr)
+		if a.begins_with("192.168.") or a.begins_with("10."):
+			return a
+		if a.begins_with("172."):
+			var parts := a.split(".")
+			if parts.size() >= 2:
+				var second := int(parts[1])
+				if second >= 16 and second <= 31:
+					return a
+	return "127.0.0.1"
 
 func _process(delta: float) -> void:
 	if not is_visible_in_tree() or sport.is_empty():
@@ -444,12 +547,15 @@ func _occupants() -> Dictionary:
 		else:
 			free.append(key)
 	var used: Array = []
+	var human_names := _human_names_lower()
 	for key in free:
 		var bot := String(_bots.get(key, ""))
-		if bot in used:
+		if bot in used or bot.to_lower() in human_names:
 			bot = ""
+			if not _local() and _bots.has(key):
+				_bots[key] = ""
 		if bot.is_empty() and _local() and (sport != "golfe" or key == "0:1"):
-			bot = _free_bot(used)
+			bot = _free_bot(used, human_names)
 			_bots[key] = bot
 		if bot.is_empty():
 			result[key] = {"kind": "empty"}
@@ -458,8 +564,12 @@ func _occupants() -> Dictionary:
 			result[key] = {"kind": "bot", "name": bot}
 	return result
 
-func _free_bot(used: Array) -> String:
-	var names: Array = FRIENDS.STYLES.keys().filter(func(n): return n not in used and n not in _bots.values())
+func _free_bot(used: Array, blocked_lower: Array = []) -> String:
+	var names: Array = FRIENDS.STYLES.keys().filter(func(n):
+		return n not in used and n not in _bots.values() and String(n).to_lower() not in blocked_lower)
+	if names.is_empty():
+		names = FRIENDS.STYLES.keys().filter(func(n):
+			return n not in used and String(n).to_lower() not in blocked_lower)
 	if names.is_empty():
 		names = FRIENDS.STYLES.keys().filter(func(n): return n not in used)
 	return String(names.pick_random()) if not names.is_empty() else ""
@@ -469,23 +579,44 @@ func _local() -> bool:
 
 ## Fits the page to the choices and the group: network, visible choices, seats.
 func _fit() -> void:
-	var in_group := _members.size() > 1 and Net.owns_sports_group()
+	var in_group := _members.size() > 1 and (Net.owns_sports_group() or _preview_group)
 	if guest:
 		network = "guest"
 	else:
 		network = "host" if _lan_host.button_pressed else ("group" if in_group else "local")
 	_bots = _bots_by_mode["local" if _local() else "online"]
 	_title.text = "NOVA PARTIDA  ·  %s" % String(TITLES.get(sport, "")).to_upper()
+	var badge_color := VISUAL.LINE
 	match network:
-		"group": _mode.text = "GRUPO ONLINE  ·  %d JOGADORES" % _members.size()
-		"guest": _mode.text = "GRUPO ONLINE  ·  O LÍDER ESCOLHE"
-		"host": _mode.text = "SALA NA REDE LOCAL"
-		_: _mode.text = "PARTIDA LOCAL"
+		"group":
+			_mode.text = "GRUPO ONLINE  ·  %d JOGADORES" % _members.size()
+			_mode.add_theme_color_override("font_color", VISUAL.MINT)
+			badge_color = VISUAL.MINT
+		"guest":
+			_mode.text = "GRUPO ONLINE  ·  O LÍDER ESCOLHE"
+			_mode.add_theme_color_override("font_color", VISUAL.LAVENDER)
+			badge_color = VISUAL.LAVENDER
+		"host":
+			_mode.text = "SALA NA REDE LOCAL"
+			_mode.add_theme_color_override("font_color", VISUAL.YELLOW)
+			badge_color = VISUAL.YELLOW
+		_:
+			_mode.text = "PARTIDA LOCAL"
+			_mode.add_theme_color_override("font_color", VISUAL.MUTED)
+			badge_color = VISUAL.LINE
+	_mode_badge.add_theme_stylebox_override("panel", _badge_style(badge_color))
 	for key in _choices:
 		(_choices[key] as CHOICES.Options).set_locked(guest)
 	_more_toggle.visible = not guest and network != "group"
+	var show_group_actions := not guest and network == "group"
+	_group_invite.visible = show_group_actions
+	_group_copy.visible = show_group_actions
 	if guest or network == "group":
 		_more.hide()
+		_more_toggle.text = "Mais opções ▾"
+	_lan_ip_hint.visible = _lan_host.button_pressed
+	if _lan_ip_hint.visible:
+		_lan_ip_hint.text = "Seu IP na rede local: %s  (compartilhe com quem for entrar)" % _local_lan_ip()
 	if _choices.has("jogadores"):
 		_section("jogadores").visible = _local()
 	if sport == "futebol":
@@ -498,13 +629,13 @@ func _fit() -> void:
 		var course: Array = GOLF.COURSE.COURSES[_pick("campo")].holes
 		(_choices.buracos as CHOICES.Options).option(1).text = "Campo inteiro (%d)" % course.size()
 	if guest:
-		_hint.text = "O líder escolhe as opções e os bots. Marque Pronto quando quiser jogar."
+		_hint.text = "Somente leitura · o líder define as regras e os bots."
 	elif sport == "sinuca" and _pick("jogadores") == 1:
 		_hint.text = "Revezar: cada vaga é uma pessoa neste aparelho."
 	elif network == "local":
 		_hint.text = "Clique em um bot para trocar."
 	else:
-		_hint.text = "Clique em uma vaga vazia para chamar um bot."
+		_hint.text = "Clique em uma vaga vazia ou bot para escolher."
 	_practice.visible = sport == "basquete" and _local()
 	_play.text = {"group": "Começar partida", "host": "Criar sala LAN"}.get(network, "Jogar")
 	_rebuild_seats()
@@ -519,20 +650,53 @@ func _fit_group_play() -> void:
 	if network == "guest":
 		var mine := _members.filter(func(m): return int(m.id) == Net.my_steam_id())
 		var ready := not mine.is_empty() and bool(mine[0].ready)
-		_play.text = "Cancelar pronto" if ready else "Pronto"
+		if ready:
+			VISUAL.button(_play, "secondary", VISUAL.MINT)
+			var normal_sb := (_play.get_theme_stylebox("normal").duplicate() as StyleBoxFlat)
+			normal_sb.border_color = VISUAL.MINT
+			_play.add_theme_stylebox_override("normal", normal_sb)
+			_play.icon = null
+			_play.text = "Pronto ✓  ·  Cancelar"
+			_notice.text = "Você está pronto! Aguardando o líder começar."
+			_notice.add_theme_color_override("font_color", VISUAL.MINT)
+		else:
+			VISUAL.button(_play, "primary", VISUAL.YELLOW)
+			_play.icon = UiStyle.icon("right", false, true)
+			_play.text = "Marcar pronto"
+			_notice.text = "Confira as regras e marque Pronto quando quiser jogar."
+			_notice.add_theme_color_override("font_color", VISUAL.MUTED)
+		_play.add_theme_font_size_override("font_size", 22)
 		_play.disabled = false
-		_notice.text = "Você está pronto. Aguardando o líder começar." if ready else ""
 	elif network == "group":
+		VISUAL.button(_play, "primary", VISUAL.YELLOW)
+		_play.icon = UiStyle.icon("right", false, true)
+		_play.add_theme_font_size_override("font_size", 22)
 		var waiting: Array = _members.filter(func(m): return not bool(m.owner) and not bool(m.ready)).map(func(m): return String(m.name))
 		_play.disabled = not waiting.is_empty()
-		_notice.text = "Aguardando ficarem prontos: %s" % ", ".join(waiting) if not waiting.is_empty() else "Todos prontos!"
+		if waiting.is_empty():
+			_notice.text = "Todos prontos! Pode começar a partida."
+			_notice.add_theme_color_override("font_color", VISUAL.MINT)
+		else:
+			_notice.text = "Aguardando ficarem prontos: %s" % ", ".join(waiting)
+			_notice.add_theme_color_override("font_color", VISUAL.YELLOW)
+	else:
+		VISUAL.button(_play, "primary", VISUAL.YELLOW)
+		_play.icon = UiStyle.icon("right", false, true)
+		_play.add_theme_font_size_override("font_size", 22)
+		_notice.add_theme_color_override("font_color", VISUAL.YELLOW)
 
 func _rebuild_seats() -> void:
+	var keep_key := ""
+	if is_inside_tree():
+		var focused := get_viewport().gui_get_focus_owner()
+		if focused != null and _seats.is_ancestor_of(focused) and focused.has_meta("seat_key"):
+			keep_key = String(focused.get_meta("seat_key"))
 	for child in _seats.get_children():
 		_seats.remove_child(child)
 		child.queue_free()
 	var occupants := _occupants()
 	var bot_seats := 0
+	var restore_card: Button = null
 	for team in _layout():
 		var card := PanelContainer.new()
 		card.add_theme_stylebox_override("panel", VISUAL.surface(VISUAL.NIGHT, 14, 10, team.accent))
@@ -550,10 +714,19 @@ func _rebuild_seats() -> void:
 			var who: Dictionary = occupants[seat.key]
 			if who.kind == "bot":
 				bot_seats += 1
-			row.add_child(_seat_card(seat, who))
+			var seat_btn := _seat_card(seat, who)
+			seat_btn.set_meta("seat_key", String(seat.key))
+			if not keep_key.is_empty() and String(seat.key) == keep_key and seat_btn.focus_mode != Control.FOCUS_NONE:
+				restore_card = seat_btn
+			row.add_child(seat_btn)
+	if restore_card != null:
+		(func():
+			if is_instance_valid(restore_card) and restore_card.is_inside_tree() and restore_card.is_visible_in_tree():
+				restore_card.grab_focus()).call_deferred()
 	_play.disabled = sport == "golfe" and network == "local" and bot_seats == 0
 	if _play.disabled:
 		_notice.text = "Chame ao menos um rival para jogar."
+		_notice.add_theme_color_override("font_color", VISUAL.YELLOW)
 	elif _notice.text == "Chame ao menos um rival para jogar.":
 		_notice.text = ""
 
@@ -561,12 +734,16 @@ func _seat_card(seat: Dictionary, who: Dictionary) -> Button:
 	var accent: Color = seat.accent
 	var shown := ""
 	var role := String(seat.role)
+	var role_color := VISUAL.MUTED
 	var look := {}
 	var tip := ""
+	var interactive := false
+	var ready_highlight := false
 	match String(who.kind):
 		"you":
-			shown = Net.local_display_name() if network == "group" else "Você"
-			role = "Líder do grupo" if network == "group" else (role if not role.is_empty() and sport == "futebol" else "Seu lugar")
+			shown = _local_player_name() if network == "group" else "Você"
+			role = "★ Líder do grupo" if network == "group" else (role if not role.is_empty() and sport == "futebol" else "Seu lugar")
+			role_color = VISUAL.YELLOW if network == "group" else VISUAL.MUTED
 			look = LOOK.local_look()
 		"p2":
 			shown = "Jogador 2"
@@ -576,34 +753,57 @@ func _seat_card(seat: Dictionary, who: Dictionary) -> Button:
 			var me := int(member.id) == Net.my_steam_id()
 			shown = "Você" if me else String(member.name)
 			if bool(member.owner):
-				role = "Líder do grupo"
+				role = "★ Líder do grupo"
+				role_color = VISUAL.YELLOW
+			elif bool(member.ready):
+				role = "Pronto ✓"
+				role_color = VISUAL.MINT
+				ready_highlight = true
 			else:
-				role = "Pronto ✓" if bool(member.ready) else "Aguardando…"
+				role = "Aguardando…"
+				role_color = VISUAL.YELLOW
 			look = member.get("look", {})
 		"bot":
 			shown = String(who.name)
 			role = "Bot · " + ATTR.style_name(FRIENDS.STYLES[shown]) if role.is_empty() else role + " · bot"
 			look = CATALOG.bot_look(shown, accent)
-			tip = "%s: %s · %s\nClique para trocar." % [shown, ATTR.style_name(FRIENDS.STYLES[shown]), CATALOG.describe(shown)]
+			interactive = not guest
+			tip = "%s: %s · %s%s" % [shown, ATTR.style_name(FRIENDS.STYLES[shown]), CATALOG.describe(shown),
+				"" if guest else "\nClique para trocar."]
 		"empty":
-			shown = "Bot" if guest else "+ Bot"
-			role = "Vaga livre" if role.is_empty() else role + " · livre"
-			tip = "Um bot joga nesta vaga." if guest else "Vaga livre. Clique para chamar um bot%s." % ("" if _local() else "; sem bot, um amigo pode ocupá-la")
-	var card := seat_card(shown, role, look, accent, who.kind == "empty")
+			shown = "Vaga livre" if guest else "+ Bot"
+			role = "Bot na partida" if guest else ("Vaga livre" if role.is_empty() else role + " · livre")
+			interactive = not guest
+			tip = "Um bot ocupa esta vaga se ficar livre." if guest else "Vaga livre. Clique para chamar um bot%s." % ("" if _local() else "; sem bot, um amigo pode ocupá-la")
+	var card := seat_card(shown, role, look, accent, who.kind == "empty", role_color, interactive, ready_highlight, guest)
 	card.tooltip_text = tip
-	if who.kind in ["bot", "empty"] and not guest:
+	if interactive:
 		card.pressed.connect(_choose_bot.bind(card, String(seat.key), accent, who.kind == "bot"))
-	else:
-		card.mouse_default_cursor_shape = Control.CURSOR_ARROW
 	return card
 
 ## A seat card: a round portrait of [param look] (a big "+" when
-## [param empty]), the name and a short role line. Shared with the Olympiad.
-static func seat_card(shown: String, role: String, look: Dictionary, accent: Color, empty := false) -> Button:
+## [param empty] and editable), the name and a short role line. Shared with the Olympiad.
+static func seat_card(shown: String, role: String, look: Dictionary, accent: Color,
+		empty := false, role_color := VISUAL.MUTED, interactive := true,
+		ready_highlight := false, guest_empty := false) -> Button:
 	var card := Button.new()
-	card.focus_mode = Control.FOCUS_ALL
-	VISUAL.button(card, "secondary", accent, false)
 	card.custom_minimum_size = SEAT_SIZE
+	if interactive:
+		card.focus_mode = Control.FOCUS_ALL
+		VISUAL.button(card, "secondary", accent, false)
+		FX.juice(card, 1.03)
+	else:
+		card.focus_mode = Control.FOCUS_NONE
+		card.mouse_default_cursor_shape = Control.CURSOR_ARROW
+		var border := VISUAL.MINT if ready_highlight else Color(accent, 0.45)
+		var bg := Color(VISUAL.NIGHT).lightened(0.03) if ready_highlight else VISUAL.NIGHT
+		var flat := VISUAL.surface(bg, 12, 12, border)
+		flat.set_border_width_all(2 if ready_highlight else 1)
+		if ready_highlight:
+			flat.shadow_color = Color(VISUAL.MINT, 0.28)
+			flat.shadow_size = 8
+		for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+			card.add_theme_stylebox_override(state, flat)
 	var column := VBoxContainer.new()
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -615,10 +815,15 @@ static func seat_card(shown: String, role: String, look: Dictionary, accent: Col
 	var frame := PanelContainer.new()
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	frame.add_theme_stylebox_override("panel", VISUAL.surface(accent.darkened(0.55), 48, 0, accent))
+	var ring_color := VISUAL.MINT if ready_highlight else (Color(accent, 0.45) if empty and guest_empty else accent)
+	var disc_fill := VISUAL.NIGHT.lerp(accent, 0.16) if empty and guest_empty else ring_color.darkened(0.58)
+	frame.add_theme_stylebox_override("panel", VISUAL.surface(disc_fill, 46, 0, ring_color))
 	column.add_child(frame)
 	if empty:
-		var plus := VISUAL.label("+", 54, accent, VISUAL.DISPLAY)
+		var glyph := "BOT" if guest_empty else "+"
+		var glyph_size := 24 if guest_empty else 54
+		var glyph_color := VISUAL.MUTED if guest_empty else accent
+		var plus := VISUAL.label(glyph, glyph_size, glyph_color, VISUAL.DISPLAY)
 		plus.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		plus.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		plus.custom_minimum_size = Vector2(92, 92)
@@ -632,7 +837,8 @@ static func seat_card(shown: String, role: String, look: Dictionary, accent: Col
 		frame.add_child(face)
 		if not look.is_empty():
 			portrait(face, look)
-	for line in [[shown, 18, VISUAL.CREAM, VISUAL.DISPLAY], [role, 13, VISUAL.MUTED, VISUAL.BODY]]:
+	var role_face := VISUAL.BODY_BOLD if role_color != VISUAL.MUTED else VISUAL.BODY
+	for line in [[shown, 18, VISUAL.CREAM, VISUAL.DISPLAY], [role, 13, role_color, role_face]]:
 		var label := VISUAL.label(line[0], line[1], line[2], line[3])
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.clip_text = true
@@ -652,6 +858,10 @@ func _choose_bot(card: Button, key: String, accent: Color, has_bot: bool) -> voi
 	for other in _bots:
 		if other != key and not String(_bots[other]).is_empty():
 			taken.append(_bots[other])
+	var human_lower := _human_names_lower()
+	for bot_name in FRIENDS.STYLES.keys():
+		if String(bot_name).to_lower() in human_lower and bot_name not in taken:
+			taken.append(bot_name)
 	var optional := not _local() or (sport == "golfe" and key != "0:1")
 	bot_picker(self, card, accent, String(_bots.get(key, "")), taken, has_bot and optional, func(bot: String):
 		_bots[key] = bot
@@ -676,16 +886,19 @@ static func bot_picker(host: Node, anchor: Control, accent: Color, current: Stri
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	column.add_child(grid)
+	var picked := [false]
 	var pick := func(bot: String):
+		picked[0] = true
 		popup.hide()
 		on_pick.call(bot)
 	var first: Button
 	for bot in FRIENDS.STYLES.keys():
 		var option := Button.new()
 		VISUAL.button(option, "primary" if bot == current else "secondary", accent, false)
+		FX.juice(option, 1.03)
 		option.custom_minimum_size = Vector2(132, 124)
 		option.disabled = bot in taken
-		option.tooltip_text = "%s: %s" % [bot, CATALOG.describe(bot)] if not option.disabled else "%s já está em outra vaga." % bot
+		option.tooltip_text = "%s: %s" % [bot, CATALOG.describe(bot)] if not option.disabled else "%s já está na partida." % bot
 		option.pressed.connect(pick.bind(bot))
 		grid.add_child(option)
 		if first == null and not option.disabled:
@@ -717,9 +930,15 @@ static func bot_picker(host: Node, anchor: Control, accent: Color, current: Stri
 		var empty := Button.new()
 		empty.text = "Deixar vaga livre"
 		VISUAL.button(empty, "secondary", VISUAL.MUTED)
+		FX.juice(empty, 1.03)
 		empty.pressed.connect(pick.bind(""))
 		column.add_child(empty)
-	popup.popup_hide.connect(popup.queue_free)
+	popup.popup_hide.connect(func():
+		if not picked[0]:
+			(func():
+				if is_instance_valid(anchor) and anchor.is_inside_tree() and anchor.is_visible_in_tree():
+					anchor.grab_focus()).call_deferred()
+		popup.queue_free())
 	# Fit inside the window: below the anchor, else above it.
 	var window := anchor.get_viewport().get_visible_rect().size
 	var wanted := column.get_combined_minimum_size() + Vector2(24, 24)
@@ -975,6 +1194,8 @@ func _start_billiards(occupants: Dictionary, hosting: bool, flags: Dictionary) -
 func _join_lan() -> void:
 	var address := _ip.text.strip_edges()
 	if address.is_empty():
+		_notice.text = "Digite o IP do anfitrião para entrar na sala LAN."
+		_notice.add_theme_color_override("font_color", VISUAL.CORAL)
 		_ip.grab_focus()
 		return
 	match sport:

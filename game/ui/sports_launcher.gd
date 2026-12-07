@@ -22,6 +22,8 @@ const LOJA := preload("res://game/avatar/loja_ui.gd")
 const HUB_SETTINGS := preload("res://game/ui/recanto/hub_settings.gd")
 const CHOICES := preload("res://game/ui/recanto/choice_buttons.gd")
 const FX := preload("res://game/ui/recanto/menu_fx.gd")
+const TRANSPORT := preload("res://game/net/sport_transport.gd")
+const PAD_KEYBOARD := preload("res://game/ui/style/pad_keyboard.gd")
 const WIDGETS := preload("res://game/ui/recanto/progress_widgets.gd")
 const PROPS := preload("res://game/ui/recanto/sports_props.gd")
 const VOLLEYBALL := preload("res://game/volleyball/catalog.gd")
@@ -36,13 +38,20 @@ var _sport_choose: Control
 ## The "Nova partida" page of every sport (match_setup.gd).
 var _match_page: Control
 var _match_setup: VBoxContainer
-## Online group strips (home and main menu) and their refresh.
-var _group_bars: Array[HBoxContainer] = []
+## Online group docks (home and main menu) and their refresh.
+var _group_bars: Array[PanelContainer] = []
 var _group_refresh := 0.0
 var _group_bar_state := 0
 var _group_retry_at := 0
+var _group_code_feedback := ""
+var _group_code_feedback_ok := false
+var _group_leave_armed := false
+var _group_kick_armed_id := 0
+var _group_arm_seq := 0
 ## JOGAR on the main menu (waits for the leader in a group).
 var _play_button: Button
+var _play_pulse: Tween
+var _olimp_card_desc: Label
 var _visible_page: Control
 ## Background art with a slow zoom and drift, crossfading between pages (menu_fx.gd).
 var _backdrop: FX.LiveBackdrop
@@ -398,83 +407,295 @@ func _fit_play_button() -> void:
 	if _play_button == null:
 		return
 	var leader := _can_pick_match()
-	var open_setup := not leader and not Net.group_setup().is_empty()
-	_play_button.text = "JOGAR" if leader else ("PARTIDA DO LÍDER" if open_setup else "AGUARDANDO O LÍDER")
-	_play_button.disabled = not leader and not open_setup
-	_play_button.tooltip_text = "" if leader else "Só o líder do grupo (★) cria a próxima partida; você entra nela junto."
+	var setup := Net.group_setup() if not leader else {}
+	var open_setup := not leader and not setup.is_empty()
+	if leader:
+		_play_button.text = "JOGAR"
+		FX.sport_button(_play_button, VISUAL.YELLOW, 66, true)
+		_action_icon(_play_button, "right", true, 46)
+		_play_button.disabled = false
+		_play_button.tooltip_text = ""
+		_pulse(_play_button)
+	elif open_setup:
+		var sport_id := String(setup.get("sport", ""))
+		var sport_title := String(MATCH_SETUP.TITLES.get(sport_id, "")).to_upper()
+		_play_button.text = "PARTIDA  ·  %s" % sport_title if not sport_title.is_empty() else "PARTIDA DO LÍDER"
+		FX.sport_button(_play_button, VISUAL.MINT, 44, true)
+		_action_icon(_play_button, "right", true, 34)
+		_play_button.disabled = false
+		_play_button.tooltip_text = "O líder abriu uma partida. Clique para ver as regras e marcar Pronto."
+		_pulse(_play_button)
+	else:
+		_play_button.text = "AGUARDANDO O LÍDER"
+		FX.sport_button(_play_button, VISUAL.MUTED, 36, false)
+		_play_button.icon = null
+		_play_button.disabled = true
+		_play_button.tooltip_text = "Só o líder do grupo (★) cria a próxima partida; você entra nela junto."
+		_stop_pulse()
+		if _play_button.has_focus() and _visible_page == _main_menu:
+			_focus_page(_main_menu)
 
-## A group strip (members with their portraits, invite, code) under [param parent].
+## A styled online group dock (members with portraits, invite, code) under [param parent].
 func _add_group_bar(parent: Container) -> void:
 	if not _online_group():
 		return
-	var bar := HBoxContainer.new()
-	bar.add_theme_constant_override("separation", 8)
-	parent.add_child(bar)
-	_group_bars.append(bar)
+	var dock := _new_group_dock()
+	parent.add_child(dock)
+	_group_bars.append(dock)
 	_group_bar_state = 0
 
+func _new_group_dock() -> PanelContainer:
+	var dock := PanelContainer.new()
+	dock.size_flags_horizontal = SIZE_SHRINK_BEGIN
+	var surface := VISUAL.surface(Color(VISUAL.PANEL, 0.90), 16, 12, Color(VISUAL.MINT, 0.72))
+	surface.content_margin_left = 14
+	surface.content_margin_right = 14
+	surface.shadow_color = Color(Color.BLACK, 0.35)
+	surface.shadow_size = 8
+	surface.shadow_offset = Vector2(0, 3)
+	dock.add_theme_stylebox_override("panel", surface)
+	return dock
+
+func _is_typing_group_code() -> bool:
+	if PAD_KEYBOARD.is_open():
+		return true
+	if not is_inside_tree():
+		return false
+	var focused := get_viewport().gui_get_focus_owner()
+	if not (focused is LineEdit):
+		return false
+	for bar in _group_bars:
+		if is_instance_valid(bar) and bar.is_ancestor_of(focused):
+			return true
+	return false
+
 func _refresh_group_bars() -> void:
+	if _is_typing_group_code():
+		return
 	var members: Array = Net.sports_group_members() if Net.sports_group_id != 0 else []
-	var state := hash([Net.sports_group_id, Net.sports_group_pending, members, Net.owns_sports_group(), Net.group_setup()])
+	var setup := Net.group_setup()
+	var state := hash([Net.sports_group_id, Net.sports_group_pending, members,
+		Net.owns_sports_group(), setup, _group_code_feedback, _group_code_feedback_ok,
+		_group_leave_armed, _group_kick_armed_id])
 	if state == _group_bar_state:
 		return
 	_group_bar_state = state
+	var keep_action := ""
+	var keep_bar: PanelContainer = null
+	if is_inside_tree():
+		var focused := get_viewport().gui_get_focus_owner()
+		if focused != null and focused.has_meta("bar_action"):
+			for bar in _group_bars:
+				if is_instance_valid(bar) and bar.is_ancestor_of(focused):
+					keep_action = String(focused.get_meta("bar_action"))
+					keep_bar = bar
+					break
+	var is_leader := Net.owns_sports_group()
 	for bar in _group_bars:
 		if is_instance_valid(bar):
-			_fill_group_bar(bar, members)
+			_fill_group_bar(bar, members, Net.sports_group_id, Net.sports_group_pending, is_leader, setup)
+			if bar == keep_bar and not keep_action.is_empty():
+				for ctrl in bar.find_children("*", "Control", true, false):
+					if ctrl.has_meta("bar_action") and String(ctrl.get_meta("bar_action")) == keep_action:
+						var target_ctrl := ctrl as Control
+						(func():
+							if is_instance_valid(target_ctrl) and target_ctrl.is_inside_tree() and target_ctrl.is_visible_in_tree():
+								target_ctrl.grab_focus()).call_deferred()
+						break
 	_fit_play_button()
 
-func _fill_group_bar(bar: HBoxContainer, members: Array) -> void:
+func _arm_group_confirm(leave: bool, kick_id := 0, tip := "") -> void:
+	_group_leave_armed = leave
+	_group_kick_armed_id = kick_id
+	if not tip.is_empty():
+		_group_code_feedback = tip
+		_group_code_feedback_ok = false
+	_group_arm_seq += 1
+	var seq := _group_arm_seq
+	_group_bar_state = 0
+	var tree := get_tree()
+	if tree == null:
+		return
+	tree.create_timer(4.0).timeout.connect(func():
+		if _group_arm_seq != seq:
+			return
+		_group_leave_armed = false
+		_group_kick_armed_id = 0
+		if _group_code_feedback == tip:
+			_group_code_feedback = ""
+		_group_bar_state = 0)
+
+func _fill_group_bar(bar: PanelContainer, members: Array, group_id: int,
+		pending: bool, leader: bool, setup: Dictionary) -> void:
 	for child in bar.get_children():
 		bar.remove_child(child)
 		child.queue_free()
-	var title := VISUAL.label("GRUPO", 16, VISUAL.MINT, VISUAL.NUMBERS)
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 8)
+	bar.add_child(stack)
+	# Top header: status dot, title, role/occupancy badge and active match shortcut.
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	stack.add_child(head)
+	var dot_color := VISUAL.MINT if group_id != 0 else (VISUAL.YELLOW if pending else VISUAL.CORAL)
+	var dot := VISUAL.label("●", 13, dot_color, VISUAL.DISPLAY)
+	dot.size_flags_vertical = SIZE_SHRINK_CENTER
+	head.add_child(dot)
+	var title := VISUAL.label("GRUPO ONLINE", 15, VISUAL.MINT if group_id != 0 else VISUAL.MUTED, VISUAL.NUMBERS)
 	title.size_flags_vertical = SIZE_SHRINK_CENTER
-	bar.add_child(title)
-	if Net.sports_group_id == 0:
-		var waiting := VISUAL.label("Abrindo grupo online…" if Net.sports_group_pending else "Grupo online indisponível no momento.", 16, VISUAL.MUTED)
+	head.add_child(title)
+	var role_text := ""
+	if group_id == 0:
+		role_text = "Abrindo…" if pending else "Indisponível"
+	else:
+		var owner_name := ""
+		for m in members:
+			if bool(m.get("owner", false)):
+				owner_name = String(m.get("name", ""))
+				break
+		var who := "Você é o líder ★" if leader else ("Líder: %s ★" % owner_name if not owner_name.is_empty() else "Membro")
+		role_text = "%d/6  ·  %s" % [members.size(), who]
+	var meta := VISUAL.label(role_text, 14, VISUAL.MUTED)
+	meta.size_flags_vertical = SIZE_SHRINK_CENTER
+	head.add_child(meta)
+	if group_id != 0 and not leader and not setup.is_empty():
+		var head_spacer := Control.new()
+		head_spacer.size_flags_horizontal = SIZE_EXPAND_FILL
+		head.add_child(head_spacer)
+		var sport_id := String(setup.get("sport", ""))
+		var sport_name := String(MATCH_SETUP.TITLES.get(sport_id, "Partida"))
+		var go := _dock_btn("Ver partida · %s →" % sport_name, "primary", VISUAL.MINT, func():
+			if not Net.group_setup().is_empty():
+				_open_guest(Net.group_setup()))
+		go.custom_minimum_size.y = 32
+		go.set_meta("bar_action", "open_setup")
+		head.add_child(go)
+	if group_id == 0:
+		var offline_row := HBoxContainer.new()
+		offline_row.add_theme_constant_override("separation", 10)
+		stack.add_child(offline_row)
+		var waiting := VISUAL.label("Abrindo grupo online…" if pending else "Grupo online indisponível no momento.", 15, VISUAL.MUTED)
 		waiting.size_flags_vertical = SIZE_SHRINK_CENTER
-		bar.add_child(waiting)
-		_add_code_entry(bar)
+		offline_row.add_child(waiting)
+		_add_code_entry(offline_row)
+		_add_group_feedback(stack)
 		return
-	var leader := Net.owns_sports_group()
+	# Main dock row: member bubbles on the left, compact actions on the right.
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 14)
+	stack.add_child(body)
+	var bubbles := HBoxContainer.new()
+	bubbles.add_theme_constant_override("separation", 8)
+	body.add_child(bubbles)
 	for member in members:
-		bar.add_child(_group_bubble(member, leader))
-	var invite := _menu_btn("+ Convidar", "secondary", func(): pass)
+		bubbles.add_child(_group_bubble(member, leader))
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 8)
+	actions.size_flags_vertical = SIZE_SHRINK_CENTER
+	body.add_child(actions)
+	var invite := _dock_btn("+ Convidar", "secondary", VISUAL.MINT, func(): pass)
+	invite.tooltip_text = "Abre a lista de amigos do Steam para convidar ao grupo."
+	invite.set_meta("bar_action", "invite")
 	invite.pressed.connect(func():
 		if not Net.invite_sports_group():
 			_show_group_invites(invite))
-	bar.add_child(invite)
-	var copy := _menu_btn("Copiar código", "secondary", func(): pass)
-	copy.tooltip_text = "Seu amigo cola este código em \"Entrar\" para vir ao grupo."
+	actions.add_child(invite)
+	var copy := _dock_btn("Copiar código", "secondary", VISUAL.YELLOW, func(): pass)
+	copy.tooltip_text = "Copia o código do grupo para seu amigo colar em \"Entrar\"."
+	copy.set_meta("bar_action", "copy")
 	copy.pressed.connect(func():
 		DisplayServer.clipboard_set(str(Net.sports_group_id))
-		copy.text = "Código copiado")
-	bar.add_child(copy)
+		TRANSPORT.flash_button(copy, "Código copiado ✓", "Copiar código", VISUAL.MINT))
+	actions.add_child(copy)
 	if members.size() > 1:
-		bar.add_child(_menu_btn("Sair do grupo", "secondary", func():
+		var leave_text := "Confirmar saída?" if _group_leave_armed else "Sair do grupo"
+		var leave_accent := VISUAL.CORAL if _group_leave_armed else VISUAL.MUTED
+		var leave := _dock_btn(leave_text, "secondary", leave_accent, func():
+			if not _group_leave_armed:
+				_arm_group_confirm(true, 0, "Clique novamente em \"Confirmar saída?\" para sair do grupo.")
+				return
+			_group_leave_armed = false
+			_group_kick_armed_id = 0
+			_group_code_feedback = ""
 			Net.leave_sports_group()
 			_group_retry_at = 0
-			_group_bar_state = 0))
+			_group_bar_state = 0)
+		leave.set_meta("bar_action", "leave")
+		actions.add_child(leave)
 	else:
-		_add_code_entry(bar)
+		_add_code_entry(actions)
+	_add_group_feedback(stack)
 
-## "Código do grupo" + Entrar: joins a friend's group (leaving this one).
-func _add_code_entry(bar: HBoxContainer) -> void:
+func _dock_btn(title: String, kind: String, accent: Color, callback: Callable) -> Button:
+	var button := Button.new()
+	button.text = title
+	VISUAL.button(button, kind, accent)
+	button.custom_minimum_size.y = 40
+	FX.juice(button, 1.03)
+	button.pressed.connect(callback)
+	return button
+
+func _add_group_feedback(stack: VBoxContainer) -> void:
+	if _group_code_feedback.is_empty():
+		return
+	var lbl := VISUAL.label(_group_code_feedback, 14, VISUAL.MINT if _group_code_feedback_ok else VISUAL.CORAL)
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	stack.add_child(lbl)
+
+## "Código de um amigo" + Colar + Entrar: joins a friend's group (leaving this one).
+func _add_code_entry(parent: Container) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	row.size_flags_vertical = SIZE_SHRINK_CENTER
+	parent.add_child(row)
 	var code := LineEdit.new()
-	code.placeholder_text = "Código de um grupo"
-	code.custom_minimum_size.x = 190
-	bar.add_child(code)
-	var enter := func():
-		var text := code.text.strip_edges()
-		if not text.is_valid_int() or not Net.join_by_code(text):
+	code.placeholder_text = "Código de um amigo"
+	code.custom_minimum_size = Vector2(182, 40)
+	code.text_changed.connect(func(_t: String):
+		if not _group_code_feedback.is_empty():
+			_group_code_feedback = "")
+	row.add_child(code)
+	var enter := func(raw := ""):
+		var text := (raw if not raw.is_empty() else code.text).strip_edges()
+		if text.is_empty() or not text.is_valid_int():
 			code.text = ""
-			code.placeholder_text = "Código inválido"
+			_group_code_feedback = "Código inválido. Informe apenas os números do grupo."
+			_group_code_feedback_ok = false
+			_group_bar_state = 0
+			return
+		if Net.join_by_code(text):
+			code.text = ""
+			_group_code_feedback = "Entrando no grupo…"
+			_group_code_feedback_ok = true
+			_group_bar_state = 0
+		else:
+			_group_code_feedback = "Não foi possível entrar com esse código."
+			_group_code_feedback_ok = false
+			_group_bar_state = 0
 	code.text_submitted.connect(func(_text: String): enter.call())
-	bar.add_child(_menu_btn("Entrar", "secondary", enter))
+	var paste := _dock_btn("Colar", "secondary", VISUAL.MUTED, func():
+		var clip := DisplayServer.clipboard_get().strip_edges()
+		if clip.is_empty():
+			_group_code_feedback = "Área de transferência vazia."
+			_group_code_feedback_ok = false
+			_group_bar_state = 0
+			return
+		code.text = clip
+		if clip.is_valid_int():
+			enter.call(clip)
+		else:
+			_group_code_feedback = "O texto colado não é um código numérico de grupo."
+			_group_code_feedback_ok = false
+			_group_bar_state = 0)
+	paste.tooltip_text = "Cola o código da área de transferência e entra no grupo."
+	paste.set_meta("bar_action", "paste_code")
+	row.add_child(paste)
+	var go := _dock_btn("Entrar", "secondary", VISUAL.MINT, func(): enter.call())
+	go.set_meta("bar_action", "join_code")
+	row.add_child(go)
 
-## One member of the group: a round avatar with the name under it; ★ on the
-## leader; for the leader, a ✕ on the others that takes them out of the group.
+## One member of the group: a round avatar with the name under it; a golden ★
+## badge on the leader; for the leader, a two-click ✕ on the others.
 func _group_bubble(member: Dictionary, leader: bool) -> Control:
 	var is_owner := bool(member.owner)
 	var accent: Color = VISUAL.YELLOW if is_owner else VISUAL.MINT
@@ -505,25 +726,45 @@ func _group_bubble(member: Dictionary, leader: bool) -> Control:
 	if look is Dictionary and not (look as Dictionary).is_empty():
 		MATCH_SETUP.portrait(face, look)
 	if is_owner:
-		var star := VISUAL.label("★", 18, VISUAL.YELLOW, VISUAL.DISPLAY)
+		var badge := PanelContainer.new()
+		var badge_sb := VISUAL.surface(VISUAL.YELLOW, 12, 0, VISUAL.NIGHT)
+		badge_sb.set_border_width_all(2)
+		badge.add_theme_stylebox_override("panel", badge_sb)
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.custom_minimum_size = Vector2(24, 24)
+		holder.add_child(badge)
+		badge.size = Vector2(24, 24)
+		badge.position = Vector2(40, -4)
+		var star := VISUAL.label("★", 14, VISUAL.NIGHT, VISUAL.DISPLAY)
+		star.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		star.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		star.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		holder.add_child(star)
-		star.position = Vector2(42, 38)
+		badge.add_child(star)
 	elif leader:
+		var id := int(member.id)
+		var armed := _group_kick_armed_id == id
 		var remove := Button.new()
-		remove.text = "✕"
+		remove.text = "?" if armed else "✕"
 		remove.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		for state in [["normal", VISUAL.CORAL], ["hover", VISUAL.CORAL.lightened(0.2)], ["pressed", VISUAL.CORAL.darkened(0.2)], ["focus", VISUAL.CORAL.lightened(0.2)]]:
-			var dot := VISUAL.surface(state[1], 12, 0, VISUAL.NIGHT)
+		var base_tint := VISUAL.YELLOW if armed else VISUAL.CORAL
+		for state in [["normal", base_tint], ["hover", base_tint.lightened(0.2)], ["pressed", base_tint.darkened(0.2)], ["focus", base_tint.lightened(0.2)]]:
+			var dot := VISUAL.surface(state[1], 12, 0, VISUAL.CREAM if state[0] == "focus" else VISUAL.NIGHT)
 			dot.set_border_width_all(2)
 			remove.add_theme_stylebox_override(state[0], dot)
 		remove.add_theme_color_override("font_color", VISUAL.NIGHT)
 		remove.add_theme_color_override("font_hover_color", VISUAL.NIGHT)
+		remove.add_theme_color_override("font_focus_color", VISUAL.NIGHT)
 		remove.custom_minimum_size = Vector2(24, 24)
 		remove.add_theme_font_size_override("font_size", 13)
-		remove.tooltip_text = "Remover %s do grupo" % member.name
-		var id := int(member.id)
+		remove.tooltip_text = "Clique novamente para confirmar remoção de %s" % member.name if armed else "Remover %s do grupo" % member.name
+		remove.set_meta("bar_action", "kick_%d" % id)
+		FX.juice(remove, 1.08)
 		remove.pressed.connect(func():
+			if _group_kick_armed_id != id:
+				_arm_group_confirm(false, id, "Clique novamente em ? para remover %s do grupo." % member.name)
+				return
+			_group_kick_armed_id = 0
+			_group_code_feedback = ""
 			Net.remove_sports_group_member(id)
 			_group_bar_state = 0)
 		holder.add_child(remove)
@@ -535,23 +776,12 @@ func _group_bubble(member: Dictionary, leader: bool) -> Control:
 	title.custom_minimum_size.x = 76
 	column.add_child(title)
 	return column
+
 func _show_group_invites(anchor: Control) -> void:
-	var popup := PopupMenu.new()
-	add_child(popup)
-	for friend in Net.steam_friends():
-		var index := popup.item_count
-		popup.add_item(String(friend.name))
-		popup.set_item_metadata(index, int(friend.id))
-	if popup.item_count == 0:
-		popup.add_item("Nenhum amigo online · envie o código")
-		popup.set_item_disabled(0, true)
-	popup.index_pressed.connect(func(index: int):
-		var friend: Variant = popup.get_item_metadata(index)
-		if friend != null:
-			Net.invite_sports_group_friend(int(friend)))
-	popup.popup_hide.connect(popup.queue_free)
-	popup.position = Vector2i(anchor.global_position + Vector2(0, anchor.size.y))
-	popup.popup()
+	TRANSPORT.show_friends_popup(self, anchor, func(friend_id: int):
+		var ok := Net.invite_sports_group_friend(friend_id)
+		if anchor is Button:
+			TRANSPORT.flash_button(anchor as Button, "Convite enviado ✓" if ok else "Falha ao convidar", "+ Convidar", VISUAL.MINT if ok else VISUAL.CORAL))
 ## Two-click quit confirmation on the main menu (resets on navigation or after 4 s).
 func _on_quit_pressed() -> void:
 	if _quit_armed:
@@ -578,9 +808,20 @@ func _reset_quit() -> void:
 
 ## Slow glow pulse that keeps the main call to action alive.
 func _pulse(button: Button) -> void:
+	_stop_pulse()
+	if button == null or not is_instance_valid(button):
+		return
 	var glow := button.create_tween().set_loops()
 	glow.tween_property(button, "self_modulate", Color(1.12, 1.08, 0.95), 0.7).set_trans(Tween.TRANS_SINE)
 	glow.tween_property(button, "self_modulate", Color.WHITE, 0.7).set_trans(Tween.TRANS_SINE)
+	_play_pulse = glow
+
+func _stop_pulse() -> void:
+	if _play_pulse != null and _play_pulse.is_valid():
+		_play_pulse.kill()
+	_play_pulse = null
+	if _play_button != null and is_instance_valid(_play_button):
+		_play_button.self_modulate = Color.WHITE
 
 func _text_option(title: String, action: Callable, pixels: int, tint := VISUAL.CREAM) -> Button:
 	var button := Button.new()
@@ -768,19 +1009,35 @@ func _build_play_choose() -> void:
 	var title := VISUAL.label("COMO VOCÊ QUER JOGAR?", 58, VISUAL.CREAM, VISUAL.DISPLAY)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	content.add_child(title)
-	if "--dev" in OS.get_cmdline_user_args():
-		if not Net.steam_transport_available():
-			var unavailable := _menu_btn("Online indisponível", "secondary", func(): pass)
-			unavailable.disabled = true
-			content.add_child(unavailable)
-			content.add_child(VISUAL.label("O Godot precisa da integração Steam para abrir salas online.",
-				16, VISUAL.CREAM))
+	if "--dev" in OS.get_cmdline_user_args() and not Net.steam_transport_available():
+		var notice := PanelContainer.new()
+		notice.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		var sb := VISUAL.surface(Color(VISUAL.PANEL, 0.92), 14, 10, Color(VISUAL.YELLOW, 0.7))
+		sb.content_margin_left = 16
+		sb.content_margin_right = 16
+		notice.add_theme_stylebox_override("panel", sb)
+		content.add_child(notice)
+		var nrow := HBoxContainer.new()
+		nrow.add_theme_constant_override("separation", 10)
+		notice.add_child(nrow)
+		var badge := PanelContainer.new()
+		var bsb := VISUAL.surface(VISUAL.YELLOW, 8, 4, VISUAL.YELLOW)
+		bsb.content_margin_left = 8
+		bsb.content_margin_right = 8
+		badge.add_theme_stylebox_override("panel", bsb)
+		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		badge.add_child(VISUAL.label("ONLINE INDISPONÍVEL", 13, VISUAL.NIGHT, VISUAL.NUMBERS))
+		nrow.add_child(badge)
+		var msg := VISUAL.label("Ative a integração Steam para abrir grupos online. Local e LAN funcionam normalmente.", 15, VISUAL.CREAM)
+		msg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		nrow.add_child(msg)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 28)
 	content.add_child(row)
 	var olympiad := _play_card(row, "OLIMPÍADA", "Vários esportes, uma tabela de medalhas.\nContra os bots ou com amigos na rede.",
 		VISUAL.YELLOW, _open_olympiad)
+	_olimp_card_desc = olympiad.get_meta("desc") as Label
 	var emblem := OW.Emblem.new(132.0)
 	emblem.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	olympiad.get_meta("art").add_child(emblem)
@@ -840,6 +1097,7 @@ func _play_card(row: Container, title: String, description: String, accent: Colo
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	text.mouse_filter = MOUSE_FILTER_IGNORE
 	column.add_child(text)
+	button.set_meta("desc", text)
 	return button
 
 func _sport_card(row: Container, title: String, art: Texture2D, accent: Color,
@@ -939,6 +1197,9 @@ func _apply_page(page: Control, focus := true) -> void:
 		_player_chip.refresh()
 		if page == _main_menu:
 			_daily.refresh()
+		elif page == _play_choose and _olimp_card_desc != null:
+			var in_online_group := Net.sports_group_id != 0 and Net.sports_group_members().size() > 1
+			_olimp_card_desc.text = "Vários esportes, uma tabela de medalhas.\nEm grupo online chega em breve (disponível local ou LAN)." if in_online_group else "Vários esportes, uma tabela de medalhas.\nContra os bots ou com amigos na rede."
 	_pick_page_music(page)
 	# One texture change per page: the backdrop crossfades from the old art.
 	# The "Nova partida" page shows its sport's arena with the player in it;
@@ -966,17 +1227,32 @@ func _focus_page(page: Control) -> void:
 	if page == _wardrobe_page and _wardrobe != null:
 		_wardrobe.call_deferred("focus_default")
 		return
-	var target := page.get_meta("focus") as Control if page.has_meta("focus") else null
-	var last: Variant = page.get_meta("last_focus") if page.has_meta("last_focus") else null
-	if last is Control and is_instance_valid(last) and (last as Control).is_visible_in_tree():
-		target = last
+	var target: Control = null
+	if page == _match_page and _match_setup != null:
+		target = _match_setup.call("focus_target") as Control
+	else:
+		target = page.get_meta("focus") as Control if page.has_meta("focus") else null
+		var last: Variant = page.get_meta("last_focus") if page.has_meta("last_focus") else null
+		if last is Control and is_instance_valid(last) and _can_focus_control(last as Control):
+			target = last as Control
+	if target != null and (not is_instance_valid(target) or not _can_focus_control(target)):
+		target = null
 	if target == null and page.has_meta("content"):
 		for button in _box(page).find_children("*", "Button", true, false):
-			if button.is_visible_in_tree() and not button.disabled:
-				target = button
+			if _can_focus_control(button as Control):
+				target = button as Control
 				break
 	if target != null:
 		target.grab_focus.call_deferred()
+
+func _can_focus_control(ctrl: Control) -> bool:
+	if ctrl == null or not is_instance_valid(ctrl) or not ctrl.is_visible_in_tree():
+		return false
+	if ctrl.focus_mode == Control.FOCUS_NONE:
+		return false
+	if ctrl is BaseButton and (ctrl as BaseButton).disabled:
+		return false
+	return true
 
 func _navigate_back() -> void:
 	match _visible_page:
@@ -986,6 +1262,7 @@ func _navigate_back() -> void:
 		_match_page:
 			if bool(_match_setup.get("guest")):
 				_declined_setup = JSON.stringify(Net.group_setup())
+				_match_setup.call("close_guest")
 				_show(_main_menu)
 			else:
 				_match_setup.call("close")
@@ -1317,8 +1594,7 @@ func _olimp_rebuild_bots() -> void:
 	for child in _olimp_bots.get_children():
 		_olimp_bots.remove_child(child)
 		child.queue_free()
-	var you := MATCH_SETUP.seat_card("Você", "Seu lugar", LOOK.local_look(), VISUAL.YELLOW)
-	you.mouse_default_cursor_shape = Control.CURSOR_ARROW
+	var you := MATCH_SETUP.seat_card("Você", "Seu lugar", LOOK.local_look(), VISUAL.YELLOW, false, VISUAL.MUTED, false)
 	_olimp_bots.add_child(you)
 	var accents := [VISUAL.CORAL, VISUAL.MINT, VISUAL.LAVENDER]
 	for k in _olimp_bot_names.size():

@@ -1,6 +1,7 @@
 extends RefCounted
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+const FX := preload("res://game/ui/recanto/menu_fx.gd")
 
 class Options extends HBoxContainer:
 	signal item_selected(index: int)
@@ -9,6 +10,7 @@ class Options extends HBoxContainer:
 	var _buttons: Array[Button] = []
 	var _accents: Array[Color] = []
 	var _tint_icons := false
+	var _locked := false
 	## Label size of the buttons (smaller for long lists of long names).
 	var font_pixels := 23
 
@@ -27,8 +29,11 @@ class Options extends HBoxContainer:
 				button.icon = UiStyle.icon(icon_name, true)
 				button.add_theme_constant_override("icon_max_width", 20)
 			button.pressed.connect(func():
+				if _locked:
+					return
 				select(index)
 				item_selected.emit(index))
+			FX.juice(button, 1.03)
 			_buttons.append(button)
 			_accents.append(accents[index] if index < accents.size() else VISUAL.MINT)
 			add_child(button)
@@ -50,16 +55,28 @@ class Options extends HBoxContainer:
 			button.add_theme_color_override("font_shadow_color", Color(Color.BLACK, 0.48) if not active else Color(_accents[i].lightened(0.55), 0.62))
 			button.add_theme_constant_override("shadow_offset_y", 1)
 			button.custom_minimum_size.y = 43
+		_apply_locked_style()
 
 	func set_disabled(disabled: bool) -> void:
 		for button in _buttons:
 			button.disabled = disabled
 
-	## Read-only: the choice still shows, clicks and focus pass it by.
+	## Read-only: the choice still shows, clicks and focus pass it by, and
+	## unselected options soften so it reads as controlled by the leader.
 	func set_locked(locked: bool) -> void:
-		for button in _buttons:
-			button.mouse_filter = Control.MOUSE_FILTER_IGNORE if locked else Control.MOUSE_FILTER_STOP
-			button.focus_mode = Control.FOCUS_NONE if locked else Control.FOCUS_ALL
+		_locked = locked
+		_apply_locked_style()
+
+	func _apply_locked_style() -> void:
+		for i in _buttons.size():
+			var button := _buttons[i]
+			button.mouse_filter = Control.MOUSE_FILTER_IGNORE if _locked else Control.MOUSE_FILTER_STOP
+			button.focus_mode = Control.FOCUS_NONE if _locked else Control.FOCUS_ALL
+			button.mouse_default_cursor_shape = Control.CURSOR_ARROW if _locked else Control.CURSOR_POINTING_HAND
+			if _locked:
+				button.modulate.a = 0.94 if i == selected else 0.48
+			else:
+				button.modulate.a = 1.0
 
 	func option(index: int) -> Button:
 		return _buttons[index]

@@ -40,36 +40,87 @@ static func host_group_match(kind: String) -> bool:
 	GameConfig.goto_scene(destination[1])
 	return true
 
+## Opens a Steam friends popup near [param anchor], clamped inside the viewport
+## (above [param anchor] when close to the bottom edge).
+static func show_friends_popup(host: Node, anchor: Control, on_invite: Callable) -> void:
+	var visual := preload("res://game/ui/recanto/recanto_theme.gd")
+	var menu := PopupMenu.new()
+	menu.theme = visual.build()
+	host.add_child(menu)
+	for friend in Net.steam_friends():
+		var index := menu.item_count
+		menu.add_item(String(friend.name))
+		menu.set_item_metadata(index, int(friend.id))
+	if menu.item_count == 0:
+		menu.add_item("Nenhum amigo online · envie o código")
+		menu.set_item_disabled(0, true)
+	menu.index_pressed.connect(func(index: int):
+		var friend_id: Variant = menu.get_item_metadata(index)
+		if friend_id != null:
+			on_invite.call(int(friend_id)))
+	menu.popup_hide.connect(func():
+		(func():
+			if is_instance_valid(anchor) and anchor.is_inside_tree() and anchor.is_visible_in_tree():
+				anchor.grab_focus()).call_deferred()
+		menu.queue_free())
+	menu.reset_size()
+	var wanted := Vector2(maxf(240.0, float(menu.size.x)), maxf(48.0, float(menu.get_contents_minimum_size().y) + 16.0))
+	var window := anchor.get_viewport().get_visible_rect().size
+	var place := anchor.get_global_transform_with_canvas().origin
+	var below := place.y + anchor.size.y + 6.0
+	var y := below if below + wanted.y <= window.y - 8.0 else place.y - wanted.y - 6.0
+	var x := clampf(place.x, 8.0, maxf(8.0, window.x - wanted.x - 8.0))
+	menu.popup(Rect2i(Vector2i(int(x), int(clampf(y, 8.0, maxf(8.0, window.y - wanted.y - 8.0)))), Vector2i(wanted)))
+
+## Flashes [param temporary] text on [param button] and reverts to [param restore]
+## after [param seconds], cancelling any previous pending revert on the same button.
+static func flash_button(button: Button, temporary: String, restore: String,
+		accent: Color, seconds := 2.2) -> void:
+	var visual := preload("res://game/ui/recanto/recanto_theme.gd")
+	var seq := int(button.get_meta("_flash_seq", 0)) + 1
+	button.set_meta("_flash_seq", seq)
+	button.text = temporary
+	visual.button(button, "secondary", accent)
+	var tree := button.get_tree()
+	if tree == null:
+		return
+	var timer := tree.create_timer(seconds)
+	timer.timeout.connect(func():
+		if not is_instance_valid(button) or int(button.get_meta("_flash_seq", 0)) != seq:
+			return
+		button.text = restore
+		visual.button(button, "secondary", visual.YELLOW))
+
 static func add_invite_controls(parent: Control) -> HBoxContainer:
+	var visual := preload("res://game/ui/recanto/recanto_theme.gd")
+	var fx := preload("res://game/ui/recanto/menu_fx.gd")
 	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
 	parent.add_child(row)
 	var copy := Button.new()
 	copy.text = "Copiar código"
+	copy.tooltip_text = "Copia o código da sala para enviar ao seu amigo."
+	visual.button(copy, "secondary", visual.MINT)
+	copy.custom_minimum_size.y = 40
+	fx.juice(copy, 1.03)
 	row.add_child(copy)
 	copy.pressed.connect(func():
 		DisplayServer.clipboard_set(str(Net.my_steam_id()))
-		copy.text = "Código copiado")
+		flash_button(copy, "Código copiado ✓", "Copiar código", visual.MINT))
 	var invite := Button.new()
 	invite.text = "Convidar pelo Steam"
+	invite.tooltip_text = "Abre o convite do Steam ou a lista de amigos online."
+	visual.button(invite, "secondary", visual.YELLOW)
+	invite.custom_minimum_size.y = 40
+	fx.juice(invite, 1.03)
 	row.add_child(invite)
 	invite.pressed.connect(func():
 		if not Net.invite_to_sport_room():
-			var menu := PopupMenu.new()
-			row.add_child(menu)
-			for friend in Net.steam_friends():
-				var index := menu.item_count
-				menu.add_item(String(friend.name))
-				menu.set_item_metadata(index, int(friend.id))
-			if menu.item_count == 0:
-				menu.add_item("Nenhum amigo online · compartilhe o código")
-				menu.set_item_disabled(0, true)
-			menu.index_pressed.connect(func(index: int):
-				invite.text = "Convite enviado" if Net.invite_sport_friend(int(menu.get_item_metadata(index))) else "Não foi possível convidar")
-			menu.popup_hide.connect(menu.queue_free)
-			menu.position = Vector2i(invite.global_position + Vector2(0, invite.size.y))
-			menu.popup()
-		else:
-			invite.text = "Convidar pelo Steam")
+			show_friends_popup(row, invite, func(friend_id: int):
+				if Net.invite_sport_friend(friend_id):
+					flash_button(invite, "Convite enviado ✓", "Convidar pelo Steam", visual.MINT)
+				else:
+					flash_button(invite, "Não foi possível convidar", "Convidar pelo Steam", visual.CORAL)))
 	return row
 
 ## Creates a peer for the sport's own multiplayer session.

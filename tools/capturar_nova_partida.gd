@@ -21,21 +21,34 @@ func _run() -> void:
 	menu.call("_enter_menu")
 	await _settle(1.0)
 	await _shot(folder, "01-menu-principal")
-	# The group strip's member bubbles, with sample members (no Steam here).
-	var strip := HBoxContainer.new()
-	strip.add_theme_constant_override("separation", 10)
-	strip.position = Vector2(64, 600)
-	menu.add_child(strip)
+	# The online group dock on the main menu (no Steam here: sample members).
 	var catalog: GDScript = load("res://game/volleyball/catalog.gd")
 	var look: GDScript = load("res://game/avatar/avatar_look.gd")
+	var main_box: Control = menu.call("_box", menu.get("_main_menu"))
+	var dock: PanelContainer = menu.call("_new_group_dock")
+	main_box.add_child(dock)
 	var sample := [{"id": 1, "name": "Pedrao", "owner": true, "look": look.local_look()},
 		{"id": 2, "name": "Hian", "owner": false, "look": catalog.bot_look("Hian", Color("#60e3bb"))},
 		{"id": 3, "name": "Samuel", "owner": false, "look": catalog.bot_look("Samuel", Color("#60e3bb"))}]
-	for member in sample:
-		strip.add_child(menu.call("_group_bubble", member, true))
-	await _settle(3.0)
+	menu.call("_fill_group_bar", dock, sample, 123456789, false, true, {})
+	await _settle(2.0)
 	await _shot(folder, "01b-grupo-bolinhas")
-	strip.queue_free()
+	# Solo group dock (code entry + Paste + Join).
+	menu.call("_fill_group_bar", dock, [sample[0]], 123456789, false, true, {})
+	await _settle(1.0)
+	await _shot(folder, "01c-grupo-solo-codigo")
+	# Guest view on main menu with an open match from the leader.
+	menu.call("_fill_group_bar", dock, sample, 123456789, false, false, {"sport": "volei"})
+	var play_btn: Button = menu.get("_play_button")
+	var fx: GDScript = load("res://game/ui/recanto/menu_fx.gd")
+	var visual: GDScript = load("res://game/ui/recanto/recanto_theme.gd")
+	play_btn.text = "PARTIDA  ·  VÔLEI"
+	fx.sport_button(play_btn, visual.MINT, 44, true)
+	menu.call("_action_icon", play_btn, "right", true, 34)
+	await _settle(1.0)
+	await _shot(folder, "01d-grupo-convidado-menu")
+	dock.queue_free()
+	menu.call("_fit_play_button")
 	var args := OS.get_cmdline_user_args()
 	var at := args.find("--iniciar")
 	if at != -1 and at + 1 < args.size():
@@ -71,24 +84,28 @@ func _run() -> void:
 		{"id": 111, "name": "Hian", "owner": false, "ready": true, "look": catalog.bot_look("Hian", Color("#60e3bb"))}]
 	menu.call("_open_match", "volei")
 	setup_page.set_process(false)
+	setup_page.set("_preview_group", true)
 	setup_page.set("_members", sample_members)
 	setup_page.set("_members_key", setup_page.call("_members_hash", sample_members))
-	setup_page.set("network", "group")
-	setup_page.call("_rebuild_seats")
-	setup_page.call("_fit_group_play")
-	setup_page.get("_mode").text = "GRUPO ONLINE  ·  2 JOGADORES"
-	setup_page.get("_play").text = "Começar partida"
-	await _settle(3.0)
+	setup_page.call("_fit")
+	await _settle(2.0)
 	await _shot(folder, "09-grupo-lider")
 	var guest_members := [{"id": me_id, "name": "Hian", "owner": false, "ready": false, "look": catalog.bot_look("Hian", Color("#60e3bb"))},
 		{"id": 222, "name": "Pedrao", "owner": true, "ready": true, "look": look.local_look()}]
+	setup_page.set("_preview_group", false)
 	setup_page.set("guest", true)
 	setup_page.set("_members", guest_members)
 	setup_page.set("_members_key", setup_page.call("_members_hash", guest_members))
 	setup_page.set("_assign", {"1:0": str(me_id)})
 	setup_page.call("_fit")
-	await _settle(3.0)
+	await _settle(2.0)
 	await _shot(folder, "10-grupo-convidado")
+	# Guest marked Ready.
+	guest_members[0]["ready"] = true
+	setup_page.set("_members", guest_members)
+	setup_page.call("_fit")
+	await _settle(1.0)
+	await _shot(folder, "10b-grupo-convidado-pronto")
 	setup_page.set("guest", false)
 	setup_page.set_process(true)
 	menu.call("_open_olympiad")
