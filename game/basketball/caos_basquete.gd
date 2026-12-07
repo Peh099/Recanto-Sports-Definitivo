@@ -17,10 +17,12 @@ const IMA := 3
 const RELAMPAGO := 4
 const NAMES := {METEORO: "ENTERRADA METEORO", TELEGUIADO: "TELEGUIADO", IMA: "TOCO ÍMÃ", RELAMPAGO: "RELÂMPAGO"}
 const CARD_NAMES := {"lua": "LUA", "aro_gigante": "ARO GIGANTE", "bola_quente": "BOLA QUENTE",
-	"pula_pula": "PULA-PULA", "zona_dourada": "ZONA DOURADA"}
+	"pula_pula": "PULA-PULA", "zona_dourada": "ZONA DOURADA", "cesta_movel": "CESTA MÓVEL", "bola_pesada": "BOLA PESADA"}
 const CARD_HINTS := {"lua": "gravidade baixa: pulos e arremessos voam mais",
 	"aro_gigante": "os dois aros cresceram", "bola_quente": "segurou 3 s parado, perdeu a posse",
-	"pula_pula": "a bola quica o dobro", "zona_dourada": "cesta de dentro do círculo vale 5"}
+	"pula_pula": "a bola quica o dobro", "zona_dourada": "cesta de dentro do círculo vale 5",
+	"cesta_movel": "os aros deslizam de um lado para o outro",
+	"bola_pesada": "passe curto · de 3 vale 2 · enterrada vale +1"}
 
 static func tuning() -> Dictionary:
 	return MEC.tuning().get("caos", {})
@@ -33,13 +35,14 @@ static func _card(key: String) -> Dictionary:
 
 # --- Mode ---------------------------------------------------------------------
 
-## Whether basketball_settings ask for the Caos: only a real `true`, and in
-## fase 1 only a local match (no LAN, no shooting practice).
+## Whether basketball_settings ask for the Caos: only a real `true`, never
+## in shooting practice. Since fase 3 it plays on the LAN too (the host
+## decides, guests mirror it).
 static func enabled(settings: Dictionary) -> bool:
 	var value: Variant = settings.get("chaos", false)
 	if not (value is bool and bool(value)):
 		return false
-	return String(settings.get("network", "")) == "" and not bool(settings.get("practice", false))
+	return not bool(settings.get("practice", false))
 
 ## Points that end a match played to points: [param normal] in the normal
 ## game, caos.pontos_fim in the Caos.
@@ -274,3 +277,35 @@ static func bot_special(see: Dictionary) -> int:
 			and float(see.get("carrier_to_rim", INF)) < float(c.get("relampago_perto_aro", 9.0)):
 		return RELAMPAGO
 	return NONE
+
+# --- Fase 3 cards ---------------------------------------------------------------
+
+## Cesta móvel: where the rim of [param team] slides to [param time] s into
+## the card, along the baseline (x), ±amplitude, one there-and-back per
+## period; the other rim goes the opposite way.
+static func card_rim_offset(card: String, time: float, team: int) -> Vector3:
+	if card != "cesta_movel":
+		return Vector3.ZERO
+	var c := _card("cesta_movel")
+	var swing := float(c.get("amplitude", 1.2)) * sin(TAU * time / maxf(float(c.get("periodo", 4.0)), 0.01))
+	return Vector3(swing if team == 0 else -swing, 0.0, 0.0)
+
+## Bola pesada: a pass longer than caos.cartas.bola_pesada.passe_max falls
+## short, at that distance along the same line.
+static func heavy_pass_target(card: String, from: Vector3, target: Vector3) -> Vector3:
+	if card != "bola_pesada":
+		return target
+	var reach := float(_card("bola_pesada").get("passe_max", 8.0))
+	var flat := Vector2(target.x - from.x, target.z - from.z)
+	if flat.length() <= reach:
+		return target
+	var kept := flat.normalized() * reach
+	return Vector3(from.x + kept.x, target.y, from.z + kept.y)
+
+## Bola pesada: a shot from beyond the arc is worth 2.
+static func heavy_shot_value(card: String, normal: int) -> int:
+	return mini(normal, int(_card("bola_pesada").get("de_longe", 2))) if card == "bola_pesada" else normal
+
+## Bola pesada: a dunk is worth one more.
+static func heavy_dunk_value(card: String, normal: int) -> int:
+	return normal + int(_card("bola_pesada").get("enterrada_bonus", 1)) if card == "bola_pesada" else normal

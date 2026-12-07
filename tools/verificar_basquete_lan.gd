@@ -1,6 +1,11 @@
 extends SceneTree
 ## Run two instances with -- anfitriao and -- convidado [pasta-de-capturas].
 ## Add --passe, --rebote or --enterrada to both instances to select the scenario.
+## --caos [--quadra=basketball|jungle|space]: a 2 × 2 Basquete Caos match
+## (design/gdd/basquete-caos.md, fase 3): the guest asks for a Meteoro and
+## times it (≤ 150 ms until its own screen shows it), and after 40 s both
+## computers must have had the same cards, the same court events and the
+## same score.
 
 const BACKUP := "user://atleta_inventario.verificar_basquete_lan_%s.cfg"
 
@@ -10,6 +15,10 @@ var _session: Node
 var _pass := false
 var _rebound := false
 var _dunk := false
+var _caos := false
+var _arena := "basketball"
+const CAOS_SECONDS := 40.0
+const CAOS_FILE := "user://verificar_basquete_caos_lan.json"
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -17,6 +26,10 @@ func _initialize() -> void:
 	_pass = "--passe" in args
 	_rebound = "--rebote" in args
 	_dunk = "--enterrada" in args
+	_caos = "--caos" in args
+	for arg in args:
+		if arg.begins_with("--quadra="):
+			_arena = arg.trim_prefix("--quadra=")
 	for arg in args.slice(1):
 		if not arg.begins_with("--"):
 			_out = arg
@@ -25,16 +38,23 @@ func _initialize() -> void:
 		return
 	if DisplayServer.get_name() != "headless":
 		load("res://tools/janela_oculta.gd").hide_window()
-	load("res://tools/save_seguro.gd").protect(self, BACKUP % _role, 45.0)
+	load("res://tools/save_seguro.gd").protect(self, BACKUP % _role, 90.0 if _caos else 45.0)
 	_run.call_deferred()
 
 func _run() -> void:
 	var host := _role == "anfitriao"
-	root.get_node("GameConfig").set_meta("basketball_settings", {
+	var config := {
 		"network": "host" if host else "join", "address": "127.0.0.1",
 		"size": 2 if _pass else 1, "home": 2 if _pass else 1,
 		"away": 0 if _pass else 1, "teams": [0, 0, 1, 1] if _pass else [0, 1], "duration": 180,
-	})
+	}
+	if _caos:
+		config.merge({"size": 2, "home": 1, "away": 1, "teams": [0, 0, 1, 1], "duration": 0, "chaos": true,
+			"bots": ["Automático", "Automático", "Automático", "Automático"],
+			"scene": "res://game/basketball/%s.tscn" % _arena}, true)
+		if host and FileAccess.file_exists(CAOS_FILE):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(CAOS_FILE))
+	root.get_node("GameConfig").set_meta("basketball_settings", config)
 	_session = load("res://game/basketball/basketball_session.tscn").instantiate()
 	root.add_child(_session)
 	if host:
@@ -54,7 +74,11 @@ func _run() -> void:
 	if court == null:
 		_finish(false, "quadra ausente")
 		return
-	if _dunk and host:
+	if _caos and host:
+		await _host_caos(court)
+	elif _caos:
+		await _observe_caos(court)
+	elif _dunk and host:
 		await _host_dunk(court)
 	elif _dunk:
 		await _observe_dunk(court)
@@ -70,6 +94,96 @@ func _run() -> void:
 		await _host_shot(court)
 	else:
 		await _observe_shot(court)
+
+## The host plays the Caos match, hands the guest the ball with a full meter
+## at 14 s, freezes at CAOS_SECONDS and writes what it had.
+func _host_caos(court: Node) -> void:
+	if court.chaos == null:
+		_finish(false, "o Caos não ligou no anfitrião")
+		return
+	var guest: int = _session.seats.values()[0]
+	var time := 0.0
+	var staged := false
+	var next_card := 8.0
+	while time < CAOS_SECONDS:
+		await physics_frame
+		if court.presenting:
+			continue
+		time += 1.0 / 60.0
+		court.pause_menu.set_open(false)
+		for i in court.stamina.size():
+			court.stamina[i] = 1.0
+		var events = court.chaos.events
+		if events != null and events.kind == "" and events._wait > 3.0:
+			events._wait = 3.0
+		if time >= next_card:
+			next_card += 8.0
+			court.chaos._card_pending = true
+		if not staged and time >= 14.0:
+			staged = true
+			var rim: Vector3 = court._hoop(court._team(guest))
+			court.opening_tip = false
+			court.basket_display_left = 0.0
+			court._take(guest, true)
+			court.possession_guard = 3.0
+			court.roster[guest].position = Vector3(0.5, 0.0, rim.z - signf(rim.z) * 6.0)
+			court.chaos.energy[guest] = 1.0
+	court.set_physics_process(false)
+	await create_timer(1.0).timeout
+	var record := {"cartas": court.chaos.stats.cartas, "eventos": court.chaos.events.stats.eventos if court.chaos.events != null else [],
+		"placar": court.score, "especiais": court.chaos.stats.especiais}
+	var file := FileAccess.open(CAOS_FILE, FileAccess.WRITE)
+	file.store_string(JSON.stringify(record))
+	file.close()
+	print("BASQUETE_LAN_CAOS anfitrião ", record)
+	await create_timer(6.0).timeout
+	_finish(true, "partida no Caos jogada e registrada")
+
+## The guest asks for its Meteoro when the host hands it the ball (timing
+## the answer), then compares its cards, events and score with the host's.
+func _observe_caos(court: Node) -> void:
+	if court.chaos == null or not court.chaos.mirror:
+		_finish(false, "o Caos não ligou como espelho no convidado")
+		return
+	var me: int = court.local_slot
+	var asked := -1
+	var latency := -1
+	for frame in 60 * 70:
+		await physics_frame
+		court.pause_menu.set_open(false)
+		if asked < 0 and court.owner_index == me and court.chaos.energy[me] >= 1.0 and not court.presenting:
+			asked = Time.get_ticks_msec()
+			court.chaos.stats.erase("especial_visto")
+			_session.request_power(1)
+		if asked >= 0 and latency < 0 and court.chaos.stats.has("especial_visto"):
+			latency = int(court.chaos.stats.especial_visto) - asked
+			print("BASQUETE_LAN_CAOS especial do convidado em %d ms" % latency)
+			if not _out.is_empty() and DisplayServer.get_name() != "headless":
+				await create_timer(0.25).timeout
+				await _capture_screen("caos-convidado-meteoro-%s" % _arena)
+		if FileAccess.file_exists(CAOS_FILE):
+			await create_timer(0.5).timeout
+			break
+	if not FileAccess.file_exists(CAOS_FILE):
+		_finish(false, "o anfitrião não registrou a partida")
+		return
+	var host: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CAOS_FILE))
+	var mine := {"cartas": court.chaos.stats.cartas, "eventos": court.chaos.events.stats.eventos if court.chaos.events != null else [],
+		"placar": court.score}
+	print("BASQUETE_LAN_CAOS convidado ", mine)
+	if not _out.is_empty() and DisplayServer.get_name() != "headless":
+		await _capture_screen("caos-convidado-fim-%s" % _arena)
+	var same_cards: bool = JSON.stringify(host.cartas) == JSON.stringify(mine.cartas)
+	var same_events: bool = JSON.stringify(host.eventos) == JSON.stringify(mine.eventos)
+	var same_score: bool = int(host.placar[0]) == int(mine.placar[0]) and int(host.placar[1]) == int(mine.placar[1])
+	var fast := latency >= 0 and latency <= 150
+	_finish(same_cards and same_events and same_score and fast and not (host.eventos as Array).is_empty(),
+		"cartas iguais=%s eventos iguais=%s placar igual=%s especial em %d ms" % [same_cards, same_events, same_score, latency])
+
+func _capture_screen(name: String) -> void:
+	DirAccess.make_dir_recursive_absolute(_out)
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(_out.path_join(name + ".png"))
 
 func _host_dunk(court: Node) -> void:
 	await create_timer(9.0).timeout

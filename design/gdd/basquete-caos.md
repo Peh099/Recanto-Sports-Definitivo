@@ -10,6 +10,10 @@ fases. **Fase 1 feita** (2026-12-07): `game/basketball/caos_basquete.gd` (regras
 `tests/unit/basquete_caos/eventos_basquete_test.gd`, verificação
 `verificar_basquete_caos.gd -- <quadra> 150 --eventos` e capturas
 `tools/captura_basquete_eventos.gd`.
+**Fase 3 feita** (2026-12-07): Caos na LAN (`caos_basquete_jogo.gd` e
+`eventos_basquete_jogo.gd` em modo espelho no convidado) e as cartas Cesta móvel e
+Bola pesada. Verificação: `tools/verificar_basquete_lan.gd -- anfitriao|convidado --caos
+--quadra=<quadra>`.
 
 **Modo, não quadra.** Como no vôlei, no futebol e no golfe, o Caos é a escolha
 **"Modo: Normal | Caos"** da partida e vale nas **três quadras** (Urbana, Selva,
@@ -48,8 +52,8 @@ como reagir, e todo especial tem uma resposta: a Enterrada Meteoro pode levar um
   ("Urbana · Caos").
 - **Fim por pontos:** no Caos, "11 pts" vira **21 pts** (`caos.pontos_fim`), porque
   saem muito mais pontos. Os fins por tempo (3/5/10 min) não mudam.
-- **Fase 1: só partida local** (com bots). Ao criar sala na LAN, a escolha fica escondida até a
-  fase 3.
+- Desde a fase 3, também na LAN: a escolha aparece ao criar a sala e no próprio lobby
+  da sala ("Modo: Normal | Caos"), e na Olimpíada em rede.
 
 ### Energia
 - Cada atleta tem a sua, de 0 a 1. Usar um especial zera a barra.
@@ -335,23 +339,57 @@ não no cipó). Sem alvo válido, o especial **não sai**, a energia fica e apar
 coberto pelo teste, mas o voo do cipó até o aro não foi jogado. Os bots também não
 desviam dos avisos de propósito; eles só se mexem com o jogo.
 
-## Fase 3 (especificação): Caos na LAN e mais cartas
+## Fase 3: Caos na LAN e mais cartas (feita)
 
 - **LAN:** o anfitrião decide tudo (energia, sorteio de cartas, eventos e o resultado
-  dos especiais) e envia por evento, como o vôlei faz com `hazard` e `chaos_energy`. Os
-  convidados pedem o especial ("chaos_power" com a tecla e a mira), e o anfitrião
-  confirma. A escolha de Modo aparece na sala.
-- **Cartas novas:**
-  - **Cesta móvel:** o aro desliza na horizontal, de um lado para o outro (±1,2 m, 4 s
-    por ida e volta).
-  - **Bola pesada:** passe curto (alcance × 0,7), arremesso de longe fraco e enterrada
-    vale +1.
+  dos especiais). O estado do Caos vai junto do estado da partida que o anfitrião já
+  manda ~30 vezes por segundo (`lan_state`, campo `caos`). Para caber no pacote, ele vai
+  compactado num array (188 bytes).
+  - O convidado roda o Caos em **modo espelho**: não sorteia nem decide nada, só
+    desenha o medidor, a carta, a zona, os rastros, os textos grandes e os eventos.
+  - Cada evento leva a semente do sorteio do anfitrião, então sombras, raízes,
+    portais, faixa da moto e linha da pipa caem no mesmo lugar nas duas máquinas. O
+    cachorro e o macaco vão com a posição a cada estado.
+  - O convidado pede o especial com Z/R (mensagem confiável `chaos_power` com a
+    tecla). O anfitrião decide como para qualquer atleta, sem mira: Meteoro e
+    Teleguiado vão no aro, Ímã e Relâmpago no alvo mais próximo. Recusado ("fora de
+    alcance"), o convidado vê o aviso.
+  - Enquanto um especial move o convidado, o anfitrião ignora o controle dele.
+  - Os anéis de impacto (efeito puro) só aparecem no anfitrião.
+  - A escolha de Modo aparece na tela de criar sala, no lobby da sala e na Olimpíada
+    em rede.
+- **Cartas novas** (`caos.cartas`):
+  - **Cesta móvel:** os dois aros deslizam na horizontal, em sentidos opostos (±1,2 m,
+    4 s por ida e volta). A tabela fica parada.
+  - **Bola pesada:**
+    - passe de no máximo 8 m: mais longe, a bola cai antes, na mesma linha. O passe
+      normal não tem alcance máximo, então o "× 0,7" virou essa distância
+      (`passe_max`);
+    - o arremesso de 3 vale 2 (`de_longe`). Enfraquecer a física faria toda bola de
+      longe cair curta com a mira em primeira pessoa;
+    - a enterrada vale +1 (`enterrada_bonus`).
 - **Especiais extras (para trocar no perfil, futuramente):** Passe Bumerangue (a bola
   contorna a defesa até o colega) e Clone (um fantasma do atleta corre na direção
-  contrária e engana os bots por 2 s).
+  contrária e engana os bots por 2 s). **Não feitos:** ficam para quando o perfil
+  tiver a troca de especiais.
+
+### Números ajustáveis (fase 3)
+
+| Chave | Padrão | Faixa segura |
+|---|---|---|
+| `cartas.cesta_movel.amplitude` / `periodo` | 1,2 m / 4 s | 0,6–1,5 m / 3–8 s |
+| `cartas.bola_pesada.passe_max` / `de_longe` / `enterrada_bonus` | 8 m / 2 / 1 | 6–11 m / 2 / 1–2 |
 
 ### Critérios de aceite (fase 3)
 1. Partida 2×2 no Caos pela LAN, com o anfitrião e um convidado, nas três quadras: a
    mesma carta, os mesmos eventos e o mesmo placar nas duas máquinas
-   (`tools/verificar_basquete_lan.gd` com `--caos`).
-2. O especial do convidado sai em até 150 ms na rede local.
+   (`tools/verificar_basquete_lan.gd` com `--caos`). Resultado de 2026-12-07: iguais
+   nas três quadras (por exemplo, Urbana com cartas Bola pesada → Bola quente → Aro
+   gigante, eventos Moto → Apagão → Vira-lata, placar 0 × 3).
+2. O especial do convidado sai em até 150 ms na rede local: 19–20 ms sem tela e 47 ms
+   com tela (xvfb), do pedido até o Meteoro aparecer na tela do próprio convidado.
+   O Meteoro fez a cesta de 3 nas três quadras.
+
+**Ponto de atenção da rede (já existia antes do Caos):** o estado de uma partida 2×2
+normal já tem 1.420 bytes, acima do MTU (1.392) para pacotes não confiáveis. O Godot
+avisa e a perda de pacotes sobe um pouco. O Caos soma 188 bytes.

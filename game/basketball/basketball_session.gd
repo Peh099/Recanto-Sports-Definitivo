@@ -15,6 +15,8 @@ var settings: Dictionary
 var status: Label
 var format_picker: OptionButton
 var duration_picker: OptionButton
+## Normal or Caos (design/gdd/basquete-caos.md, fase 3), chosen by the host.
+var mode_picker: OptionButton
 var lobby: LobbyPanel
 const ARENAS := ["basketball_2v2", "basketball_jungle", "basketball_space"]
 var lobby_screen: Control
@@ -87,6 +89,14 @@ func _ready() -> void:
 	duration_picker.visible = hosting and olimp.is_empty()
 	duration_picker.item_selected.connect(func(index: int): settings["duration"] = [0, 180, 300, 600][index])
 	content.add_child(duration_picker)
+	mode_picker = OptionButton.new()
+	for title in ["Modo: Normal", "Modo: Caos"]:
+		mode_picker.add_item(title)
+	mode_picker.select(1 if settings.get("chaos", false) is bool and bool(settings.get("chaos", false)) else 0)
+	mode_picker.visible = hosting and olimp.is_empty()
+	mode_picker.tooltip_text = "Caos: especiais (Z / R), cartas e eventos da quadra. O anfitrião decide tudo."
+	mode_picker.item_selected.connect(func(index: int): settings["chaos"] = index == 1)
+	content.add_child(mode_picker)
 	result_label = Label.new()
 	result_label.hide()
 	content.add_child(result_label)
@@ -451,6 +461,11 @@ func _sync_names() -> void:
 		court.set_lan_names(player_names)
 		_send(0, {"k": "names", "names": player_names}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
 
+## The guest asks for its special on [param key] (1 = Z, 2 = R); the host
+## decides (caos_basquete_jogo.gd request).
+func request_power(key: int) -> void:
+	_send(1, {"k": "chaos_power", "key": key, "round": generation}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+
 func request_catch() -> void:
 	_send(1, {"k": "catch", "round": generation}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
 
@@ -518,6 +533,9 @@ func _process(dt: float) -> void:
 			"sound":
 				if not hosting and sender == 1 and court != null and data.get("round", -1) == generation:
 					court.play_lan_sound(data.sound, data.gain)
+			"chaos_power":
+				if hosting and court != null and court.chaos != null and seats.has(sender) and data.get("round", -1) == generation:
+					court.chaos.request(seats[sender], clampi(int(data.get("key", 0)), 1, 2))
 			"catch":
 				if hosting and court != null and seats.has(sender) and data.get("round", -1) == generation:
 					court.request_catch(seats[sender])

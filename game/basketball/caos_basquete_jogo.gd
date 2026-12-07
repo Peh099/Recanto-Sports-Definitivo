@@ -46,6 +46,18 @@ var _bot_wait: Dictionary = {}
 var stats := {"especiais": {}, "tipos": {}, "cartas": []}
 ## The court events (fase 2), or null on a court without a deck.
 var events: EVENTS_GAME
+## A LAN guest (fase 3): nothing is decided here; lan_state() from the
+## host is drawn (apply_lan_state), and the keys ask the host for specials.
+var mirror := false
+## Seconds since the card came (the Cesta móvel swings with it).
+var card_time := 0.0
+## Big texts in order (a guest shows the ones it has not shown).
+var _shout_serial := 0
+var _shout_last := ["", "", 0.0]
+var _shout_seen := 0
+## Specials refused by slot (out of reach): a guest says so.
+var denials := {}
+var _rims_moved := false
 
 # Look.
 var _layer: CanvasLayer
@@ -74,10 +86,12 @@ func setup(owner_court: Node3D) -> void:
 		stats.especiais[i] = 0
 	_build_hud()
 	_build_world()
-	_set_card(RULES.draw_card(rng, ""), rng.randi() % 2)
+	if not mirror:
+		_set_card(RULES.draw_card(rng, ""), rng.randi() % 2)
 	if not EVENTS.deck(String(court.arena_kind)).is_empty():
 		events = EVENTS_GAME.new()
 		events.name = "Eventos"
+		events.mirror = mirror
 		add_child(events)
 		events.setup(court, self)
 
@@ -116,13 +130,20 @@ func braking_scale() -> float:
 func blocked(at: Vector3) -> bool:
 	return events != null and events.blocked(at)
 
-## Where the rim of [param team] is moved to (Aro em órbita).
+## Where the rim of [param team] is moved to (Cesta móvel, Aro em órbita).
 func rim_offset(team: int) -> Vector3:
-	return events.rim_offset(team) if events != null else Vector3.ZERO
+	var moved := RULES.card_rim_offset(card, card_time, team)
+	return moved + events.rim_offset(team) if events != null else moved
 
-## A dunk of [param index] normally worth [param normal] (the lucky vine's is 3).
+## A dunk of [param index] normally worth [param normal] (the lucky vine's
+## is 3; the Bola pesada adds one).
 func dunk_value(index: int, normal: int) -> int:
-	return events.dunk_value(index, normal) if events != null else normal
+	var value := events.dunk_value(index, normal) if events != null else normal
+	return RULES.heavy_dunk_value(card, value)
+
+## Where a pass to [param target] lands (the Bola pesada falls short).
+func pass_target(from: Vector3, target: Vector3) -> Vector3:
+	return RULES.heavy_pass_target(card, from, target)
 
 ## An animal of an event holds the ball.
 func holds_ball() -> bool:
@@ -139,7 +160,7 @@ func rim_bounce_scale() -> float:
 
 ## A shot of [param index] normally worth [param normal]: the zone may make it 5.
 func shot_value(index: int, normal: int) -> int:
-	return RULES.basket_value(normal, court.roster[index].position, zone, card == "zona_dourada")
+	return RULES.basket_value(RULES.heavy_shot_value(card, normal), court.roster[index].position, zone, card == "zona_dourada")
 
 ## A shot or dunk left a hand.
 func on_shot() -> void:
@@ -211,6 +232,7 @@ func drives_ball(dt: float) -> bool:
 ## One play frame, after the athletes moved (basketball.gd _bots).
 func tick(dt: float) -> void:
 	_clock += dt
+	card_time += dt
 	if court.timed_match and not court.opening_tip:
 		_card_seconds += dt
 		if RULES.card_due(_card_baskets, _card_seconds, true):
@@ -230,6 +252,11 @@ func tick(dt: float) -> void:
 func _process(dt: float) -> void:
 	if court == null:
 		return
+	if mirror:
+		card_time += dt
+		_clock += dt
+		_read_keys()
+	_place_rims()
 	_update_hud(dt)
 	_update_effects(dt)
 
@@ -247,7 +274,12 @@ func _read_keys() -> void:
 	for key in 2:
 		var down: bool = allowed and KEYS.held("basquete", "especial%d" % (key + 1))
 		if down and not _keys_down[key]:
-			request(court.local_slot, key + 1)
+			if mirror:
+				# A guest asks the host, which decides (fase 3).
+				if RULES.is_full(energy[court.local_slot]) and court.session != null:
+					court.session.request_power(key + 1)
+			else:
+				request(court.local_slot, key + 1)
 		_keys_down[key] = down
 
 ## Athlete [param index] asks for the special on [param key] (1 = Z, 2 = R).
@@ -269,6 +301,8 @@ func request(index: int, key: int) -> bool:
 		_shout_text(RULES.NAMES[kind], COLORS[kind])
 	elif index == court.local_slot:
 		_shout_text("fora de alcance", VISUAL.MUTED, 0.8)
+	else:
+		denials[index] = int(denials.get(index, 0)) + 1
 	return went
 
 func _can_act(index: int) -> bool:
@@ -540,23 +574,92 @@ func _set_card(next: String, zone_team: int) -> void:
 	_card_baskets = 0
 	_card_seconds = 0.0
 	hot_time = 0.0
+	card_time = 0.0
 	stats.cartas.append(card)
-	court._rim_radius_changed()
 	if card == "zona_dourada":
 		var team := zone_team
 		if team < 0:
 			team = court._team(int(court.owner_index)) if int(court.owner_index) >= 0 else rng.randi() % 2
 		_place_zone(team)
+	_show_card()
+	_shout_text("CARTA: " + String(RULES.CARD_NAMES.get(card, card.to_upper())), GOLD, 1.6)
+
+## The card's look: the rims' size and the golden zone.
+func _show_card() -> void:
+	court._rim_radius_changed()
 	if _zone_disc != null:
 		_zone_disc.visible = card == "zona_dourada"
 		_zone_ring.visible = _zone_disc.visible
-	_shout_text("CARTA: " + String(RULES.CARD_NAMES.get(card, card.to_upper())), GOLD, 1.6)
-
-func _place_zone(team: int) -> void:
-	zone = RULES.zone_spot(rng, court._hoop(team), court.reach_limit() + Vector2(0.35, 0.35))
-	if _zone_disc != null:
 		_zone_disc.position = Vector3(zone.x, 0.012, zone.z)
 		_zone_ring.position = Vector3(zone.x, 0.02, zone.z)
+
+func _place_zone(team: int) -> void:
+	# The rim's spot at rest (the Cesta móvel does not drag the zone along).
+	var rim := Vector3(0, court.HOOP_Y, -10.6 if team == 0 else 10.6)
+	zone = RULES.zone_spot(rng, rim, court.reach_limit() + Vector2(0.35, 0.35))
+	_show_card()
+
+## The rim meshes and their nets follow the gameplay rims (court._hoop).
+func _place_rims() -> void:
+	var moved := false
+	for team in 2:
+		moved = moved or not rim_offset(team).is_zero_approx()
+	if not moved and not _rims_moved:
+		return
+	_rims_moved = moved
+	for team in mini(2, court.rim_meshes.size()):
+		var at: Vector3 = court._hoop(team)
+		court.rim_meshes[team].position = at
+		var net: MultiMeshInstance3D = court.hoop_nets[team]
+		net.position = at
+		(net.material_override as ShaderMaterial).set_shader_parameter("rim_center", net.global_position)
+
+# --- LAN (fase 3) -------------------------------------------------------------
+
+## What a guest needs to draw the Caos (basketball.gd lan_state, ~30 a
+## second), packed in an array (the state packet is near the MTU): meters,
+## card, card time, zone, Bola quente, special kind and actor, last big text
+## [serial, text, colour, seconds], refusals by slot, the event (or []).
+func lan_state() -> Array:
+	var shout: Array = [_shout_serial, _shout_last[0], _shout_last[1], _shout_last[2]] if _shout_serial > 0 else [0]
+	return [PackedFloat32Array(energy), RULES.card_list().find(card), card_time, zone, hot_time,
+		int(active.get("kind", RULES.NONE)), int(active.get("actor", -1)), shout, denials,
+		events.lan_state() if events != null else []]
+
+## A guest draws the host's [param state] (lan_state).
+func apply_lan_state(state: Array) -> void:
+	if state.size() < 10:
+		return
+	var data := {"e": state[0], "card": String(RULES.card_list()[int(state[1])]) if int(state[1]) >= 0 else card,
+		"ct": state[2], "z": state[3], "hot": state[4], "ak": state[5], "aa": state[6], "sh": state[7], "no": state[8]}
+	var meters: Array = Array(data.e)
+	if meters.size() == energy.size():
+		energy.assign(meters)
+	zone = data.get("z", zone)
+	hot_time = float(data.get("hot", 0.0))
+	card_time = float(data.get("ct", card_time))
+	var next := String(data.get("card", card))
+	if next != card:
+		card = next
+		stats.cartas.append(card)
+		_show_card()
+	elif _zone_disc != null and _zone_disc.visible:
+		_show_card()
+	var kind := int(data.get("ak", RULES.NONE))
+	active = {} if kind == RULES.NONE else {"kind": kind, "actor": int(data.get("aa", -1)), "left": 0.0, "t": 0.0}
+	if kind != RULES.NONE and int(active.actor) == court.local_slot and not stats.has("especial_visto"):
+		stats["especial_visto"] = Time.get_ticks_msec()
+	var shout: Array = data.get("sh", [])
+	if shout.size() == 4 and int(shout[0]) != _shout_seen:
+		_shout_seen = int(shout[0])
+		if _shout_seen > 0:
+			_shout_text(String(shout[1]), Color.html(String(shout[2])), float(shout[3]))
+	var refused: Dictionary = data.get("no", {})
+	if int(refused.get(court.local_slot, 0)) > int(denials.get(court.local_slot, 0)):
+		_shout_text("fora de alcance", VISUAL.MUTED, 0.8)
+	denials = refused
+	if events != null and (state[9] as Array).size() > 0:
+		events.apply_lan_state(state[9])
 
 func _tick_hot_ball(dt: float) -> void:
 	var carrier := int(court.owner_index)
@@ -697,6 +800,8 @@ func _build_world() -> void:
 	add_child(_smoke)
 
 func _shout_text(text: String, color: Color, seconds := 1.1) -> void:
+	_shout_serial += 1
+	_shout_last = [text, color.to_html(), seconds]
 	_shout.text = text
 	_shout.add_theme_color_override("font_color", color)
 	_shout_left = seconds
@@ -742,6 +847,9 @@ func _update_effects(dt: float) -> void:
 		_trail.global_position = court.ball.global_position
 	if kind != RULES.NONE:
 		_trail_paint.albedo_color = COLORS[kind]
+		if int(active.get("actor", -1)) == court.local_slot and not court.developer_third_person:
+			# In first person the trail would cover the view.
+			_trail.emitting = false
 	_smoke.emitting = card == "bola_quente" and hot_time >= RULES.hot_smoke()
 	if _smoke.emitting:
 		_smoke.global_position = court.ball.global_position

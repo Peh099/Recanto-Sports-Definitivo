@@ -60,14 +60,16 @@
 		"relampago": {"velocidade": 14.0, "alcance": 7.0, "chegada": 0.9, "cambaleia": 0.5},
 		"bots": {"atraso": {"facil": 0.6, "normal": 0.35, "dificil": 0.15}, "meteoro_corredor": 1.5, "teleguiado_marcado": 1.2, "relampago_perto_aro": 9.0},
 		"cartas": {
-			"lista": ["lua", "aro_gigante", "bola_quente", "pula_pula", "zona_dourada"],
+			"lista": ["lua", "aro_gigante", "bola_quente", "pula_pula", "zona_dourada", "cesta_movel", "bola_pesada"],
 			"troca_cestas": 4,
 			"troca_tempo": 75.0,
 			"lua": {"gravidade": 0.55},
 			"aro_gigante": {"raio": 1.5},
 			"pula_pula": {"quique": 2.0, "quique_max": 0.92, "aro": 1.4},
 			"bola_quente": {"limite": 3.0, "fumaca": 2.0, "protegendo": 1.5, "drible_movendo": 1.0},
-			"zona_dourada": {"raio": 1.4, "pontos": 5, "distancia": [3.0, 8.0]}
+			"zona_dourada": {"raio": 1.4, "pontos": 5, "distancia": [3.0, 8.0]},
+			"cesta_movel": {"amplitude": 1.2, "periodo": 4.0},
+			"bola_pesada": {"passe_max": 8.0, "de_longe": 2, "enterrada_bonus": 1}
 		},
 		"eventos": {
 			"espera_inicial": 8.0,

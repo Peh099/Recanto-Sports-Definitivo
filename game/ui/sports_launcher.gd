@@ -1124,8 +1124,6 @@ func _open_basketball_setup(network: String) -> void:
 	_basketball_title.text = "CRIAR SALA  ·  BASQUETE" if host else "PARTIDA LOCAL  ·  BASQUETE"
 	_basketball_play.text = "Criar sala" if host else "Jogar"
 	_basketball_practice.visible = not host
-	# The Caos is local only in fase 1 (the LAN room keeps the normal game).
-	_basketball_style.visible = not host
 	_show(_basketball_page)
 
 
@@ -1232,7 +1230,7 @@ func _basketball_launch(network: String, practice := false) -> void:
 		"duration": [0, 180, 300, 600][_basketball_rules.selected], "scene": scene, "size": _basketball_format.selected + 1, "bots": bots,
 		"home": _basketball_format.selected + 1, "away": _basketball_format.selected + 1,
 		"network": network, "address": address, "practice": practice,
-		"chaos": network.is_empty() and not practice and _basketball_style.selected == 1})
+		"chaos": not practice and _basketball_style.selected == 1})
 	_wipe_to(scene if network.is_empty() else "res://game/basketball/basketball_session.tscn")
 
 
@@ -2456,7 +2454,7 @@ func _olimp_basketball_lan(state: Dictionary, room: Node, played: Dictionary, pi
 	var scene: String = Stage.info(BASKETBALL_ARENAS[pick.call("quadra")]).venue
 	GameConfig.set_meta("basketball_settings", {"teams": teams, "duration": [0, 180, 300, 600][pick.call("fim")],
 		"scene": scene, "size": size, "bots": bots, "home": size, "away": size, "network": "host", "address": "",
-		"practice": false, "olimpiada": _olimp_room_options(state, room, people)})
+		"practice": false, "chaos": pick.call("modo") == 1, "olimpiada": _olimp_room_options(state, room, people)})
 	_wipe_to("res://game/basketball/basketball_session.tscn")
 
 ## Tennis room as host (it lives in tennis.tscn, lan_session.gd): slot i plays

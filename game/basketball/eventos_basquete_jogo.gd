@@ -65,6 +65,10 @@ var _holding := false
 ## What happened (tools/verificar_basquete_caos.gd reads it): the events in
 ## order, the longest time out of play they gave, starts while another went on.
 var stats := {"eventos": [], "volta_max": 0.0, "sobrepostos": 0}
+## A LAN guest (fase 3): the host's lan_state() drives it; each event's
+## random spots come from the seed the host sent, so they match.
+var mirror := false
+var _seed := 0
 
 var _roots_by_kind := {}
 var _layer: CanvasLayer
@@ -212,6 +216,9 @@ func _start(which: String) -> void:
 		stats.sobrepostos = int(stats.sobrepostos) + 1
 	kind = which
 	_previous = which
+	if not mirror:
+		_seed = rng.randi()
+	rng.seed = _seed
 	warn_left = EVENTS.warning()
 	left = _active_time(which)
 	clock = 0.0
@@ -227,7 +234,8 @@ func _start(which: String) -> void:
 		_call("_build_", which, [root])
 	(_roots_by_kind[which] as Node3D).show()
 	_call("_begin_", which, [])
-	chaos._shout_text(String(EVENTS.NAMES.get(which, which.to_upper())), TINT, 1.4)
+	if not mirror:
+		chaos._shout_text(String(EVENTS.NAMES.get(which, which.to_upper())), TINT, 1.4)
 
 func _active_time(which: String) -> float:
 	match which:
@@ -284,6 +292,8 @@ func _call(prefix: String, which: String, args: Array) -> void:
 ## Athlete [param index] is out of play for [param seconds] (capped); a
 ## carrier drops the ball.
 func _knock(index: int, seconds: float) -> void:
+	if mirror:
+		return
 	var out := EVENTS.knock(seconds)
 	court.knock_time[index] = maxf(float(court.knock_time[index]), out)
 	stats.volta_max = maxf(float(stats.volta_max), out)
@@ -294,12 +304,16 @@ func _knock(index: int, seconds: float) -> void:
 		court._launch_ball(court.ball.position, away * 1.6 + Vector3.UP * 2.2, "loose")
 
 func _drop_ball(at: Vector3) -> void:
+	if mirror:
+		return
 	_holding = false
 	court.owner_index = -1
 	court._launch_ball(Vector3(at.x, maxf(0.4, court.ball.position.y), at.z), Vector3(0.0, 1.6, 0.0), "loose")
 
 ## Athlete [param index] takes the ball from an animal.
 func _give(index: int) -> void:
+	if mirror:
+		return
 	_holding = false
 	court.flight_kind = "loose"
 	court._take(index)
@@ -350,9 +364,11 @@ func _build_hud() -> void:
 	_banner.add_theme_constant_override("outline_size", 6)
 	_banner.add_theme_color_override("font_outline_color", Color(0.04, 0.04, 0.09))
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
 	if court == null:
 		return
+	if mirror and kind != "":
+		_mirror_step(dt)
 	var live: bool = kind != "" and not court.finished and not court.presenting
 	_banner.visible = live
 	if live:
@@ -493,6 +509,9 @@ func _warn_vira_lata(_dt: float) -> void:
 	_dog.position.y = absf(sin(warn_left * 18.0)) * 0.08
 
 func _on_vira_lata(dt: float) -> void:
+	if mirror:
+		_trot(dt)
+		return
 	var v := EVENTS.of("vira_lata")
 	var speed := float(v.get("velocidade", 5.2))
 	var goal := _dog.position + _dog_heading
@@ -548,6 +567,9 @@ func _trot(_dt: float) -> void:
 	_dog.position.y = absf(sin(phase)) * 0.04
 
 func _out_vira_lata(dt: float) -> void:
+	if mirror:
+		_trot(dt)
+		return
 	if _holding:
 		_drop_ball(_dog.global_position)
 	var to := _flat(_dog_exit - _dog.position)
@@ -658,6 +680,8 @@ func _on_moto(_dt: float) -> void:
 	var share := 1.0 - left / travel
 	_bike.position.x = lerpf(-_bike_dir * (court.HALF.x + 2.0), _bike_dir * (court.HALF.x + 5.0), share)
 	_bike.rotation.z = sin(share * 18.0) * 0.04
+	if mirror:
+		return
 	for i in court.roster.size():
 		var at: Vector3 = court.roster[i].position
 		if _hit.has(i) or not EVENTS.bike_hits(at, _lane, _bike.position.x):
@@ -755,6 +779,9 @@ func _warn_macaco(_dt: float) -> void:
 	_hang()
 
 func _on_macaco(dt: float) -> void:
+	if mirror:
+		_hang()
+		return
 	var m := EVENTS.of("macaco")
 	var hand := _monkey.global_position + Vector3(0.0, -0.75, -0.25)
 	if _holding:
@@ -782,6 +809,8 @@ func _on_macaco(dt: float) -> void:
 	_hang()
 
 func _throw_back(time: float) -> void:
+	if mirror:
+		return
 	_holding = false
 	_monkey_thrown = true
 	var limit: Vector2 = court.HALF * 0.7
@@ -793,6 +822,9 @@ func _throw_back(time: float) -> void:
 	chaos._ring_at(Vector3(spot.x, 0.05, spot.z), VISUAL.MINT, 1.0, time)
 
 func _out_macaco(dt: float) -> void:
+	if mirror:
+		_hang()
+		return
 	if _holding:
 		_throw_back(float(EVENTS.of("macaco").get("arremesso", 1.1)))
 	_monkey.global_position += Vector3.UP * 6.0 * dt
@@ -847,6 +879,9 @@ func _end_chuva() -> void:
 # --- Selva: Raiz brotando --------------------------------------------------------------------
 
 func _build_raiz(root: Node3D) -> void:
+	# Its own draw: the shapes are the same on every computer.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31
 	var r := float(EVENTS.of("raiz").get("raio", 0.7))
 	for k in int(EVENTS.of("raiz").get("quantas", 3)):
 		var disc := _disc(root, r, Color("#4a3423"))
@@ -888,6 +923,8 @@ func _go_raiz() -> void:
 		_dirt[k].emitting = false
 		var rise := create_tween()
 		rise.tween_property(_root_groups[k], "position:y", 0.0, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if mirror:
+		return
 	for i in court.roster.size():
 		var at: Vector3 = court.roster[i].position
 		for spot: Vector3 in _root_spots:
@@ -971,7 +1008,7 @@ func _on_portais(dt: float) -> void:
 		portal.rotation.z += dt * 2.0
 		portal.scale = Vector3.ONE * clampf(left / 0.3, 0.01, 1.0)
 	var ball_now: Vector3 = court.ball.position
-	if int(court.owner_index) < 0 and court.basket_display_left <= 0.0 and _portal_wait <= 0.0:
+	if not mirror and int(court.owner_index) < 0 and court.basket_display_left <= 0.0 and _portal_wait <= 0.0:
 		var r := float(EVENTS.of("portais").get("raio", 0.9))
 		for k in 2:
 			var out := EVENTS.portal_exit(_ball_before, ball_now, _portal_at[k], _portal_at[1 - k], r)
@@ -1063,19 +1100,71 @@ func _warn_aro_orbita(_dt: float) -> void:
 	var glow := 0.5 + 0.5 * sin(warn_left * 20.0)
 	(court.rim_meshes[_orbit_team].material_override as StandardMaterial3D).albedo_color = _rim_paint.lerp(TINT, glow)
 
+## The rim mesh follows the gameplay rim: caos_basquete_jogo.gd _place_rims.
 func _on_aro_orbita(_dt: float) -> void:
 	(court.rim_meshes[_orbit_team].material_override as StandardMaterial3D).albedo_color = _rim_paint.lerp(TINT, 0.45)
-	_place_rim()
 
 func _end_aro_orbita() -> void:
 	(court.rim_meshes[_orbit_team].material_override as StandardMaterial3D).albedo_color = _rim_paint
-	left = 0.0
-	_place_rim()
 
-## The rim mesh and its net follow the gameplay rim (_hoop).
-func _place_rim() -> void:
-	var at: Vector3 = court._hoop(_orbit_team)
-	court.rim_meshes[_orbit_team].position = at
-	var net: MultiMeshInstance3D = court.hoop_nets[_orbit_team]
-	net.position = at
-	(net.material_override as ShaderMaterial).set_shader_parameter("rim_center", net.global_position)
+# --- LAN (fase 3) ----------------------------------------------------------------
+
+## What a guest needs to draw the event (caos_basquete_jogo.gd lan_state).
+## Packed: [event index in the deck (-1 none), seed, warning, acting, clock,
+## leaving, holding, the animal's pose or nothing].
+func lan_state() -> Array:
+	if kind == "":
+		return [-1]
+	var pose: Variant = null
+	if kind == "vira_lata":
+		pose = Vector4(_dog.position.x, _dog.position.y, _dog.position.z, _dog.rotation.y)
+	elif kind == "macaco":
+		pose = _monkey.global_position
+	return [EVENTS.deck(arena).find(kind), _seed, warn_left, left, clock, _outro, _holding, pose]
+
+## A guest follows the host's [param data]: a new event starts here with the
+## host's seed, its phases change when the host's do.
+func apply_lan_state(state: Array) -> void:
+	var deck := EVENTS.deck(arena)
+	var index := int(state[0])
+	var data := {"k": String(deck[index]) if index >= 0 and index < deck.size() else ""}
+	if state.size() >= 8:
+		data.merge({"s": state[1], "w": state[2], "l": state[3], "c": state[4], "o": state[5], "h": state[6]})
+		if state[7] is Vector4:
+			data["dog"] = [Vector3(state[7].x, state[7].y, state[7].z), state[7].w]
+		elif state[7] is Vector3:
+			data["mk"] = state[7]
+	var next := String(data.get("k", ""))
+	var warn := float(data.get("w", 0.0))
+	if next != kind:
+		if kind != "":
+			_finish()
+		if next != "":
+			_seed = int(data.get("s", 0))
+			_start(next)
+	elif kind != "" and warn_left > 0.0 and warn <= 0.0:
+		_call("_go_", kind, [])
+	warn_left = warn
+	left = float(data.get("l", 0.0))
+	clock = float(data.get("c", 0.0))
+	_outro = float(data.get("o", 0.0))
+	_holding = bool(data.get("h", false))
+	if data.has("dog") and _dog != null:
+		_dog.position = data.dog[0]
+		_dog.rotation.y = float(data.dog[1])
+	if data.has("mk") and _monkey != null:
+		_monkey.global_position = data.mk
+
+## Between the host's states a guest plays the event's look on its own clock
+## (phase changes wait for the host).
+func _mirror_step(dt: float) -> void:
+	if warn_left > 0.0:
+		_call("_warn_", kind, [dt])
+		warn_left = maxf(0.0005, warn_left - dt)
+	elif left > 0.0:
+		_call("_on_", kind, [dt])
+		left = maxf(0.0005, left - dt)
+		clock += dt
+	else:
+		_call("_out_", kind, [dt])
+		_outro = maxf(0.0005, _outro - dt)

@@ -530,6 +530,8 @@ func lan_state() -> Dictionary:
 		packet["pt"] = pass_target
 	if _rebound_in_flight():
 		packet["rebound"] = true
+	if chaos != null:
+		packet["caos"] = chaos.lan_state()
 	return packet
 
 func apply_lan_state(data: Dictionary) -> void:
@@ -617,6 +619,8 @@ func apply_lan_state(data: Dictionary) -> void:
 	clock = data.c
 	message = data.m
 	finished = data.f
+	if chaos != null and data.get("caos") is Array:
+		chaos.apply_lan_state(data.caos)
 
 func _remote_tick(index: int, data: Dictionary, dt: float) -> void:
 	var state: Dictionary = remote_controls.get(index, {})
@@ -2052,9 +2056,11 @@ func _ready() -> void:
 		developer_camera_label.offset_bottom = 44
 		developer_camera_label.hide()
 	_build_pause_menu()
-	if session == null and CHAOS_RULES.enabled(match_settings):
+	if CHAOS_RULES.enabled(match_settings):
+		# On the LAN the host decides it all and a guest mirrors it (fase 3).
 		chaos = CHAOS_GAME.new()
 		chaos.name = "Caos"
+		chaos.mirror = session != null and not session.hosting
 		add_child(chaos)
 		chaos.setup(self)
 		painel.set_tabs(_command_tabs())
@@ -2567,6 +2573,9 @@ func _player_actions(dt: float) -> void:
 func _bots(dt: float) -> void:
 	for i in range(1, roster.size()):
 		if session != null and session.seats.values().has(i):
+			if chaos != null and chaos.busy(i):
+				# A special moves this guest (the host's chaos does).
+				continue
 			if session.inputs.has(i):
 				_remote_tick(i, session.inputs[i], dt)
 			continue
@@ -3370,6 +3379,9 @@ func _pass(index: int, mate: int, duration: float, force_lob := false) -> void:
 	elif force_lob:
 		target.y = 1.42
 	target.x += clampf(duration - 0.35, -0.30, 0.30) * 0.45
+	if chaos != null:
+		# The Bola pesada falls short on a long pass.
+		target = chaos.pass_target(from, target)
 	pass_target = mate
 	pass_thrower = index
 	aerial_target = mate if lob else -1

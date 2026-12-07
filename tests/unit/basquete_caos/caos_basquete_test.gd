@@ -14,12 +14,16 @@ func _rng(seed_value := 11) -> RandomNumberGenerator:
 	return rng
 
 # ------------------------------------------------------------------- mode ---
-func test_only_a_real_true_in_a_local_match_turns_the_chaos_on() -> void:
+func test_only_a_real_true_outside_practice_turns_the_chaos_on() -> void:
 	assert_bool(CHAOS.enabled({})).is_false()
 	assert_bool(CHAOS.enabled({"chaos": "sim"})).is_false()
 	assert_bool(CHAOS.enabled({"chaos": true})).is_true()
-	assert_bool(CHAOS.enabled({"chaos": true, "network": "host"})).is_false()
 	assert_bool(CHAOS.enabled({"chaos": true, "practice": true})).is_false()
+
+func test_the_chaos_plays_on_the_lan_too() -> void:
+	# Fase 3: the host decides it all; guests mirror it.
+	assert_bool(CHAOS.enabled({"chaos": true, "network": "host"})).is_true()
+	assert_bool(CHAOS.enabled({"chaos": true, "network": "join"})).is_true()
 
 func test_the_chaos_plays_to_21_and_the_normal_game_keeps_its_goal() -> void:
 	assert_int(CHAOS.goal(true, 11)).is_equal(21)
@@ -154,3 +158,31 @@ func test_a_defending_bot_blocks_a_reachable_shot_before_dashing() -> void:
 	assert_int(CHAOS.bot_special({"shot_reachable": true, "carrier_distance": 2.0, "carrier_to_rim": 3.0})).is_equal(CHAOS.IMA)
 	assert_int(CHAOS.bot_special({"carrier_distance": 5.0, "carrier_to_rim": 4.0})).is_equal(CHAOS.RELAMPAGO)
 	assert_int(CHAOS.bot_special({"carrier_distance": 5.0, "carrier_to_rim": 11.0})).is_equal(CHAOS.NONE)
+
+# ------------------------------------------------------- fase 3 cards ---
+func test_the_new_cards_join_the_deck() -> void:
+	assert_array(CHAOS.card_list()).contains(["cesta_movel", "bola_pesada"])
+
+func test_the_moving_basket_slides_sideways_both_rims_out_of_step() -> void:
+	# ±1,2 m, there and back in 4 s; the other rim goes the opposite way.
+	assert_vector(CHAOS.card_rim_offset("cesta_movel", 0.0, 0)).is_equal_approx(Vector3.ZERO, Vector3.ONE * 0.001)
+	assert_float(CHAOS.card_rim_offset("cesta_movel", 1.0, 0).x).is_equal_approx(1.2, 0.001)
+	assert_float(CHAOS.card_rim_offset("cesta_movel", 1.0, 1).x).is_equal_approx(-1.2, 0.001)
+	assert_float(CHAOS.card_rim_offset("cesta_movel", 3.0, 0).x).is_equal_approx(-1.2, 0.001)
+	assert_float(CHAOS.card_rim_offset("cesta_movel", 1.0, 0).z).is_equal(0.0)
+	assert_vector(CHAOS.card_rim_offset("lua", 1.0, 0)).is_equal(Vector3.ZERO)
+
+func test_the_heavy_ball_falls_short_on_a_long_pass() -> void:
+	var from := Vector3(0, 1.2, 0)
+	var short := CHAOS.heavy_pass_target("bola_pesada", from, Vector3(0, 1.2, 5.0))
+	assert_vector(short).is_equal_approx(Vector3(0, 1.2, 5.0), Vector3.ONE * 0.001)
+	var long := CHAOS.heavy_pass_target("bola_pesada", from, Vector3(0, 1.2, 12.0))
+	assert_float(Vector2(long.x - from.x, long.z - from.z).length()).is_equal_approx(8.0, 0.001)
+	assert_vector(CHAOS.heavy_pass_target("lua", from, Vector3(0, 1.2, 12.0))).is_equal(Vector3(0, 1.2, 12.0))
+
+func test_the_heavy_ball_makes_threes_twos_and_dunks_worth_one_more() -> void:
+	assert_int(CHAOS.heavy_shot_value("bola_pesada", 3)).is_equal(2)
+	assert_int(CHAOS.heavy_shot_value("bola_pesada", 2)).is_equal(2)
+	assert_int(CHAOS.heavy_shot_value("lua", 3)).is_equal(3)
+	assert_int(CHAOS.heavy_dunk_value("bola_pesada", 2)).is_equal(3)
+	assert_int(CHAOS.heavy_dunk_value("aro_gigante", 2)).is_equal(2)
