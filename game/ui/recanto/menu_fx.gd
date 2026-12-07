@@ -11,7 +11,7 @@ const SFX_WHOOSH := preload("res://game/sfx/Ui/cozy/Menus/Transition_03.ogg")
 const SFX_REWARD := preload("res://game/sfx/Ui/cozy/Currency/Purchase_04.ogg")
 const SFX_LEVEL := preload("res://game/sfx/Ui/cozy/Positive/Level_Up_03.ogg")
 const SFX_SUCCESS := preload("res://game/sfx/Ui/cozy/Positive/Success_06.ogg")
-const CONFETTI := [VISUAL.CORAL, VISUAL.YELLOW, VISUAL.MINT, VISUAL.LAVENDER, VISUAL.CREAM]
+const CONFETTI := [VISUAL.CORAL, VISUAL.MINT, VISUAL.LAVENDER, VISUAL.YELLOW, VISUAL.CYAN, VISUAL.GOLF]
 
 ## Plays a UI sound on the "sfx" bus; the player frees itself.
 static func play(owner: Node, stream: AudioStream, volume_db := -4.0, pitch := 1.0) -> void:
@@ -59,39 +59,46 @@ static func juice(button: BaseButton, grow := 1.05) -> void:
 	button.button_up.connect(func(): to.call(grow if button.is_hovered() or button.has_focus() else 1.0, 0.18))
 	button.pressed.connect(func(): play(button, SFX_PRESS, -8.0))
 
-## Sporty slanted style: solid accent fill, dark ink, chunky display font.
+## Sleek Vidro & Pista athletic button: translucent smoked glass or luminous solid fill.
 static func sport_button(button: Button, accent: Color, pixels: int, solid := true) -> void:
-	var fill := accent if solid else Color(VISUAL.PANEL, 0.92)
-	var ink := VISUAL.NIGHT if solid else VISUAL.CREAM
+	var fill := accent if solid else Color(VISUAL.PANEL, 0.78)
+	var ink := VISUAL.ACTION_INK if solid else VISUAL.CREAM
 	for state in ["normal", "hover", "pressed", "focus", "hover_pressed", "disabled"]:
 		var style := StyleBoxFlat.new()
-		style.skew = Vector2(-0.16, 0)
-		style.set_corner_radius_all(6)
-		style.content_margin_left = 26
-		style.content_margin_right = 26
+		style.skew = Vector2(-0.08, 0)
+		style.set_corner_radius_all(10)
+		style.content_margin_left = 24
+		style.content_margin_right = 24
 		style.content_margin_top = 6
 		style.content_margin_bottom = 6
 		match state:
 			"normal", "disabled":
-				style.bg_color = fill if state == "normal" else VISUAL.PANEL
-				style.border_width_bottom = 5
-				style.border_color = accent.darkened(0.45) if solid else accent
+				style.bg_color = fill if state == "normal" else Color(VISUAL.PANEL, 0.55)
+				style.set_border_width_all(1)
+				style.border_color = Color(accent.lightened(0.2), 0.75) if solid else Color(accent, 0.55)
 				if not solid:
-					style.border_width_left = 2
+					style.border_width_left = 3
+				else:
+					style.shadow_color = Color(accent, 0.25)
+					style.shadow_size = 14
 			"hover", "hover_pressed":
-				style.bg_color = fill.lightened(0.16)
-				style.border_width_bottom = 5
-				style.border_color = VISUAL.CREAM
-				style.shadow_color = Color(accent, 0.45)
-				style.shadow_size = 14
+				style.bg_color = fill.lightened(0.12) if solid else Color(VISUAL.HOVER_BG, 0.92)
+				style.set_border_width_all(1)
+				style.border_color = VISUAL.CREAM if solid else accent
+				if not solid:
+					style.border_width_left = 3
+				style.shadow_color = Color(accent, 0.42)
+				style.shadow_size = 18
 			"pressed":
-				style.bg_color = fill.darkened(0.12)
-				style.border_width_top = 4
-				style.border_color = accent.darkened(0.45)
+				style.bg_color = fill.darkened(0.12) if solid else VISUAL.PRESSED_BG
+				style.set_border_width_all(1)
+				style.border_color = accent
 			"focus":
 				style.bg_color = Color.TRANSPARENT
-				style.set_border_width_all(3)
-				style.border_color = VISUAL.CREAM
+				style.set_border_width_all(2)
+				style.border_color = VISUAL.FOCUS
+				style.shadow_color = Color(VISUAL.FOCUS, 0.35)
+				style.shadow_size = 8
 				style.draw_center = false
 		button.add_theme_stylebox_override(state, style)
 	button.add_theme_font_override("font", VISUAL.DISPLAY)
@@ -100,8 +107,8 @@ static func sport_button(button: Button, accent: Color, pixels: int, solid := tr
 		button.add_theme_color_override(state, ink)
 	button.add_theme_color_override("font_disabled_color", VISUAL.MUTED)
 	if not solid:
-		button.add_theme_color_override("font_outline_color", Color(VISUAL.NIGHT, 0.85))
-		button.add_theme_constant_override("outline_size", 3)
+		button.add_theme_color_override("font_outline_color", Color(VISUAL.NIGHT, 0.65))
+		button.add_theme_constant_override("outline_size", 2)
 
 ## Burst of confetti at a point of [param parent] (a Control or CanvasLayer).
 static func confetti(parent: Node, at: Vector2, amount := 90, speed := 620.0) -> void:

@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://06i53l2bfh7u"
-path="res://.godot/imported/Oxanium.ttf-65dcaa2a26b842a3f249d29de4e9e5fd.fontdata"
+uid="uid://dd57irv1kfh5r"
+path="res://.godot/imported/Inter.ttf-52978ae7a1a65f2bf0af2db63b8f8540.fontdata"
 
 [deps]
 
-source_file="res://game/ui/recanto/Oxanium.ttf"
-dest_files=["res://.godot/imported/Oxanium.ttf-65dcaa2a26b842a3f249d29de4e9e5fd.fontdata"]
+source_file="res://game/ui/recanto/Inter.ttf"
+dest_files=["res://.godot/imported/Inter.ttf-52978ae7a1a65f2bf0af2db63b8f8540.fontdata"]
 
 [params]
 

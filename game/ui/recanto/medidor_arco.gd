@@ -8,8 +8,8 @@ extends Control
 ## Drawn in the HUD's identity (docs/identidade-visual, "Medidores"; the same
 ## parts as radial_meter.gd): a PANEL body with a NIGHT drop shadow and a fine
 ## LINE edge, a 6 px LINE track, the fill in the state's tint with round dots
-## at its ends, the reading in Oxanium Bold cream and the caption on a dark
-## Lilita One tag. Tints: YELLOW charging, MINT in the band (or a full
+## at its ends, the reading in JetBrains Mono Bold ice-white and the caption on a dark
+## Outfit ExtraBold tag. Tints: YELLOW charging, MINT in the band (or a full
 ## jump), CORAL past it.
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")

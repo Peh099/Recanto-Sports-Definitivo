@@ -98,7 +98,7 @@ const COLORS := [VISUAL.CORAL, VISUAL.MINT, VISUAL.LAVENDER, VISUAL.YELLOW]
 const RANDOM := "Aleatório"
 ## Round lengths offered by the menu (9: every hole of the course).
 const ROUNDS := [3, 9]
-const GOLF_GREEN := Color("#8fdc6a")
+const GOLF_GREEN := Color("#4ade80")
 ## Visible ball radius (m): bigger than a real one, to be seen from afar.
 const BALL_SHOWN := 0.09
 ## Aim turn speed (rad/s) and the club's length (m, from the hands).

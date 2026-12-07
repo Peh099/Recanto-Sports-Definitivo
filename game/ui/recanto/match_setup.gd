@@ -27,7 +27,7 @@ const TITLES := {"basquete": "Basquete", "tenis": "Tênis", "volei": "Vôlei",
 const BASKETBALL_ARENAS := ["basketball_2v2", "basketball_jungle", "basketball_space"]
 ## Basketball's "any bot" name (basketball_session.gd).
 const BASKETBALL_ANY := "Automático"
-const GOLF_COLORS := [Color("#8fdc6a"), Color("#ffd45d"), Color("#b7a2ff"), Color("#ff806d")]
+const GOLF_COLORS := [VISUAL.GOLF, VISUAL.YELLOW, VISUAL.LAVENDER, VISUAL.CORAL]
 ## Saved choices and bots of each sport, across matches.
 const MEMORY_KEY := "recanto_match_setup"
 const SEAT_SIZE := Vector2(118, 158)

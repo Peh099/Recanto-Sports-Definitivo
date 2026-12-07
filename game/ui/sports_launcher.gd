@@ -14,7 +14,7 @@ var GOLF_ART: Texture2D = FIGURE.background("golfe")
 var SINUCA_ART: Texture2D = FIGURE.background("sinuca")
 ## The player's avatar in the arena of the page shown (atleta_no_fundo.gd).
 var _figure_view: SubViewport
-const GOLF_GREEN := Color("#8fdc6a")
+const GOLF_GREEN := VISUAL.GOLF
 const FRIENDS := preload("res://game/core/bots_amigos.gd")
 const WARDROBE := preload("res://game/avatar/wardrobe.tscn")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
@@ -194,9 +194,9 @@ func _gradient(colors: PackedColorArray) -> GradientTexture2D:
 func _build_header() -> void:
 	var top := PanelContainer.new()
 	_header = top
-	var bar := VISUAL.surface(Color("#14172bf5"), 0, 10, VISUAL.YELLOW)
+	var bar := VISUAL.surface(Color(VISUAL.NIGHT, 0.86), 0, 10, Color(VISUAL.ACTION, 0.55))
 	bar.set_border_width_all(0)
-	bar.border_width_bottom = 3
+	bar.border_width_bottom = 2
 	bar.content_margin_left = 18
 	bar.content_margin_right = 18
 	top.add_theme_stylebox_override("panel", bar)
@@ -223,7 +223,7 @@ func _build_header() -> void:
 func _build_radio_bar(parent: Control) -> void:
 	_radio_bar = PanelContainer.new()
 	_radio_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var sb := VISUAL.surface(Color("#1d223bd9"), 12, 5, Color(VISUAL.LINE, 0.72))
+	var sb := VISUAL.surface(Color(VISUAL.PANEL, 0.78), 10, 5, VISUAL.GLASS_EDGE)
 	sb.content_margin_left = 11
 	sb.content_margin_right = 8
 	sb.content_margin_top = 4
@@ -284,7 +284,7 @@ func _build_main_menu() -> void:
 	column.add_child(menu_stack)
 	var play := Button.new()
 	play.text = "JOGAR"
-	FX.sport_button(play, VISUAL.YELLOW, 66)
+	FX.sport_button(play, VISUAL.ACTION, 66)
 	_action_icon(play, "right", true, 46)
 	play.custom_minimum_size = Vector2(624, 104)
 	play.size_flags_horizontal = SIZE_FILL
@@ -411,7 +411,7 @@ func _fit_play_button() -> void:
 	var open_setup := not leader and not setup.is_empty()
 	if leader:
 		_play_button.text = "JOGAR"
-		FX.sport_button(_play_button, VISUAL.YELLOW, 66, true)
+		FX.sport_button(_play_button, VISUAL.ACTION, 66, true)
 		_action_icon(_play_button, "right", true, 46)
 		_play_button.disabled = false
 		_play_button.tooltip_text = ""
@@ -447,7 +447,7 @@ func _add_group_bar(parent: Container) -> void:
 func _new_group_dock() -> PanelContainer:
 	var dock := PanelContainer.new()
 	dock.size_flags_horizontal = SIZE_SHRINK_BEGIN
-	var surface := VISUAL.surface(Color(VISUAL.PANEL, 0.90), 16, 12, Color(VISUAL.MINT, 0.72))
+	var surface := VISUAL.glass(16, 12, Color(VISUAL.MINT, 0.55), 0.82)
 	surface.content_margin_left = 14
 	surface.content_margin_right = 14
 	surface.shadow_color = Color(Color.BLACK, 0.35)
@@ -831,17 +831,17 @@ func _text_option(title: String, action: Callable, pixels: int, tint := VISUAL.C
 		button.add_theme_stylebox_override(state, StyleBoxEmpty.new())
 	var focus_box := StyleBoxFlat.new()
 	focus_box.draw_center = false
-	focus_box.border_color = VISUAL.LAVENDER
-	focus_box.set_border_width_all(3)
+	focus_box.border_color = VISUAL.FOCUS
+	focus_box.set_border_width_all(2)
 	focus_box.set_corner_radius_all(10)
 	focus_box.set_content_margin_all(4)
 	button.add_theme_stylebox_override("focus", focus_box)
 	button.add_theme_font_override("font", VISUAL.DISPLAY)
 	button.add_theme_font_size_override("font_size", VISUAL.fit_size(pixels, VISUAL.DISPLAY))
 	button.add_theme_color_override("font_color", tint)
-	button.add_theme_color_override("font_hover_color", VISUAL.YELLOW)
-	button.add_theme_color_override("font_pressed_color", VISUAL.MINT)
-	button.add_theme_color_override("font_focus_color", VISUAL.LAVENDER)
+	button.add_theme_color_override("font_hover_color", VISUAL.ACTION)
+	button.add_theme_color_override("font_pressed_color", VISUAL.CYAN)
+	button.add_theme_color_override("font_focus_color", VISUAL.FOCUS)
 	button.pressed.connect(action)
 	return button
 
@@ -916,10 +916,7 @@ func _page(framed := true, button_padding := 0) -> MarginContainer:
 	if framed:
 		var panel := PanelContainer.new()
 		panel.custom_minimum_size.x = 560
-		var surface := VISUAL.surface(VISUAL.PANEL, 24, 24)
-		surface.shadow_color = Color(Color.BLACK, 0.45)
-		surface.shadow_size = 10
-		surface.shadow_offset = Vector2(0, 4)
+		var surface := VISUAL.glass(16, 24)
 		panel.add_theme_stylebox_override("panel", surface)
 		panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		parent.add_child(panel)
@@ -984,7 +981,7 @@ func _build_sport_cards() -> void:
 	_sport_card(cards, "FUTEBOL", SOCCER_ART,
 		VISUAL.YELLOW, _open_match.bind("futebol"))
 	_sport_card(cards, "SINUCA", SINUCA_ART,
-		VISUAL.MINT, _open_match.bind("sinuca"))
+		VISUAL.CYAN, _open_match.bind("sinuca"))
 	_sport_card(cards, "GOLFE", GOLF_ART,
 		GOLF_GREEN, _open_match.bind("golfe"))
 	_sport_choose.set_meta("focus", first)
@@ -1215,9 +1212,9 @@ func _apply_page(page: Control, focus := true) -> void:
 	if page.has_meta("content"):
 		FX.stagger_in(_box(page))
 	_shade.texture = _gradient(PackedColorArray([
-		Color("#14172b"), Color("#14172bd9"), Color("#14172b45"), Color("#14172b10"),
+		Color(VISUAL.NIGHT, 1.0), Color(VISUAL.NIGHT, 0.85), Color(VISUAL.NIGHT, 0.25), Color(VISUAL.NIGHT, 0.06),
 	]) if page == _home else PackedColorArray([
-		Color("#14172bd8"), Color("#14172b70"), Color("#14172b48"), Color("#14172ba8"),
+		Color(VISUAL.NIGHT, 0.86), Color(VISUAL.NIGHT, 0.44), Color(VISUAL.NIGHT, 0.28), Color(VISUAL.NIGHT, 0.68),
 	]))
 	if focus:
 		_focus_page(page)

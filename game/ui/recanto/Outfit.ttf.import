@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://dc3hljnh3wlss"
-path="res://.godot/imported/LilitaOne-Regular.ttf-4ad7ab409c1d9fbee0f34669ec64b9a0.fontdata"
+uid="uid://bpj6n82y4r5gg"
+path="res://.godot/imported/Outfit.ttf-ec07fafc4cc734e75674089470416245.fontdata"
 
 [deps]
 
-source_file="res://game/ui/recanto/LilitaOne-Regular.ttf"
-dest_files=["res://.godot/imported/LilitaOne-Regular.ttf-4ad7ab409c1d9fbee0f34669ec64b9a0.fontdata"]
+source_file="res://game/ui/recanto/Outfit.ttf"
+dest_files=["res://.godot/imported/Outfit.ttf-ec07fafc4cc734e75674089470416245.fontdata"]
 
 [params]
 

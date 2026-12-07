@@ -1,12 +1,12 @@
 extends RefCounted
 
-const NIGHT := Color("#14172b")
-const PANEL := Color("#232943")
-const CREAM := Color("#fff3da")
-const CORAL := Color("#ff806d")
-const MINT := Color("#60e3bb")
-const GOLD := Color("#ffd45d")
-const LAVENDER := Color("#b7a2ff")
+const NIGHT := Color("#0b0f14")
+const PANEL := Color("#151c26")
+const CREAM := Color("#f4f7fb")
+const CORAL := Color("#ff6b4a")
+const MINT := Color("#00e599")
+const GOLD := Color("#facc15")
+const LAVENDER := Color("#a78bfa")
 const CLOUDS := preload("res://game/court/anime_sky_sunset.gdshader")
 const STARS := preload("res://game/court/space_sky.gdshader")
 

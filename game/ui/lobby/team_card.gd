@@ -259,7 +259,7 @@ func _init() -> void :
 
 func _team_color() -> Color:
 	if recanto_colors:
-		return Color("#ff806d") if side > 0 else Color("#60e3bb")
+		return Color("#ff6b4a") if side > 0 else Color("#00e599")
 	return HOME_C if side > 0 else AWAY_C
 
 func setup(team_side: int) -> void :
@@ -316,7 +316,7 @@ func set_selected(on: bool, can_join: bool, why: = "") -> void :
 	var box: = StyleBoxFlat.new()
 
 
-	box.bg_color = Color("#303857") if on else Color("#14172b")
+	box.bg_color = Color("#1e2938") if on else Color("#0b0f14")
 	if recanto_colors:
 		box.border_color = base
 		box.set_border_width_all(1)

@@ -915,7 +915,7 @@ func _input(event: InputEvent) -> void :
 func _restyle_sports_pause() -> void:
 	theme = SPORTS_VISUAL.build()
 	_tint = ColorRect.new()
-	_tint.color = Color("#14172baa")
+	_tint.color = Color("#0b0f14b8")
 	_tint.mouse_filter = MOUSE_FILTER_IGNORE
 	_tint.hide()
 	add_child(_tint)

@@ -9,9 +9,9 @@ const GOLD := Color("#f2c14e")
 const SILVER := Color("#c9d1dc")
 const BRONZE := Color("#d08a55")
 const MEDALS := [GOLD, SILVER, BRONZE]
-const GOLF_GREEN := Color("#8fdc6a")
+const GOLF_GREEN := VISUAL.GOLF
 ## One stripe per sport, in the menu's order.
-const STRIPES := [VISUAL.CORAL, VISUAL.MINT, VISUAL.LAVENDER, VISUAL.YELLOW, Color("#5fc8e8"), GOLF_GREEN]
+const STRIPES := [VISUAL.CORAL, VISUAL.MINT, VISUAL.LAVENDER, VISUAL.YELLOW, VISUAL.CYAN, GOLF_GREEN]
 
 
 ## The Olympiad emblem: a torch with its flame over the six-color band.

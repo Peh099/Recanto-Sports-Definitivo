@@ -719,7 +719,7 @@ func _build_ui() -> void:
 	special_overlay = preload("res://game/tennis/special_overlay.gd").new()
 	root.add_child(special_overlay)
 	var shade := ColorRect.new()
-	shade.color = Color("#14172b99")
+	shade.color = Color("#0b0f14a6")
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

@@ -36,12 +36,12 @@ const TITLE_BOOM_DB := -10.0
 ## Every sport of the game, in the film's order, in the identity's colors
 ## (docs/identidade-visual/tokens.json).
 const SPORTS := [
-	{"name": "BASQUETE", "color": Color("#ff806d")},
-	{"name": "TÊNIS", "color": Color("#60e3bb")},
-	{"name": "FUTEBOL", "color": Color("#ffd45d")},
-	{"name": "SINUCA", "color": Color("#60e3bb")},
-	{"name": "GOLFE", "color": Color("#8fdc6a")},
-	{"name": "VÔLEI", "color": Color("#b7a2ff")},
+	{"name": "BASQUETE", "color": Color("#ff6b4a")},
+	{"name": "TÊNIS", "color": Color("#00e599")},
+	{"name": "FUTEBOL", "color": Color("#facc15")},
+	{"name": "SINUCA", "color": Color("#38bdf8")},
+	{"name": "GOLFE", "color": Color("#4ade80")},
+	{"name": "VÔLEI", "color": Color("#a78bfa")},
 ]
 
 var _video: VideoStreamPlayer

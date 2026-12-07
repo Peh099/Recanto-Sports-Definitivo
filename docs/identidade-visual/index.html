@@ -1,21 +1,253 @@
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Identidade visual · Recanto Sports</title>
-<link rel="stylesheet" href="guia.css"></head>
-<body><header><div class="brand"><b>Recanto</b> Sports</div><nav aria-label="Seções"><a href="#cores">Cores</a><a href="#tipos">Tipografia</a><a href="#cards">Componentes</a><a href="#fundos">Fundos</a><a href="#arte">Direção de arte</a><a href="#gamatech">Gamatech</a></nav></header>
-<main><section class="hero"><div><div class="overline">Guia visual · versão 3</div><h1>Recanto<br><strong>Sports</strong></h1><p>Esporte de bairro em 3D cartunesco. Cabeças grandes, silhuetas claras e uma interface com o ritmo das linhas da quadra.</p></div></section>
-<section id="cores" class="section"><div class="heading"><h2>Paleta</h2><p>Use azul-noite como base, creme para a leitura e amarelo para a ação principal. Cada esporte tem a sua cor: basquete coral, tênis e sinuca menta, vôlei lavanda, futebol amarelo e golfe verde-grama.</p></div>
-<div class="grid swatches"><div class="panel swatch"><div class="chip" style="--swatch:#14172B"></div><div class="meta"><span class="chip-label">Azul-noite</span><code>#14172B</code></div></div><div class="panel swatch"><div class="chip" style="--swatch:#232943"></div><div class="meta"><span class="chip-label">Painel</span><code>#232943</code></div></div><div class="panel swatch"><div class="chip" style="--swatch:#FFF3DA"></div><div class="meta"><span class="chip-label">Creme</span><code>#FFF3DA</code></div></div><div class="panel swatch"><div class="chip" style="--swatch:#FF806D"></div><div class="meta"><span class="chip-label">Coral · Basquete</span><code>#FF806D</code></div></div><div class="panel swatch"><div class="chip" style="--swatch:#60E3BB"></div><div class="meta"><span class="chip-label">Menta · Tênis e sinuca</span><code>#60E3BB</code></div></div><div class="panel swatch"><div class="chip" style="--swatch:#FFD45D"></div><div class="meta"><span class="chip-label">Amarelo · ação e futebol</span><code>#FFD45D</code></div></div><div class="panel swatch"><div class="chip" style="--swatch:#B7A2FF"></div><div class="meta"><span class="chip-label">Lavanda · foco e vôlei</span><code>#B7A2FF</code></div></div><div class="panel swatch"><div class="chip" style="--swatch:#8FDC6A"></div><div class="meta"><span class="chip-label">Verde-grama · Golfe</span><code>#8FDC6A</code></div></div><div class="panel swatch"><div class="chip" style="--swatch:#B8BFDA"></div><div class="meta"><span class="chip-label">Texto secundário</span><code>#B8BFDA</code></div></div><div class="panel swatch"><div class="chip" style="--swatch:#424969"></div><div class="meta"><span class="chip-label">Contorno</span><code>#424969</code></div></div></div></section>
-<section id="tipos" class="section"><div class="heading"><h2>Tipografia</h2><p>Identidade <strong>Cartunesco Arcade</strong> para a interface do Godot em 1920 × 1080. Preserve acentos, use caixa alta e sombra azul-noite nos títulos curtos.</p></div><div class="grid">
-<article class="panel"><h3>Lilita One</h3><span class="sample display">Bola ao alto!</span><p>Regular 400 (escala 0,80×). Capa 84 px, título de tela 52 px, seção 36 px, botões de destaque e placas 3D na quadra.</p></article>
-<article class="panel"><h3>Fredoka</h3><span class="sample body">Escolher atleta</span><p>Medium 500 no texto de 15–18 px. SemiBold 650 em botões (20 px), abas e seletores. Formas arredondadas, legíveis e bem distribuídas.</p></article>
-<article class="panel"><h3>Oxanium</h3><span class="sample numeric">12 : 08</span><p>Bold 700 com algarismos tabulares (<code>tnum</code>). Placar 38 px, cronômetro 26 px, saldo 20 px e etiquetas técnicas.</p></article>
-</div></section>
-<section class="section" id="cards"><div class="heading"><h2>Cards e HUD</h2><p>Grade de 8 px, raio de 24 px nos cards, 12 px nos botões e 24 px de margem interna. Texto e ícone acompanham cada estado.</p></div>
-<div class="grid two"><article class="panel sport basket"><img src="../../game/ui/recanto/fundos/basquete.png" alt="Quadra de basquete da favela, capturada do jogo"><div class="details"><h3>Basquete</h3><p>Partida local · Quadra urbana</p><div class="actions"><span class="btn">Jogar basquete</span></div></div></article>
-<article class="panel sport tennis"><img src="../../game/ui/recanto/fundos/tenis.png" alt="Quadra de tênis, capturada do jogo"><div class="details"><h3>Tênis</h3><p>Partida local · Simples</p><div class="actions"><span class="btn">Jogar tênis</span></div></div></article>
-<article class="panel"><div class="demo-art court" aria-hidden="true">✦</div><h3>Munhequeiras turquesa</h3><p>Pulsos · 55 créditos</p><div class="actions"><span class="btn secondary">Provar</span><span class="btn">Comprar</span></div></article>
-<article class="panel"><h3>Placar e estamina</h3><div class="score"><span>CASA 12</span><span>01:42</span><span>08 VISITA</span></div><p>Estamina · 62%</p><div class="stamina" role="meter" aria-label="Estamina" aria-valuemin="0" aria-valuemax="100" aria-valuenow="62"></div><p>Use rótulos fixos para os times e mostre a barra no centro inferior, fora da área da bola.</p></article></div>
-<div class="grid two" style="margin-top:16px"><article class="panel"><h3>Medidores de carga</h3><p>Força do arremesso (arco ao lado do aro) e pulo carregado (barra do outro lado) seguem os medidores radiais do HUD: corpo em painel <code>#232943</code> com sombra azul-noite e contorno fino <code>#424969</code>, trilho de 6 px no contorno, preenchimento com pontos redondos nas pontas, leitura em Oxanium Bold creme e rótulo em Lilita One numa etiqueta escura.</p><p>Cores de estado: amarelo carregando, menta dentro da faixa certa (ou pulo cheio), coral passou da faixa. A faixa que alcança o aro aparece em menta translúcida sobre o trilho; sem faixa, uma etiqueta coral pede “Mire mais alto” ou “Mire mais baixo”.</p></article></div><p style="margin-top:16px">Ação principal em amarelo, secundária em azul-noite e foco com contorno lavanda de 3 px. Em seleção e compra, use rótulos como “Equipado”, “Em prova” e “Saldo insuficiente”.</p></section>
-<section class="section"><div class="heading"><h2>Padrões gráficos</h2><p>Use um padrão por superfície e mantenha a região de leitura limpa.</p></div><div class="grid"><article class="panel"><h3>Linhas de quadra</h3><div class="pattern court"></div><p>Arcos amplos em menus e transições.</p></article><article class="panel"><h3>Faixas diagonais</h3><div class="pattern stitch"></div><p>Textura de tecido no inventário e na loja.</p></article><article class="panel"><h3>Pontos de borracha</h3><div class="pattern dots"></div><p>Área de itens e painéis de treino.</p></article></div></section>
-<section id="fundos" class="section"><div class="heading"><h2>Fundos de quadra</h2><p>Os fundos e os cartões dos esportes são cenas dos próprios jogos, não ilustrações à parte. Em cada esporte, o seu personagem aparece ao vivo na arena, segurando o objeto do esporte.</p></div><div class="grid two"><figure><a href="../../game/ui/recanto/fundos/basquete.png"><img class="frame" src="../../game/ui/recanto/fundos/basquete.png" alt="Quadra de basquete na favela"></a><figcaption>Basquete · quadra da favela, fim de tarde</figcaption></figure><figure><a href="../../game/ui/recanto/fundos/tenis.png"><img class="frame" src="../../game/ui/recanto/fundos/tenis.png" alt="Quadra de tênis"></a><figcaption>Tênis · quadra do parque, começo de noite</figcaption></figure><figure><a href="../../game/ui/recanto/fundos/volei.png"><img class="frame" src="../../game/ui/recanto/fundos/volei.png" alt="Quadra de vôlei"></a><figcaption>Vôlei · quadra no terraço da cidade</figcaption></figure><figure><a href="../../game/ui/recanto/fundos/futebol.png"><img class="frame" src="../../game/ui/recanto/fundos/futebol.png" alt="Campo de futebol"></a><figcaption>Futebol · Arena Recanto</figcaption></figure><figure><a href="../../game/ui/recanto/fundos/sinuca.png"><img class="frame" src="../../game/ui/recanto/fundos/sinuca.png" alt="Sala de sinuca"></a><figcaption>Sinuca · sala do bar</figcaption></figure><figure><a href="../../game/ui/recanto/fundos/golfe.png"><img class="frame" src="../../game/ui/recanto/fundos/golfe.png" alt="Green do golfe"></a><figcaption>Golfe · green com a bandeira</figcaption></figure></div><div class="grid two" style="margin-top:16px"><article class="panel"><h3>Como as cenas são feitas</h3><ul class="rules"><li><strong>Da própria arena.</strong> <code>tools/captura_fundos_esportes.gd</code> abre cada jogo, esconde HUD, nomes, atletas e objetos soltos e fotografa a arena vazia em 1920 × 1080.</li><li><strong>Câmera cartão-postal.</strong> Baixa, na altura dos olhos, de três quartos e lente de 50°, com a quadra e o cenário ao fundo.</li><li><strong>Espaço da interface.</strong> Os 40% da esquerda ficam livres para a interface; um gradiente azul-noite escurece essa área.</li><li><strong>Sempre atualizada.</strong> Quando uma arena muda, rode a ferramenta de novo: ela grava as imagens em <code>game/ui/recanto/fundos/</code> e os dados em <code>game/data/fundos_esportes.json</code>.</li></ul></article><article class="panel"><h3>O seu personagem na cena</h3><ul class="rules"><li><strong>Ao vivo.</strong> O avatar do jogador é desenhado por cima da foto com a mesma câmera, acompanhando o zoom e a deriva lenta do fundo.</li><li><strong>Posição.</strong> No quarto direito da imagem, a 4 m da câmera, de corpo inteiro, de três quartos, com uma sombra suave no chão.</li><li><strong>Luz.</strong> O sol da cena (direção, cor e força) mais um preenchimento lavanda do lado da câmera.</li><li><strong>Objeto do esporte.</strong> Driblando no basquete, bola na cintura no vôlei, bola no pé no futebol, raquete no tênis, taco no golfe e na sinuca.</li></ul></article></div></section><section id="arte" class="section"><div class="heading"><h2>Direção de arte</h2><p>O Atleta Base v2 é a referência para os personagens jogáveis. As cenas dos próprios jogos apresentam a atmosfera de cada esporte.</p></div><div class="grid two"><article class="panel"><h3>Personagens</h3><ul class="rules"><li><strong>Proporção.</strong> Cabeça com cerca de um terço da altura, braços longos e mãos legíveis no arremesso e na raquetada.</li><li><strong>Silhueta.</strong> Use o contorno para distinguir cortes, chapéus e acessórios de costas.</li><li><strong>Materiais.</strong> Acabamento fosco, volumes arredondados e costuras discretas.</li></ul></article><article class="panel"><h3>Interface</h3><ul class="rules"><li><strong>Leitura.</strong> Coloque texto creme sobre painel escuro. Aplique gradiente escuro sob textos sobre fotos de quadra.</li><li><strong>Ícones.</strong> Contorno arredondado de 3 px em uma grade de 32 px. Use símbolos com rótulos nas ações principais.</li><li><strong>Movimento.</strong> Resposta de foco e hover em 120 ms, transições de painel em 200 ms e opção de reduzir movimento.</li></ul></article></div></section><section id="gamatech" class="section"><div class="heading"><h2>Marca Gamatech</h2><p>A Gamatech é a empresa por trás do Recanto Sports. A marca abre o jogo antes da intro e segue o próprio manual (<a href="gamatech/GAMATECH-identidade-visual.md">GAMATECH — Manual de Identidade Visual</a>): minimalista, geométrica e tecnológica, com GAMA em branco e TECH em verde.</p></div><div class="grid two"><figure><a href="gamatech/gamatech.svg"><img class="frame" src="gamatech/gamatech.svg" alt="Logotipo GAMATECH sobre fundo preto carvão"></a><figcaption>Principal · fundo preto carvão (<code>gamatech.svg</code>)</figcaption></figure><figure><a href="gamatech/gamatech-transparente.svg"><img class="frame" style="background:#09090B" src="gamatech/gamatech-transparente.svg" alt="Logotipo GAMATECH transparente"></a><figcaption>Transparente · para interfaces escuras (<code>gamatech-transparente.svg</code>)</figcaption></figure></div><div class="grid swatches" style="margin-top:16px"><div class="panel swatch"><div class="chip" style="--swatch:#16ED00"></div><div class="meta"><span class="chip-label">Verde GAMATECH</span><code>#16ED00</code></div></div><div class="panel swatch"><div class="chip" style="--swatch:#FFFFFF"></div><div class="meta"><span class="chip-label">Branco</span><code>#FFFFFF</code></div></div><div class="panel swatch"><div class="chip" style="--swatch:#09090B;border:1px solid #27272A"></div><div class="meta"><span class="chip-label">Preto carvão</span><code>#09090B</code></div></div><div class="panel swatch"><div class="chip" style="--swatch:#18181B;border:1px solid #27272A"></div><div class="meta"><span class="chip-label">Grafite</span><code>#18181B</code></div></div><div class="panel swatch"><div class="chip" style="--swatch:#27272A"></div><div class="meta"><span class="chip-label">Cinza estrutural</span><code>#27272A</code></div></div><div class="panel swatch"><div class="chip" style="--swatch:#A1A1AA"></div><div class="meta"><span class="chip-label">Cinza secundário</span><code>#A1A1AA</code></div></div></div><div class="grid two" style="margin-top:16px"><article class="panel"><h3>Regras do logotipo</h3><ul class="rules"><li><strong>Original.</strong> Use os SVGs do manual sem esticar, girar, recolorir, aplicar sombra, contorno, gradiente ou brilho.</li><li><strong>Fundo escuro.</strong> Sempre sobre fundos escuros e uniformes; nunca a versão branca sobre fundo claro.</li><li><strong>Área livre.</strong> Pelo menos metade da altura das letras em volta; largura mínima de 200 px para a assinatura completa.</li><li><strong>Verde com moderação.</strong> Cerca de 10% da composição: ponto de atenção, não preenchimento.</li></ul></article><article class="panel"><h3>Vinheta de abertura</h3><ul class="rules"><li><strong>Onde.</strong> Primeira cena do jogo (<code>game/ui/boot/gamatech_splash.tscn</code>), antes da intro do Recanto Sports.</li><li><strong>Animação (≈ 4 s).</strong> Sobre preto carvão, o símbolo G entra, a linha verde cresce do centro, GAMA e depois TECH deslizam, um corte verde diagonal e discreto cruza o fundo e tudo se desfaz. As camadas são os caminhos do SVG original, separados em <code>game/ui/boot/gamatech/</code>.</li><li><strong>Som.</strong> Vinheta original sintetizada (<code>tools/gerar_vinheta_gamatech.gd</code>): notas pinçadas subindo, um sopro grave e um acorde final aberto, no tempo da animação.</li><li><strong>Acessível.</strong> Qualquer tecla, clique ou botão pula; com “reduzir movimento” as partes só aparecem em fade.</li></ul></article></div></section></main>
-<footer>Recanto Sports · Identidade visual v3 · Tipografia Cartunesco Arcade</footer></body></html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Identidade visual · Recanto Sports (Vidro &amp; Pista)</title>
+  <link rel="stylesheet" href="guia.css">
+</head>
+<body>
+  <header>
+    <div class="brand"><b>Recanto</b> Sports</div>
+    <nav aria-label="Seções">
+      <a href="#cores">Cores</a>
+      <a href="#tipos">Tipografia</a>
+      <a href="#cards">Componentes</a>
+      <a href="#fundos">Fundos</a>
+      <a href="#arte">Direção de arte</a>
+      <a href="#gamatech">Gamatech</a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero">
+      <div>
+        <div class="overline">Guia visual · versão 4 · Vidro &amp; Pista</div>
+        <h1>Recanto<br><strong>Sports</strong></h1>
+        <p>Interface translúcida e contemporânea sobre as arenas 3D ao vivo. Painéis em vidro fumê, tipografia geométrica precisa e destaque em verde-pulso.</p>
+      </div>
+    </section>
+
+    <section id="cores" class="section">
+      <div class="heading">
+        <h2>Paleta</h2>
+        <p>Grafite-noite neutro na base para não competir com as cores das arenas 3D, painéis em vidro fumê translúcido (80%) com borda cristalina, texto branco-gelo e ação principal em verde-pulso. Cada esporte mantém sua própria assinatura cromática.</p>
+      </div>
+      <div class="grid swatches">
+        <div class="panel swatch"><div class="chip" style="--swatch:#0B0F14"></div><div class="meta"><span class="chip-label">Grafite-noite · Fundo</span><code>#0B0F14</code></div></div>
+        <div class="panel swatch"><div class="chip" style="--swatch:#151C26"></div><div class="meta"><span class="chip-label">Vidro fumê · Painel</span><code>#151C26</code></div></div>
+        <div class="panel swatch"><div class="chip" style="--swatch:#F4F7FB"></div><div class="meta"><span class="chip-label">Branco-gelo · Texto</span><code>#F4F7FB</code></div></div>
+        <div class="panel swatch"><div class="chip" style="--swatch:#93A3B8"></div><div class="meta"><span class="chip-label">Ardósia · Secundário</span><code>#93A3B8</code></div></div>
+        <div class="panel swatch"><div class="chip" style="--swatch:#2B384A"></div><div class="meta"><span class="chip-label">Contorno cristalino</span><code>#2B384A</code></div></div>
+        <div class="panel swatch"><div class="chip" style="--swatch:#00E599"></div><div class="meta"><span class="chip-label">Verde-pulso · Ação e Tênis</span><code>#00E599</code></div></div>
+        <div class="panel swatch"><div class="chip" style="--swatch:#60A5FA"></div><div class="meta"><span class="chip-label">Azul-cristal · Foco</span><code>#60A5FA</code></div></div>
+        <div class="panel swatch"><div class="chip" style="--swatch:#FF6B4A"></div><div class="meta"><span class="chip-label">Laranja-quadra · Basquete</span><code>#FF6B4A</code></div></div>
+        <div class="panel swatch"><div class="chip" style="--swatch:#A78BFA"></div><div class="meta"><span class="chip-label">Violeta-pista · Vôlei</span><code>#A78BFA</code></div></div>
+        <div class="panel swatch"><div class="chip" style="--swatch:#FACC15"></div><div class="meta"><span class="chip-label">Amarelo-sol · Futebol</span><code>#FACC15</code></div></div>
+        <div class="panel swatch"><div class="chip" style="--swatch:#38BDF8"></div><div class="meta"><span class="chip-label">Ciano-gelo · Sinuca</span><code>#38BDF8</code></div></div>
+        <div class="panel swatch"><div class="chip" style="--swatch:#4ADE80"></div><div class="meta"><span class="chip-label">Verde-grama · Golfe</span><code>#4ADE80</code></div></div>
+      </div>
+    </section>
+
+    <section id="tipos" class="section">
+      <div class="heading">
+        <h2>Tipografia</h2>
+        <p>Sistema <strong>Vidro &amp; Pista</strong> para a interface do Godot em 1920 × 1080: títulos geométricos limpos sem contorno pesado, corpo neutro de alta legibilidade e números técnicos tabulares.</p>
+      </div>
+      <div class="grid">
+        <article class="panel">
+          <h3>Outfit</h3>
+          <span class="sample display">Bola ao alto!</span>
+          <p>ExtraBold 800 (escala 0,88×). Capa 84 px, título de tela 52 px, seção 36 px, botões de destaque e placas 3D na quadra. Sombra discreta em grafite-noite.</p>
+        </article>
+        <article class="panel">
+          <h3>Inter</h3>
+          <span class="sample body">Escolher atleta</span>
+          <p>Medium 500 no texto de 15–18 px. SemiBold 650 em botões (20 px), abas e seletores. Leitura precisa em qualquer resolução e alinhada à marca Gamatech.</p>
+        </article>
+        <article class="panel">
+          <h3>JetBrains Mono</h3>
+          <span class="sample numeric">12 : 08</span>
+          <p>Bold 700 com algarismos tabulares (<code>tnum</code>, escala 0,90×). Placar 38 px, cronômetro 26 px, saldo 20 px, medidores e telemetria.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="cards">
+      <div class="heading">
+        <h2>Cards e HUD</h2>
+        <p>Grade de 8 px, raio de 16 px nos cards de vidro fumê, 10 px nos botões e 20 px de margem interna. Bordas finas de 1 px em branco translúcido (14%) e brilho suave no hover.</p>
+      </div>
+      <div class="grid two">
+        <article class="panel sport basket">
+          <img src="../../game/ui/recanto/fundos/basquete.png" alt="Quadra de basquete da favela, capturada do jogo">
+          <div class="details">
+            <h3>Basquete</h3>
+            <p>Partida local · Quadra urbana</p>
+            <div class="actions"><span class="btn">Jogar basquete</span></div>
+          </div>
+        </article>
+        <article class="panel sport tennis">
+          <img src="../../game/ui/recanto/fundos/tenis.png" alt="Quadra de tênis, capturada do jogo">
+          <div class="details">
+            <h3>Tênis</h3>
+            <p>Partida local · Simples</p>
+            <div class="actions"><span class="btn">Jogar tênis</span></div>
+          </div>
+        </article>
+        <article class="panel">
+          <div class="demo-art" aria-hidden="true">✦</div>
+          <h3>Munhequeiras turquesa</h3>
+          <p>Pulsos · 55 créditos</p>
+          <div class="actions">
+            <span class="btn secondary">Provar</span>
+            <span class="btn">Comprar</span>
+          </div>
+        </article>
+        <article class="panel">
+          <h3>Placar e estamina</h3>
+          <div class="score"><span>CASA 12</span><span>01:42</span><span>08 VISITA</span></div>
+          <p>Estamina · 62%</p>
+          <div class="stamina" role="meter" aria-label="Estamina" aria-valuemin="0" aria-valuemax="100" aria-valuenow="62"></div>
+          <p>Use rótulos fixos para os times e mantenha a barra fina e limpa no centro inferior, fora da área da bola.</p>
+        </article>
+      </div>
+      <div class="grid two" style="margin-top:16px">
+        <article class="panel">
+          <h3>Medidores de carga</h3>
+          <p>Força do arremesso (arco ao lado do aro) e pulo carregado (barra do outro lado) seguem os medidores radiais do HUD: corpo em vidro fumê <code>#151C26</code> com sombra grafite <code>#0B0F14</code> e contorno fino <code>#2B384A</code>, trilho de 6 px no contorno, preenchimento com pontos redondos nas pontas, leitura em JetBrains Mono Bold branco-gelo e rótulo em Outfit ExtraBold numa etiqueta escura.</p>
+          <p>Cores de estado: amarelo-sol (<code>#FACC15</code>) carregando, verde-pulso (<code>#00E599</code>) dentro da faixa certa ou pulo cheio, laranja-quadra (<code>#FF6B4A</code>) passou da faixa. A faixa que alcança o aro aparece em verde-pulso translúcido sobre o trilho; sem faixa, uma etiqueta laranja pede “Mire mais alto” ou “Mire mais baixo”.</p>
+        </article>
+        <article class="panel">
+          <h3>Hierarquia de ação e foco</h3>
+          <p>Ação principal em verde-pulso (<code>#00E599</code>) com texto escuro (<code>#081410</code>) e brilho suave no hover; ação secundária em vidro fumê translúcido com borda cristalina; foco de teclado e controle com contorno azul-cristal (<code>#60A5FA</code>) de 2 px e halo leve.</p>
+          <p>Em seleção e compra, use rótulos claros como “Equipado”, “Em prova” e “Saldo insuficiente”.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="heading">
+        <h2>Padrões gráficos</h2>
+        <p>Superfícies discretas que reforçam precisão esportiva sem competir com o 3D ao vivo.</p>
+      </div>
+      <div class="grid">
+        <article class="panel">
+          <h3>Grade técnica</h3>
+          <div class="pattern court"></div>
+          <p>Malha fina de telemetria em telas de treino, controles e estatísticas.</p>
+        </article>
+        <article class="panel">
+          <h3>Aurora de arena</h3>
+          <div class="pattern stitch"></div>
+          <p>Luz difusa em verde-pulso e azul-cristal atrás de cards em destaque.</p>
+        </article>
+        <article class="panel">
+          <h3>Micro-pontos</h3>
+          <div class="pattern dots"></div>
+          <p>Textura sutil e limpa para inventário, loja e painéis secundários.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="fundos" class="section">
+      <div class="heading">
+        <h2>Fundos de quadra</h2>
+        <p>Os fundos e os cartões dos esportes são cenas dos próprios jogos, não ilustrações à parte. Em cada esporte, o seu personagem aparece ao vivo na arena, segurando o objeto do esporte — com painéis translúcidos que deixam o cenário respirar.</p>
+      </div>
+      <div class="grid two">
+        <figure><a href="../../game/ui/recanto/fundos/basquete.png"><img class="frame" src="../../game/ui/recanto/fundos/basquete.png" alt="Quadra de basquete na favela"></a><figcaption>Basquete · quadra da favela, fim de tarde</figcaption></figure>
+        <figure><a href="../../game/ui/recanto/fundos/tenis.png"><img class="frame" src="../../game/ui/recanto/fundos/tenis.png" alt="Quadra de tênis"></a><figcaption>Tênis · quadra do parque, começo de noite</figcaption></figure>
+        <figure><a href="../../game/ui/recanto/fundos/volei.png"><img class="frame" src="../../game/ui/recanto/fundos/volei.png" alt="Quadra de vôlei"></a><figcaption>Vôlei · quadra no terraço da cidade</figcaption></figure>
+        <figure><a href="../../game/ui/recanto/fundos/futebol.png"><img class="frame" src="../../game/ui/recanto/fundos/futebol.png" alt="Campo de futebol"></a><figcaption>Futebol · Arena Recanto</figcaption></figure>
+        <figure><a href="../../game/ui/recanto/fundos/sinuca.png"><img class="frame" src="../../game/ui/recanto/fundos/sinuca.png" alt="Sala de sinuca"></a><figcaption>Sinuca · sala do bar</figcaption></figure>
+        <figure><a href="../../game/ui/recanto/fundos/golfe.png"><img class="frame" src="../../game/ui/recanto/fundos/golfe.png" alt="Green do golfe"></a><figcaption>Golfe · green com a bandeira</figcaption></figure>
+      </div>
+      <div class="grid two" style="margin-top:16px">
+        <article class="panel">
+          <h3>Como as cenas são feitas</h3>
+          <ul class="rules">
+            <li><strong>Da própria arena.</strong> <code>tools/captura_fundos_esportes.gd</code> abre cada jogo, esconde HUD, nomes, atletas e objetos soltos e fotografa a arena vazia em 1920 × 1080.</li>
+            <li><strong>Câmera cartão-postal.</strong> Baixa, na altura dos olhos, de três quartos e lente de 50°, com a quadra e o cenário ao fundo.</li>
+            <li><strong>Espaço da interface.</strong> Os 40% da esquerda ficam livres para a interface; um gradiente grafite-noite escurece essa área mantendo a arena nítida à direita.</li>
+            <li><strong>Sempre atualizada.</strong> Quando uma arena muda, rode a ferramenta de novo: ela grava as imagens em <code>game/ui/recanto/fundos/</code> e os dados em <code>game/data/fundos_esportes.json</code>.</li>
+          </ul>
+        </article>
+        <article class="panel">
+          <h3>O seu personagem na cena</h3>
+          <ul class="rules">
+            <li><strong>Ao vivo.</strong> O avatar do jogador é desenhado por cima da foto com a mesma câmera, acompanhando o zoom e a deriva lenta do fundo.</li>
+            <li><strong>Posição.</strong> No quarto direito da imagem, a 4 m da câmera, de corpo inteiro, de três quartos, com uma sombra suave no chão.</li>
+            <li><strong>Luz.</strong> O sol da cena (direção, cor e força) mais um preenchimento suave do lado da câmera.</li>
+            <li><strong>Objeto do esporte.</strong> Driblando no basquete, bola na cintura no vôlei, bola no pé no futebol, raquete no tênis, taco no golfe e na sinuca.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section id="arte" class="section">
+      <div class="heading">
+        <h2>Direção de arte</h2>
+        <p>O Atleta Base v2 continua sendo a referência estilizada 3D para os personagens jogáveis; a interface Vidro &amp; Pista atua como uma moldura limpa que valoriza as cores das arenas brasileiras.</p>
+      </div>
+      <div class="grid two">
+        <article class="panel">
+          <h3>Personagens</h3>
+          <ul class="rules">
+            <li><strong>Proporção.</strong> Cabeça com cerca de um terço da altura, braços longos e mãos legíveis no arremesso e na raquetada.</li>
+            <li><strong>Silhueta.</strong> Use o contorno para distinguir cortes, chapéus e acessórios de costas.</li>
+            <li><strong>Materiais.</strong> Acabamento fosco, volumes arredondados e costuras discretas.</li>
+          </ul>
+        </article>
+        <article class="panel">
+          <h3>Interface</h3>
+          <ul class="rules">
+            <li><strong>Leitura.</strong> Texto branco-gelo sobre painel de vidro fumê. Gradiente grafite-noite sob textos diretamente sobre fotos de quadra.</li>
+            <li><strong>Ícones.</strong> Traço limpo em grade de 32 px. Use símbolos acompanhados de rótulos nas ações principais.</li>
+            <li><strong>Movimento.</strong> Resposta de foco e hover em 120 ms, transições de painel em 200 ms e opção de reduzir movimento.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section id="gamatech" class="section">
+      <div class="heading">
+        <h2>Marca Gamatech</h2>
+        <p>A Gamatech é a empresa por trás do Recanto Sports. A identidade <strong>Vidro &amp; Pista</strong> dialoga diretamente com o manual da marca (<a href="gamatech/GAMATECH-identidade-visual.md">GAMATECH — Manual de Identidade Visual</a>): base escura neutra, Inter e JetBrains Mono na tipografia e verde energético como ponto focal.</p>
+      </div>
+      <div class="grid two">
+        <figure><a href="gamatech/gamatech.svg"><img class="frame" src="gamatech/gamatech.svg" alt="Logotipo GAMATECH sobre fundo preto carvão"></a><figcaption>Principal · fundo preto carvão (<code>gamatech.svg</code>)</figcaption></figure>
+        <figure><a href="gamatech/gamatech-transparente.svg"><img class="frame" style="background:#09090B" src="gamatech/gamatech-transparente.svg" alt="Logotipo GAMATECH transparente"></a><figcaption>Transparente · para interfaces escuras (<code>gamatech-transparente.svg</code>)</figcaption></figure>
+      </div>
+      <div class="grid swatches" style="margin-top:16px">
+        <div class="panel swatch"><div class="chip" style="--swatch:#16ED00"></div><div class="meta"><span class="chip-label">Verde GAMATECH</span><code>#16ED00</code></div></div>
+        <div class="panel swatch"><div class="chip" style="--swatch:#FFFFFF"></div><div class="meta"><span class="chip-label">Branco</span><code>#FFFFFF</code></div></div>
+        <div class="panel swatch"><div class="chip" style="--swatch:#09090B;border:1px solid #27272A"></div><div class="meta"><span class="chip-label">Preto carvão</span><code>#09090B</code></div></div>
+        <div class="panel swatch"><div class="chip" style="--swatch:#18181B;border:1px solid #27272A"></div><div class="meta"><span class="chip-label">Grafite</span><code>#18181B</code></div></div>
+        <div class="panel swatch"><div class="chip" style="--swatch:#27272A"></div><div class="meta"><span class="chip-label">Cinza estrutural</span><code>#27272A</code></div></div>
+        <div class="panel swatch"><div class="chip" style="--swatch:#A1A1AA"></div><div class="meta"><span class="chip-label">Cinza secundário</span><code>#A1A1AA</code></div></div>
+      </div>
+      <div class="grid two" style="margin-top:16px">
+        <article class="panel">
+          <h3>Regras do logotipo</h3>
+          <ul class="rules">
+            <li><strong>Original.</strong> Use os SVGs do manual sem esticar, girar, recolorir, aplicar sombra, contorno, gradiente ou brilho.</li>
+            <li><strong>Fundo escuro.</strong> Sempre sobre fundos escuros e uniformes; nunca a versão branca sobre fundo claro.</li>
+            <li><strong>Área livre.</strong> Pelo menos metade da altura das letras em volta; largura mínima de 200 px para a assinatura completa.</li>
+            <li><strong>Verde com moderação.</strong> Cerca de 10% da composição: ponto de atenção, não preenchimento.</li>
+          </ul>
+        </article>
+        <article class="panel">
+          <h3>Vinheta de abertura</h3>
+          <ul class="rules">
+            <li><strong>Onde.</strong> Primeira cena do jogo (<code>game/ui/boot/gamatech_splash.tscn</code>), antes da intro do Recanto Sports.</li>
+            <li><strong>Animação (≈ 4 s).</strong> Sobre preto carvão, o símbolo G entra, a linha verde cresce do centro, GAMA e depois TECH deslizam, um corte verde diagonal e discreto cruza o fundo e tudo se desfaz. As camadas são os caminhos do SVG original, separados em <code>game/ui/boot/gamatech/</code>.</li>
+            <li><strong>Som.</strong> Vinheta original sintetizada (<code>tools/gerar_vinheta_gamatech.gd</code>): notas pinçadas subindo, um sopro grave e um acorde final aberto, no tempo da animação.</li>
+            <li><strong>Acessível.</strong> Qualquer tecla, clique ou botão pula; com “reduzir movimento” as partes só aparecem em fade.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+  </main>
+  <footer>Recanto Sports · Identidade visual v4 · Vidro &amp; Pista (Outfit · Inter · JetBrains Mono)</footer>
+</body>
+</html>
