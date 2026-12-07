@@ -55,6 +55,13 @@ const DEV_ZOOM_STEP := 1.15
 var developer_camera_label: Label
 const LOOK_LIMIT := 1.54
 const GOAL := 11
+## Basquete Caos (design/gdd/basquete-caos.md): the rules and, in a Caos
+## match, the node that plays them (null otherwise).
+const CHAOS_RULES := preload("res://game/basketball/caos_basquete.gd")
+const CHAOS_GAME := preload("res://game/basketball/caos_basquete_jogo.gd")
+var chaos: CHAOS_GAME
+## The rims as drawn (the Aro gigante card widens them).
+var rim_meshes: Array[MeshInstance3D] = []
 const GRAVITY := 9.81
 const BALL_DYNAMICS := preload("res://game/basketball/ball_dynamics.gd")
 var roster: Array[Node3D] = []
@@ -741,10 +748,30 @@ func _eye_height(index: int) -> float:
 
 func _gravity() -> float:
 	# A heavy ball (mecanicas_basquete.json "bola"), lighter in space.
-	return MEC.ball_gravity() * (8.4 / GRAVITY if arena_kind == "space" else 1.0)
+	return MEC.ball_gravity() * (8.4 / GRAVITY if arena_kind == "space" else 1.0) * _chaos_gravity()
 
 func _jump_gravity() -> float:
-	return 9.5 if arena_kind == "space" else 17.0
+	return (9.5 if arena_kind == "space" else 17.0) * _chaos_gravity()
+
+## The Lua card's share of gravity (1 outside the Caos).
+func _chaos_gravity() -> float:
+	return chaos.gravity_scale() if chaos != null else 1.0
+
+## Points that end a match played to points (21 in the Caos).
+func _goal() -> int:
+	return CHAOS_RULES.goal(chaos != null, GOAL)
+
+## The rim's inner radius (the Aro gigante card widens it).
+func _rim_radius() -> float:
+	return RIM_RADIUS * (chaos.rim_scale() if chaos != null else 1.0)
+
+## Draws the rims and their nets at _rim_radius().
+func _rim_radius_changed() -> void:
+	var grow := _rim_radius() / RIM_RADIUS
+	for rim in rim_meshes:
+		rim.scale = Vector3(grow, 1.0, grow)
+	for net in hoop_nets:
+		net.scale = Vector3(grow, 1.0, grow)
 
 const ARENA_MODELS := "res://game/basketball/models/"
 var arena_model_cache: Dictionary = {}
@@ -1141,6 +1168,8 @@ func _award_basket() -> void:
 		1.0, session != null)
 	score[shot_team] += shot_value
 	message = "Cesta de %d pontos!" % shot_value
+	if chaos != null:
+		chaos.on_basket(shot_team, shot_value, shot_shooter)
 	_attributes_on_basket(shot_team)
 	basket_display_left = BASKET_DISPLAY_TIME
 	ball_velocity = Vector3(ball_velocity.x * 0.28, clampf(ball_velocity.y * 0.26, -2.0, -0.8), ball_velocity.z * 0.28)
@@ -2017,6 +2046,12 @@ func _ready() -> void:
 		developer_camera_label.offset_bottom = 44
 		developer_camera_label.hide()
 	_build_pause_menu()
+	if session == null and CHAOS_RULES.enabled(match_settings):
+		chaos = CHAOS_GAME.new()
+		chaos.name = "Caos"
+		add_child(chaos)
+		chaos.setup(self)
+		painel.set_tabs(_command_tabs())
 	_reset_play(0)
 	if shooting_practice:
 		roster[0].position = Vector3(0, 0, -4.8)
@@ -2070,7 +2105,7 @@ func _attr(index: int, stat: String, context := "") -> float:
 ## Per physics frame on the simulating machine: timers, fatigue, the decisive
 ## minute and the name tag glow of EM CHAMAS / VIRADA.
 func _tick_attributes(dt: float) -> void:
-	var decisive := (timed_match and match_seconds <= 60.0) or (not timed_match and maxi(score[0], score[1]) >= GOAL - 2)
+	var decisive := (timed_match and match_seconds <= 60.0) or (not timed_match and maxi(score[0], score[1]) >= _goal() - 2)
 	for i in athlete_attrs.size():
 		var live = athlete_attrs[i]
 		live.tick(dt)
@@ -2142,8 +2177,8 @@ func _present_match() -> void:
 			athlete.name = chosen if chosen not in ["", "Automático", "Você"] else "Bot %d" % (i + 1)
 		teams[_team(i)].athletes.append(athlete)
 	var venue: String = {"street": "Quadra Urbana", "jungle": "Selva", "space": "Espaço"}.get(arena_kind, "Quadra")
-	var details := ["%dx%d" % [team_size, team_size], venue,
-		"%d min" % roundi(match_seconds / 60.0) if timed_match else "Sem tempo"]
+	var details := ["%dx%d" % [team_size, team_size], venue + (" · Caos" if chaos != null else ""),
+		"%d min" % roundi(match_seconds / 60.0) if timed_match else "%d pontos" % _goal()]
 	if session != null:
 		details.append("LAN")
 	var intro := VERSUS.play(self, {"sport": "basquete", "details": details, "teams": teams,
@@ -2184,13 +2219,17 @@ func _command_tabs() -> Array:
 	var general := [["mover", "Mover"], ["mira", "Olhar e mirar"], ["correr", "Correr"], ["pular", "Segure: pular mais alto"], ["esc", "Pausa e controles"]]
 	if arena_kind == "jungle":
 		general.append(["cipo", "Segure no ar: cipó"])
-	return [
+	var tabs := [
 		{"title": "Geral", "color": VISUAL.YELLOW, "items": general},
 		{"title": "Com bola", "color": VISUAL.MINT, "items": [["arremessar", "Segure: arremessar"], ["passar", "Passe / enterrada no ar"],
 			["crossover", "Crossover"], ["proteger", "Proteger a bola"], ["cancelar", "Cancelar arremesso"], ["pular", "Pular"]]},
 		{"title": "Sem bola", "color": VISUAL.CORAL, "items": [["roubar", "Pegar / roubar / toco"], ["proteger", "Marcar"],
 			["pesinho", "Pesinho"], ["pular", "Pular / toco"], ["correr", "Correr"]]},
 	]
+	if chaos != null:
+		tabs.append({"title": "Caos", "color": VISUAL.LAVENDER, "items": [["especial1", "Com bola: Enterrada Meteoro · sem: Toco Ímã"],
+			["especial2", "Com bola: Teleguiado · sem: Roubo Relâmpago"]]})
+	return tabs
 
 ## "Como jogar" text of the pause menu, with the player's keys.
 func _controls_text() -> String:
@@ -2309,7 +2348,7 @@ func _physics_process(dt: float) -> void:
 		_animate_hands(dt)
 		_update_court_hands(dt)
 		if basket_display_left <= 0.0:
-			finished = not shooting_practice and ((timed_match and match_seconds <= 0.0 and score[0] != score[1]) or (not timed_match and score[shot_team] >= GOAL))
+			finished = not shooting_practice and ((timed_match and match_seconds <= 0.0 and score[0] != score[1]) or (not timed_match and score[shot_team] >= _goal()))
 			if shooting_practice:
 				_recall_practice_ball()
 			elif not finished:
@@ -2360,9 +2399,11 @@ func _physics_process(dt: float) -> void:
 	if controls_active and practice_lob_queued:
 		_try_practice_lob()
 	_update_view(dt)
-	if controls_active and not opening_tip and not clock_expired:
+	if controls_active and not opening_tip and not clock_expired and not (chaos != null and chaos.busy(local_slot)):
 		_player_actions(dt)
 	_bots(dt)
+	if chaos != null and not clock_expired:
+		chaos.tick(dt)
 	_resolve_vertical_contacts(prior_heights)
 	_separate_athletes()
 	for i in roster.size():
@@ -2529,6 +2570,8 @@ func _bots(dt: float) -> void:
 			roster[i].position.y = maxf(0.0, roster[i].position.y + air_speed[i] * dt)
 		else:
 			roster[i].position.y = 0.0
+		if chaos != null and chaos.busy(i):
+			continue
 
 		var tactics := bot_tactics.get(i) as BOT_TACTICS
 		if tactics == null:
@@ -3172,6 +3215,8 @@ func _shoot(index: int, duration: float, aim: Vector3) -> void:
 	shot_shooter = index
 	shot_team = _team(index)
 	shot_value = 3 if _is_three_point(roster[index].position, rim) else 2
+	if chaos != null:
+		shot_value = chaos.shot_value(index, shot_value)
 	var force := clampf(duration / SHOT_FULL_CHARGE, 0.0, 1.0)
 	var base_flight := clampf(1.04 + distance * 0.050, 1.08, 2.15)
 	var duration_flight := 0.40 if dunk else base_flight * lerpf(1.17, 0.80, force)
@@ -3230,7 +3275,8 @@ func _human_shot_velocity(index: int, from: Vector3, aim: Vector3, duration: flo
 			var wobble := sin(elapsed * 13.0 + index) * lerpf(0.028, 0.075, clampf(absf(rise) / 6.0, 0.0, 1.0))
 			arc_direction = (arc_direction + lateral * wobble).normalized()
 		carry = maxf(carry, 0.20)
-	return arc_direction * launch_speed + momentum * carry
+	# Under a lower gravity (Lua) the same path flies slower: v ∝ sqrt(g).
+	return (arc_direction * launch_speed + momentum * carry) * sqrt(_chaos_gravity())
 
 func _release_pass_or_dunk(index: int, charge: float, aim: Vector3) -> void:
 	if _can_dunk(index):
@@ -3716,6 +3762,8 @@ func _can_reach_dribble(index: int) -> bool:
 		return false
 	if owner_index < 0 or possession_guard > 0.0 or _team(index) == _team(owner_index) or not _faces(index, ball.position):
 		return false
+	if chaos != null and chaos.protects(owner_index):
+		return false
 	if _flat_distance(roster[index].position, ball.position) > 1.18:
 		return false
 	var peak := roster[index].to_global(_swipe_hand(index, 0.55))
@@ -3772,6 +3820,8 @@ func _tick_steal_attempts(dt: float) -> void:
 			dribble_actor = -1
 			_basket_sound(STEAL_AUDIO)
 			message = "Bola roubada!"
+			if chaos != null:
+				chaos.on_steal(index)
 			return
 		var push := (end - start) / maxf(dt, 0.001)
 		owner_index = -1
@@ -3837,6 +3887,8 @@ func _begin_flight(from: Vector3, target: Vector3, duration: float, kind: String
 	_launch_ball(from, (target - from) / duration + Vector3.UP * (_gravity() * duration * 0.5), kind)
 
 func _launch_ball(from: Vector3, velocity: Vector3, kind: String) -> void:
+	if chaos != null and kind in ["shot", "dunk_reach"]:
+		chaos.on_shot()
 	ball_from_pass = kind == "pass"
 	backstop_hit = false
 	upward_rim_crossings = 0
@@ -3862,7 +3914,7 @@ func _ball_in_basket() -> bool:
 	if ball_velocity.y > 0.0 or ball.position.y > HOOP_Y or ball.position.y < HOOP_Y - NET_DEPTH - BALL_RADIUS:
 		return false
 	for team in range(2):
-		if _flat_distance(ball.position, _hoop(team)) <= RIM_RADIUS - BALL_RADIUS + 0.008:
+		if _flat_distance(ball.position, _hoop(team)) <= _rim_radius() - BALL_RADIUS + 0.008:
 			return true
 	return false
 
@@ -3873,7 +3925,7 @@ func _try_score_crossing(previous: Vector3) -> bool:
 		for team in range(2):
 			if (upward_rim_crossings & (1 << team)) != 0:
 				continue
-			if _flat_distance(crossing, _hoop(team)) <= RIM_RADIUS - BALL_RADIUS + 0.008:
+			if _flat_distance(crossing, _hoop(team)) <= _rim_radius() - BALL_RADIUS + 0.008:
 				if team != shot_team or flight_kind != "shot":
 					shot_value = 2
 				shot_team = team
@@ -3882,6 +3934,8 @@ func _try_score_crossing(previous: Vector3) -> bool:
 	return false
 
 func _step_ball(dt: float, wait_for_bounce := false) -> void:
+	if chaos != null and chaos.drives_ball(dt):
+		return
 	if dunk_left > 0.0:
 		var previous := ball.position
 		dunk_left = maxf(0.0, dunk_left - dt)
@@ -3964,7 +4018,7 @@ func _step_ball(dt: float, wait_for_bounce := false) -> void:
 			var fraction := (HOOP_Y - previous.y) / (ball.position.y - previous.y)
 			var crossing := previous.lerp(ball.position, fraction)
 			for team in range(2):
-				if _flat_distance(crossing, _hoop(team)) <= RIM_RADIUS:
+				if _flat_distance(crossing, _hoop(team)) <= _rim_radius():
 					upward_rim_crossings |= 1 << team
 		hoop_sound_cooldown = maxf(0.0, hoop_sound_cooldown - step)
 		_collide_hoops(previous)
@@ -3978,7 +4032,10 @@ func _step_ball(dt: float, wait_for_bounce := false) -> void:
 			continue
 		if ball.position.y <= BALL_RADIUS and not opening_tip:
 			ball.position.y = BALL_RADIUS
+			var impact := maxf(0.0, -ball_velocity.y)
 			ball_velocity = BALL_DYNAMICS.floor_velocity(ball_velocity)
+			if chaos != null:
+				ball_velocity.y = chaos.floor_bounce(impact, ball_velocity.y)
 			if is_zero_approx(ball_velocity.y):
 				ball_velocity = BALL_DYNAMICS.rolling_velocity(ball_velocity, step)
 			flight_kind = "loose"
@@ -4119,6 +4176,7 @@ func _build_hoop(rim: Vector3, side: float) -> void:
 	rim_mesh.rings = 48
 	rim_mesh.ring_segments = 12
 	var metal := _mesh(rim_mesh, rim, Color("#f06427"))
+	rim_meshes.append(metal)
 	var coating := metal.material_override as StandardMaterial3D
 	coating.roughness = 0.34
 	coating.metallic = 0.22
@@ -4210,8 +4268,8 @@ func _collide_hoops(previous: Vector3) -> void:
 			continue
 		var radial := Vector3(ball.position.x - rim.x, 0, ball.position.z - rim.z)
 		if radial.length_squared() > 0.0001:
-			var metal := rim + radial.normalized() * (RIM_RADIUS + RIM_TUBE)
-			_bounce_off(metal, BALL_RADIUS + RIM_TUBE, 0.23, 0.73, "No aro!", previous)
+			var metal := rim + radial.normalized() * (_rim_radius() + RIM_TUBE)
+			_bounce_off(metal, BALL_RADIUS + RIM_TUBE, 0.23 * (chaos.rim_bounce_scale() if chaos != null else 1.0), 0.73, "No aro!", previous)
 		var side := signf(rim.z)
 		_collide_hoop_box(Vector3(0, 3.44, side * BOARD_Z), BOARD_SIZE * 0.5,
 			0.31, 0.82, "Na tabela!", previous)
@@ -4227,9 +4285,9 @@ func _collide_hoops(previous: Vector3) -> void:
 		# A slow ball can balance between the back of the rim and the glass.
 		var behind_rim := (ball.position.z - rim.z) * side
 		var above_rim := ball.position.y - rim.y
-		if behind_rim >= RIM_RADIUS - RIM_TUBE and absf(ball.position.z) < BOARD_Z \
+		if behind_rim >= _rim_radius() - RIM_TUBE and absf(ball.position.z) < BOARD_Z \
 				and above_rim > 0.0 and above_rim <= BALL_RADIUS + RIM_TUBE \
-				and absf(ball.position.x) < RIM_RADIUS and ball_velocity.length_squared() < 0.36:
+				and absf(ball.position.x) < _rim_radius() and ball_velocity.length_squared() < 0.36:
 			var roll_side := -1.0 if ball.position.x < 0.0 else 1.0
 			ball_velocity.x = roll_side * 0.85
 
@@ -4334,6 +4392,7 @@ func _block_shot(previous: Vector3) -> bool:
 	var best_contact := PackedVector3Array()
 	var best_radius := 0.0
 	var arm_block := false
+	var blocker := -1
 	for i in roster.size():
 		var athlete := roster[i]
 		if i == release_actor or athlete.position.y <= 0.15 or knock_time[i] > 0.0:
@@ -4365,6 +4424,7 @@ func _block_shot(previous: Vector3) -> bool:
 			best_distance = arm_distance
 			best_radius = arm_radius
 			arm_block = true
+			blocker = i
 	if best_contact.is_empty():
 		return false
 	var normal := (best_contact[0] - best_contact[1]).normalized()
@@ -4385,11 +4445,15 @@ func _block_shot(previous: Vector3) -> bool:
 	_basket_sound(STEAL_AUDIO)
 	_feel.trigger(0.20, 0.12, 0.045, Haptics.Kind.IMPACT, 1.0, session != null)
 	message = "Toco! Bola solta." if arm_block else "Bloqueio com o corpo!"
+	if chaos != null:
+		chaos.on_block(blocker if arm_block else -1)
 	return true
 
 func _take(index: int, restart := false) -> void:
 	if not restart and _ball_in_basket():
 		return
+	if chaos != null:
+		chaos.on_take(index, restart)
 	if not restart and ((flight_kind == "pass" and index == pass_target) or (_rebound_in_flight() and roster[index].position.y > 0.12)):
 		_begin_receive_carry()
 	else:
@@ -4483,6 +4547,8 @@ func _reset_play(team: int, receiver := 0) -> void:
 		if _team(index) == team:
 			candidates.append(index)
 	_take(candidates[clampi(receiver, 0, candidates.size() - 1)], true)
+	if chaos != null:
+		chaos.on_dead_ball()
 
 func _show_possession_change(index: int, previous: int) -> void:
 	var stolen := previous >= 0 and _team(previous) != _team(index)
@@ -4730,6 +4796,9 @@ func _update_hud() -> void:
 			rows = [["pular", "Pular para receber"], ["tecla:R", "Cancelar ponte aérea"]]
 		else:
 			rows.append_array([["tecla:R", "Chamar a bola"], ["tecla:T", "Ponte aérea"]])
+	if chaos != null and not finished and CHAOS_RULES.is_full(chaos.energy[local_slot]):
+		rows.append_array([["especial1", "Meteoro" if owner_index == local_slot else "Toco Ímã"],
+			["especial2", "Teleguiado" if owner_index == local_slot else "Relâmpago"]])
 	feedback.text = message if not message.is_empty() else tip
 	message_box.visible = not feedback.text.is_empty()
 	if painel != null:

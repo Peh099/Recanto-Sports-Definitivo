@@ -40,6 +40,8 @@ const COMMANDS := {
 		["cancelar", "Cancelar arremesso", {"t": "key", "c": KEY_X}, {"t": "joyb", "c": JOY_BUTTON_DPAD_LEFT}],
 		["crossover", "Crossover (trocar a mão)", {"t": "key", "c": KEY_C}, {"t": "joyb", "c": JOY_BUTTON_RIGHT_SHOULDER}],
 		["pesinho", "Pesinho", {"t": "key", "c": KEY_V}, {"t": "joyb", "c": JOY_BUTTON_DPAD_DOWN}],
+		["especial1", "Especial 1 (Basquete Caos: Meteoro / Toco Ímã)", {"t": "key", "c": KEY_Z}, {"t": "joyb", "c": JOY_BUTTON_DPAD_UP}],
+		["especial2", "Especial 2 (Basquete Caos: Teleguiado / Relâmpago)", {"t": "key", "c": KEY_R}, {"t": "joyb", "c": JOY_BUTTON_DPAD_RIGHT}],
 	],
 	"volei": [
 		["frente", "Mover para frente", {"t": "key", "c": KEY_W}, {}],

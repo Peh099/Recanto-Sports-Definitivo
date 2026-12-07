@@ -48,5 +48,26 @@
 	"defesa_tela": {
 		"mao": [0.42, -0.30, -0.66],
 		"suavizar": 10.0
+	},
+	"caos": {
+		"pontos_fim": 21,
+		"energia": {"cesta2": 0.18, "cesta3": 0.24, "assistencia": 0.12, "rebote": 0.08, "roubo": 0.15, "toco": 0.18},
+		"assistencia_janela_s": 3.0,
+		"virada": [0.04, 0.60],
+		"meteoro": {"alcance": 10.0, "preparo": 0.25, "voo": 0.9, "pico_acima_aro": 0.4, "pico_em": 0.6, "pontos": 3, "raio_queda": 2.2, "queda": 0.7},
+		"teleguiado": {"janela_toco": 0.25, "voo": [1.0, 1.6], "curva": 1.6},
+		"ima": {"alcance": 4.5, "puxa": 1.2, "pulo": 1.6, "tempo": 0.22},
+		"relampago": {"velocidade": 14.0, "alcance": 7.0, "chegada": 0.9, "cambaleia": 0.5},
+		"bots": {"atraso": {"facil": 0.6, "normal": 0.35, "dificil": 0.15}, "meteoro_corredor": 1.5, "teleguiado_marcado": 1.2, "relampago_perto_aro": 9.0},
+		"cartas": {
+			"lista": ["lua", "aro_gigante", "bola_quente", "pula_pula", "zona_dourada"],
+			"troca_cestas": 4,
+			"troca_tempo": 75.0,
+			"lua": {"gravidade": 0.55},
+			"aro_gigante": {"raio": 1.5},
+			"pula_pula": {"quique": 2.0, "quique_max": 0.92, "aro": 1.4},
+			"bola_quente": {"limite": 3.0, "fumaca": 2.0, "protegendo": 1.5, "drible_movendo": 1.0},
+			"zona_dourada": {"raio": 1.4, "pontos": 5, "distancia": [3.0, 8.0]}
+		}
 	}
 }

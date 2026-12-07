@@ -2,7 +2,9 @@
 
 Complementa o basquete normal (`game/basketball/`, números em
 `game/data/mecanicas_basquete.json`). Ideias do autor do Recanto (2026-12-07), em três
-fases. Nada feito ainda.
+fases. **Fase 1 feita** (2026-12-07): `game/basketball/caos_basquete.gd` (regras),
+`caos_basquete_jogo.gd` (partida), testes em `tests/unit/basquete_caos/`, verificação
+`tools/verificar_basquete_caos.gd` e capturas `tools/captura_basquete_caos.gd`.
 
 **Modo, não quadra.** Como no vôlei, no futebol e no golfe, o Caos é a escolha
 **"Modo: Normal | Caos"** da partida e vale nas **três quadras** (Urbana, Selva,
@@ -41,7 +43,7 @@ como reagir, e todo especial tem uma resposta: a Enterrada Meteoro pode levar um
   ("Urbana · Caos").
 - **Fim por pontos:** no Caos, "11 pts" vira **21 pts** (`caos.pontos_fim`), porque
   saem muito mais pontos. Os fins por tempo (3/5/10 min) não mudam.
-- **Fase 1: só partida local** (com bots). Na LAN, a escolha fica escondida até a
+- **Fase 1: só partida local** (com bots). Ao criar sala na LAN, a escolha fica escondida até a
   fase 3.
 
 ### Energia
@@ -50,12 +52,12 @@ como reagir, e todo especial tem uma resposta: a Enterrada Meteoro pode levar um
 
   | Jogada | Energia |
   |---|---|
-  | Cesta de 2 | +0,12 |
-  | Cesta de 3 | +0,16 |
-  | Assistência (passe seguido de cesta em até 3 s, sem drible de outro) | +0,08 |
-  | Rebote (de ataque ou de defesa) | +0,05 |
-  | Roubo comum (sem especial) | +0,10 |
-  | Toco comum (sem especial) | +0,12 |
+  | Cesta de 2 | +0,18 |
+  | Cesta de 3 | +0,24 |
+  | Assistência (passe seguido de cesta em até 3 s, sem drible de outro) | +0,12 |
+  | Rebote (de ataque ou de defesa) | +0,08 |
+  | Roubo comum (sem especial) | +0,15 |
+  | Toco comum (sem especial) | +0,18 |
 
 - Cestas e tocos feitos **com** especial não dão energia.
 - **Bônus de virada:** ganho × (1 + min(desvantagem_em_pontos × 0,04; 0,60)).
@@ -123,10 +125,11 @@ não no cipó). Sem alvo válido, o especial **não sai**, a energia fica e apar
 - **Teleguiado:** com a bola, marcado de perto (defensor a < 1,2 m) e fora do alcance
   do Meteoro.
 - **Toco Ímã:** contra um arremesso ou Meteoro do adversário que o bot alcança.
-- **Roubo Relâmpago:** quando o portador adversário está a até 7 m e a < 6 m do
+- **Roubo Relâmpago:** quando o portador adversário está a até 7 m e a < 9 m do
   próprio aro.
-- A dificuldade muda só o atraso da reação: 0,15 s no difícil, 0,35 s no normal e
-  0,6 s no fácil.
+- O basquete não tem nível de dificuldade: os bots esperam **0,35 s** com a barra cheia
+  antes de usar um especial (`caos.bots.atraso.normal`; fácil e difícil já ficam no JSON
+  para quando houver dificuldade).
 
 ### Cartas do caos
 - O jogo sorteia uma carta no início da partida e outra a cada **4 cestas somadas**
@@ -135,14 +138,14 @@ não no cipó). Sem alvo válido, o especial **não sai**, a energia fica e apar
   vezes seguidas.
 - A carta nova aparece em destaque ("CARTA: LUA") e fica escrita no HUD, abaixo do
   placar. Vale para todos, bots incluídos (eles jogam com ela).
-- A troca espera a bola morta (depois da cesta, até a reposição): nunca muda no meio
-  de uma jogada.
+- A troca espera a bola morta (a reposição depois da cesta ou do fim dos 24 s) ou a troca
+  de posse entre os times: nunca muda no meio de uma jogada.
 
 | Carta | Efeito | Números (`caos.cartas`) |
 |---|---|---|
-| **Lua** | gravidade menor: pulos e arremessos voam mais, e dá para enterrar da linha de 3 | gravidade × 0,55; o arremesso normal compensa a mira para a gravidade menor |
+| **Lua** | gravidade menor: a bola e os pulos sobem bem mais e caem devagar | gravidade × 0,55 (bola e pulo); o arremesso de quem joga sai com a velocidade × √0,55, e assim a mesma mira faz o mesmo caminho, mais devagar |
 | **Aro gigante** | os dois aros crescem, e quase tudo cai | raio do aro × 1,5; a rede acompanha |
-| **Bola quente** | quem segura a bola por mais de 3 s queima a mão e entrega a posse ao adversário | `bola_quente.limite` 3,0 s; a bola fumega a partir de 2 s; passe, arremesso ou drible em movimento (> 1 m/s) zeram o tempo; protegendo, o tempo corre 1,5× |
+| **Bola quente** | quem segura a bola por mais de 3 s queima a mão, e o adversário repõe a bola do fundo (como no fim dos 24 s) | `bola_quente.limite` 3,0 s; a bola fumega a partir de 2 s; passe, arremesso ou drible em movimento (> 1 m/s) zeram o tempo; protegendo, o tempo corre 1,5× |
 | **Pula-pula** | a bola quica o dobro, e o rebote vira loteria | quique × 2 (máx. 0,92); o aro também devolve mais (× 1,4) |
 | **Zona dourada** | um círculo dourado no chão; a cesta feita de dentro dele vale 5 | raio 1,4 m; muda de lugar a cada cesta, sorteado no meio campo de ataque do time com a bola, a 3–8 m do aro |
 
@@ -164,8 +167,10 @@ não no cipó). Sem alvo válido, o especial **não sai**, a energia fica e apar
 - **Zona dourada:** o valor da cesta é `5` se o pé de apoio do arremesso estava dentro
   do círculo; senão o valor normal (2 ou 3).
 - **Expectativa de energia (para ajustar):** num 2×2 a 21 pontos, cada atleta faz cerca
-  de 4 cestas, 1 assistência, 5 rebotes e 1 roubo, ou seja, ≈ 0,5 + 0,08 + 0,25 + 0,10
-  ≈ 0,9. A meta é **1 a 2 especiais por atleta por partida**, e mais para quem está
+  de 4 cestas, 1 assistência, 5 rebotes e 1 roubo, ou seja, ≈ 0,8 + 0,12 + 0,4 + 0,15
+  ≈ 1,5. Os ganhos começaram 1/3 menores, e na simulação com bots
+  (`verificar_basquete_caos.gd`) saía cerca de um especial por partida inteira; por isso
+  subiram. A meta é **1 a 2 especiais por atleta por partida**, e mais para quem está
   perdendo.
 
 ## Casos de borda
@@ -208,7 +213,7 @@ não no cipó). Sem alvo válido, o especial **não sai**, a energia fica e apar
 | Chave | Padrão | Faixa segura |
 |---|---|---|
 | `pontos_fim` | 21 | 15–31 |
-| `energia.cesta2` / `cesta3` / `assistencia` / `rebote` / `roubo` / `toco` | 0,12 / 0,16 / 0,08 / 0,05 / 0,10 / 0,12 | ±50 % |
+| `energia.cesta2` / `cesta3` / `assistencia` / `rebote` / `roubo` / `toco` | 0,18 / 0,24 / 0,12 / 0,08 / 0,15 / 0,18 | ±50 % |
 | `virada` | [0,04; 0,60] | 0,02–0,08; teto 0,3–1,0 |
 | `meteoro.alcance` / `preparo` / `voo` / `pontos` / `raio_queda` / `queda` | 10 m / 0,25 s / 0,9 s / 3 / 2,2 m / 0,7 s | — |
 | `teleguiado.janela_toco` | 0,25 s | 0,15–0,4 s |
@@ -219,6 +224,7 @@ não no cipó). Sem alvo válido, o especial **não sai**, a energia fica e apar
 | `cartas.bola_quente.limite` / `protegendo` | 3,0 s / 1,5× | 2–5 s |
 | `cartas.zona.raio` / `pontos` / `distancia` | 1,4 m / 5 / [3; 8] m | — |
 | `bots.atraso` | fácil 0,6 / normal 0,35 / difícil 0,15 s | — |
+| `bots.meteoro_corredor` / `teleguiado_marcado` / `relampago_perto_aro` | 1,5 m / 1,2 m / 9 m | o Relâmpago começou em 6 m, mas os atacantes soltam o Meteoro a 10 m e o bot quase nunca roubava |
 
 ## Critérios de aceite (fase 1)
 
@@ -237,8 +243,10 @@ não no cipó). Sem alvo válido, o especial **não sai**, a energia fica e apar
 7. Bola quente: segurar parado por 3 s entrega a posse; passar ou driblar em movimento
    zera o tempo (teste unitário).
 8. Zona dourada: uma cesta de dentro do círculo vale 5 (teste unitário).
-9. Os bots usam os quatro especiais numa partida 2×2 de 21 pontos (verificação
-   headless que conta os especiais usados).
+9. Os bots usam os quatro especiais numa partida 2×2 (verificação headless
+   `verificar_basquete_caos.gd -- <quadra> 400 --encher`, que enche a barra dos bots a
+   cada 4 s e conta os especiais), e a partida sem `--encher` termina em 21 com a carta
+   trocando.
 10. Captura de tela retida em `production/qa/evidence/basquete-caos-<data>/`: os
     quatro especiais, as cinco cartas e o HUD, nas três quadras.
 

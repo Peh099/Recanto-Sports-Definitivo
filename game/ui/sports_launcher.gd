@@ -1034,6 +1034,8 @@ var _basketball_map_art: Texture2D
 var _basketball_map: CHOICES.Options
 var _basketball_side: CHOICES.Options
 var _basketball_rules: CHOICES.Options
+## Normal | Caos (design/gdd/basquete-caos.md; local matches only for now).
+var _basketball_style: CHOICES.Options
 var _basketball_format: CHOICES.Options
 var _basketball_roster: HBoxContainer
 var _basketball_result_panel: VBoxContainer
@@ -1070,7 +1072,12 @@ func _build_basketball_page() -> void:
 	_basketball_format = CHOICES.add_to(grid, "Equipes", ["1 × 1", "2 × 2", "3 × 3"], "")
 	_basketball_format.select(1)
 	_basketball_side = CHOICES.add_to(grid, "Seu lado", ["Casa", "Visitante"], "singleplayer", [VISUAL.CORAL, VISUAL.MINT])
-	_basketball_rules = CHOICES.add_to(page, "Fim da partida", ["11 pts", "3 min", "5 min", "10 min"], "target")
+	var rules_row := GridContainer.new()
+	rules_row.columns = 2
+	page.add_child(rules_row)
+	_basketball_rules = CHOICES.add_to(rules_row, "Fim da partida", ["11 pts", "3 min", "5 min", "10 min"], "target")
+	_basketball_style = CHOICES.add_to(rules_row, "Modo", ["Normal", "Caos"], "", [VISUAL.YELLOW, VISUAL.CORAL])
+	_basketball_style.tooltip_text = "Caos: especiais (Z / R) que enchem jogando bem, e uma carta maluca a cada 4 cestas (Lua, Aro gigante, Bola quente…). No Caos, \"11 pts\" vira 21 pontos."
 	_basketball_format.item_selected.connect(func(_index): _basketball_rebuild_roster())
 	_basketball_side.item_selected.connect(func(_index): _basketball_rebuild_roster())
 	var roster_toggle := _menu_btn("Escalação", "secondary", func(): _basketball_roster.visible = not _basketball_roster.visible)
@@ -1117,6 +1124,8 @@ func _open_basketball_setup(network: String) -> void:
 	_basketball_title.text = "CRIAR SALA  ·  BASQUETE" if host else "PARTIDA LOCAL  ·  BASQUETE"
 	_basketball_play.text = "Criar sala" if host else "Jogar"
 	_basketball_practice.visible = not host
+	# The Caos is local only in fase 1 (the LAN room keeps the normal game).
+	_basketball_style.visible = not host
 	_show(_basketball_page)
 
 
@@ -1128,6 +1137,7 @@ func _restore_basketball() -> void:
 	_basketball_side.select(int(previous_teams[0]) if not previous_teams.is_empty() else 0)
 	_basketball_format.select(int(settings.get("size", 2)) - 1)
 	_basketball_rules.select(maxi(0, [0, 180, 300, 600].find(int(settings.get("duration", 0)))))
+	_basketball_style.select(1 if settings.get("chaos", false) is bool and bool(settings.get("chaos", false)) else 0)
 	_basketball_rebuild_roster()
 	for index in BASKETBALL_ARENAS.size():
 		if Stage.info(BASKETBALL_ARENAS[index]).venue == settings.get("scene", ""):
@@ -1221,7 +1231,8 @@ func _basketball_launch(network: String, practice := false) -> void:
 	GameConfig.set_meta("basketball_settings", {"teams": teams,
 		"duration": [0, 180, 300, 600][_basketball_rules.selected], "scene": scene, "size": _basketball_format.selected + 1, "bots": bots,
 		"home": _basketball_format.selected + 1, "away": _basketball_format.selected + 1,
-		"network": network, "address": address, "practice": practice})
+		"network": network, "address": address, "practice": practice,
+		"chaos": network.is_empty() and not practice and _basketball_style.selected == 1})
 	_wipe_to(scene if network.is_empty() else "res://game/basketball/basketball_session.tscn")
 
 
@@ -1943,7 +1954,8 @@ func _olimp_begin() -> void:
 func _olimp_specs(sport: String) -> Array:
 	match sport:
 		"basquete":
-			return [["quadra", "Quadra", ["Urbana", "Selva", "Órbita"]], ["fim", "Fim da partida", ["11 pts", "3 min", "5 min", "10 min"]]]
+			return [["quadra", "Quadra", ["Urbana", "Selva", "Órbita"]], ["modo", "Modo", ["Normal", "Caos"]],
+				["fim", "Fim da partida", ["11 pts", "3 min", "5 min", "10 min"]]]
 		"tenis":
 			return [["regras", "Regras", ["Especiais", "Simples"]], ["duracao", "Duração", ["1 set", "Melhor de 3", "Torneio"]]]
 		"volei":
@@ -2294,7 +2306,8 @@ func _olimp_basketball(played: Dictionary, pick: Callable) -> void:
 	teams[0] = you_team
 	var scene: String = Stage.info(BASKETBALL_ARENAS[pick.call("quadra")]).venue
 	GameConfig.set_meta("basketball_settings", {"teams": teams, "duration": [0, 180, 300, 600][pick.call("fim")],
-		"scene": scene, "size": size, "bots": bots, "home": size, "away": size, "network": "", "address": "", "practice": false})
+		"scene": scene, "size": size, "bots": bots, "home": size, "away": size, "network": "", "address": "", "practice": false,
+		"chaos": pick.call("modo") == 1})
 	_wipe_to(scene)
 
 ## tennis_entry: slot i plays for team i % 2, the player in slot 0 or 1.
