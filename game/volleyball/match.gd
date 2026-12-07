@@ -471,6 +471,9 @@ func _start_rally(rotate: bool) -> void:
 		s.body.diving = 0.0
 		s.body.blocking = false
 		s.body.airborne = false
+		s.body.stamina = float(TUNING.get_section("atleta").estamina)
+		s.body.burned_out = false
+		s.body.jump_cooldown = 0.0
 		s.pending.clear()
 		s.holding_hit = false
 		s.holding_set = false
@@ -1341,9 +1344,10 @@ func _serve_hit_window() -> void:
 	var jump: bool = _bot_serve.jump
 	# Take off so the body peaks as the ball falls to about 2.9 m.
 	if jump and not server.body.airborne and ball.velocity.y < 0.0 and ball.time_to_height(2.9) <= 0.45:
-		server.body.velocity.y = TUNING.pick(TUNING.get_section("atleta").pulo, 1.0) * float(_bot_serve.get("jump_scale", 1.0)) * 0.85
-		server.body.airborne = true
-		server.body.velocity.z = -side(server.team) * 2.4
+		if server.body.spend_jump(0.85):
+			server.body.velocity.y = TUNING.pick(TUNING.get_section("atleta").pulo, 1.0) * float(_bot_serve.get("jump_scale", 1.0)) * 0.85
+			server.body.airborne = true
+			server.body.velocity.z = -side(server.team) * 2.4
 	var reach_ok: bool = server.body.can_reach(ball.position, true, false)
 	var ready: bool = (jump and server.body.airborne and ball.velocity.y < 0.0) or (not jump and ball.velocity.y < 0.0 and ball.position.y < 1.6)
 	if reach_ok and ready and _closing_in(server, true, false):
@@ -1423,13 +1427,16 @@ func _bot_intent(s: Seat) -> void:
 	if plan.block and s.body.airborne:
 		s.intent.block_held = true
 
-func _bot_jump(s: Seat, charge: float) -> void:
+func _bot_jump(s: Seat, charge: float) -> bool:
 	if s.body.airborne or not s.body.is_free():
-		return
+		return false
+	if not s.body.spend_jump(charge):
+		return false
 	var jump: Array = TUNING.get_section("atleta").pulo
 	s.body.velocity.y = TUNING.pick(jump, charge * float(bots[s.team]._diff.pulo))
 	s.body.airborne = true
 	s.body.used_touch_this_jump = false
+	return true
 
 func _bot_touches() -> void:
 	if phase != Phase.LIVE:
@@ -1649,7 +1656,8 @@ func _bot_attack_jump(s: Seat, brain) -> void:
 	var air_time := maxf(t_hit, 0.15)
 	if flat.length() > s.body.max_speed() * 1.3 * air_time + 0.6:
 		return  # cannot get there: let it drop to a save
-	_bot_jump(s, 1.0)
+	if not _bot_jump(s, 1.0):
+		return
 	var run := flat / air_time
 	s.body.velocity.x = run.x
 	s.body.velocity.z = run.z

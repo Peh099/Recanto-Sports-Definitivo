@@ -206,3 +206,26 @@ func test_chase_bot_runs_instead_of_spamming_dive_on_reachable_ball() -> void:
 	var plan = brain.plans[1]
 	assert_bool(plan.sprint).is_true()
 	assert_bool(plan.dive).is_false()
+
+func test_jumping_costs_stamina_and_prevents_jump_spam() -> void:
+	var body := BODY.new()
+	var start_stamina: float = body.stamina
+	# First full jump succeeds and spends pulo_custo[1].
+	assert_bool(body.spend_jump(1.0)).is_true()
+	assert_float(body.stamina).is_less(start_stamina - 20.0)
+	# Repeated full jumps eventually exhaust stamina and block further jumping.
+	var jumps := 1
+	while body.spend_jump(1.0):
+		jumps += 1
+	assert_int(jumps).is_between(3, 4)
+	assert_bool(body.can_jump(1.0)).is_false()
+	# Landing also applies a brief jump cooldown (even with endless stamina).
+	var endless := BODY.new()
+	endless.endless_stamina = true
+	endless.airborne = true
+	endless.position = Vector3(0.0, 0.05, 0.0)
+	endless.velocity = Vector3(0.0, -5.0, 0.0)
+	for i in 3:
+		endless.step(DT, BODY.Intent.new(), 22.0)
+	assert_bool(endless.airborne).is_false()
+	assert_bool(endless.can_jump(0.0)).is_false()

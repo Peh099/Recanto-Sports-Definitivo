@@ -71,6 +71,7 @@ var block_cooldown := 0.0
 ## Last grounded z (foot faults) and lock after touching.
 var last_ground_z := 0.0
 var touch_lock := 0.0
+var jump_cooldown := 0.0
 var recovering := 0.0
 ## Hard receive "plant" multiplier on velocity.
 var planted := 0.0
@@ -137,6 +138,7 @@ func is_free() -> bool:
 func step(dt: float, intent: Intent, gravity: float) -> void:
 	launched_full = false
 	touch_lock = maxf(0.0, touch_lock - dt)
+	jump_cooldown = maxf(0.0, jump_cooldown - dt)
 	recovering = maxf(0.0, recovering - dt)
 	block_cooldown = maxf(0.0, block_cooldown - dt)
 	_plant_cooldown = maxf(0.0, _plant_cooldown - dt)
@@ -173,7 +175,7 @@ func _stamina_step(dt: float, intent: Intent) -> void:
 	elif sprinting:
 		stamina = maxf(0.0, stamina - float(_a.disparada_gasto) * stamina_scale * dt)
 		_idle_time = 0.0
-	else:
+	elif not airborne:
 		_idle_time += dt
 	if stamina <= 0.0 and not burned_out and not endless_stamina:
 		burned_out = true
@@ -244,7 +246,7 @@ func _ground_step(dt: float, intent: Intent) -> void:
 		else:
 			start_dive(intent.aim - position)
 		return
-	if intent.jump_held and not burned_out:
+	if intent.jump_held and (can_jump(0.0) or (_charge_time > 0.0 and not burned_out)):
 		_charge_time += dt
 		jump_charge = minf(1.0, _charge_time / float(_a.pulo_carga))
 		if jump_charge >= 1.0:
@@ -253,6 +255,29 @@ func _ground_step(dt: float, intent: Intent) -> void:
 				jump_charge = maxf(0.0, 1.0 - (_full_time - 1.0) * 1.2)
 	elif _charge_time > 0.0:
 		_take_off()
+
+## Stamina cost of a jump at [param charge] (0..1).
+func jump_cost(charge: float) -> float:
+	var pair: Array = _a.get("pulo_custo", [18.0, 28.0])
+	return TUNING.pick(pair, clampf(charge, 0.0, 1.0)) * stamina_scale
+
+## True when the athlete has enough stamina and is past the landing cooldown.
+func can_jump(charge := 0.0) -> bool:
+	if burned_out or jump_cooldown > 0.0:
+		return false
+	return endless_stamina or stamina >= jump_cost(charge)
+
+## Deducts jump stamina; returns false when the athlete cannot jump right now.
+func spend_jump(charge: float, extra := 0.0) -> bool:
+	if not can_jump(charge):
+		return false
+	if not endless_stamina:
+		stamina = maxf(0.0, stamina - jump_cost(charge) - extra * stamina_scale)
+		_idle_time = 0.0
+		if stamina <= 0.01:
+			burned_out = true
+			_burn_hold = float(_a.esgotado[0]) * 0.65
+	return true
 
 func cancel_jump_charge() -> void:
 	_charge_time = 0.0
@@ -264,14 +289,19 @@ func _take_off() -> void:
 	var jump_pair: Array = _a.pulo
 	var speed := TUNING.pick(jump_pair, jump_charge)
 	bam = not is_bot and jump_charge >= 1.0 and _full_time >= float(bam_window[0]) and _full_time <= float(bam_window[1])
+	var actual_charge := jump_charge
+	if not spend_jump(actual_charge, 4.0 if bam else 0.0):
+		# Fall back to a lighter jump if stamina covers the minimum cost.
+		if not spend_jump(0.0):
+			bam = false
+			cancel_jump_charge()
+			return
+		bam = false
+		actual_charge = 0.0
+		speed = float(jump_pair[0])
 	if bam:
 		speed = float(jump_pair[1]) * float(bam_window[2])
-		# Reward perfect BAM timing: high stamina cost instead of instant punitive burnout.
-		stamina = maxf(0.0, stamina - 0.55)
-		if stamina <= 0.01:
-			burned_out = true
-			_burn_hold = float(_a.esgotado[0]) * 0.65
-	launched_full = jump_charge >= 1.0
+	launched_full = actual_charge >= 1.0
 	var carry: Array = _a.corrida_pulo
 	var keep := float(carry[1]) if _sprint_boost > 1.05 else float(carry[0])
 	velocity.x *= keep
@@ -351,6 +381,7 @@ func _integrate(dt: float, gravity: float) -> void:
 		if airborne:
 			airborne = false
 			blocking = false
+			jump_cooldown = float(_a.get("pulo_espera", 0.35))
 		velocity.y = 0.0
 
 ## Starts a dive toward [param direction] (flat), sliding at most
