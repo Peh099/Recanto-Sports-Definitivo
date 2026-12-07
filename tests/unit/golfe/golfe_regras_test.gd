@@ -144,6 +144,11 @@ func test_card_strength_carries_farther() -> void:
 	var plain := RULES.shot(index, {"power": 1.0, "error": 0.0}, Vector3.FORWARD, "fairway", Vector2.ZERO, {})
 	var strong := RULES.shot(index, {"power": 1.0, "error": 0.0}, Vector3.FORWARD, "fairway", Vector2.ZERO, {"forca": 1.15})
 	assert_float(strong.velocity.length()).is_greater(plain.velocity.length())
+	assert_float(RULES.club_reach(index, "fairway", {"forca": 1.15})).is_greater(RULES.club_reach(index, "fairway", {"forca": 0.88}) + 25.0)
+	# Técnica reduz o desvio lateral quando o jogador erra o tempo do medidor.
+	var low_err := RULES.shot(index, {"power": 1.0, "error": 0.06}, Vector3.FORWARD, "fairway", Vector2.ZERO, {"tecnica": 0.88})
+	var high_err := RULES.shot(index, {"power": 1.0, "error": 0.06}, Vector3.FORWARD, "fairway", Vector2.ZERO, {"tecnica": 1.15})
+	assert_float(absf(low_err.velocity.x)).is_greater(absf(high_err.velocity.x) * 2.5)
 
 func test_irons_and_wedge_carry_most_of_their_distance_in_the_air() -> void:
 	# A real iron flies most of the way; the roll is the smaller part.

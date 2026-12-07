@@ -8,6 +8,7 @@ extends RefCounted
 ## Numbers: game/data/mecanicas_basquete.json.
 
 const TUNING_PATH := "res://game/data/mecanicas_basquete.json"
+const ATTR := preload("res://game/core/atributos_atleta.gd")
 static var _data: Dictionary = {}
 
 static func tuning() -> Dictionary:
@@ -141,7 +142,29 @@ static func shot_window(launch: Callable, from: Vector3, rim: Vector3, gravity: 
 ## Meters a shot may land off the rim and still count in the window, wider
 ## with the shooter's técnica multiplier.
 static func shot_slack(tecnica: float) -> float:
-	return _num("faixa_arremesso", "folga_m", 0.2) * clampf(tecnica, 0.6, 1.6)
+	return _num("faixa_arremesso", "folga_m", 0.2) * ATTR.precision_window(tecnica)
+
+## Launch speed (m/s) of a jump shot at [param force] 0..1 for an athlete with
+## força multiplier [param forca_mult]: stronger athletes launch faster and
+## reach the rim from much farther out (range scales with speed²).
+static func shot_launch_speed(force: float, forca_mult := 1.0) -> float:
+	var f := clampf(force, 0.0, 1.0)
+	var scale := ATTR.power_scale(forca_mult, 1.35)
+	var lo := 6.2 * lerpf(1.0, scale, 0.25)
+	var hi := 14.5 * scale
+	return lerpf(lo, hi, f)
+
+## Maximum execution dispersion ({angle: radians, speed: relative fraction})
+## applied on a human shot release from [param distance] m: high técnica keeps
+## the shot laser-true, while low técnica introduces real aim and power scatter.
+static func shot_dispersion(tecnica_mult: float, distance: float) -> Dictionary:
+	var spread := ATTR.spread_scale(tecnica_mult)
+	var deficit := ATTR.skill_deficit(tecnica_mult)
+	var dist_factor := clampf(distance / 6.0, 0.30, 1.85)
+	return {
+		"angle": (0.0035 * spread + deficit * 0.044) * dist_factor,
+		"speed": (0.004 * spread + deficit * 0.055) * dist_factor,
+	}
 
 ## The green band of the arc meter: the power that reaches the rim as aimed
 ## (shot_window's best) give or take half a band, wider with técnica.
@@ -152,7 +175,7 @@ static func shot_zone(launch: Callable, from: Vector3, rim: Vector3, gravity: fl
 	var window := shot_window(launch, from, rim, gravity, shot_slack(tecnica))
 	if window.is_empty():
 		return {}
-	var half := _num("faixa_arremesso", "meia_faixa", 0.06) * clampf(tecnica, 0.6, 1.6)
+	var half := _num("faixa_arremesso", "meia_faixa", 0.06) * ATTR.precision_window(tecnica)
 	var best := float(window.best)
 	return {"best": best, "lo": maxf(0.0, best - half), "hi": minf(1.0, best + half)}
 
@@ -211,10 +234,10 @@ static func spin(velocity: Vector3, kind: String, radius: float) -> Vector3:
 
 # ------------------------------------------------------------------ pass ---
 ## Pace (m/s) of a pass held [param seconds]: quick and flat, harder the
-## longer it is held.
-static func pass_speed(seconds: float) -> float:
+## longer it is held, and scaled by the passer's força multiplier.
+static func pass_speed(seconds: float, forca_mult := 1.0) -> float:
 	var span: Array = tuning().get("passe", {}).get("velocidade", [11.0, 16.0])
-	return lerpf(float(span[0]), float(span[1]), clampf(seconds / _num("passe", "carga_cheia_s", 0.72), 0.0, 1.0))
+	return lerpf(float(span[0]), float(span[1]), clampf(seconds / _num("passe", "carga_cheia_s", 0.72), 0.0, 1.0)) * clampf(forca_mult, 0.7, 1.5)
 
 # ----------------------------------------------------------------- trail ---
 ## How long a ball's trail lasts (s), and the least speed that leaves one.

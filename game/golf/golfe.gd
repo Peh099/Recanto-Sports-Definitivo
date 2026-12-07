@@ -1255,7 +1255,12 @@ func _set_power(value: float) -> void:
 func _swing_now(accuracy: Variant) -> void:
 	var g := golfers[current]
 	accuracy_mark = accuracy
-	var result := RULES.swing(power_mark, accuracy, _card(g).tecnica)
+	var tec := float(_card(g).tecnica)
+	var result := RULES.swing(power_mark, accuracy, tec)
+	# Low-technique athletes carry natural execution scatter even on a clean press.
+	var deficit := ATTR.skill_deficit(tec)
+	if deficit > 0.0 and not bool(result.get("missed", false)):
+		result["error"] = float(result.error) + _rng.randf_range(-0.028, 0.028) * deficit
 	_start_swing(g, result, spin)
 	if result.perfect:
 		_show_message("PERFEITA!", 0.9, VISUAL.YELLOW)
@@ -1447,7 +1452,7 @@ func _card(g: Golfer) -> Dictionary:
 		"tecnica": g.attr.mult("tecnica", "recepcao" if id == RULES.PUTTER else ""),
 		"alcance": g.attr.mult("alcance", "bloqueio"),
 		"velocidade": g.attr.mult("velocidade"),
-		"folego": g.attr.mult("folego"),
+		"folego": g.attr.endurance_gain(),
 	}
 
 
@@ -1461,7 +1466,7 @@ func _plan_shot(g: Golfer) -> Dictionary:
 	var card := _card(g)
 	var lie: String = g.ball.lie
 	var club := RULES.best_club(_distance(g), lie)
-	var reach := float(RULES.club(club).distancia) * float(RULES.lie_info(lie).get("forca", 1.0))
+	var reach := RULES.club_reach(club, lie, card)
 	var felt := RULES.felt_wind(wind, float(card.folego))
 	# Targets in order: the pin when in reach, then points along the hole,
 	# each shorter; the first whose simulated ball ends in play (not in the
@@ -1478,12 +1483,12 @@ func _plan_shot(g: Golfer) -> Dictionary:
 	if g.try_roof and _roof_cup.is_finite() and lie != "telhado":
 		var roof_far := Vector2(_roof_cup.x - from.x, _roof_cup.z - from.z).length()
 		var roof_club := RULES.best_club(roof_far, lie)
-		var roof_reach := float(RULES.club(roof_club).distancia) * float(RULES.lie_info(lie).get("forca", 1.0))
+		var roof_reach := RULES.club_reach(roof_club, lie, card)
 		if roof_far < _distance(g) and roof_far <= roof_reach * 1.02:
 			var try := _plan_to(g, roof_club, _roof_cup, felt, card)
 			var ends := _simulate_ball(g, roof_club, try.aim, float(try.power), felt, card)
 			if String(ends.lie) == "telhado" or String(ends.state) == "buraco":
-				var miss := clampf(_rng.randfn(0.0, 0.03 / float(card.tecnica)), -0.1, 0.1)
+				var miss := clampf(_rng.randfn(0.0, 0.03 * ATTR.spread_scale(float(card.tecnica))), -0.1, 0.1)
 				return {"club": roof_club, "aim": try.aim, "power": float(try.power), "accuracy": miss}
 	var plan := {}
 	for target in targets:
@@ -1491,10 +1496,10 @@ func _plan_shot(g: Golfer) -> Dictionary:
 		if plan.safe:
 			break
 	# Its own mistakes: técnica keeps them small.
-	var sloppiness := 0.035 / float(card.tecnica)
+	var sloppiness := 0.035 * ATTR.spread_scale(float(card.tecnica))
 	var accuracy: float = clampf(_rng.randfn(0.0, sloppiness), -0.12, 0.12)
 	# Power off by a share of the shot (a short putt stays short).
-	var power_error := _rng.randfn(0.0, 0.05 / float(card.tecnica))
+	var power_error := _rng.randfn(0.0, 0.05 * ATTR.spread_scale(float(card.tecnica)))
 	return {"club": club, "aim": plan.aim, "power": clampf(float(plan.power) * (1.0 + power_error), 0.02, 1.0), "accuracy": accuracy}
 
 ## Aim and power that take the ball to [param target] (corrected for wind
@@ -2306,14 +2311,14 @@ func _update_hud() -> void:
 		var lie := String(g.ball.lie)
 		_lie_label.text = ground_text(lie)
 		_lie_label.add_theme_color_override("font_color", ground_tint(lie))
-		# The reach as this ground lets the club go.
-		var reach := float(club.distancia) * float(RULES.lie_info(lie).get("forca", 1.0))
+		# The reach as this ground and athlete's card let the club go.
+		var reach := RULES.club_reach(g.club, lie, _card(g))
 		_info_label.text = "até %d m · buraco a %d m · tacada %d" % [roundi(reach), roundi(_distance(g)), g.strokes + 1]
 	_meter.set("mark", mark)
 	var phase := _phase()
 	_meter.set("power", power_mark if phase in ["precisao", "tacada"] else -1.0)
 	_meter.set("active", phase in ["forca", "precisao"])
-	_meter.set("zone", float(RULES.tuning().get("medidor", {}).get("zona_perfeita", 0.02)) * (float(_card(golfers[current]).tecnica) if current >= 0 else 1.0))
+	_meter.set("zone", RULES.perfect_zone(float(_card(golfers[current]).tecnica) if current >= 0 else 1.0))
 	_meter.queue_redraw()
 	_update_command_rows(phase)
 	if chaos:

@@ -1246,14 +1246,13 @@ func _pass(a: Athlete, direction: Vector3) -> void:
 	if best != null:
 		var target := _flat(best.node.position) + best.velocity * 0.35
 		var gap := target - _flat(ball.position)
-		# Technique keeps the pass on line.
-		var miss: float = (2.0 - a.attr.mult("tecnica")) - 1.0
-		gap = gap.rotated(Vector3.UP, _rng.randf_range(-0.12, 0.12) * maxf(0.0, miss + 0.15) * 4.0)
-		var speed := clampf(gap.length() * 1.5 + 5.0, 9.0, 19.0)
+		# Technique keeps the pass on line; força zips it faster.
+		gap = gap.rotated(Vector3.UP, _rng.randf_range(-0.085, 0.085) * a.attr.spread())
+		var speed: float = clampf(gap.length() * 1.5 + 5.0, 9.0, 19.0) * float(a.attr.mult("forca"))
 		velocity = gap.normalized() * speed + Vector3.UP * 1.2
 		_hand_over(best, _seat_of(a))
 	else:
-		velocity = dir * 12.0 + Vector3.UP * 1.2
+		velocity = dir * 12.0 * a.attr.mult("forca") + Vector3.UP * 1.2
 	_kick(a, velocity, false)
 
 ## Shot at the goal: [param power] 0..1 sets the pace and lift, [param aim]
@@ -1268,10 +1267,11 @@ func _shoot(a: Athlete, power: float, aim: float) -> void:
 		_merit(a, "chute")
 	var goal_x := HALF_LENGTH * _side(a.team)
 	var long_shot: bool = absf(goal_x - a.node.position.x) > 10.0
-	var spread: float = (2.0 - a.attr.mult("tecnica")) * 0.24
+	var spread: float = 0.22 * a.attr.spread()
 	var target := Vector3(goal_x, 0, clampf(aim + _rng.randf_range(-spread, spread), -1.15, 1.15) * GOAL_HALF * 0.8)
 	var gap := _flat(target) - _flat(ball.position)
-	var speed: float = lerpf(14.0, 27.0, power) * a.attr.mult("forca", "saque" if long_shot else "")
+	var forca_scale := ATTR.power_scale(a.attr.mult("forca", "saque" if long_shot else ""), 1.25)
+	var speed: float = lerpf(14.0, 27.0, power) * forca_scale
 	var lift := lerpf(2.0, 5.2, power) * clampf(gap.length() / 14.0, 0.5, 1.2)
 	_kick(a, gap.normalized() * speed + Vector3.UP * lift, true)
 	if power > 0.6:

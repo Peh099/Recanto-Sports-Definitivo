@@ -124,3 +124,23 @@ func test_live_fatigue_lowers_speed_unless_iron_lungs() -> void:
 	assert_float(tired.value("velocidade")).is_equal(3.5)
 	assert_float(lungs.value("velocidade")).is_equal(5.0)
 	assert_float(lungs.stamina_cost()).is_equal_approx(0.7, 0.0001)
+	assert_float(lungs.endurance_gain()).is_equal_approx(1.3, 0.0001)
+	assert_float(tired.endurance_gain()).is_equal_approx(1.0, 0.0001)
+
+func test_standardized_precision_and_power_helpers_scale_monotonically() -> void:
+	# Arrange
+	var low_m := ATTR.multiplier(1.0, T)
+	var base_m := ATTR.multiplier(5.0, T)
+	var high_m := ATTR.multiplier(10.0, T)
+	# Assert: dispersion shrinks as técnica rises; sweet-spot window grows.
+	assert_float(ATTR.spread_scale(base_m, T)).is_equal_approx(1.0, 0.0001)
+	assert_float(ATTR.spread_scale(low_m, T)).is_greater(1.5)
+	assert_float(ATTR.spread_scale(high_m, T)).is_less(0.5)
+	assert_float(ATTR.precision_window(base_m, T)).is_equal_approx(1.0, 0.0001)
+	assert_float(ATTR.precision_window(low_m, T)).is_less(0.8)
+	assert_float(ATTR.precision_window(high_m, T)).is_greater(1.3)
+	assert_float(ATTR.skill_deficit(high_m, T)).is_equal(0.0)
+	assert_float(ATTR.skill_deficit(base_m, T)).is_equal(0.0)
+	assert_float(ATTR.skill_deficit(low_m, T)).is_greater(0.6)
+	assert_float(ATTR.power_scale(high_m, 1.35)).is_greater(ATTR.power_scale(base_m, 1.35))
+	assert_float(ATTR.power_scale(low_m, 1.35)).is_less(ATTR.power_scale(base_m, 1.35))

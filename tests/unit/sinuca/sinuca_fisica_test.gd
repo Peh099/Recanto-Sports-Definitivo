@@ -146,3 +146,22 @@ func test_puxada_e_seguida_agem_depois_da_colisao_real() -> void:
 		p.advance(0.15)
 		if effect < 0: assert_float(p.balls[0].v.x).is_less(0)
 		else: assert_float(p.balls[0].v.x).is_greater(0.1)
+
+func test_atributos_afetam_potencia_precisao_giz_e_guia() -> void:
+	# Força aumenta velocidade de saída da branca.
+	var fraco := isolated().shoot(Vector2.RIGHT, 1.0, Vector2.ZERO, 1.0, {"forca": 0.88})
+	var forte := isolated().shoot(Vector2.RIGHT, 1.0, Vector2.ZERO, 1.0, {"forca": 1.15})
+	assert_float(forte.speed).is_greater(fraco.speed * 1.25)
+	# Técnica reduz dispersão, amplia efeito máximo e evita escorregada no limite.
+	assert_float(P.aim_scatter(0.88, 0.8)).is_greater(P.aim_scatter(1.15, 0.8) * 5.0)
+	assert_float(P.max_spin_offset(1.15)).is_greater(P.max_spin_offset(0.88))
+	var baixa_tec := isolated().shoot(Vector2.RIGHT, 0.5, Vector2(0.54, 0.0), 0.55, {"tecnica": 0.88})
+	var alta_tec := isolated().shoot(Vector2.RIGHT, 0.5, Vector2(0.54, 0.0), 0.55, {"tecnica": 1.15})
+	assert_bool(baixa_tec.miscue).is_true()
+	assert_bool(alta_tec.miscue).is_false()
+	# Fôlego (menor chalk_cost) conserva mais giz após a tacada.
+	var cansa := isolated().shoot(Vector2.RIGHT, 0.7, Vector2(0.2, 0.0), 1.0, {"chalk_cost": 1.12})
+	var pulmao := isolated().shoot(Vector2.RIGHT, 0.7, Vector2(0.2, 0.0), 1.0, {"chalk_cost": 0.65})
+	assert_float(pulmao.chalk).is_greater(cansa.chalk)
+	# Alcance estende o comprimento da linha guia de mira.
+	assert_float(P.aim_guide_reach(1.15)).is_greater(P.aim_guide_reach(0.88) + 1.5)

@@ -176,3 +176,35 @@ func test_the_defensive_stance_shows_both_hands_wide_and_low() -> void:
 	assert_float(left.x).is_less(-0.2)
 	assert_float(right.x).is_greater(0.2)
 	assert_float(right.y).is_less(0.0)
+
+func test_higher_forca_reaches_the_rim_from_farther_out() -> void:
+	# Arrange: a deep heave from well behind half-court (14.5 m away).
+	var from := Vector3(0.0, 2.0, -3.5)
+	var aim := _aim_at_rim(from)
+	var weak_launch := func(power: float) -> Vector3:
+		var speed := MEC.shot_launch_speed(power, 0.88)
+		return (aim + Vector3.UP * MEC.shot_lift(power)).normalized() * speed
+	var strong_launch := func(power: float) -> Vector3:
+		var speed := MEC.shot_launch_speed(power, 1.15)
+		return (aim + Vector3.UP * MEC.shot_lift(power)).normalized() * speed
+	# Act
+	var weak_zone := MEC.shot_zone(weak_launch, from, RIM, GRAVITY, 1.0)
+	var strong_zone := MEC.shot_zone(strong_launch, from, RIM, GRAVITY, 1.0)
+	# Assert: weak athlete cannot reach the rim even at full power; strong athlete can.
+	assert_bool(weak_zone.is_empty()).is_true()
+	assert_bool(strong_zone.is_empty()).is_false()
+	assert_float(MEC.pass_speed(0.5, 1.15)).is_greater(MEC.pass_speed(0.5, 0.88))
+
+func test_lower_tecnica_has_more_dispersion_and_narrower_green_band() -> void:
+	# Arrange
+	var from := Vector3(0.0, 2.0, 5.0)
+	var aim := _aim_at_rim(from)
+	# Act
+	var low_disp := MEC.shot_dispersion(0.88, 6.0)
+	var high_disp := MEC.shot_dispersion(1.15, 6.0)
+	var low_zone := MEC.shot_zone(_launch(aim), from, RIM, GRAVITY, 0.88)
+	var high_zone := MEC.shot_zone(_launch(aim), from, RIM, GRAVITY, 1.15)
+	# Assert
+	assert_float(float(low_disp.angle)).is_greater(float(high_disp.angle) * 5.0)
+	assert_float(float(low_disp.speed)).is_greater(float(high_disp.speed) * 5.0)
+	assert_float(float(high_zone.hi) - float(high_zone.lo)).is_greater(float(low_zone.hi) - float(low_zone.lo))

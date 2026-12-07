@@ -756,6 +756,13 @@ func _tick_attributes(dt: float) -> void:
 		if s.carded:
 			s.body.move_scale = s.attr.mult("velocidade")
 			s.body.reach_scale = s.attr.mult("alcance")
+			s.body.jump_scale = sqrt(s.attr.mult("alcance"))
+		else:
+			var base_vel := maxf(ATTR.multiplier(float(s.attr.base.get("velocidade", 5.0))), 0.01)
+			var base_alc := maxf(ATTR.multiplier(float(s.attr.base.get("alcance", 5.0))), 0.01)
+			s.body.move_scale = float(s.traits.get("speed", 1.0)) * (s.attr.mult("velocidade") / base_vel)
+			s.body.reach_scale = float(s.traits.get("reach", 1.0)) * (s.attr.mult("alcance") / base_alc)
+			s.body.jump_scale = sqrt(s.attr.mult("alcance"))
 		# A glow at the feet while EM CHAMAS or VIRADA lasts.
 		if s.attr.on_fire() or s.attr.comeback():
 			s.aura_left -= dt
@@ -1201,8 +1208,12 @@ func _do_touch(s: Seat, kind: int, charge: float, target: Vector3, options := {}
 		KIND.BUMP:
 			power = CONTACT.receive_quality(Vector2(s.body.velocity.x, s.body.velocity.z).length(), s.body.max_speed(),
 				ball.velocity.length(), s.intent.strafe, s.body.diving > 0.0 or s.body.down > 0.0)
-			# Technique (and Defensor nato) cleans up the pass.
+			# Technique (and Defensor nato) cleans up the pass; low técnica scatters placement.
 			power = clampf(power * s.attr.mult("tecnica", "recepcao"), 0.0, 1.0)
+			var bump_deficit: float = s.attr.deficit("recepcao")
+			if bump_deficit > 0.0:
+				var bump_err: float = 0.55 * bump_deficit
+				target += Vector3(rng.randf_range(-bump_err, bump_err), 0.0, rng.randf_range(-bump_err, bump_err))
 			var kick: bool = ball.position.y - s.body.position.y < float(t.chute) and s.body.airborne
 			if kick:
 				power = 0.2
@@ -1217,6 +1228,10 @@ func _do_touch(s: Seat, kind: int, charge: float, target: Vector3, options := {}
 			if options.has("set_time"):
 				launch.set_time = options.set_time
 				launch.arrive = options.get("arrive", 3.5)
+			var set_deficit: float = s.attr.deficit()
+			if set_deficit > 0.0:
+				var set_err: float = 0.55 * set_deficit
+				target += Vector3(rng.randf_range(-set_err, set_err), 0.0, rng.randf_range(-set_err, set_err))
 			target = _own_side(s.team, target)
 			# Setter dump: airborne in the front third pushing at the net.
 			if s.body.airborne and side(s.team) * s.body.position.z <= half_length / 3.0 + float(t.segunda_terco) \
@@ -1233,11 +1248,13 @@ func _do_touch(s: Seat, kind: int, charge: float, target: Vector3, options := {}
 				s.action = "set_air" if s.body.airborne else "set"
 		KIND.SPIKE:
 			var result := CONTACT.spike_power(charge, s.body.approach_speed, s.body.velocity.y, stick.y > 0.45, touch_number == 3)
-			power = float(result[0]) * s.attr.mult("forca")
+			power = float(result[0]) * ATTR.power_scale(s.attr.mult("forca"), 1.25)
 			if bool(result[1]):
 				fx.ring(from, 1.2, VISUAL.YELLOW, 0.35, -1.0)
 				fx.text(from + Vector3.UP * 0.4, "perfeito", VISUAL.YELLOW, 40)
 			launch.finesse = options.get("finesse", false)
+			var spike_err: float = 0.12 * float(s.attr.spread()) + 0.65 * float(s.attr.deficit())
+			target += Vector3(rng.randf_range(-spike_err, spike_err), 0.0, rng.randf_range(-spike_err, spike_err))
 			target = _opp_side(s.team, target)
 			# Always facing the attack: square to where the spike goes.
 			s.body.face_toward(target)
@@ -1246,6 +1263,8 @@ func _do_touch(s: Seat, kind: int, charge: float, target: Vector3, options := {}
 			if power > 0.65:
 				fx.big_spike(from, (target - from), VISUAL.CREAM)
 		KIND.DUMP:
+			var dump_err: float = 0.10 * float(s.attr.spread()) + 0.45 * float(s.attr.deficit())
+			target += Vector3(rng.randf_range(-dump_err, dump_err), 0.0, rng.randf_range(-dump_err, dump_err))
 			target = _opp_side(s.team, target)
 			s.body.face_toward(target)
 			s.action = "spike_light"
@@ -1308,21 +1327,24 @@ func _serve_touch(s: Seat, charge: float, target: Vector3, stick: Vector2) -> vo
 	if referee.foot_fault(s.body.last_ground_z) or (not s.body.airborne and referee.foot_fault(s.body.position.z)):
 		referee.fault(s.team, "pé na linha")
 		return
+	var serve_err: float = 0.14 * float(s.attr.spread()) + 0.70 * float(s.attr.deficit())
+	target += Vector3(rng.randf_range(-serve_err, serve_err), 0.0, rng.randf_range(-serve_err, serve_err))
 	target = _opp_side(s.team, target)
 	var from := ball.position
+	var serve_forca := ATTR.power_scale(s.attr.mult("forca", "saque"), 1.25)
 	if s.body.airborne:
 		s.body.face_toward(target)
 		var floater := stick.y < -0.45
-		var power: float = CONTACT.serve_power(maxf(charge, 0.35), s.body.approach_speed) * s.attr.mult("forca", "saque")
+		var power: float = CONTACT.serve_power(maxf(charge, 0.35), s.body.approach_speed) * serve_forca
 		if floater:
 			ball.launch(KIND.SPIKE, from, target, minf(power, float(sv.flutuante_max)), {"floater": true})
 		else:
-			ball.launch(KIND.SPIKE, from, target, clampf(power, 0.35, 1.35), {"driven": true})
+			ball.launch(KIND.SPIKE, from, target, clampf(power, 0.35, 1.45), {"driven": true})
 			if power > 0.9:
 				fx.big_spike(from, target - from, VISUAL.YELLOW)
 		s.action = "spike"
 	else:
-		ball.launch(KIND.BUMP, from, target, clampf(charge * s.attr.mult("forca", "saque"), 0.3, 1.0), {"serve": true})
+		ball.launch(KIND.BUMP, from, target, clampf(charge * serve_forca, 0.3, 1.0), {"serve": true})
 		s.action = "serve"
 	ball.touched_once = true
 	s.contact = {"at": from, "kind": KIND.SPIKE, "clock": referee.clock,

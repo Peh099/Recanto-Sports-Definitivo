@@ -84,6 +84,40 @@ static func multiplier(value: float, t: Dictionary = {}) -> float:
 	var span := float(t.get("maximo", 10.0)) - base
 	return 1.0 + (value - base) / maxf(span, 0.001) * float(t.get("efeito_maximo", 0.15))
 
+## Standardized dispersion multiplier from a técnica multiplier: 1.0 at the
+## base (5/10), shrinking toward pinpoint control at high técnica (0.35 at 10)
+## and widening substantially at low técnica (1.80 at 1) so unskilled athletes
+## cannot match skilled precision.
+static func spread_scale(tecnica_mult: float, t: Dictionary = {}) -> float:
+	if t.is_empty():
+		t = tuning()
+	var effect := maxf(float(t.get("efeito_maximo", 0.15)), 0.001)
+	var norm := (tecnica_mult - 1.0) / effect
+	if norm >= 0.0:
+		return clampf(1.0 - norm * 0.65, 0.15, 1.0)
+	return clampf(1.0 - norm * 1.0, 1.0, 2.2)
+
+## Standardized sweet-spot / timing-window width multiplier from a técnica
+## multiplier: 1.0 at base, noticeably wider at high técnica and tighter below.
+static func precision_window(tecnica_mult: float, t: Dictionary = {}) -> float:
+	if t.is_empty():
+		t = tuning()
+	var effect := maxf(float(t.get("efeito_maximo", 0.15)), 0.001)
+	return clampf(1.0 + ((tecnica_mult - 1.0) / effect) * 0.45, 0.55, 1.65)
+
+## Normalized precision deficit (0 at base or above, up to ~0.8 at técnica 1):
+## drives execution scatter on human releases for low-technique athletes.
+static func skill_deficit(tecnica_mult: float, t: Dictionary = {}) -> float:
+	if t.is_empty():
+		t = tuning()
+	var effect := maxf(float(t.get("efeito_maximo", 0.15)), 0.001)
+	return clampf((1.0 - tecnica_mult) / effect, 0.0, 1.0)
+
+## Amplifies a força/power multiplier around 1.0 by [param gain] so physical
+## launch speed and reachable distance feel unmistakable across builds.
+static func power_scale(forca_mult: float, gain := 1.0) -> float:
+	return clampf(1.0 + (forca_mult - 1.0) * gain, 0.55, 1.75)
+
 ## Attributes for display from existing speed and reach multipliers (bots
 ## of the volleyball catalog keep their own tuned multipliers in play).
 static func from_multipliers(speed: float, reach: float, look: Dictionary, t: Dictionary = {}) -> Dictionary:
@@ -166,12 +200,38 @@ class Live:
 		var span := float(t.get("maximo", 10.0)) - middle
 		return 1.0 + (value(stat, context) - middle) / maxf(span, 0.001) * float(t.get("efeito_maximo", 0.15))
 
+	## Standardized dispersion scale for this athlete's técnica right now.
+	func spread(context := "") -> float:
+		var effect := maxf(float(t.get("efeito_maximo", 0.15)), 0.001)
+		var norm := (mult("tecnica", context) - 1.0) / effect
+		if norm >= 0.0:
+			return clampf(1.0 - norm * 0.65, 0.15, 1.0)
+		return clampf(1.0 - norm * 1.0, 1.0, 2.2)
+
+	## Standardized sweet-spot / timing-window width scale for técnica now.
+	func window(context := "") -> float:
+		var effect := maxf(float(t.get("efeito_maximo", 0.15)), 0.001)
+		return clampf(1.0 + ((mult("tecnica", context) - 1.0) / effect) * 0.45, 0.55, 1.65)
+
+	## Normalized precision deficit (0 at base or above, >0 below base técnica).
+	func deficit(context := "") -> float:
+		var effect := maxf(float(t.get("efeito_maximo", 0.15)), 0.001)
+		return clampf((1.0 - mult("tecnica", context)) / effect, 0.0, 1.0)
+
 	## Multiplier of the stamina spent (fôlego and Pulmão de aço).
 	func stamina_cost() -> float:
 		var cost := 2.0 - mult("folego")
 		if has("pulmao_de_aco"):
 			cost *= _d("pulmao_gasto")
 		return cost
+
+	## Multiplier of endurance gains in sports without a stamina bar (tênis
+	## special energy, golfe wind stability): fôlego plus Pulmão de aço bonus.
+	func endurance_gain() -> float:
+		var gain := mult("folego")
+		if has("pulmao_de_aco"):
+			gain *= 2.0 - _d("pulmao_gasto")
+		return gain
 
 	func on_fire() -> bool:
 		return float(timers.get("chamas", 0.0)) > 0.0

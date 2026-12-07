@@ -23,6 +23,7 @@ var cue: Node3D
 var chalk_mesh: MeshInstance3D
 var track := 0.0
 var lane_offset := WAITING_LANE
+var move_scale := 1.0
 var stance := 0.0
 var time := 0.0
 var last_grip_error := 0.0
@@ -381,8 +382,8 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 	var walk_clearance := 0.0 if waiting_lane else smoothstep(0.12, 0.55, absf(difference)) * 0.26
 	var lane_goal := (WAITING_LANE if waiting_lane else walk_clearance) + maxf(extra_lane, 0.0)
 	var dist_to_goal := Vector2(difference, lane_goal - lane_offset).length()
-	var target_pace := lerpf(0.32, 0.80, smoothstep(0.02, 0.22, dist_to_goal)) if dist_to_goal > 0.002 else 0.0
-	_walk_pace = move_toward(_walk_pace, target_pace, dt * 4.5)
+	var target_pace := lerpf(0.32, 0.80, smoothstep(0.02, 0.22, dist_to_goal)) * move_scale if dist_to_goal > 0.002 else 0.0
+	_walk_pace = move_toward(_walk_pace, target_pace, dt * 4.5 * move_scale)
 	var max_move := maxf(_walk_pace, 0.14) * dt
 	var lane_step := clampf(lane_goal - lane_offset, -max_move, max_move)
 	var step := clampf(difference, -max_move, max_move)
@@ -402,7 +403,7 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 		desired = _walk_vel
 	desired.y = 0
 	if desired.length_squared() > 0.0001: root.rotation.y = lerp_angle(root.rotation.y,atan2(desired.x,desired.z),1-exp(-dt*7))
-	stance = move_toward(stance,1.0 if active and lane_offset < 0.015 and absf(difference) < 0.08 and chalking <= 0 else 0.0,dt*2.5)
+	stance = move_toward(stance,1.0 if active and lane_offset < 0.015 and absf(difference) < 0.08 and chalking <= 0 else 0.0,dt*2.5*move_scale)
 	var stance_weight := smoothstep(0.0, 1.0, stance)
 	animator.alive = 0.12
 	var sk := animator.experimental_skeleton

@@ -3216,11 +3216,18 @@ func _shoot(index: int, duration: float, aim: Vector3) -> void:
 		for other in roster.size():
 			if _team(other) != _team(index):
 				nearest = minf(nearest, _flat_distance(roster[other].position, roster[index].position))
-		# Técnica tightens the bot's aim (spread shrinks as the multiplier grows).
-		var spread := BOT_ROLES.shot_spread(BOT_ROLES.tuning(), distance, Vector2(bot_motion.x, bot_motion.z).length(), nearest) * maxf(0.4, 2.0 - _attr(index, "tecnica"))
+		# Técnica tightens the bot's aim (standardized spread scale).
+		var spread := BOT_ROLES.shot_spread(BOT_ROLES.tuning(), distance, Vector2(bot_motion.x, bot_motion.z).length(), nearest) * ATTR.spread_scale(_attr(index, "tecnica"))
 		var angle := randf_range(0.0, TAU)
 		var miss := sqrt(randf()) * spread
 		target += Vector3(cos(angle), 0.0, sin(angle)) * miss
+		# Força sets how far the bot can comfortably launch the ball.
+		var bot_forca := _attr(index, "forca", "saque" if _is_three_point(roster[index].position, rim) else "")
+		var bot_max_range := 11.5 * ATTR.power_scale(bot_forca, 1.35)
+		if distance > bot_max_range:
+			var short_by := clampf((distance - bot_max_range) * 0.45, 0.0, 2.2)
+			var to_rim := Vector3(rim.x - from.x, 0.0, rim.z - from.z).normalized()
+			target -= to_rim * short_by
 	if dunk:
 		shot_shooter = index
 		shot_team = _team(index)
@@ -3263,16 +3270,19 @@ func _shoot(index: int, duration: float, aim: Vector3) -> void:
 	message = "Arremesso de %d pontos" % shot_value
 
 ## Launch velocity of a person's jump shot from [param from] along
-## [param aim], held [param duration] seconds, at [param rim]: the power sets
-## the pace and the arc, técnica (and Canhão on threes) pulls a shot aimed at
-## the rim toward the ideal arc, the run carries into it and, in the air,
-## the rise shakes it ([param steady] leaves that shake out: the arc meter
-## asks this with it). The arc meter (_update_shot_meter) asks the same, so
-## its window is the shot's own.
+## [param aim], held [param duration] seconds, at [param rim]: força (Canhão
+## on threes) scales launch speed and max reachable distance, técnica pulls
+## a shot aimed at the rim toward the ideal arc and controls execution
+## precision (low técnica adds real angular and power scatter on release),
+## the run carries into it and, in the air, the rise shakes it ([param steady]
+## leaves random scatter and air shake out: the arc meter asks this with it).
 func _human_shot_velocity(index: int, from: Vector3, aim: Vector3, duration: float, rim: Vector3, steady := false) -> Vector3:
 	var force := clampf(duration / SHOT_FULL_CHARGE, 0.0, 1.0)
 	var distance := _flat_distance(from, rim)
-	var launch_speed := lerpf(6.2, 14.5, force)
+	var is_three := _is_three_point(roster[index].position, rim)
+	var forca_mult := _attr(index, "forca", "saque" if is_three else "")
+	var tec_mult := _attr(index, "tecnica")
+	var launch_speed := MEC.shot_launch_speed(force, forca_mult)
 	var lift := MEC.shot_lift(force)
 	if _air_carry(index):
 		lift *= 0.78
@@ -3286,18 +3296,32 @@ func _human_shot_velocity(index: int, from: Vector3, aim: Vector3, duration: flo
 		var ideal := (toward + Vector3.UP * (0.5 * _gravity() * t * t)).normalized()
 		# Técnica pulls the shot toward the ideal arc (0.15 at the base);
 		# on threes Força (Canhão) helps too.
-		var assist := 0.15 + (_attr(index, "tecnica") - 1.0) * 2.0
-		if _is_three_point(roster[index].position, rim):
-			assist += (_attr(index, "forca", "saque") - 1.0) * 1.0
+		var assist := 0.15 + (tec_mult - 1.0) * 2.0
+		if is_three:
+			assist += (forca_mult - 1.0) * 1.0
 		arc_direction = arc_direction.slerp(ideal, clampf(assist, 0.0, 0.5))
 	var carry := lerpf(0.30, 0.04, supported)
 	if _air_carry(index):
 		if not steady:
 			var rise := jump_speed if index == 0 else float(air_speed[index])
 			var lateral := arc_direction.cross(Vector3.UP).normalized()
-			var wobble := sin(elapsed * 13.0 + index) * lerpf(0.028, 0.075, clampf(absf(rise) / 6.0, 0.0, 1.0))
+			var wobble := sin(elapsed * 13.0 + index) * lerpf(0.028, 0.075, clampf(absf(rise) / 6.0, 0.0, 1.0)) * ATTR.spread_scale(tec_mult)
 			arc_direction = (arc_direction + lateral * wobble).normalized()
 		carry = maxf(carry, 0.20)
+	if not steady:
+		var disp := MEC.shot_dispersion(tec_mult, distance)
+		var angle_err := float(disp.angle)
+		var speed_err := float(disp.speed)
+		if angle_err > 0.0001:
+			var side_axis := arc_direction.cross(Vector3.UP)
+			if side_axis.length_squared() < 0.0001:
+				side_axis = Vector3.RIGHT
+			else:
+				side_axis = side_axis.normalized()
+			arc_direction = arc_direction.rotated(Vector3.UP, randf_range(-angle_err, angle_err))
+			arc_direction = arc_direction.rotated(side_axis, randf_range(-angle_err * 0.65, angle_err * 0.65)).normalized()
+		if speed_err > 0.0001:
+			launch_speed *= 1.0 + randf_range(-speed_err, speed_err)
 	# Under a lower gravity (Lua) the same path flies slower: v ∝ sqrt(g).
 	return (arc_direction * launch_speed + momentum * carry) * sqrt(_chaos_gravity())
 
@@ -3329,8 +3353,10 @@ func _manual_pass(index: int, charge: float, direction: Vector3) -> void:
 	pass_thrower = index
 	aerial_target = -1
 	pass_window = 1.05
-	# Quick and flat (mecanicas_1p.gd pass_speed): the receiver gets it fast.
-	var speed := MEC.pass_speed(charge)
+	# Quick and flat (mecanicas_1p.gd pass_speed): força speeds it up,
+	# low técnica adds slight placement inaccuracy on long passes.
+	var speed := MEC.pass_speed(charge, _attr(index, "forca"))
+	var pass_deficit := ATTR.skill_deficit(_attr(index, "tecnica"))
 	var offset := roster[mate].position + Vector3.UP * 1.2 - from
 	if roster[mate].position.y > 0.35 and not _riding_vine(mate) and aim.dot(offset.normalized()) > 0.82:
 		var travel := clampf(offset.length() / speed, 0.18, 0.62)
@@ -3339,6 +3365,9 @@ func _manual_pass(index: int, charge: float, direction: Vector3) -> void:
 		if predicted_y > 0.25:
 			var target := roster[mate].position + Vector3(movement_velocity[mate].x, 0, movement_velocity[mate].z) * travel
 			target.y = predicted_y + 1.32
+			if pass_deficit > 0.0:
+				var pass_err := pass_deficit * offset.length() * 0.06
+				target += Vector3(randf_range(-pass_err, pass_err), randf_range(-pass_err * 0.5, pass_err * 0.5), randf_range(-pass_err, pass_err))
 			aerial_target = mate
 			_basket_sound(PASS_AUDIO)
 			_begin_flight(from, target, travel, "pass")
@@ -3350,6 +3379,9 @@ func _manual_pass(index: int, charge: float, direction: Vector3) -> void:
 	var ground_target := roster[mate].position + Vector3(receiver_motion.x, 0, receiver_motion.z) * ground_travel
 	var aimed_height := from.y + aim.y * distance / maxf(Vector2(aim.x, aim.z).length(), 0.1)
 	ground_target.y = clampf(aimed_height, roster[mate].position.y + 0.88, roster[mate].position.y + 1.75)
+	if pass_deficit > 0.0:
+		var pass_err := pass_deficit * distance * 0.08
+		ground_target += Vector3(randf_range(-pass_err, pass_err), randf_range(-pass_err * 0.35, pass_err * 0.35), randf_range(-pass_err, pass_err))
 	_basket_sound(PASS_AUDIO)
 	_begin_flight(from, ground_target, ground_travel, "pass")
 	message = "Passe"
@@ -3363,7 +3395,7 @@ func _pass(index: int, mate: int, duration: float, force_lob := false) -> void:
 	_basket_sound(PASS_AUDIO)
 	var precision := absf(duration - 0.35)
 	var receiver := roster[mate]
-	var pass_speed := 18.0 if duration > 0.53 else 12.0
+	var pass_speed := (18.0 if duration > 0.53 else 12.0) * _attr(index, "forca")
 	var from := _held_position() if index == local_slot else ball.position
 	var airborne := receiver.position.y > 0.30 and not _riding_vine(mate)
 	var velocity: Vector3 = movement_velocity[mate]
@@ -3382,7 +3414,7 @@ func _pass(index: int, mate: int, duration: float, force_lob := false) -> void:
 		target.y = predicted_y + 1.32
 	elif force_lob:
 		target.y = 1.42
-	target.x += clampf(duration - 0.35, -0.30, 0.30) * 0.45
+	target.x += clampf(duration - 0.35, -0.30, 0.30) * 0.45 * ATTR.spread_scale(_attr(index, "tecnica"))
 	if chaos != null:
 		# The Bola pesada falls short on a long pass.
 		target = chaos.pass_target(from, target)
@@ -4860,10 +4892,16 @@ func _update_shot_meter() -> void:
 	var span := _shot_zone(local_slot, from, aim, rim)
 	var aim_hint := ""
 	if span.is_empty():
-		# Even the softest shot flies long: aim lower; otherwise the arc is
-		# too flat to come down into the rim: aim higher.
+		# Even the softest shot flies long: aim lower; even the hardest shot
+		# falls short: too far for this athlete's força; otherwise aim higher.
 		var softest := _human_shot_velocity(local_slot, from, aim, 0.0, rim, true)
-		aim_hint = "MIRE MAIS BAIXO" if MEC.landing_error(from, softest, rim, _gravity()) > 0.0 else "MIRE MAIS ALTO"
+		var hardest := _human_shot_velocity(local_slot, from, aim, SHOT_FULL_CHARGE, rim, true)
+		if MEC.landing_error(from, softest, rim, _gravity()) > 0.0:
+			aim_hint = "MIRE MAIS BAIXO"
+		elif MEC.landing_error(from, hardest, rim, _gravity()) < 0.0:
+			aim_hint = "LONGE DEMAIS"
+		else:
+			aim_hint = "MIRE MAIS ALTO"
 	shot_arc.display_arc(clampf(shot_charge / SHOT_FULL_CHARGE, 0.0, 1.0), float(span.get("lo", -1.0)), float(span.get("hi", -1.0)), aim_hint)
 	_beside_rim(shot_arc, 1.0)
 

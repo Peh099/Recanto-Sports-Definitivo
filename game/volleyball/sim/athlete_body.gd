@@ -27,6 +27,7 @@ var facing := Vector3.FORWARD
 ## Bot/athlete modifiers (catalog traits).
 var move_scale := 1.0
 var reach_scale := 1.0
+var jump_scale := 1.0
 var endless_stamina := false
 ## Multiplier of the stamina spent sprinting and diving (athlete card fôlego,
 ## game/core/atributos_atleta.gd).
@@ -301,6 +302,7 @@ func _take_off() -> void:
 		speed = float(jump_pair[0])
 	if bam:
 		speed = float(jump_pair[1]) * float(bam_window[2])
+	speed *= jump_scale
 	launched_full = actual_charge >= 1.0
 	var carry: Array = _a.corrida_pulo
 	var keep := float(carry[1]) if _sprint_boost > 1.05 else float(carry[0])

@@ -18,6 +18,7 @@ extends RefCounted
 ## velocidade puts more spin on it.
 
 const BALL := preload("res://game/golf/bola_golfe.gd")
+const ATTR := preload("res://game/core/atributos_atleta.gd")
 const PUTTER := "putter"
 
 static var _speeds: Dictionary = {}
@@ -78,6 +79,25 @@ static func cycle(index: int, step: int, lie: String) -> int:
 	return index
 
 
+## Effective max distance (m) of [param index] from [param lie] for an athlete
+## with [param card] multipliers ({forca, alcance}).
+static func club_reach(index: int, lie: String, card: Dictionary = {}) -> float:
+	var c := club(index)
+	var ground := lie_info(lie)
+	var lie_keep := float(ground.get("forca", 1.0))
+	if lie == "bunker" and String(c.id) == "wedge":
+		lie_keep = float(tuning().get("areia_wedge", 0.85))
+	lie_keep = 1.0 - (1.0 - lie_keep) / maxf(float(card.get("alcance", 1.0)), 0.5)
+	var reach := float(c.distancia) * lie_keep
+	if String(c.id) != PUTTER:
+		reach *= ATTR.power_scale(float(card.get("forca", 1.0)), 1.25)
+	return reach
+
+## Width of the meter's perfect zone for [param technique] multiplier.
+static func perfect_zone(technique: float) -> float:
+	var m: Dictionary = tuning().get("medidor", {})
+	return float(m.get("zona_perfeita", 0.02)) * ATTR.precision_window(technique)
+
 # ------------------------------------------------------------ the meter ---
 ## The swing from the meter: [param power_mark] (2nd press, 0..1) and
 ## [param accuracy_mark] (3rd press: 0 is the impact zone, + early, -
@@ -86,7 +106,7 @@ static func cycle(index: int, step: int, lie: String) -> int:
 static func swing(power_mark: float, accuracy_mark: Variant, technique: float) -> Dictionary:
 	var m: Dictionary = tuning().get("medidor", {})
 	var limit := float(m.get("erro_max", 0.13))
-	var zone := float(m.get("zona_perfeita", 0.02)) * technique
+	var zone := perfect_zone(technique)
 	var power := clampf(power_mark, 0.0, 1.0)
 	if accuracy_mark == null or float(accuracy_mark) < -limit:
 		return {"power": power * float(m.get("errou_forca", 0.35)), "error": -limit, "perfect": false, "missed": true}
@@ -164,10 +184,10 @@ static func shot(index: int, result: Dictionary, aim: Vector3, lie: String, spin
 	reach = 1.0 - (1.0 - reach) / maxf(float(card.get("alcance", 1.0)), 0.5)
 	var fraction := float(result.power) * reach
 	if String(c.id) != PUTTER:
-		fraction *= float(card.get("forca", 1.0))
+		fraction *= ATTR.power_scale(float(card.get("forca", 1.0)), 1.25)
 	var speed := speed_for(index, fraction)
-	# Timing error: the ball starts off line and curves the same way.
-	var error_deg := float(result.error) * float(m.get("curva_por_erro", 42.0)) * float(ground.get("erro", 1.0)) / technique
+	# Timing error: the ball starts off line and curves the same way (scaled by technique spread).
+	var error_deg := float(result.error) * float(m.get("curva_por_erro", 42.0)) * float(ground.get("erro", 1.0)) * ATTR.spread_scale(technique)
 	if String(c.id) == PUTTER:
 		error_deg *= 0.2
 	var direction := flat_aim.rotated(Vector3.UP, deg_to_rad(error_deg))

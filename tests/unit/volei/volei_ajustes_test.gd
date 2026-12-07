@@ -229,3 +229,20 @@ func test_jumping_costs_stamina_and_prevents_jump_spam() -> void:
 		endless.step(DT, BODY.Intent.new(), 22.0)
 	assert_bool(endless.airborne).is_false()
 	assert_bool(endless.can_jump(0.0)).is_false()
+
+func test_jump_scale_raises_takeoff_velocity_with_alcance() -> void:
+	var low := BODY.new()
+	var high := BODY.new()
+	low.jump_scale = sqrt(0.88)
+	high.jump_scale = sqrt(1.15)
+	var charge_intent := BODY.Intent.new()
+	charge_intent.jump_held = true
+	for i in 12:
+		low.step(DT, charge_intent, 22.0)
+		high.step(DT, charge_intent, 22.0)
+	var release_intent := BODY.Intent.new()
+	low.step(DT, release_intent, 22.0)
+	high.step(DT, release_intent, 22.0)
+	assert_bool(low.airborne).is_true()
+	assert_bool(high.airborne).is_true()
+	assert_float(high.velocity.y).is_greater(low.velocity.y * 1.1)

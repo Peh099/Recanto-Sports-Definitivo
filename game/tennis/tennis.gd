@@ -14,6 +14,7 @@ const MOTION := preload("res://game/avatar/athlete_motion.gd")
 const ATHLETE_ARM := preload("res://game/avatar/athlete_arm.gd")
 const AVATAR_LOOK := preload("res://game/avatar/avatar_look.gd")
 const FRIEND_CATALOG := preload("res://game/volleyball/catalog.gd")
+const FRIEND_BOTS := preload("res://game/core/bots_amigos.gd")
 const ATHLETE_PHYSICS := preload("res://game/avatar/athlete_physics.gd")
 const BODY_GUARD := preload("res://game/avatar/body_guard.gd")
 const COLLIDER := preload("res://game/avatar/body_collider.gd")
@@ -856,8 +857,22 @@ func _build_athlete_attrs() -> void:
 	for i in range(player_count):
 		var look: Dictionary = arm_looks[i] if i < arm_looks.size() else {}
 		var person: bool = i == own or (on_lan and not lan.is_bot(i))
-		var card: Dictionary = look.get("ficha", {}) if person else {"estilo": BOT_STYLES[(i * 2 + 1) % BOT_STYLES.size()]}
-		var live := ATTR.live(ATTR.compute(float(look.get("height", 0.0)), float(look.get("weight", 0.0)), card), card)
+		var height := float(look.get("height", 0.0))
+		var build := float(look.get("weight", 0.0))
+		var card: Dictionary = look.get("ficha", {})
+		if not person:
+			var bot_name := ""
+			if not on_lan and local_bot_names.has(i):
+				bot_name = String(local_bot_names[i])
+			elif not on_lan and i < local_bot_looks.size() and local_bot_looks[i] is Dictionary:
+				bot_name = String(local_bot_looks[i].get("name", "")).strip_edges()
+			if FRIEND_BOTS.is_friend(bot_name):
+				card = FRIEND_BOTS.card(bot_name)
+				height = float(FRIEND_BOTS.body(bot_name).height)
+				build = float(FRIEND_BOTS.body(bot_name).weight)
+			else:
+				card = {"estilo": BOT_STYLES[(i * 2 + 1) % BOT_STYLES.size()]}
+		var live := ATTR.live(ATTR.compute(height, build, card), card)
 		live.triggered.connect(_on_attribute_trigger.bind(i))
 		athlete_attrs.append(live)
 
@@ -1400,8 +1415,9 @@ func _serve(kind: int) -> void:
 		_fault("SAQUE FORA DO TEMPO")
 		return
 	var target := _service_target(_move(server))
-	var quality := clampf(1.0 - timing / 0.53, 0.12, 1.0)
-	serve_grade = "NICE!" if timing <= 0.065 else "GOOD!" if timing <= 0.17 else "SAQUE"
+	var tec_window := ATTR.precision_window(_attr(server, "tecnica"))
+	var quality := clampf(1.0 - timing / (0.53 * tec_window), 0.12, 1.0)
+	serve_grade = "NICE!" if timing <= 0.065 * tec_window else "GOOD!" if timing <= 0.17 * tec_window else "SAQUE"
 	serve_pose[server] = 0.38
 	ball.position = _toss_position(toss)
 	_launch(server, mini(kind, 2), target, quality, true)
@@ -1410,8 +1426,16 @@ func _serve(kind: int) -> void:
 
 func _service_target(direction: Vector2) -> Vector3:
 	# Aim is screen-relative: left is always the left of the service box.
+	# Técnica tightens serve placement; low técnica adds real scatter inside the box.
 	var center := -_deuce_side() * _side(server) * W * 0.5
-	return Vector3(center + direction.x * (W * 0.5 - 0.24), R, -_side(server) * (SERVICE - 0.45))
+	var tec := _attr(server, "tecnica")
+	var margin := clampf(0.24 * ATTR.spread_scale(tec), 0.12, 0.55)
+	var jitter := 0.06 * ATTR.spread_scale(tec) + 0.42 * ATTR.skill_deficit(tec)
+	var x := center + direction.x * (W * 0.5 - margin) + rng.randf_range(-jitter, jitter)
+	var z := SERVICE - 0.45 + rng.randf_range(-jitter * 0.8, jitter * 0.5)
+	x = clampf(x, center - W * 0.5 + 0.12, center + W * 0.5 - 0.12)
+	z = clampf(z, 2.2, SERVICE - 0.15)
+	return Vector3(x, R, -_side(server) * z)
 
 func _special_contact_position(who: int) -> Vector3:
 	return _bounded_position(who, Vector3(ball.position.x, 0.0, ball.position.z + _side(who) * 0.7))
@@ -1502,16 +1526,24 @@ func _release_zone() -> void:
 	power_target_visible = true
 	target_label.text = "ESPECIAL" if zone_base == 6 else "ZONE"
 
-func _target(i: int, kind: int, direction: Vector2) -> Vector3:
+func _target(i: int, kind: int, direction: Vector2, receiving := false) -> Vector3:
 	var depth := 9.0
 	if kind == 3:
 		depth = 10.6
 	elif kind == 4:
 		depth = 2.2
+	# Força drives non-drop shots deeper toward the baseline.
+	if kind != 4:
+		depth *= clampf(ATTR.power_scale(_attr(i, "forca"), 0.55), 0.90, 1.12)
 	depth = clampf(depth - direction.y * _side(i) * 1.6, 1.4, L - 0.3)
-	# Técnica takes the aim closer to the sidelines (safety margin 0.45 m at the base).
-	var margin := 0.45 * clampf(2.0 - _attr(i, "tecnica"), 0.5, 1.5)
-	var x := clampf(athletes[i].position.x * 0.15 + direction.x * (_court_width() - margin), -_court_width() + 0.2, _court_width() - 0.2)
+	# Técnica (Defensor nato on serve return and special blocks) takes the aim
+	# closer to the sidelines and keeps placement tight; low técnica scatters.
+	var tec := _attr(i, "tecnica", "recepcao" if receiving else "")
+	var margin := clampf(0.45 * ATTR.spread_scale(tec), 0.16, 0.95)
+	var scatter := 0.10 * ATTR.spread_scale(tec) + 0.62 * ATTR.skill_deficit(tec)
+	var x := athletes[i].position.x * 0.15 + direction.x * (_court_width() - margin) + rng.randf_range(-scatter, scatter)
+	x = clampf(x, -_court_width() + 0.18, _court_width() - 0.18)
+	depth = clampf(depth + rng.randf_range(-scatter * 0.85, scatter * 0.85), 1.4, L - 0.25)
 	return Vector3(x, R, -_side(i) * depth)
 
 func _launch(i: int, kind: int, target: Vector3, charge: float, serving: bool = false, restore_energy: bool = true, floor_contact: bool = false, rally_forehand := false, smash := false) -> void:
@@ -1539,8 +1571,8 @@ func _launch(i: int, kind: int, target: Vector3, charge: float, serving: bool = 
 	speed *= 0.88 + charge * 0.22
 	if powered[i]:
 		speed *= 1.12
-	# Força (Canhão on the serve) puts pace on the ball.
-	speed *= _attr(i, "forca", "saque" if serving else "")
+	# Força (Canhão on the serve) puts unmistakable pace on the ball.
+	speed *= ATTR.power_scale(_attr(i, "forca", "saque" if serving else ""), 1.30)
 	var duration := Vector2(target.x - start.x, target.z - start.z).length() / speed
 	if kind == 3:
 		duration = maxf(duration, 1.8)
@@ -1567,8 +1599,9 @@ func _launch(i: int, kind: int, target: Vector3, charge: float, serving: bool = 
 	shown_shot[i] = kind
 	charge_display[i] = 0.35
 	if not simple and kind < 5 and not serving and not slow_used[i] and restore_energy:
-		# Fôlego: tennis has no stamina, so it fills the special energy faster.
-		_change_energy(i, (3.0 + charge * 7.0) * _attr(i, "folego"))
+		# Fôlego + Pulmão de aço: tennis has no stamina, so they fill special energy faster.
+		var gain: float = athlete_attrs[i].endurance_gain() if i >= 0 and i < athlete_attrs.size() else 1.0
+		_change_energy(i, (3.0 + charge * 7.0) * gain)
 	chance_owner = -1
 	chance.hide()
 	if not serving and (kind == 3 or (charge < 0.2 and velocity.y > 8.0)):
@@ -1845,8 +1878,9 @@ func _try_hit(i: int) -> void:
 		return
 	if service_flight and bounces == 0:
 		return
-	# Alcance widens the racket's reach and how high a ball can be played.
-	var long_arm := _attr(i, "alcance")
+	# Alcance (Muralha on net volleys and Zone/Especial blocks) widens reach.
+	var blocking := (incoming_kind >= 5 and not simple) or (bounces == 0 and absf(athletes[i].position.z) < SERVICE)
+	var long_arm := _attr(i, "alcance", "bloqueio" if blocking else "")
 	var reach := (2.3 if trick_pending[i] else 1.65) * long_arm
 	var zone_flight := incoming_kind == 5 and not simple
 	if zone_flight:
@@ -1899,7 +1933,7 @@ func _try_hit(i: int) -> void:
 		if special_flight and travel.length_squared() > 1.0:
 			contact_time -= (along + SPECIAL_CONTACT_LEAD) / (travel.length() * special_slow_scale)
 		# Técnica (Defensor nato) widens the perfect block window.
-		var perfect := absf(contact_time - pressed_at[i]) <= (SPECIAL_BLOCK_WINDOW if special_flight else ZONE_BLOCK_WINDOW) * _attr(i, "tecnica", "recepcao")
+		var perfect := absf(contact_time - pressed_at[i]) <= (SPECIAL_BLOCK_WINDOW if special_flight else ZONE_BLOCK_WINDOW) * ATTR.precision_window(_attr(i, "tecnica", "recepcao"))
 		if not perfect:
 			if not _damage_racket(i, 3 if incoming_kind == 6 else 1):
 				return
@@ -1918,7 +1952,7 @@ func _try_hit(i: int) -> void:
 	var direction := _move(i)
 	if _is_cpu(i):
 		direction = Vector2(-signf(athletes[_opponent(i)].position.x) if absf(athletes[_opponent(i)].position.x) > 1 else rng.randf_range(-0.95, 0.95), rng.randf_range(-0.5, 0.5))
-	var target := _target(i, kind, direction)
+	var target := _target(i, kind, direction, service_flight or (incoming_kind >= 5 and not simple))
 	_launch(i, kind, target, charge, false, not returned_trick, false,
 		not smashing and not returned_trick and incoming_kind < 5 and kind < 5, smashing)
 	if notice.text not in ["BLOQUEIO PERFEITO!", "RAQUETE DANIFICADA", "TRICK NO TEMPO!", "TRICK • ENERGIA CONSUMIDA"]:

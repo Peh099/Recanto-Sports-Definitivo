@@ -5,6 +5,9 @@ const TABLE := preload("res://game/billiards/table.gd")
 const MOTION := preload("res://game/billiards/motion.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
 const FRIENDS := preload("res://game/volleyball/catalog.gd")
+const FRIEND_BOTS := preload("res://game/core/bots_amigos.gd")
+const ATTR := preload("res://game/core/atributos_atleta.gd")
+const BOT_STYLES := ["equilibrado", "velocista", "potencia", "tecnico", "saltador", "defensor"]
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const ATHLETE_PHYSICS := preload("res://game/avatar/athlete_physics.gd")
 const COLLIDER := preload("res://game/avatar/body_collider.gd")
@@ -15,9 +18,11 @@ var rules := RULES.new()
 var settings := {}
 var balls: Array[Node3D] = []
 var actors: Array[MOTION] = []
+var actor_attrs: Array = []
 var names: Array[String] = []
 var chalk: Array[float] = []
 var looks: Array[Dictionary] = []
+var _shot_actor := 0
 var state := "aim"
 var state_time := 0.0
 var stroke_time := -1.0
@@ -184,6 +189,7 @@ func _build_actors(count: int) -> void:
 		actor.chalk_mesh.queue_free()
 		actor.root.queue_free()
 	actors.clear()
+	actor_attrs.clear()
 	chalk.clear()
 	names.clear()
 	looks.clear()
@@ -200,6 +206,7 @@ func _build_actors(count: int) -> void:
 		names.append(title if not own or not olimp.is_empty() else "Você")
 		looks.append(look)
 		chalk.append(0.55)
+		actor_attrs.append(_make_actor_attr(i, title, look, own or bool(settings.get("hotseat", false))))
 		var tag := Label3D.new()
 		tag.name = "Name"
 		tag.text = names[i]
@@ -208,6 +215,7 @@ func _build_actors(count: int) -> void:
 		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		tag.position.y = 1.9
 		tag.modulate = tint
+		tag.set_meta("base_tint", tint)
 		actor.root.add_child(tag)
 	if view_cue != null: view_cue.queue_free()
 	view_cue = actors[0].cue.duplicate() as Node3D
@@ -215,6 +223,95 @@ func _build_actors(count: int) -> void:
 	if view_chalk != null: view_chalk.queue_free()
 	view_chalk = TABLE.box(self,Vector3.ZERO,Vector3(0.022,0.022,0.022),Color("#4da2c2"))
 	view_chalk.hide()
+
+# --- Athlete card (game/core/atributos_atleta.gd) ------------------------------
+
+func _make_actor_attr(index: int, title: String, look: Dictionary, is_human: bool) -> ATTR.Live:
+	var stats: Dictionary
+	var card: Dictionary
+	if is_human:
+		card = look.get("ficha", {})
+		stats = ATTR.of_look(look)
+	elif FRIEND_BOTS.is_friend(title):
+		card = FRIEND_BOTS.card(title)
+		stats = FRIEND_BOTS.stats(title)
+	else:
+		card = {"estilo": BOT_STYLES[(index * 2 + 1) % BOT_STYLES.size()]}
+		stats = ATTR.compute(float(look.get("height", 0.0)), float(look.get("weight", 0.0)), card)
+	var live := ATTR.live(stats, card)
+	live.triggered.connect(_on_attribute_trigger.bind(index))
+	return live
+
+func _attr(index: int, stat: String, context := "") -> float:
+	return actor_attrs[index].mult(stat, context) if index >= 0 and index < actor_attrs.size() else 1.0
+
+func _tick_attributes(dt: float) -> void:
+	for i in mini(actor_attrs.size(), actors.size()):
+		var live: ATTR.Live = actor_attrs[i]
+		live.tick(dt)
+		if i < chalk.size():
+			live.set_stamina(chalk[i])
+		actors[i].move_scale = live.mult("velocidade")
+		var tag := actors[i].root.get_node_or_null("Name") as Label3D
+		if tag != null:
+			var base_tint: Color = tag.get_meta("base_tint", VISUAL.CORAL if i % 2 == 0 else VISUAL.MINT)
+			tag.modulate = VISUAL.YELLOW if live.on_fire() else (VISUAL.MINT if live.comeback() else base_tint)
+
+func _on_attribute_trigger(kind: String, index: int) -> void:
+	var words := {"chamas": ["EM CHAMAS!", VISUAL.CORAL], "virada": ["VIRADA!", VISUAL.MINT], "decisivo": ["DECISIVO!", VISUAL.YELLOW]}
+	var entry: Array = words.get(kind, [kind.to_upper(), VISUAL.CREAM])
+	if index >= 0 and index < actors.size() and DisplayServer.get_name() != "headless":
+		var pop := Label3D.new()
+		pop.text = String(entry[0])
+		pop.font = VISUAL.DISPLAY
+		pop.font_size = 76
+		pop.outline_size = 18
+		pop.modulate = entry[1]
+		pop.outline_modulate = VISUAL.NIGHT
+		pop.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		pop.no_depth_test = true
+		pop.position = Vector3.UP * 2.15
+		actors[index].root.add_child(pop)
+		var rise := pop.create_tween()
+		rise.tween_property(pop, "position:y", 2.65, 1.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		rise.parallel().tween_property(pop, "modulate:a", 0.0, 0.45).set_delay(1.05)
+		rise.tween_callback(pop.queue_free)
+	if index == local_slot or (network.is_empty() and _human(index)):
+		var specialty: String = {"chamas": "mao_quente", "virada": "resiliente", "decisivo": "decisivo"}.get(kind, kind)
+		rules.message = "%s • %s" % [String(entry[0]).trim_suffix("!"), ATTR.specialty_name(specialty).to_upper()]
+
+func _attributes_after_shot(shooter: int, verdict: Dictionary) -> void:
+	var foul := String(verdict.get("foul", ""))
+	var rerack := bool(verdict.get("rerack", false))
+	var kept := foul.is_empty() and not rerack and rules.turn == shooter and rules.winner < 0
+	var shooter_team := shooter % 2
+	if kept or rules.winner == shooter_team:
+		for i in actor_attrs.size():
+			var live: ATTR.Live = actor_attrs[i]
+			if i == shooter:
+				live.scored()
+			elif i % 2 == shooter_team:
+				live.team_won_point()
+			else:
+				live.team_lost_point()
+	elif not foul.is_empty() or (rules.winner >= 0 and rules.winner != shooter_team):
+		for i in actor_attrs.size():
+			var live: ATTR.Live = actor_attrs[i]
+			if i % 2 == shooter_team:
+				live.team_lost_point()
+			else:
+				live.team_won_point()
+	var decisive := false
+	for team in 2:
+		if rules.groups[team] >= 0:
+			var remaining := 0
+			for b in physics.balls:
+				if b.live and b.id > 0 and b.id != 8 and rules.group(b.id) == rules.groups[team]:
+					remaining += 1
+			if remaining == 0:
+				decisive = true
+	for live: ATTR.Live in actor_attrs:
+		live.set_decisive(decisive)
 
 func _column(parent: Node, anchor: int, offset: Vector2, width: float) -> VBoxContainer:
 	var panel := PanelContainer.new()
@@ -264,7 +361,8 @@ func _my_turn() -> bool:
 
 func _request_shot() -> void:
 	if not aim_locked or not _my_turn() or rules.ball_in_hand: return
-	_command({"action":"shot","direction":Vector2.from_angle(angle),"power":power,"spin":spin.limit_length(0.72),"ball":0,"pocket":-1,"bank":bank})
+	var max_spin := PHYSICS.max_spin_offset(_attr(rules.turn, "tecnica"))
+	_command({"action":"shot","direction":Vector2.from_angle(angle),"power":power,"spin":spin.limit_length(max_spin),"ball":0,"pocket":-1,"bank":bank})
 
 func _command(data: Dictionary) -> void:
 	if not network.is_empty() and not host:
@@ -311,7 +409,7 @@ func _accept_command(actor: int, data: Dictionary) -> bool:
 			if not rules.begin(physics.balls,int(data.get("ball",0)),int(data.get("pocket",-1)),bool(data.get("bank",false))): return false
 			shot_direction = data.direction.normalized()
 			shot_power = clampf(data.power,0.02,1)
-			shot_spin = data.spin.limit_length(0.72)
+			shot_spin = data.spin.limit_length(PHYSICS.max_spin_offset(_attr(actor, "tecnica")))
 			angle = shot_direction.angle()
 			shot_white = _world(physics.balls[0].p)
 			state = "positioning"
@@ -329,6 +427,7 @@ func _physics_process(dt: float) -> void:
 		return
 	state_time += dt
 	if stroke_time >= 0: stroke_time += dt
+	_tick_attributes(dt)
 	match state:
 		"positioning":
 			if actors[rules.turn].stance > 0.96:
@@ -342,7 +441,21 @@ func _physics_process(dt: float) -> void:
 				ai_wait = 0.45
 		"stroke":
 			if stroke_time >= MOTION.STROKE_CONTACT:
-				var impact := physics.shoot(shot_direction,shot_power,shot_spin,chalk[rules.turn])
+				_shot_actor = rules.turn
+				var forca_ctx := "saque" if rules.breaking or shot_power >= 0.8 else ""
+				var tec_ctx := "recepcao" if shot_spin.length() > 0.25 or bank else ""
+				var tec_mult := _attr(rules.turn, "tecnica", tec_ctx)
+				var mods := {
+					"forca": _attr(rules.turn, "forca", forca_ctx),
+					"tecnica": tec_mult,
+					"chalk_cost": actor_attrs[rules.turn].stamina_cost() if rules.turn < actor_attrs.size() else 1.0,
+				}
+				var strike_dir := shot_direction
+				if _human(rules.turn):
+					var scatter := PHYSICS.aim_scatter(tec_mult, shot_power)
+					if scatter > 0.0001:
+						strike_dir = strike_dir.rotated(randf_range(-scatter, scatter))
+				var impact := physics.shoot(strike_dir,shot_power,shot_spin,chalk[rules.turn],mods)
 				if impact.is_empty():
 					state = "aim"
 				else:
@@ -421,6 +534,7 @@ func _resolve() -> void:
 		for id in respots: _respot(id)
 	if bool(verdict.get("reset_white", false)):
 		physics.reset_white()
+	_attributes_after_shot(_shot_actor, verdict)
 	state = "finished" if rules.winner >= 0 else "aim"
 	_prepare_turn()
 	if state == "finished": _reward()
@@ -462,8 +576,8 @@ func _cpu(dt: float) -> void:
 				target = ghost_point
 	called = selected
 	pocket = selected_pocket
-	# Natural human-like angular variance for CPU shots (never robotic 0.000 rad aimbot).
-	var spread := 0.018 if best <= 12 else 0.045
+	# Natural human-like angular variance for CPU shots, scaled by técnica.
+	var spread := (0.018 if best <= 12 else 0.045) * ATTR.spread_scale(_attr(rules.turn, "tecnica"))
 	angle = cue.direction_to(target).angle() + randf_range(-spread, spread)
 	var force := clampf(0.19+cue.distance_to(target)*0.11+physics.balls[selected].p.distance_to(PHYSICS.POCKETS[pocket])*0.07,0.20,0.63)
 	_accept_command(rules.turn,{"action":"shot","direction":Vector2.from_angle(angle),"power":force,"spin":Vector2.ZERO,"ball":called,"pocket":pocket,"bank":best>12})
@@ -553,13 +667,15 @@ func _process(dt: float) -> void:
 	if pause_menu.is_open() and network.is_empty(): return
 	if _my_turn() and not pause_menu.is_open():
 		var move := KEYS.move("sinuca")
-		if rules.ball_in_hand: placement += move*dt*0.35
+		var pace := lerpf(1.0, _attr(rules.turn, "velocidade"), 0.7)
+		var max_spin := PHYSICS.max_spin_offset(_attr(rules.turn, "tecnica"))
+		if rules.ball_in_hand: placement += move*dt*0.35*pace
 		else:
-			angle += move.x*dt*(0.12 if KEYS.held("sinuca","precisao") else 0.8)
-			power = clampf(power-move.y*dt*0.3,0.02,1)
+			angle += move.x*dt*(0.12 if KEYS.held("sinuca","precisao") else 0.8)*pace
+			power = clampf(power-move.y*dt*0.3*pace,0.02,1)
 		var english := KEYS.stick(JOY_AXIS_RIGHT_X,JOY_AXIS_RIGHT_Y)
-		if english.length_squared() > 0.02: spin = (spin+Vector2(english.x,-english.y)*dt*0.5).limit_length(0.72)
-		if charging: power = minf(1,power+dt*0.55)
+		if english.length_squared() > 0.02: spin = (spin+Vector2(english.x,-english.y)*dt*0.5).limit_length(max_spin)
+		if charging: power = minf(1,power+dt*0.55*pace)
 	for id in physics.balls.size():
 		var b := physics.balls[id]
 		balls[id].visible = b.live
@@ -671,7 +787,8 @@ func _draw_aim() -> void:
 	if not visible_aim: return
 	var start: Vector2 = physics.balls[0].p
 	var d := Vector2.from_angle(angle)
-	var distance := 3.5
+	var reach_mult := _attr(rules.turn, "alcance", "bloqueio")
+	var distance := PHYSICS.aim_guide_reach(reach_mult)
 	if absf(d.x) > 0.0001: distance = minf(distance,((PHYSICS.HALF.x-PHYSICS.R if d.x > 0 else -PHYSICS.HALF.x+PHYSICS.R)-start.x)/d.x)
 	if absf(d.y) > 0.0001: distance = minf(distance,((PHYSICS.HALF.y-PHYSICS.R if d.y > 0 else -PHYSICS.HALF.y+PHYSICS.R)-start.y)/d.y)
 	var object := -1
@@ -696,8 +813,9 @@ func _draw_aim() -> void:
 	if object >= 0:
 		var at: Vector2 = physics.balls[object].p
 		var normal := (at-(start+d*distance)).normalized()
+		var guide_out := 0.18 * clampf(reach_mult * reach_mult, 0.65, 1.75)
 		mesh.surface_add_vertex(_world(at))
-		mesh.surface_add_vertex(_world(at+normal*0.18))
+		mesh.surface_add_vertex(_world(at+normal*guide_out))
 	mesh.surface_end()
 	aim_line.mesh = mesh
 	var mat := TABLE.material(Color("#fff1bd"))
@@ -835,8 +953,11 @@ func _present_match() -> void:
 	for i in actors.size():
 		var own := i == 0 and not hotseat
 		var tag := "VOCÊ" if own else ("P%d" % (i+1) if hotseat else "CPU")
+		var live: ATTR.Live = actor_attrs[i] if i < actor_attrs.size() else null
 		sides[i%2].athletes.append({"look":looks[i],"name":preload("res://game/ui/recanto/versus_intro.gd").player_name() if own else names[i],
-			"tag":tag,"info":"NV %d" % int(preload("res://game/core/progresso_atleta.gd").snapshot().level) if own else ""})
+			"tag":tag,"info":"NV %d" % int(preload("res://game/core/progresso_atleta.gd").snapshot().level) if own else "",
+			"stats": live.base if live != null else {},
+			"style": ATTR.style_name(String(live.ficha.get("estilo", ""))) if live != null else ""})
 	var details: Array = ["Bola 8","%d × %d" % [rules.team_size,rules.team_size],"Revezando" if hotseat else "Contra bots"]
 	var intro := preload("res://game/ui/recanto/versus_intro.gd").play(self,{"sport":"sinuca","details":details,"teams":sides,"skippable":true})
 	await intro.finished
@@ -970,6 +1091,8 @@ func _join(look: Dictionary, wanted := "") -> void:
 		peers[sender] = fixed
 		looks[fixed] = LOOK.clean(look)
 		names[fixed] = wanted
+		if fixed < actor_attrs.size():
+			actor_attrs[fixed] = _make_actor_attr(fixed, wanted, looks[fixed], true)
 		if DisplayServer.get_name() != "headless": LOOK.apply(actors[fixed].root.get_node("SportsAvatar"),looks[fixed])
 		_assign.rpc_id(sender,fixed,actors.size())
 		_roster.rpc(names,looks)
@@ -981,6 +1104,8 @@ func _join(look: Dictionary, wanted := "") -> void:
 			peers[sender] = slot
 			looks[slot] = LOOK.clean(look)
 			names[slot] = "Jogador %d" % (slot+1)
+			if slot < actor_attrs.size():
+				actor_attrs[slot] = _make_actor_attr(slot, names[slot], looks[slot], true)
 			if DisplayServer.get_name() != "headless": LOOK.apply(actors[slot].root.get_node("SportsAvatar"),looks[slot])
 			_assign.rpc_id(sender,slot,actors.size())
 			_roster.rpc(names,looks)
@@ -999,6 +1124,8 @@ func _roster(roster_names: Array, roster_looks: Array) -> void:
 	for i in mini(actors.size(),roster_looks.size()):
 		if looks[i] != roster_looks[i]:
 			looks[i] = roster_looks[i]
+			if i < actor_attrs.size():
+				actor_attrs[i] = _make_actor_attr(i, names[i], looks[i], i == local_slot or not FRIEND_BOTS.is_friend(names[i]))
 			if DisplayServer.get_name() != "headless": LOOK.apply(actors[i].root.get_node("SportsAvatar"),looks[i])
 		(actors[i].root.get_node("Name") as Label3D).text = names[i]
 

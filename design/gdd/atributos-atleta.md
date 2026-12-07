@@ -94,8 +94,8 @@ Exemplos (valores atuais):
 |---|---|
 | Velocidade | corrida, caminhada e marcação × m(Velocidade) (`_run_speed`) |
 | Alcance | impulso do pulo × √m(Alcance), ou seja, a altura do pulo × m; braço do toco + 0,8·(m(Alcance, "bloqueio") − 1) m |
-| Técnica | humano: puxada do arremesso para o arco ideal `0,15 + 2·(m − 1)` (0 a 0,5); bot: dispersão × (2 − m); roubo: alcance da mão + 0,5·(m(Técnica, "recepcao") − 1) m |
-| Força | janela da enterrada × m(Força); posse: a mão do ladrão perde 0,3·(m(Força do dono) − 1) m; bola de 3: puxada + (m(Força, "saque") − 1) |
+| Técnica | faixa verde e folga do medidor × `precision_window(m)`; dispersão angular e de força no arremesso humano (`shot_dispersion`) e nos bots (`spread_scale(m)`); puxada para o arco ideal; precisão do passe; roubo: alcance da mão + 0,5·(m(Técnica, "recepcao") − 1) m |
+| Força | velocidade de saída e distância máxima do arremesso × `power_scale(m(Força), 1,35)` (Canhão nos 3 pontos; o medidor mostra `LONGE DEMAIS` fora do alcance); velocidade do passe × m(Força); janela da enterrada × m(Força); proteção de posse |
 | Fôlego | gasto da corrida e das ações × custo de estamina |
 
 Ex.: Saltador alto (Alcance 9,75): impulso 7,1·√1,143 = 7,59 (pulo 14% mais
@@ -114,10 +114,10 @@ corpo + um estilo por vaga (sem especialidades).
 | Atributo | Onde entra |
 |---|---|
 | Velocidade | deslocamento correndo e carregando o golpe × m(Velocidade) |
-| Alcance | alcance da raquete (1,65 m, 2,3 m no trick) × m; altura máxima jogável 2,75 m × m |
-| Força | velocidade da bola × m(Força); no saque × m(Força, "saque") (Canhão) |
-| Técnica | margem da mira até a linha lateral 0,45 m × clamp(2 − m, 0,5, 1,5); janela do bloqueio perfeito × m(Técnica, "recepcao") (Defensor nato) |
-| Fôlego | o tênis não tem estamina: a energia do especial ganha por golpe × m(Fôlego). Sem fadiga. |
+| Alcance | alcance da raquete (1,65 m, 2,3 m no trick) × m; altura máxima jogável 2,75 m × m; voleio na rede e bloqueio de Zone/Especial usam `"bloqueio"` (Muralha) |
+| Força | velocidade da bola × `power_scale(m(Força), 1,30)` (Canhão no saque) e profundidade dos golpes |
+| Técnica | margem da mira até a linha lateral e dispersão de mira/saque via `spread_scale(m)` e `skill_deficit(m)` (Defensor nato na devolução de saque e bloqueio); janela do saque `NICE!/GOOD!` e do bloqueio perfeito × `precision_window(m)` |
+| Fôlego | o tênis não tem estamina: a energia do especial ganha por golpe × `endurance_gain()` (Fôlego + Pulmão de aço). Sem fadiga. |
 
 Ex.: Saltador alto: raquete 1,65·1,143 = 1,89 m; deslocamento 6,3·0,959 =
 6,04. Técnico baixo: margem 0,45·0,891 = 0,40 m (mira mais perto da linha).
@@ -136,10 +136,32 @@ em `game/data/futebol.json` (`disputa`).
 | Atributo | Onde entra |
 |---|---|
 | Velocidade | corrida e arrancada × m (`_top_pace`: 6,0 / 8,4 m/s); velocidade do carrinho 10 × m |
-| Força | velocidade do chute 14–27 m/s × m(Força); chute de fora da área × m(Força, "saque") (Canhão); **proteção da bola**: a chance do carrinho cai `peso_forca · (m(Força do dono) − 1)` |
-| Técnica | erro do passe e da mira × (2 − m); carrinho: `chance_base + peso_tecnica · (m(Técnica, "recepcao") de quem dá − m(Técnica) do dono)` (Defensor nato) |
+| Força | velocidade do chute 14–27 m/s × `power_scale(m(Força), 1,25)` (Canhão fora da área); velocidade do passe × m(Força); **proteção da bola**: a chance do carrinho cai `peso_forca · (m(Força do dono) − 1)` |
+| Técnica | erro do passe e da mira × `spread_scale(m)`; carrinho: `chance_base + peso_tecnica · (m(Técnica, "recepcao") de quem dá − m(Técnica) do dono)` (Defensor nato) |
 | Alcance | domínio da bola 0,8 m × m; contra a bola do outro time (corte de passe, bloqueio de chute) × m(Alcance, "bloqueio") (Muralha); bola mais forte que se segura `bola_forte · m(Alcance, "bloqueio")`; alcance do carrinho 0,95 m × m(Alcance, "bloqueio"); goleiro: defesa 1,15 m × m(Alcance, "bloqueio") |
 | Fôlego | gasto da arrancada e do carrinho × custo de estamina |
+
+**Golfe (fase 5):** `game/golf/golfe.gd` + `game/golf/regras_golfe.gd`.
+
+| Atributo | Onde entra |
+|---|---|
+| Velocidade | intensidade do efeito (topspin/backspin e draw/fade) × m(Velocidade) |
+| Força | alcance dos tacos (exceto putter) × `power_scale(m(Força), 1,25)` (Canhão no tee), refletido no HUD (`club_reach`) e na trajetória |
+| Técnica | zona perfeita do medidor × `precision_window(m)` (Defensor nato no putter); desvio angular de erro × `spread_scale(m)` e dispersão natural para técnica baixa (`skill_deficit(m)`) |
+| Alcance | reduz a penalidade de rough e banca de areia (Muralha) |
+| Fôlego | reduz o efeito do vento sentido pela bola via `endurance_gain()` (Fôlego + Pulmão de aço em `felt_wind`) |
+
+**Sinuca (fase 6):** `game/billiards/billiards.gd` + `game/billiards/physics.gd` + `game/billiards/motion.gd`.
+
+| Atributo | Onde entra |
+|---|---|
+| Velocidade | agilidade do giro de mira, carga da barra e deslocamento do avatar ao redor da mesa × m(Velocidade) |
+| Força | velocidade de saída da bola branca × `power_scale(m(Força), 1,25)` (Canhão na saída / tacadas fortes) |
+| Técnica | precisão angular na tacada humana (`aim_scatter`) e CPU (`spread_scale`), limite de efeito máximo (`max_spin_offset`), redução de deflexão lateral e resistência a escorregada da ponteira (Defensor nato em efeito/tabela) |
+| Alcance | comprimento da linha guia de mira e vetor de direção da bola alvo (`aim_guide_reach`, Muralha) |
+| Fôlego | desgaste do giz por tacada × `stamina_cost()` (Pulmão de aço conserva o giz e evita fadiga quando o giz cai abaixo de 35%) |
+
+Estados na sinuca: encaçapar bola legal e manter a vez aciona `scored()` (EM CHAMAS após sequência com Mão quente); falta ou perda de vez em encaçapamento adversário conta `team_lost_point()` (VIRADA com Resiliente); quando qualquer equipe chega na bola 8, DECISIVO ativa. Bots amigos usam `bots_amigos.gd` e a apresentação `versus_intro.gd` exibe a ficha completa.
 
 Chance do carrinho: `c = clamp(0,8 + 2,5·(mT_quem_dá − mT_dono) − 1,5·(mF_dono − 1), 0,45, 0,97)`.
 Variáveis: `mT`, `mF` ∈ [0,88, 1,21]. Ex.: iguais e médios → 0,80; dono forte

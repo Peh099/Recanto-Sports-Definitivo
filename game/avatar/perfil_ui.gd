@@ -28,16 +28,20 @@ const STAT_COLORS := {"velocidade": VISUAL.MINT, "forca": VISUAL.CORAL, "tecnica
 ## What each attribute does in volleyball (shown on the FICHA section).
 ## What each attribute does in tennis (game/tennis/tennis.gd). Fôlego there
 ## fills the special energy faster (no stamina), so it shows as a gain.
-const TENNIS_EFFECTS := [["velocidade", "Deslocamento"], ["forca", "Velocidade da bola e saque"], ["tecnica", "Mira e bloqueio perfeito"],
+const TENNIS_EFFECTS := [["velocidade", "Deslocamento"], ["forca", "Velocidade, profundidade e saque"], ["tecnica", "Precisão da mira, saque e bloqueio"],
 	["alcance", "Alcance da raquete"], ["folego_energia", "Energia do especial"]]
 ## What each attribute does in basketball (game/basketball/basketball.gd).
 ## What each attribute does in futebol (game/soccer/soccer.gd).
-const SOCCER_EFFECTS := [["velocidade", "Corrida e carrinho"], ["forca", "Força do chute e proteção da bola"], ["tecnica", "Mira, passe e drible"],
+const SOCCER_EFFECTS := [["velocidade", "Corrida e carrinho"], ["forca", "Força do chute, passe e proteção"], ["tecnica", "Precisão de chute, passe e drible"],
 	["alcance", "Domínio, carrinho e bloqueio"], ["folego", "Estamina"]]
-const BASKET_EFFECTS := [["velocidade", "Corrida"], ["forca", "Enterrada e posse de bola"], ["tecnica", "Arremesso e roubo"],
+const BASKET_EFFECTS := [["velocidade", "Corrida"], ["forca", "Distância de arremesso, passe e enterrada"], ["tecnica", "Precisão de arremesso, passe e roubo"],
 	["alcance", "Pulo e toco"], ["folego", "Estamina"]]
-const VOLLEY_EFFECTS := [["velocidade", "Deslocamento"], ["forca", "Ataque e saque"], ["tecnica", "Recepção"],
-	["alcance", "Bloqueio e alcance"], ["folego", "Estamina"]]
+const VOLLEY_EFFECTS := [["velocidade", "Deslocamento"], ["forca", "Força do ataque e saque"], ["tecnica", "Precisão de recepção, levantamento e ataque"],
+	["alcance", "Pulo, bloqueio e alcance"], ["folego", "Estamina"]]
+const GOLF_EFFECTS := [["velocidade", "Efeito (spin) na tacada"], ["forca", "Distância dos tacos"], ["tecnica", "Zona perfeita e precisão"],
+	["alcance", "Saída do rough e areia"], ["folego_energia", "Estabilidade no vento"]]
+const BILLIARDS_EFFECTS := [["velocidade", "Agilidade da mira e posicionamento"], ["forca", "Potência da tacada e saída"], ["tecnica", "Precisão, efeito e controle de escorregada"],
+	["alcance", "Linha guia de mira"], ["folego", "Desgaste do giz"]]
 const SKIN := ["#f6d7c3", "#eac3a1", "#d9a27e", "#c58c65", "#a76a48", "#89573e", "#6b3f2a", "#4a2a1c"]
 const HAIR := ["#1d1a1d", "#3b2a20", "#593d2b", "#8a5a35", "#c8914f", "#e8c77a", "#d8d8d8", "#b83a2e", "#2f5fd0", "#6a3fb8"]
 const EYES := ["#3b2a20", "#5b3a1e", "#2f6f3e", "#3a6fb0", "#6aa6d8", "#7a5ab8", "#8a8f99", "#c08a2e"]
@@ -751,10 +755,12 @@ func _build_ficha() -> void:
 	for id in known:
 		grid.add_child(_specialty_card(id, known[id], id in chosen, card, most))
 	# What it means in each sport.
-	_sport_effects("NO VÔLEI", VOLLEY_EFFECTS, stats)
 	_sport_effects("NO BASQUETE", BASKET_EFFECTS, stats)
+	_sport_effects("NO VÔLEI", VOLLEY_EFFECTS, stats)
 	_sport_effects("NO TÊNIS", TENNIS_EFFECTS, stats)
 	_sport_effects("NO FUTEBOL", SOCCER_EFFECTS, stats)
+	_sport_effects("NO GOLFE", GOLF_EFFECTS, stats)
+	_sport_effects("NA SINUCA", BILLIARDS_EFFECTS, stats)
 
 ## One sport's list: what each attribute changes and by how much.
 func _sport_effects(title: String, effects: Array, stats: Dictionary) -> VBoxContainer:

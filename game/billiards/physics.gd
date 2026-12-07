@@ -1,6 +1,7 @@
 extends RefCounted
 ## SI units, equal solid spheres, level cue. No engine-dependent rigid bodies.
 ## Cloth transitions analytically from sliding to rolling; contacts use impulses.
+const ATTR := preload("res://game/core/atributos_atleta.gd")
 const R := 0.02625
 const MASS := 0.142
 const HALF := Vector2(0.71, 1.42)
@@ -76,12 +77,31 @@ func place(p: Vector2, kitchen := false) -> bool:
 func reset_white() -> void:
 	balls[0].merge({"p":POOL_START,"v":Vector2.ZERO,"w":Vector3.ZERO,"live":true,"pocket":-1},true)
 
-func shoot(direction: Vector2, power: float, offset: Vector2, chalk: float) -> Dictionary:
+## Aim preview sightline length (m) scaled by the athlete's alcance multiplier.
+static func aim_guide_reach(alcance_mult: float) -> float:
+	var effect := maxf(float(ATTR.tuning().get("efeito_maximo", 0.15)), 0.001)
+	return clampf(1.65 + ((alcance_mult - 1.0) / effect) * 1.15, 0.65, 3.5)
+
+## Maximum angular stroke scatter (radians) for a human stroke at [param power]
+## 0..1: high técnica keeps the cue laser-true, low técnica introduces real aim wobble.
+static func aim_scatter(tecnica_mult: float, power: float) -> float:
+	var spread := ATTR.spread_scale(tecnica_mult)
+	var deficit := ATTR.skill_deficit(tecnica_mult)
+	return (0.0012 * spread + 0.028 * deficit) * lerpf(0.55, 1.30, clampf(power, 0.0, 1.0))
+
+## Maximum spin offset radius controllable by an athlete with [param tecnica_mult].
+static func max_spin_offset(tecnica_mult: float) -> float:
+	return clampf(0.72 * tecnica_mult, 0.52, 0.82)
+
+func shoot(direction: Vector2, power: float, offset: Vector2, chalk: float, mods: Dictionary = {}) -> Dictionary:
 	if moving() or not balls[0].live or not direction.is_finite() or direction.length_squared() < 0.5 or not offset.is_finite() or not is_finite(power): return {}
+	var forca_mult := float(mods.get("forca", 1.0))
+	var tec_mult := float(mods.get("tecnica", 1.0))
+	var chalk_cost := clampf(float(mods.get("chalk_cost", 1.0)), 0.45, 1.6)
 	direction = direction.normalized()
-	offset = offset.limit_length(0.72)
+	offset = offset.limit_length(max_spin_offset(tec_mult))
 	var coverage := clampf(chalk,0.0,1.0)
-	var mu := lerpf(0.32,0.82,coverage)
+	var mu := lerpf(0.32,0.82,coverage) * clampf(tec_mult, 0.75, 1.35)
 	var tangent := offset.length()/sqrt(1.0-offset.length_squared())
 	var miscue := tangent > mu
 	if miscue:
@@ -89,9 +109,10 @@ func shoot(direction: Vector2, power: float, offset: Vector2, chalk: float) -> D
 		direction = direction.rotated(offset.x*0.16)
 		offset *= mu/maxf(tangent,0.001)
 	else:
-		# Small cue deflection with side english (level-cue approximation).
-		direction = direction.rotated(-offset.x*0.035)
+		# Small cue deflection with side english (reduced by higher técnica).
+		direction = direction.rotated(-offset.x*0.035*ATTR.spread_scale(tec_mult))
 	var speed := lerpf(0.12,8.5,pow(clampf(power,0,1),1.4))/(1.0+2.5*offset.length_squared())
+	speed *= ATTR.power_scale(forca_mult, 1.25)
 	if miscue: speed *= 0.45
 	var forward := Vector3(direction.x,0,direction.y)
 	var right := forward.cross(Vector3.UP)
@@ -100,7 +121,8 @@ func shoot(direction: Vector2, power: float, offset: Vector2, chalk: float) -> D
 	balls[0].w = contact.cross(forward*speed)/(0.4*R*R)
 	events.clear()
 	elapsed = 0.0
-	return {"miscue":miscue,"chalk":maxf(0,coverage-0.16-offset.length()*0.10-power*0.04),"speed":speed}
+	var wear := (0.16 + offset.length() * 0.10 + power * 0.04) * chalk_cost
+	return {"miscue":miscue,"chalk":maxf(0,coverage-wear),"speed":speed}
 
 func moving() -> bool:
 	for b in balls:
