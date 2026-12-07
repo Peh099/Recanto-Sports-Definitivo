@@ -6,8 +6,10 @@ var next_partner := [0,0]
 var groups := [-1,-1]
 var scores := [0,0]
 var breaking := true
-var ball_in_hand := true
-var kitchen := true
+## The cue ball has a fixed start/reset spot; this ruleset never exposes
+## free ball-in-hand placement.
+var ball_in_hand := false
+var kitchen := false
 var winner := -1
 var message := "Saída • abra o triângulo"
 var phase := "open"
@@ -81,33 +83,51 @@ func resolve(events: Array[Dictionary], balls: Array[Dictionary]) -> Dictionary:
 	if not breaking and (8 in pocketed or eight_off):
 		winner = team if targets == [8] and foul.is_empty() and not eight_off else 1-team
 		message = "Equipe %d venceu • bola 8" % (winner+1)
-		return {"foul":foul,"respot":respot,"rerack":false,"winner":winner}
+		return {"foul":foul,"respot":respot,"rerack":false,"reset_white":scratch,"winner":winner}
 	var first_group := group(first)
-	if not breaking and foul.is_empty() and groups[team] < 0 and first_group >= 0:
-		groups[team] = first_group
+	var potted_group := -1
+	for id in pocketed:
+		if group(id) >= 0:
+			potted_group = group(id)
+			break
+	if foul.is_empty() and groups[team] < 0 and potted_group >= 0:
+		groups[team] = potted_group
 		groups[1-team] = 1-groups[team]
 	var legal_first: bool = first_group < 0 or groups[team] < 0 or first_group == groups[team]
 	if not breaking and first >= 0 and not legal_first: foul = "Primeiro contato na bola do adversário"
+	var black_penalty := false
 	if not breaking and (first < 0 or not legal_first):
 		var penalty := _lowest_opponent(balls,team)
 		if penalty > 0 and penalty != 8: balls[penalty].live = false
+		if penalty < 0:
+			# With no colored ball left for the opponent, the foul reaches the
+			# black: the fouling side loses immediately.
+			black_penalty = true
+			winner = 1-team
 	var own_pocket := pocketed.any(func(id): return id > 0 and id != 8 and (groups[team] < 0 or group(id) == groups[team]))
 	var keep: bool = foul.is_empty() and not illegal_break and ((breaking and object_potted) or (not breaking and own_pocket))
 	var was_break := breaking
 	breaking = illegal_break
-	ball_in_hand = not foul.is_empty() or illegal_break
-	kitchen = was_break and ball_in_hand
-	next_partner[team] = (turn/2+1)%team_size
+	ball_in_hand = false
+	kitchen = false
 	var next_team := team if keep else 1-team
-	turn = next_team+2*next_partner[next_team]
+	if keep:
+		# A successful pocket keeps the same player at the table, including doubles.
+		turn = previous_actor
+	else:
+		# Passes rotate individual players in order: 0,1,2,3 (or 0,1 in singles).
+		turn = (previous_actor + 1) % (team_size * 2)
 	scores = [0,0]
 	for b in balls:
 		if not b.live and group(b.id) >= 0:
 			for t in 2:
 				if groups[t] == group(b.id): scores[t] += 1
 	phase = "open" if groups[0] < 0 else "groups"
-	message = "Saída insuficiente • novo triângulo para a equipe %d" % (next_team+1) if illegal_break else ("Falta • %s • branca na mão" % foul if not foul.is_empty() else ("Bola convertida • continua a equipe %d" % (team+1) if keep else "Vez da equipe %d" % (next_team+1)))
-	return {"foul":foul,"respot":respot,"rerack":illegal_break,"winner":winner}
+	var foul_message := "Falta • %s" % foul
+	if black_penalty: foul_message += " • penalidade na preta"
+	if scratch: foul_message += " • branca no ponto fixo"
+	message = "Saída insuficiente • novo triângulo para a equipe %d" % (next_team+1) if illegal_break else (foul_message if not foul.is_empty() else ("Bola convertida • continua a equipe %d" % (team+1) if keep else "Vez da equipe %d" % (next_team+1)))
+	return {"foul":foul,"respot":respot,"rerack":illegal_break,"reset_white":scratch or illegal_break,"winner":winner}
 
 func _lowest_opponent(balls: Array[Dictionary], team: int) -> int:
 	var wanted: int = 1-groups[team] if groups[team] >= 0 else -1

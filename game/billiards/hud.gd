@@ -73,6 +73,18 @@ static func build(g: Node3D) -> void:
 	g.status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	g.status_label.clip_text = true
 	top.add_child(g.status_label)
+	if bool(g.settings.get("steam", false)):
+		g.steam_portraits = HBoxContainer.new()
+		top.add_child(g.steam_portraits)
+		if g.host:
+			var actions := preload("res://game/net/sport_transport.gd").add_invite_controls(top)
+			g.steam_start_button = g._button(actions, "Iniciar partida", g._start_steam_match)
+		else:
+			var ready := CheckButton.new()
+			ready.text = "Estou pronto"
+			ready.toggled.connect(func(_value: bool): g._toggle_steam_ready())
+			top.add_child(ready)
+			g.steam_ready_button = ready
 	# Compact top-right utility bar (auto-sizes tightly when "Tacada" hides on opponent's turn).
 	var toolbar := panel(root, Control.PRESET_TOP_RIGHT, Vector2(-10, 8), 0, 0.52, 5)
 	var row := HBoxContainer.new()

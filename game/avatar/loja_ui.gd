@@ -267,7 +267,7 @@ static func catalog_ids() -> Array:
 	if _catalog_ids_cache.is_empty():
 		for entry in LOOK.SHOP_SLOTS:
 			for id in LOOK.CATALOG:
-				if LOOK.CATALOG[id].slot == entry[0]:
+				if LOOK.CATALOG[id].slot == entry[0] and not LOOK.CATALOG[id].get("bots_only", false):
 					_catalog_ids_cache.append(id)
 	return _catalog_ids_cache
 
@@ -771,7 +771,7 @@ func _style_card(id: String) -> void:
 func _featured() -> String:
 	var pool := []
 	for id in LOOK.CATALOG:
-		if LOOK.CATALOG[id].has("part") and int(LOOK.CATALOG[id].price) >= 110 and not _owned(id):
+		if LOOK.CATALOG[id].has("part") and int(LOOK.CATALOG[id].price) >= 110 and not _owned(id) and not LOOK.CATALOG[id].get("bots_only", false):
 			pool.append(id)
 	if pool.is_empty():
 		return ""

@@ -332,11 +332,19 @@ func _prepare_chaos_effects() -> void:
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	shade.add_child(label)
+	get_tree().create_timer(12.0).timeout.connect(func():
+		if is_instance_valid(overlay) and not _effects_ready:
+			push_warning("Preparação visual do modo Caos excedeu o tempo; continuando a partida.")
+			overlay.queue_free()
+			_effects_ready = true)
 	await get_tree().process_frame
-	if DisplayServer.get_name() != "headless":
-		await RenderingServer.frame_post_draw
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		chaos.hazards.weather.prepare(half_width, half_length)
+		if is_instance_valid(overlay): overlay.queue_free()
+		_effects_ready = true
+		return
 	await preload("res://game/volleyball/venues/chaos_warmup.gd").run(chaos.hazards, half_width, half_length)
-	overlay.queue_free()
+	if is_instance_valid(overlay): overlay.queue_free()
 	_effects_ready = true
 
 ## Seats for both teams: the human first at home, then the bots picked
@@ -1389,8 +1397,17 @@ func _bot_intent(s: Seat) -> void:
 		return
 	if plan.dive and s.body.is_free() and not s.body.airborne and to.length() > 1.2:
 		s.intent.dive = true
-	if plan.block and absf(ball.position.z) < 3.5 and ball.velocity.z * side(s.team) > 0.0 and ball.position.y > net_height:
-		_bot_jump(s, 0.62)
+	# A block goes up a beat after the rival hitter (its rise speed down to
+	# plan.block_vy), so the hands are high as the spike crosses; a ball
+	# already crossing is chased late, as before.
+	var hitter_up := false
+	if plan.block:
+		for rival in seats:
+			if rival.team != s.team and rival.body.airborne and absf(rival.body.position.z) < 4.0 \
+					and rival.body.velocity.y <= plan.block_vy:
+				hitter_up = true
+	if plan.block and (hitter_up or (absf(ball.position.z) < 3.5 and ball.velocity.z * side(s.team) > 0.0 and ball.position.y > net_height)):
+		_bot_jump(s, float(TUNING.get_section("bots").bloqueio_pulo))
 		# One press per jump: the block starts on it and lasts to the landing.
 		s.intent.block_held = s.body.airborne
 	# A blocking bot keeps its arms up for the whole jump.

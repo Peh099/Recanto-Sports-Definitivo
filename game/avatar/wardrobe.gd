@@ -11,6 +11,8 @@ const PERFIL := preload("res://game/avatar/perfil_ui.gd")
 signal credits_changed(credits: int)
 ## The athlete was renamed on the profile card (the menu's header shows it).
 signal profile_renamed(new_name: String)
+## The launcher updates the soundtrack when switching profile, inventory and shop.
+signal section_changed(index: int)
 var data: Dictionary
 var avatar: Node3D
 var camera: Camera3D
@@ -153,7 +155,8 @@ func _ready() -> void:
 	tabs.tab_changed.connect(func(index: int):
 		if index != 2:
 			_clear_preview()
-		_refresh_tab(index))
+		_refresh_tab(index)
+		section_changed.emit(index))
 	panel.add_child(status)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	save_timer.one_shot = true

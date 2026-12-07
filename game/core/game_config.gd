@@ -79,10 +79,15 @@ func _ready() -> void :
 
 
 
+	print("[boot] renderer: %s (%s)" % [RenderingServer.get_current_rendering_method(),
+		RenderingServer.get_current_rendering_driver_name()])
 	if AppData.decide_safe_boot():
 		AppData.relaunch_compatibility()
 		get_tree().quit.call_deferred()
 		return
+	# A few seconds of drawing frames means the renderer works: clear the boot
+	# counter, so a game closed during the intro never counts as a failed boot.
+	get_tree().create_timer(4.0).timeout.connect(AppData.boot_succeeded)
 
 
 
@@ -107,6 +112,8 @@ func _ready() -> void :
 
 
 	if AppData.safe_mode:
+		# Safe mode lowers these for this run only: the file keeps the player's choice.
+		_safe_kept = {"reflections": reflections, "msaa": msaa, "shadows": shadows}
 		reflections = false
 		msaa = 0
 		shadows = 0
@@ -121,6 +128,17 @@ func _ready() -> void :
 
 
 
+
+
+## Video values safe mode lowered at boot, as the player had them.
+var _safe_kept: Dictionary = {}
+
+## The value to save for a video setting: the player's own while safe mode's
+## lowered value is still in place.
+func _kept(key: String, current: Variant, lowered: Variant) -> Variant:
+	if _safe_kept.has(key) and current == lowered:
+		return _safe_kept[key]
+	return current
 
 
 func _hook_window_resize() -> void :
@@ -727,8 +745,14 @@ func flush_saves() -> void :
 	if has_node("/root/Career"):
 		get_node("/root/Career").save_now()
 
+## Quitting cleanly (window closed or quit from a menu) proves the renderer was
+## fine: a boot closed early is never counted as a failed one.
+func _exit_tree() -> void :
+	AppData.boot_succeeded()
+
 func _notification(what: int) -> void :
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		AppData.boot_succeeded()
 		flush_saves()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		_app_focused = what == NOTIFICATION_APPLICATION_FOCUS_IN
@@ -783,12 +807,12 @@ func _save_settings() -> void :
 			"window_mode": int(window_mode), "vsync": vsync, 
 			"max_fps": max_fps, "background_fps": background_fps, 
 			"show_fps": show_fps, "resolution_3d": resolution_3d, "fullscreen_render_height": fullscreen_render_height,
-			"reflections": reflections, 
+			"reflections": _kept("reflections", reflections, false),
 			"bloom": bloom, "grass": grass, "hair_physics": hair_physics, 
 			"floor_sunlight": floor_sunlight, "court_dome": court_dome, 
 			"camera_occlusion": camera_occlusion, 
-			"window_w": window_size.x, "window_h": window_size.y, "msaa": msaa, 
-			"shadows": shadows, 
+			"window_w": window_size.x, "window_h": window_size.y, "msaa": _kept("msaa", msaa, 0),
+			"shadows": _kept("shadows", shadows, 0),
 			"window_user_sized": window_user_sized, 
 		}, 
 		"debug": {
@@ -1881,7 +1905,8 @@ func apply_msaa() -> void :
 
 
 
-	tree.root.msaa_2d = MSAA_2D if root_ui_aa else Viewport.MSAA_DISABLED
+	var supports_ui_msaa := RenderingServer.get_current_rendering_method() != "gl_compatibility"
+	tree.root.msaa_2d = MSAA_2D if root_ui_aa and supports_ui_msaa else Viewport.MSAA_DISABLED
 
 
 

@@ -2,7 +2,7 @@ extends Node
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const PORT := 7826
-var peer := ENetMultiplayerPeer.new()
+var peer: MultiplayerPeer
 var seats: Dictionary = {}
 var peer_looks: Dictionary = {}
 const COURT_SCRIPT = preload("res://game/basketball/basketball.gd")
@@ -75,6 +75,9 @@ func _ready() -> void:
 	status = Label.new()
 	UiStyle.style_label(status, "small")
 	content.add_child(status)
+	if hosting and bool(settings.get("steam", false)):
+		content.add_child(VISUAL.label("Código Steam • %d" % Net.my_steam_id(), 18, VISUAL.MINT))
+		preload("res://game/net/sport_transport.gd").add_invite_controls(content)
 	format_picker = OptionButton.new()
 	for title in ["1 × 1", "2 × 2", "3 × 3"]:
 		format_picker.add_item(title)
@@ -120,10 +123,15 @@ func _ready() -> void:
 	_set_preview(String(settings.get("scene", "")))
 	_rebuild_roster()
 	status.text = "Conectando ao basquete LAN…  •  Esc para voltar"
-	var result: Error
+	var transport := preload("res://game/net/sport_transport.gd").open(self, settings, hosting, PORT, 5, 0, 5)
+	peer = transport.peer
+	var result := int(transport.error)
+	if result != OK:
+		lobby.start_btn.hide()
+		status.text = "Falha na conexão (%d). Esc para voltar." % result
+		return
 	if hosting:
 		player_names[0] = String(olimp.get("name", Net.local_display_name()))
-		result = peer.create_server(PORT, 5)
 		peer.peer_connected.connect(_assign_peer)
 		peer.peer_disconnected.connect(_drop_peer)
 		if result == OK:
@@ -131,11 +139,7 @@ func _ready() -> void:
 			if not olimp.is_empty():
 				_olimp_opened.call_deferred()
 	else:
-		result = peer.create_client(String(settings.get("address", "")), PORT)
 		peer.peer_connected.connect(_announce_identity)
-	if result != OK:
-		lobby.start_btn.hide()
-		status.text = "Falha na conexão LAN (%d). Esc para voltar." % result
 
 ## Olympiad host: the room is open, so the olympiad sends the others
 ## here; with nobody to wait for, the match starts now.
@@ -232,8 +236,9 @@ func _rebuild_roster() -> void:
 		var team := _slot_team(slot)
 		var cfg := GameConfig.bot_character(team, slot)
 		var human := player_names.has(slot)
+		var look: Dictionary = {}
 		if human:
-			var look: Dictionary = settings.get("lobby_looks", {}).get(slot, {})
+			look = settings.get("lobby_looks", {}).get(slot, {})
 			if slot == local_slot:
 				look = COURT_SCRIPT.profile_look()
 			elif hosting:
@@ -245,13 +250,15 @@ func _rebuild_roster() -> void:
 		entries[team].append({"kind": "human" if human else "cpu", "id": str(slot),
 			"name": player_names.get(slot, bots[slot]), "you": slot == local_slot,
 			"host": slot == 0, "cfg": cfg.to_dict()})
+		if human and look.get("avatar") is Dictionary:
+			entries[team][-1].cfg["sports_avatar"] = look.avatar
 	var stage_id: String = ARENAS[0]
 	for id in ARENAS:
 		if Stage.info(id).venue == settings.get("scene", ""):
 			stage_id = id
 	# Olympiad: the draw made the teams; the match starts by itself.
 	var open := olimp.is_empty()
-	lobby.apply({"title": "Basquete LAN" if open else "Basquete · Olimpíada", "stage_ids": ARENAS, "stage": stage_id,
+	lobby.apply({"title": "Basquete LAN" if open else ("Basquete · Grupo online" if olimp.get("group", false) else "Basquete · Olimpíada"), "stage_ids": ARENAS, "stage": stage_id,
 		"size": size, "home": entries[0], "away": entries[1],
 		"my_side": 1 if _slot_team(local_slot) == 0 else -1, "side_editable": open,
 		"editable": hosting and open, "can_start": hosting and open,
@@ -394,6 +401,8 @@ func _host_start() -> void:
 	generation += 1
 	if not await _start_court():
 		return
+	if bool(settings.get("steam", false)):
+		Net.mark_sport_room_started()
 	for id in seats:
 		_send_start(id, seats[id])
 
@@ -477,7 +486,8 @@ func broadcast_sound(sound: int, gain: float) -> void:
 func _send(id: int, value: Dictionary, mode: MultiplayerPeer.TransferMode) -> void:
 	peer.transfer_mode = mode
 	peer.set_target_peer(id)
-	peer.put_packet(var_to_bytes(value))
+	# Deflated: a 2 × 2 state (~1.3 KB raw) then fits one Steam/UDP packet.
+	peer.put_packet(var_to_bytes(value).compress(FileAccess.COMPRESSION_DEFLATE))
 
 func _process(dt: float) -> void:
 	if court == null and Input.is_action_just_pressed("ui_cancel"):
@@ -487,6 +497,7 @@ func _process(dt: float) -> void:
 		_olimp_wait += dt
 		if _olimp_wait > OLIMP_WAIT:
 			_host_start()
+	if peer == null: return
 	if peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
 		if not hosting and court != null:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -500,7 +511,7 @@ func _process(dt: float) -> void:
 		var packet := peer.get_packet()
 		if packet.size() > (8192 if hosting else 65536):
 			continue
-		var decoded: Variant = bytes_to_var(packet)
+		var decoded: Variant = bytes_to_var(packet.decompress_dynamic(1024 * 1024, FileAccess.COMPRESSION_DEFLATE))
 		if not decoded is Dictionary:
 			continue
 		var data: Dictionary = decoded
@@ -579,4 +590,4 @@ func _process(dt: float) -> void:
 	_send(0 if hosting else 1, data, MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED)
 
 func _exit_tree() -> void:
-	peer.close()
+	if peer != null: peer.close()

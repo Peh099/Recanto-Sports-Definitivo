@@ -7,8 +7,12 @@ const STATE := preload("res://game/volleyball/lan_state.gd")
 const PORT := 7828
 const PROTOCOL := 1
 const BUTTONS := ["jump", "hit", "set", "block"]
+## Bytes of one snapshot piece: a compact snapshot fits one Steam/UDP packet.
+const PIECE := 1180
 var api := SceneMultiplayer.new()
-var peer := ENetMultiplayerPeer.new()
+var peer: MultiplayerPeer
+var team_cards: Array[TeamCard] = []
+var steam_room := false
 var hosting := false
 var started := false
 var connected := false
@@ -36,6 +40,20 @@ var loading_left := 0.0
 var snapshot_age := 0.0
 var targets: Array = []
 var ball_target := Vector3.ZERO
+## Host: Caos hazard pieces as last sent (path -> [transform, visible]); only
+## the changed ones go out, on a reliable channel, 15 times a second.
+var _chaos_sent := {}
+var _chaos_left := 0.0
+var _chaos_replay := false
+## Host: the replayed hazard pieces as last sent (path -> [global transform,
+## visible]), starting from the live ones the guests already show.
+var _replay_sent := {}
+## Guest: its own athlete moved here at once from its input (a copy of its
+## body), then pulled to where the host says it was for the input it last
+## processed ("acks" in the snapshot).
+var _shadow: RefCounted
+var _shadow_history := {}
+const SHADOW_SNAP := 2.5
 var lobby_screen: Control
 var status: Label
 var roster: VBoxContainer
@@ -57,6 +75,7 @@ func _ready() -> void:
 	api.connection_failed.connect(func(): _failed("Não foi possível conectar. Confira o IP e a rede/VPN."))
 	api.server_disconnected.connect(func(): _failed("O anfitrião encerrou a sala."))
 	api.peer_disconnected.connect(_peer_left)
+	api.peer_connected.connect(_keep_snapshots)
 	var options: Dictionary = GameConfig.get_meta("volleyball_lan", {})
 	GameConfig.remove_meta("volleyball_lan")
 	settings = GameConfig.get_meta("recanto_volleyball", {}).duplicate(true)
@@ -67,16 +86,16 @@ func _ready() -> void:
 		settings.team_size = 2
 	hosting = options.get("network", "host") == "host"
 	olimp = options.get("olimpiada", {})
+	steam_room = bool(options.get("steam", false))
 	_build_ui()
-	var error: Error
 	var port := clampi(int(options.get("port", PORT)), 1024, 65535)
+	var transport := preload("res://game/net/sport_transport.gd").open(self, options, hosting, port, int(settings.team_size) * 2 - 1, 3, 2)
+	peer = transport.peer
+	var error := int(transport.error)
 	if hosting:
-		error = peer.create_server(port, int(settings.team_size) * 2 - 1, 3)
 		var slot := int(olimp.seats[olimp.name]) if not olimp.is_empty() else 0
 		players[1] = {"slot": slot, "name": _my_name(), "look": LOOK.local_look(), "ready": true}
 		local_slot = slot
-	else:
-		error = peer.create_client(String(options.get("address", "127.0.0.1")), port, 3)
 	if error != OK:
 		_failed("Falha ao abrir a conexão (%d). A porta pode estar em uso." % error)
 		return
@@ -85,6 +104,17 @@ func _ready() -> void:
 	_refresh_lobby()
 	if hosting and not olimp.is_empty():
 		_olimp_opened.call_deferred()
+
+## Host on ENet: the snapshots (unreliable, ~1 KB at 30 a second) are not
+## thrown away by ENet's throttle. Otherwise a burst of reliable Caos hazard
+## pieces (~900 at the start and after each replay) raised the round trip and
+## ENet dropped most snapshots for a second (tools/verificar_volei_lan.gd
+## --volei-caos: continuous_snapshots / replay_sync failed 3 times in 4).
+func _keep_snapshots(id: int) -> void:
+	if hosting and peer is ENetMultiplayerPeer:
+		var remote := (peer as ENetMultiplayerPeer).get_peer(id)
+		if remote != null:
+			remote.throttle_configure(5000, 2, 0)
 
 ## The name this computer plays under: its olympiad id, or the profile's.
 func _my_name() -> String:
@@ -132,12 +162,25 @@ func _build_ui() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 14)
 	panel.add_child(box)
-	box.add_child(VISUAL.label("VÔLEI LAN", 40, VISUAL.CREAM, VISUAL.DISPLAY))
+	box.add_child(VISUAL.label("VÔLEI ONLINE" if steam_room else "VÔLEI LAN", 40, VISUAL.CREAM, VISUAL.DISPLAY))
+	if steam_room and hosting:
+		box.add_child(VISUAL.label("Código Steam • %d" % Net.my_steam_id(), 18, VISUAL.MINT))
+		preload("res://game/net/sport_transport.gd").add_invite_controls(box)
 	status = Label.new()
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(status)
 	roster = VBoxContainer.new()
 	box.add_child(roster)
+	var team_row := HBoxContainer.new()
+	team_row.add_theme_constant_override("separation", 8)
+	roster.add_child(team_row)
+	for team in 2:
+		var card := TeamCard.new()
+		card.recanto_colors = true
+		card.setup(1 if team == 0 else -1)
+		card.join_pressed.connect(_choose_team.bind(team))
+		team_row.add_child(card)
+		team_cards.append(card)
 	ready_button = _button(box, "Pronto", _toggle_ready)
 	ready_button.visible = not hosting and olimp.is_empty()
 	start_button = _button(box, "Iniciar partida", _host_start)
@@ -162,23 +205,13 @@ func _button(parent: Node, text: String, action: Callable) -> Button:
 	return button
 
 func _refresh_lobby() -> void:
-	# The seat buttons are rebuilt: a gamepad keeps its place in the list.
-	var focused := roster.get_viewport().gui_get_focus_owner() if roster.is_inside_tree() else null
-	var keep := focused.get_index() if focused != null and focused.get_parent() == roster else -1
-	for child in roster.get_children():
-		roster.remove_child(child)
-		child.queue_free()
-	if keep >= 0:
-		(func():
-			if keep < roster.get_child_count():
-				(roster.get_child(keep) as Control).grab_focus()).call_deferred()
 	status.text = "%s · %d × %d · %d conectados\n%s" % [_venue_title(),
 		settings.team_size, settings.team_size, players.size(),
-		"Compartilhe seu IP da rede/VPN. Escolha uma vaga; as outras serão bots." if hosting else "Escolha uma vaga e marque Pronto. Aguardando o anfitrião."]
+		("Convide jogadores e escolha um lado." if steam_room else "Compartilhe seu IP da rede/VPN. Escolha uma vaga; as outras serão bots.") if hosting else "Escolha uma vaga e marque Pronto. Aguardando o anfitrião."]
 	if not connected:
 		status.text = "Conectando ao vôlei LAN…"
 	elif not olimp.is_empty():
-		status.text = "Olimpíada · %s · %d × %d\nAguardando os jogadores entrarem; quem não chegar joga com um bot." % [
+		status.text = ("Grupo online" if olimp.get("group", false) else "Olimpíada") + " · %s · %d × %d\nEntrando na partida… quem não chegar joga com um bot." % [
 			_venue_title(), settings.team_size, settings.team_size]
 	var all_ready := true
 	for player in players.values():
@@ -186,17 +219,41 @@ func _refresh_lobby() -> void:
 	start_button.disabled = not connected or not all_ready or court != null
 	var mine: Dictionary = players.get(api.get_unique_id(), {}) if connected else {}
 	ready_button.text = "Cancelar pronto" if mine.get("ready", false) else "Pronto"
-	for slot in int(settings.team_size) * 2:
-		var occupant: Dictionary = {}
+	var size := int(settings.team_size)
+	for team in 2:
+		var entries: Array = []
+		var available := false
+		for slot in range(team * size, (team + 1) * size):
+			var occupant: Dictionary = {}
+			var peer_id := 0
+			for id in players:
+				if int(players[id].slot) == slot:
+					occupant = players[id]
+					peer_id = int(id)
+					break
+			if occupant.is_empty():
+				available = true
+				entries.append({"kind": "cpu", "name": "Bot"})
+			else:
+				entries.append({"kind": "human", "name": occupant.name,
+					"cfg": {"sports_avatar": occupant.look}, "host": peer_id == 1,
+					"you": peer_id == api.get_unique_id()})
+		team_cards[team].set_roster(entries, size, false)
+		team_cards[team].set_selected(int(mine.get("slot", -1)) / size == team and not mine.is_empty(),
+			connected and court == null, "full" if not available else "")
+		team_cards[team].join_button().text = "Escolher lado" if available else "Equipe cheia"
+
+func _choose_team(team: int) -> void:
+	var size := int(settings.team_size)
+	for slot in range(team * size, (team + 1) * size):
+		var occupied := false
 		for player in players.values():
 			if int(player.slot) == slot:
-				occupant = player
-		var title := "%s · vaga %d: %s" % ["CASA" if slot < int(settings.team_size) else "VISITANTE",
-			slot % int(settings.team_size) + 1, "Bot" if occupant.is_empty() else String(occupant.name) + (" ✓" if occupant.ready else " · aguardando")]
-		var button := _button(roster, title, _choose_slot.bind(slot))
-		button.disabled = not connected or (not occupant.is_empty() and slot != int(mine.get("slot", -1)))
-		if slot == int(mine.get("slot", -1)):
-			button.text += " · Você"
+				occupied = true
+				break
+		if not occupied:
+			_choose_slot(slot)
+			return
 
 func _connected() -> void:
 	connected = true
@@ -288,6 +345,8 @@ func _host_start() -> void:
 	for player in players.values():
 		if not player.ready:
 			return
+	if steam_room:
+		Net.mark_sport_room_started()
 	generation += 1
 	settings.erase("lineup")
 	settings.humans = {}
@@ -347,6 +406,11 @@ func _clear_court() -> void:
 	received_sequence = -1
 	snapshots_received = 0
 	snapshot_age = 0.0
+	_chaos_sent.clear()
+	_replay_sent.clear()
+	_chaos_replay = false
+	_shadow = null
+	_shadow_history.clear()
 
 @rpc("authority", "call_remote", "reliable", 0)
 func _begin(config: Dictionary, match_id: int, slot: int) -> void:
@@ -403,10 +467,17 @@ func _process(delta: float) -> void:
 		if snapshot_left <= 0.0:
 			snapshot_left = 1.0 / 30.0
 			snapshot_sequence += 1
-			var payload := var_to_bytes(STATE.pack(court)).compress(FileAccess.COMPRESSION_GZIP)
-			var count := ceili(float(payload.size()) / 1000.0)
+			var frame := STATE.pack(court)
+			var acks := {}
+			for id in players:
+				acks[int(players[id].slot)] = maxi(int(input_sequences.get(str(id) + "move", -1)),
+					int(input_sequences.get(str(id) + "edge", -1)))
+			frame.acks = acks
+			var payload := var_to_bytes(frame).compress(FileAccess.COMPRESSION_GZIP)
+			var count := ceili(float(payload.size()) / float(PIECE))
 			for index in count:
-				_snapshot_piece.rpc(generation, snapshot_sequence, index, count, payload.slice(index * 1000, (index + 1) * 1000))
+				_snapshot_piece.rpc(generation, snapshot_sequence, index, count, payload.slice(index * PIECE, (index + 1) * PIECE))
+		_send_chaos(delta)
 	else:
 		input_left -= delta
 		if input_left <= 0.0:
@@ -421,6 +492,7 @@ func _process(delta: float) -> void:
 				last_buttons = buttons
 			else:
 				_receive_input.rpc_id(1, generation, sequence, data)
+			_predict(data, 1.0 / 60.0)
 		snapshot_age += delta
 		if snapshot_age > 10.0:
 			_failed("O anfitrião parou de responder.")
@@ -430,7 +502,132 @@ func _process(delta: float) -> void:
 			var body: RefCounted = court.seats[i].body
 			body.position = body.position.lerp(targets[i], weight) if body.position.distance_to(targets[i]) < 2.0 else targets[i]
 		court.ball.position = court.ball.position.lerp(ball_target, weight) if court.ball.position.distance_to(ball_target) < 3.0 else ball_target
+		# The guest's own athlete stands where its input already took it.
+		if _shadow != null and local_slot < court.seats.size():
+			var own: RefCounted = court.seats[local_slot].body
+			own.position = Vector3(_shadow.position.x, own.position.y, _shadow.position.z)
 
+## Host: the Caos hazard pieces that changed since the last send, reliable,
+## 15 times a second. After a replay (which moves pieces on the guests)
+## everything is sent again.
+func _send_chaos(delta: float) -> void:
+	if court.chaos == null:
+		return
+	if court.replay.playing:
+		_chaos_replay = true
+		_send_replay_chaos(delta)
+		return
+	if _chaos_replay:
+		_chaos_replay = false
+		_chaos_sent.clear()
+		_replay_sent.clear()
+	_chaos_left -= delta
+	if _chaos_left > 0.0:
+		return
+	_chaos_left = 1.0 / 15.0
+	var changed: Array = []
+	for piece in court.chaos.network_pieces():
+		var key := str(piece[0])
+		var value := [piece[1], piece[2]]
+		if _chaos_sent.get(key) != value:
+			_chaos_sent[key] = value
+			changed.append(piece)
+	if not changed.is_empty():
+		_chaos_pieces.rpc(generation, var_to_bytes(changed).compress(FileAccess.COMPRESSION_GZIP))
+
+## Host, during a replay: the replayed hazard pieces that changed, reliable,
+## 30 times a second (the replay frames carry none, lan_state.gd pack).
+func _send_replay_chaos(delta: float) -> void:
+	_chaos_left -= delta
+	if _chaos_left > 0.0:
+		return
+	_chaos_left = 1.0 / 30.0
+	var recorded: Array = (court.replay.current().get("extra", {}) as Dictionary).get("chaos", [])
+	if recorded.is_empty():
+		return
+	if _replay_sent.is_empty():
+		for piece in court.chaos.network_snapshot(court.chaos._live):
+			_replay_sent[str(piece[0])] = [piece[1], piece[2]]
+	var changed: Array = []
+	for piece in court.chaos.network_snapshot(recorded):
+		var key := str(piece[0])
+		var value := [piece[1], piece[2]]
+		if _replay_sent.get(key) != value:
+			_replay_sent[key] = value
+			changed.append(piece)
+	if not changed.is_empty():
+		_chaos_replay_pieces.rpc(generation, var_to_bytes(changed).compress(FileAccess.COMPRESSION_GZIP))
+
+@rpc("authority", "call_remote", "reliable", 2)
+func _chaos_replay_pieces(match_id: int, packed: PackedByteArray) -> void:
+	if court == null or match_id != generation or court.chaos == null:
+		return
+	var pieces: Variant = bytes_to_var(packed.decompress_dynamic(4 * 1024 * 1024, FileAccess.COMPRESSION_GZIP))
+	if pieces is Array:
+		court.chaos.show_network_snapshot(pieces)
+
+## Also while a guest still shows the replay's last frames: the full resend
+## after a replay must not be lost.
+@rpc("authority", "call_remote", "reliable", 2)
+func _chaos_pieces(match_id: int, packed: PackedByteArray) -> void:
+	if court == null or match_id != generation or court.chaos == null:
+		return
+	var pieces: Variant = bytes_to_var(packed.decompress_dynamic(4 * 1024 * 1024, FileAccess.COMPRESSION_GZIP))
+	if pieces is Array:
+		court.chaos.show_network_pieces(pieces)
+
+## Guest: moves the copy of its own athlete by [param data] for [param dt]
+## (the same body physics the host runs) and remembers where it got to.
+func _predict(data: Dictionary, dt: float) -> void:
+	if court == null or court.paused or court.replay.playing or local_slot >= court.seats.size():
+		_shadow = null
+		_shadow_history.clear()
+		return
+	var body: RefCounted = court.seats[local_slot].body
+	if _shadow == null:
+		_shadow = MATCH.BODY.new()
+		STATE.apply_values(_shadow, STATE.values(body, STATE.cached_fields(body)), STATE.cached_fields(body))
+	var clean := STATE.clean_input(data)
+	var intent = MATCH.BODY.Intent.new()
+	intent.move = clean.move
+	intent.stick = clean.stick
+	intent.sprint = clean.sprint
+	intent.strafe = clean.strafe
+	intent.jump_held = clean.jump
+	intent.aim = clean.aim
+	intent.lane = clean.stick.x
+	intent.block_held = clean.block
+	_shadow.step(dt, intent, float(MATCH.TUNING.get_section("atleta").gravidade))
+	_shadow_history[sequence] = _shadow.position
+	if _shadow_history.size() > 240:
+		_shadow_history.erase(_shadow_history.keys()[0])
+
+## Guest: a snapshot arrived. The host had its own athlete at [param server]
+## after input [param ack]; the copy is moved by how far it was off then.
+func _reconcile(server_body: RefCounted, ack: int) -> void:
+	if _shadow == null:
+		return
+	var keys := STATE.cached_fields(server_body)
+	var position: Vector3 = _shadow.position
+	var velocity: Vector3 = _shadow.velocity
+	# Everything but where it is and how it moves comes from the host.
+	STATE.apply_values(_shadow, STATE.values(server_body, keys), keys)
+	_shadow.position = position
+	_shadow.velocity = velocity
+	var then: Variant = _shadow_history.get(ack)
+	for key in _shadow_history.keys():
+		if int(key) <= ack:
+			_shadow_history.erase(key)
+	var error: Vector3 = server_body.position - (then if then is Vector3 else position)
+	error.y = 0.0
+	if error.length() > SHADOW_SNAP:
+		_shadow.position = Vector3(server_body.position.x, _shadow.position.y, server_body.position.z)
+		_shadow.velocity = server_body.velocity
+		_shadow_history.clear()
+	else:
+		_shadow.position += error * 0.35
+		for key in _shadow_history:
+			_shadow_history[key] += error * 0.35
 @rpc("any_peer", "call_remote", "unreliable_ordered", 1)
 func _receive_input(match_id: int, seq: int, data: Dictionary) -> void:
 	_accept_input(api.get_remote_sender_id(), match_id, seq, data, false)
@@ -489,7 +686,7 @@ func _command(match_id: int, kind: String, value: int) -> void:
 
 @rpc("authority", "call_remote", "unreliable", 1)
 func _snapshot_piece(match_id: int, seq: int, index: int, count: int, payload: PackedByteArray) -> void:
-	if hosting or match_id != generation or seq <= received_sequence or count < 1 or count > 256 or index < 0 or index >= count or payload.size() > 1000:
+	if hosting or match_id != generation or seq <= received_sequence or count < 1 or count > 256 or index < 0 or index >= count or payload.size() > PIECE:
 		return
 	if not snapshot_parts.has(seq):
 		snapshot_parts[seq] = {"count": count, "pieces": {}}
@@ -518,6 +715,8 @@ func _snapshot(match_id: int, seq: int, payload: PackedByteArray) -> void:
 	var previous_positions: Array = court.seats.map(func(s): return s.body.position)
 	var previous_ball: Vector3 = court.ball.position
 	STATE.apply(court, decoded)
+	if local_slot < court.seats.size():
+		_reconcile(court.seats[local_slot].body, int((decoded.get("acks", {}) as Dictionary).get(local_slot, -1)))
 	targets = court.seats.map(func(s): return s.body.position)
 	ball_target = court.ball.position
 	if snapshots_received > 1 and not court.replay.playing:
@@ -573,7 +772,7 @@ func _peer_left(id: int) -> void:
 func _failed(reason: String) -> void:
 	started = false
 	connected = false
-	peer.close()
+	if peer != null: peer.close()
 	if is_instance_valid(court):
 		court.queue_free()
 		court = null
@@ -584,7 +783,7 @@ func _failed(reason: String) -> void:
 
 func _exit_tree() -> void:
 	started = false
-	peer.close()
+	if peer != null: peer.close()
 
 ## The venue's title, with " · Caos" when the room plays the Modo Caos.
 func _venue_title() -> String:

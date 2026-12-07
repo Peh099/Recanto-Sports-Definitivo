@@ -14,9 +14,6 @@ var GOLF_ART: Texture2D = FIGURE.background("golfe")
 var SINUCA_ART: Texture2D = FIGURE.background("sinuca")
 ## The player's avatar in the arena of the page shown (atleta_no_fundo.gd).
 var _figure_view: SubViewport
-## The basketball court picked on its page (0 is the Rio street court, the
-## one the basketball background shows).
-var _basketball_map_index := 0
 const GOLF_GREEN := Color("#8fdc6a")
 const FRIENDS := preload("res://game/core/bots_amigos.gd")
 const WARDROBE := preload("res://game/avatar/wardrobe.tscn")
@@ -36,25 +33,16 @@ var _home: Control
 var _main_menu: Control
 var _header: PanelContainer
 var _sport_choose: Control
-var _basketball_page: Control
-var _basketball_modes: Control
-var _basketball_join: Control
-var _volleyball_modes: Control
-var _volleyball_join: Control
-var _volleyball_network := ""
-var _volleyball_play: Button
-var _volleyball_setup: Control
-var _tennis_modes: Control
-var _tennis_setup: Control
-var _tennis_join: Control
-var _tennis_setup_panel: VBoxContainer
-var _soccer_modes: Control
-var _soccer_setup: Control
-var _soccer_join: Control
-## "" local, "host" for a LAN room.
-var _soccer_network := ""
-var _soccer_title: Label
-var _soccer_play: Button
+## The "Nova partida" page of every sport (match_setup.gd).
+var _match_page: Control
+var _match_setup: VBoxContainer
+## Online group strips (home and main menu) and their refresh.
+var _group_bars: Array[HBoxContainer] = []
+var _group_refresh := 0.0
+var _group_bar_state := 0
+var _group_retry_at := 0
+## JOGAR on the main menu (waits for the leader in a group).
+var _play_button: Button
 var _visible_page: Control
 ## Background art with a slow zoom and drift, crossfading between pages (menu_fx.gd).
 var _backdrop: FX.LiveBackdrop
@@ -102,42 +90,23 @@ func _ready() -> void:
 	_build_main_menu()
 	_build_sport_cards()
 	_build_play_choose()
-	_build_tennis_pages()
-	_basketball_page = _page()
-	_build_basketball_page()
-	_basketball_modes = _page(false, 36)
-	_build_basketball_modes()
-	_volleyball_setup = _page()
-	_build_volleyball_setup()
-	_build_volleyball_modes()
-	_build_soccer_pages()
-	_build_golf_pages()
-	_build_sinuca_pages()
+	_build_match_page()
 	_build_olympiad_pages()
 	move_child(_header, get_child_count() - 1)
 	_show(_main_menu if Engine.has_meta("recanto_entered") else _home)
 	if GameConfig.has_meta("olimpiada_em_partida"):
 		_olimp_return()
-	elif GameConfig.has_meta("basketball_return"):
-		_restore_basketball()
-	elif GameConfig.has_meta("futebol_return"):
-		GameConfig.remove_meta("futebol_return")
-		_soccer_restore(GameConfig.get_meta("futebol_settings", {}))
-		_open_soccer_setup("")
-	elif GameConfig.has_meta("golfe_return"):
-		GameConfig.remove_meta("golfe_return")
-		_golf_restore(GameConfig.get_meta("golfe_settings", {}))
-		_open_golf_setup("")
-	elif GameConfig.has_meta("tennis_return"):
-		GameConfig.remove_meta("tennis_return")
-		_show(_tennis_modes)
-	elif GameConfig.has_meta("sinuca_return"):
-		GameConfig.remove_meta("sinuca_return")
-		_sinuca_restore(GameConfig.get_meta("sinuca_settings", {}))
-		_open_sinuca_setup("")
-	elif GameConfig.has_meta("volei_return"):
-		GameConfig.remove_meta("volei_return")
-		_show(_volleyball_setup)
+	else:
+		# Back from a match: its sport's page, with the choices played.
+		for entry in [["basketball_return", "basquete"], ["futebol_return", "futebol"],
+				["golfe_return", "golfe"], ["tennis_return", "tenis"],
+				["sinuca_return", "sinuca"], ["volei_return", "volei"]]:
+			if GameConfig.has_meta(entry[0]):
+				GameConfig.remove_meta(entry[0])
+				_open_match(entry[1])
+				break
+	_ensure_group()
+	_fit_play_button()
 	_page_blocker = Control.new()
 	add_child(_page_blocker)
 	_page_blocker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -158,6 +127,17 @@ func _ready() -> void:
 	# Warm up the 3D athlete rig and top store icons on background threads while on the main menu.
 	LOOK.preload_body_async()
 	LOJA.preload_icons_async(16)
+	if "--dev-capture" in LaunchGate.dev_args() and DisplayServer.get_name() != "headless":
+		_capture_dev_menu.call_deferred()
+
+func _capture_dev_menu() -> void:
+	print("[dev] menu pronto; aguardando a renderização do quadro")
+	await get_tree().create_timer(1.0).timeout
+	await RenderingServer.frame_post_draw
+	var frame := get_viewport().get_texture().get_image()
+	var path := OS.get_environment("TEMP").path_join("recanto-dev-menu.png")
+	var result := frame.save_png(path)
+	print("[dev] captura: ", path, " (", error_string(result), ")")
 
 ## Banner and animated XP/credits for the match that just ended.
 func _celebrate_reward(reward: Dictionary) -> void:
@@ -299,7 +279,8 @@ func _build_main_menu() -> void:
 	_action_icon(play, "right", true, 46)
 	play.custom_minimum_size = Vector2(624, 104)
 	play.size_flags_horizontal = SIZE_FILL
-	play.pressed.connect(func(): _show(_play_choose))
+	play.pressed.connect(_on_play_pressed)
+	_play_button = play
 	menu_stack.add_child(play)
 	_pulse(play)
 	var grid := GridContainer.new()
@@ -342,8 +323,235 @@ func _build_main_menu() -> void:
 	_daily.size_flags_vertical = SIZE_SHRINK_CENTER
 	_daily.claimed.connect(_on_daily_claimed)
 	layout.add_child(_daily)
+	_add_group_bar(content)
 	_main_menu.set_meta("focus", play)
 
+func _process(delta: float) -> void:
+	if _group_bars.is_empty():
+		return
+	_group_refresh -= delta
+	if _group_refresh > 0.0:
+		return
+	_group_refresh = 1.0
+	_ensure_group()
+	_refresh_group_bars()
+	_follow_leader()
+
+# -------------------------------------------------------------- grupo online ---
+# The online group (net.gd "sports group", a Steam lobby): it opens on its own
+# when the game starts, with this player as its leader. Invites and codes
+# bring friends in; only the leader picks the next match (JOGAR), and the
+# group follows it into the sport's room.
+
+## True when the online group is offered (--dev builds with the Steam transport).
+func _online_group() -> bool:
+	return "--dev" in OS.get_cmdline_user_args() and Net.steam_transport_available()
+
+## Opens this player's own group when it is in none (retried every 10 s).
+func _ensure_group() -> void:
+	if not _online_group() or Net.sports_group_id != 0 or Net.sports_group_pending or Net.active:
+		return
+	if Time.get_ticks_msec() < _group_retry_at:
+		return
+	_group_retry_at = Time.get_ticks_msec() + 10000
+	Net.create_sports_group()
+
+## Outside a group, or as its leader, this player picks the match.
+func _can_pick_match() -> bool:
+	return Net.sports_group_id == 0 or Net.owns_sports_group()
+
+func _on_play_pressed() -> void:
+	if _can_pick_match():
+		_show(_play_choose)
+	elif not Net.group_setup().is_empty():
+		_open_guest(Net.group_setup())
+
+## The leader's setup this member left with Voltar: not reopened on its own
+## until the leader changes it.
+var _declined_setup := ""
+
+## A member follows the leader into its "Nova partida" page, and back out when
+## the leader closes it.
+func _follow_leader() -> void:
+	if Net.sports_group_id == 0 or Net.owns_sports_group():
+		return
+	var setup := Net.group_setup()
+	var text := JSON.stringify(setup) if not setup.is_empty() else ""
+	if text.is_empty():
+		_declined_setup = ""
+		return
+	var watching: bool = _visible_page == _match_page and bool(_match_setup.get("guest"))
+	if not watching and text != _declined_setup and _visible_page != _wardrobe_page:
+		_open_guest(setup)
+
+## Opens the leader's [param setup] read-only (match_setup.gd guest mode).
+func _open_guest(setup: Dictionary) -> void:
+	_declined_setup = ""
+	_match_setup.call("open_guest", setup)
+	if _visible_page == _match_page:
+		_apply_page(_match_page)
+	else:
+		_show(_match_page)
+
+## JOGAR waits for the leader on the other members of a group.
+func _fit_play_button() -> void:
+	if _play_button == null:
+		return
+	var leader := _can_pick_match()
+	var open_setup := not leader and not Net.group_setup().is_empty()
+	_play_button.text = "JOGAR" if leader else ("PARTIDA DO LÍDER" if open_setup else "AGUARDANDO O LÍDER")
+	_play_button.disabled = not leader and not open_setup
+	_play_button.tooltip_text = "" if leader else "Só o líder do grupo (★) cria a próxima partida; você entra nela junto."
+
+## A group strip (members with their portraits, invite, code) under [param parent].
+func _add_group_bar(parent: Container) -> void:
+	if not _online_group():
+		return
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 8)
+	parent.add_child(bar)
+	_group_bars.append(bar)
+	_group_bar_state = 0
+
+func _refresh_group_bars() -> void:
+	var members: Array = Net.sports_group_members() if Net.sports_group_id != 0 else []
+	var state := hash([Net.sports_group_id, Net.sports_group_pending, members, Net.owns_sports_group(), Net.group_setup()])
+	if state == _group_bar_state:
+		return
+	_group_bar_state = state
+	for bar in _group_bars:
+		if is_instance_valid(bar):
+			_fill_group_bar(bar, members)
+	_fit_play_button()
+
+func _fill_group_bar(bar: HBoxContainer, members: Array) -> void:
+	for child in bar.get_children():
+		bar.remove_child(child)
+		child.queue_free()
+	var title := VISUAL.label("GRUPO", 16, VISUAL.MINT, VISUAL.NUMBERS)
+	title.size_flags_vertical = SIZE_SHRINK_CENTER
+	bar.add_child(title)
+	if Net.sports_group_id == 0:
+		var waiting := VISUAL.label("Abrindo grupo online…" if Net.sports_group_pending else "Grupo online indisponível no momento.", 16, VISUAL.MUTED)
+		waiting.size_flags_vertical = SIZE_SHRINK_CENTER
+		bar.add_child(waiting)
+		_add_code_entry(bar)
+		return
+	var leader := Net.owns_sports_group()
+	for member in members:
+		bar.add_child(_group_bubble(member, leader))
+	var invite := _menu_btn("+ Convidar", "secondary", func(): pass)
+	invite.pressed.connect(func():
+		if not Net.invite_sports_group():
+			_show_group_invites(invite))
+	bar.add_child(invite)
+	var copy := _menu_btn("Copiar código", "secondary", func(): pass)
+	copy.tooltip_text = "Seu amigo cola este código em \"Entrar\" para vir ao grupo."
+	copy.pressed.connect(func():
+		DisplayServer.clipboard_set(str(Net.sports_group_id))
+		copy.text = "Código copiado")
+	bar.add_child(copy)
+	if members.size() > 1:
+		bar.add_child(_menu_btn("Sair do grupo", "secondary", func():
+			Net.leave_sports_group()
+			_group_retry_at = 0
+			_group_bar_state = 0))
+	else:
+		_add_code_entry(bar)
+
+## "Código do grupo" + Entrar: joins a friend's group (leaving this one).
+func _add_code_entry(bar: HBoxContainer) -> void:
+	var code := LineEdit.new()
+	code.placeholder_text = "Código de um grupo"
+	code.custom_minimum_size.x = 190
+	bar.add_child(code)
+	var enter := func():
+		var text := code.text.strip_edges()
+		if not text.is_valid_int() or not Net.join_by_code(text):
+			code.text = ""
+			code.placeholder_text = "Código inválido"
+	code.text_submitted.connect(func(_text: String): enter.call())
+	bar.add_child(_menu_btn("Entrar", "secondary", enter))
+
+## One member of the group: a round avatar with the name under it; ★ on the
+## leader; for the leader, a ✕ on the others that takes them out of the group.
+func _group_bubble(member: Dictionary, leader: bool) -> Control:
+	var is_owner := bool(member.owner)
+	var accent: Color = VISUAL.YELLOW if is_owner else VISUAL.MINT
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 2)
+	column.custom_minimum_size.x = 76
+	column.tooltip_text = "%s · líder do grupo: escolhe as partidas." % member.name if is_owner else "%s · no grupo." % member.name
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(60, 60)
+	holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	holder.mouse_filter = Control.MOUSE_FILTER_PASS
+	column.add_child(holder)
+	var disc := Panel.new()
+	var ring := VISUAL.surface(accent.darkened(0.55), 30, 0, accent)
+	ring.set_border_width_all(3)
+	disc.add_theme_stylebox_override("panel", ring)
+	disc.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	disc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(disc)
+	disc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var face := TextureRect.new()
+	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	disc.add_child(face)
+	face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var look: Variant = member.get("look", {})
+	if look is Dictionary and not (look as Dictionary).is_empty():
+		MATCH_SETUP.portrait(face, look)
+	if is_owner:
+		var star := VISUAL.label("★", 18, VISUAL.YELLOW, VISUAL.DISPLAY)
+		star.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.add_child(star)
+		star.position = Vector2(42, 38)
+	elif leader:
+		var remove := Button.new()
+		remove.text = "✕"
+		remove.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		for state in [["normal", VISUAL.CORAL], ["hover", VISUAL.CORAL.lightened(0.2)], ["pressed", VISUAL.CORAL.darkened(0.2)], ["focus", VISUAL.CORAL.lightened(0.2)]]:
+			var dot := VISUAL.surface(state[1], 12, 0, VISUAL.NIGHT)
+			dot.set_border_width_all(2)
+			remove.add_theme_stylebox_override(state[0], dot)
+		remove.add_theme_color_override("font_color", VISUAL.NIGHT)
+		remove.add_theme_color_override("font_hover_color", VISUAL.NIGHT)
+		remove.custom_minimum_size = Vector2(24, 24)
+		remove.add_theme_font_size_override("font_size", 13)
+		remove.tooltip_text = "Remover %s do grupo" % member.name
+		var id := int(member.id)
+		remove.pressed.connect(func():
+			Net.remove_sports_group_member(id)
+			_group_bar_state = 0)
+		holder.add_child(remove)
+		remove.size = Vector2(24, 24)
+		remove.position = Vector2(40, -4)
+	var title := VISUAL.label(String(member.name), 14, VISUAL.CREAM, VISUAL.DISPLAY)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.clip_text = true
+	title.custom_minimum_size.x = 76
+	column.add_child(title)
+	return column
+func _show_group_invites(anchor: Control) -> void:
+	var popup := PopupMenu.new()
+	add_child(popup)
+	for friend in Net.steam_friends():
+		var index := popup.item_count
+		popup.add_item(String(friend.name))
+		popup.set_item_metadata(index, int(friend.id))
+	if popup.item_count == 0:
+		popup.add_item("Nenhum amigo online · envie o código")
+		popup.set_item_disabled(0, true)
+	popup.index_pressed.connect(func(index: int):
+		var friend: Variant = popup.get_item_metadata(index)
+		if friend != null:
+			Net.invite_sports_group_friend(int(friend)))
+	popup.popup_hide.connect(popup.queue_free)
+	popup.position = Vector2i(anchor.global_position + Vector2(0, anchor.size.y))
+	popup.popup()
 ## Two-click quit confirmation on the main menu (resets on navigation or after 4 s).
 func _on_quit_pressed() -> void:
 	if _quit_armed:
@@ -405,6 +613,11 @@ func _open_wardrobe(index: int) -> void:
 		# Spending in the shop updates the header's credits right away.
 		_wardrobe.connect("credits_changed", func(_credits: int): _player_chip.roll_credits())
 		_wardrobe.connect("profile_renamed", func(_name: String): _player_chip.refresh())
+		_wardrobe.connect("section_changed", func(section: int):
+			_wardrobe_section = section
+			if _visible_page == _wardrobe_page:
+				_pick_page_music(_wardrobe_page)
+		)
 	_wardrobe.call("open_section", index)
 	_wardrobe_section = index
 	var switching := _visible_page == _wardrobe_page
@@ -414,13 +627,13 @@ func _open_wardrobe(index: int) -> void:
 	# Already on the page (switching section): pick the music now.
 	_pick_page_music(_wardrobe_page)
 
-## Shop, inventory and profile play the soundtrack playlist; the rest of the
-## menu plays the main menu funk/phonk playlist.
+## The shop has its own track; profile and inventory share the wardrobe playlist.
 func _pick_page_music(page: Control) -> void:
 	if page == _wardrobe_page:
-		if MusicManager.current() != "vestiario":
-			MusicManager.play("vestiario", 0.8)
-	elif MusicManager.current() == "vestiario":
+		var track := "loja" if _wardrobe_section == 2 else "vestiario"
+		if MusicManager.current() != track:
+			MusicManager.play(track, 0.8)
+	elif MusicManager.current() in ["vestiario", "loja"]:
 		MusicManager.play("recanto_menu", 0.8)
 
 func _page_margin() -> MarginContainer:
@@ -502,6 +715,7 @@ func _build_opening() -> void:
 	start.custom_minimum_size = Vector2(230, 58)
 	actions.add_child(start)
 	actions.add_child(_menu_btn("Sair", "secondary", get_tree().quit))
+	_add_group_bar(content)
 	_home.set_meta("focus", start)
 
 ## Width of a sport's card on the choice screen (px).
@@ -521,17 +735,17 @@ func _build_sport_cards() -> void:
 	resized.connect(fit_cards)
 	fit_cards.call()
 	var first := _sport_card(cards, "BASQUETE", BASKET_ART,
-		VISUAL.CORAL, func(): _show(_basketball_modes))
+		VISUAL.CORAL, _open_match.bind("basquete"))
 	_sport_card(cards, "TÊNIS", TENNIS_ART,
-		VISUAL.MINT, func(): _show(_tennis_modes))
+		VISUAL.MINT, _open_match.bind("tenis"))
 	_sport_card(cards, "VÔLEI", VOLLEYBALL_ART,
-		VISUAL.LAVENDER, func(): _show(_volleyball_modes))
+		VISUAL.LAVENDER, _open_match.bind("volei"))
 	_sport_card(cards, "FUTEBOL", SOCCER_ART,
-		VISUAL.YELLOW, func(): _show(_soccer_modes))
+		VISUAL.YELLOW, _open_match.bind("futebol"))
 	_sport_card(cards, "SINUCA", SINUCA_ART,
-		VISUAL.MINT, func(): _show(_sinuca_modes))
+		VISUAL.MINT, _open_match.bind("sinuca"))
 	_sport_card(cards, "GOLFE", GOLF_ART,
-		GOLF_GREEN, func(): _show(_golf_modes))
+		GOLF_GREEN, _open_match.bind("golfe"))
 	_sport_choose.set_meta("focus", first)
 
 const OW := preload("res://game/ui/recanto/olimpiada_widgets.gd")
@@ -554,6 +768,13 @@ func _build_play_choose() -> void:
 	var title := VISUAL.label("COMO VOCÊ QUER JOGAR?", 58, VISUAL.CREAM, VISUAL.DISPLAY)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	content.add_child(title)
+	if "--dev" in OS.get_cmdline_user_args():
+		if not Net.steam_transport_available():
+			var unavailable := _menu_btn("Online indisponível", "secondary", func(): pass)
+			unavailable.disabled = true
+			content.add_child(unavailable)
+			content.add_child(VISUAL.label("O Godot precisa da integração Steam para abrir salas online.",
+				16, VISUAL.CREAM))
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 28)
@@ -627,7 +848,10 @@ func _sport_card(row: Container, title: String, art: Texture2D, accent: Color,
 	button.tooltip_text = title
 	VISUAL.button(button, "secondary", accent)
 	button.custom_minimum_size = Vector2(SPORT_CARD_WIDTH, 216)
-	button.pressed.connect(callback)
+	button.pressed.connect(func():
+		if Net.sports_group_id != 0 and not Net.owns_sports_group():
+			return
+		callback.call())
 	row.add_child(button)
 	# The art breathes and zooms on hover inside a frame that clips it.
 	var frame := Control.new()
@@ -696,13 +920,7 @@ func _is_parent_page(from: Control, to: Control) -> bool:
 		_main_menu: return to == _home
 		_play_choose, _system, _controls, _wardrobe_page: return to == _main_menu
 		_sport_choose, _olimp_setup, _olimp_panel: return to == _play_choose
-		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes, _golf_modes, _sinuca_modes: return to == _sport_choose
-		_sinuca_setup, _sinuca_join: return to == _sinuca_modes
-		_golf_setup, _golf_join: return to == _golf_modes
-		_basketball_page, _basketball_join: return to == _basketball_modes
-		_soccer_setup, _soccer_join: return to == _soccer_modes
-		_volleyball_setup, _volleyball_join: return to == _volleyball_modes
-		_tennis_setup, _tennis_join: return to == _tennis_modes
+		_match_page: return to == _sport_choose
 	return false
 
 
@@ -712,9 +930,7 @@ func _apply_page(page: Control, focus := true) -> void:
 	_visible_page = page
 	for candidate in _pages:
 		candidate.visible = candidate == page
-	var tennis := page in [_tennis_modes, _tennis_setup, _tennis_join]
-	var volleyball := page in [_volleyball_setup, _volleyball_modes, _volleyball_join]
-	var basketball := page in [_basketball_page, _basketball_modes, _basketball_join]
+	var sport := String(_match_setup.get("sport")) if page == _match_page else ""
 	_header_back.visible = page not in [_home, _main_menu]
 	_player_chip.visible = page != _home
 	if _radio_bar != null:
@@ -725,25 +941,12 @@ func _apply_page(page: Control, focus := true) -> void:
 			_daily.refresh()
 	_pick_page_music(page)
 	# One texture change per page: the backdrop crossfades from the old art.
-	# Each sport's pages show its arena with the player in it; the other
-	# pages the basketball court. The other basketball courts keep their own
-	# previews (another camera: no avatar over them).
-	var sport := "tenis" if tennis else ("volei" if volleyball else "basquete")
-	if page in [_soccer_modes, _soccer_setup, _soccer_join]:
-		sport = "futebol"
-	if page in [_sinuca_modes, _sinuca_setup, _sinuca_join]:
-		sport = "sinuca"
-	if page in [_golf_modes, _golf_setup, _golf_join]:
-		sport = "golfe"
-	var art: Texture2D = FIGURE.background(sport)
-	# The avatar stands in its sport's pages (room on the right); the main
-	# menus keep their panels there, so they show the court alone.
-	var with_avatar := tennis or volleyball or basketball or sport in ["futebol", "golfe", "sinuca"]
-	if page == _basketball_page and _basketball_map_index != 0:
-		art = _basketball_map_art
-		with_avatar = false
+	# The "Nova partida" page shows its sport's arena with the player in it;
+	# the other pages the basketball court alone.
+	var art: Texture2D = FIGURE.background(sport if not sport.is_empty() else "basquete")
 	_backdrop.texture = art
-	_show_figure(sport if with_avatar else "")
+	_show_figure(sport)
+	var with_avatar := not sport.is_empty()
 	# Pages dim the art a little (less where the player stands in it); the
 	# shade darkens the edges, where the text is, and leaves the middle lit.
 	_backdrop.modulate = Color.WHITE if page == _home else (PAGE_DIM_AVATAR if with_avatar else PAGE_DIM)
@@ -780,13 +983,13 @@ func _navigate_back() -> void:
 		_main_menu: _show(_home)
 		_play_choose, _system, _controls, _wardrobe_page: _show(_main_menu)
 		_sport_choose, _olimp_setup, _olimp_panel: _show(_play_choose)
-		_basketball_modes, _tennis_modes, _volleyball_modes, _soccer_modes, _golf_modes, _sinuca_modes: _show(_sport_choose)
-		_sinuca_setup, _sinuca_join: _show(_sinuca_modes)
-		_golf_setup, _golf_join: _show(_golf_modes)
-		_basketball_page, _basketball_join: _show(_basketball_modes)
-		_soccer_setup, _soccer_join: _show(_soccer_modes)
-		_volleyball_setup, _volleyball_join: _show(_volleyball_modes)
-		_tennis_setup, _tennis_join: _show(_tennis_modes)
+		_match_page:
+			if bool(_match_setup.get("guest")):
+				_declined_setup = JSON.stringify(Net.group_setup())
+				_show(_main_menu)
+			else:
+				_match_setup.call("close")
+				_show(_sport_choose)
 
 func _unhandled_input(event: InputEvent) -> void:
 	# LB / RB: previous / next section of the wardrobe (profile, inventory, shop).
@@ -808,9 +1011,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			_navigate_back()
 			get_viewport().set_input_as_handled()
 
-func _hero_head(box: VBoxContainer, title: String) -> void:
-	box.add_child(VISUAL.label(title.to_upper(), 50, VISUAL.CREAM, VISUAL.DISPLAY))
-
 func _menu_btn(title: String, kind: String, callback: Callable) -> Button:
 	var button := Button.new()
 	button.text = title
@@ -831,334 +1031,43 @@ func _action_icon(button: Button, icon_name: String, dark: bool, pixels: int) ->
 	button.add_theme_constant_override("h_separation", 12)
 
 
-func _mode_tile(parent: VBoxContainer, title: String, icon_name: String, accent: Color,
-		callback: Callable, hint: String) -> Button:
-	var tile := Button.new()
-	tile.text = title.to_upper()
-	tile.tooltip_text = hint
-	tile.custom_minimum_size = Vector2(248, 82)
-	FX.sport_button(tile, accent, 29)
-	_action_icon(tile, icon_name, true, 36)
-	tile.pressed.connect(callback)
-	parent.add_child(tile)
-	return tile
-
-
-func _mode_groups(page: Control, sport: String) -> Array[VBoxContainer]:
-	var box := _box(page)
-	var title := VISUAL.label(sport.to_upper(), 58, VISUAL.CREAM, VISUAL.DISPLAY)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 32)
-	box.add_child(row)
-	var groups: Array[VBoxContainer] = []
-	for caption in ["NA QUADRA", "REDE LOCAL"]:
-		var column := VBoxContainer.new()
-		column.add_theme_constant_override("separation", 12)
-		column.add_child(VISUAL.label(caption, 17, VISUAL.MUTED, VISUAL.NUMBERS))
-		row.add_child(column)
-		groups.append(column)
-	return groups
-
-
-func _join_page(page: Control, callback: Callable, with_port := false) -> LineEdit:
-	var box := _box(page)
-	_hero_head(box, "Entrar na LAN")
-	var address := LineEdit.new()
-	address.placeholder_text = "IP do anfitrião"
-	address.custom_minimum_size.y = 44
-	box.add_child(address)
-	var port: SpinBox
-	if with_port:
-		port = SpinBox.new()
-		port.min_value = 1024
-		port.max_value = 65535
-		port.value = 7827
-		port.prefix = "UDP "
-		box.add_child(port)
-	var submit := func():
-		var ip := address.text.strip_edges()
-		if not ip.is_empty():
-			callback.call(ip, int(port.value) if port != null else 0)
-	var connect_button := _menu_btn("Entrar", "primary", submit)
-	_action_icon(connect_button, "right", true, 24)
-	connect_button.disabled = true
-	address.text_changed.connect(func(value): connect_button.disabled = value.strip_edges().is_empty())
-	address.text_submitted.connect(func(_value): submit.call())
-	box.add_child(connect_button)
-	page.set_meta("focus", address)
-	return address
-
 func _wipe_to(scene: String) -> void:
 	GameConfig.goto_scene(scene)
 
 
+# ------------------------------------------------------------ nova partida ---
+# Every sport opens the same "Nova partida" page (match_setup.gd): its
+# choices, the seats with portraits (you, the group, friend bots) and Jogar;
+# LAN by IP under "Mais opções". The Olympiad keeps its own pages below.
+const MATCH_SETUP := preload("res://game/ui/recanto/match_setup.gd")
+const PORTRAIT := preload("res://game/avatar/athlete_portrait.gd")
+const BASKETBALL_BOTS := ["Automático", "Luis", "Hian", "Anderson", "Edinho", "Gilvam", "Marcos", "Samuel", "Pedro"]
+const GOLF := preload("res://game/golf/golfe_config.gd")
 
-func _build_tennis_pages() -> void:
-	_tennis_modes = _page(false, 36)
-	var groups := _mode_groups(_tennis_modes, "Tênis")
-	var local := _mode_tile(groups[0], "Partida local", "gamepad", VISUAL.MINT,
-		_open_tennis_setup.bind("local"), "Jogue contra a CPU ou em dupla no mesmo computador.")
-	_mode_tile(groups[1], "Hospedar LAN", "multiplayer", VISUAL.LAVENDER,
-		_open_tennis_setup.bind("host"), "Abra uma sala privada na rede local ou VPN.")
-	_mode_tile(groups[1], "Entrar na LAN", "right", VISUAL.YELLOW,
-		func(): _show(_tennis_join), "Conecte-se pelo IP do anfitrião.")
-	if "--dev" in OS.get_cmdline_user_args():
-		_mode_tile(groups[0], "Laboratório de movimentos", "gamepad", VISUAL.LAVENDER,
-			func(): _wipe_to("res://tools/tennis_animation_viewer.tscn"),
-			"Ferramenta de desenvolvimento: articulações e quadros.")
-	_tennis_modes.set_meta("focus", local)
+func _build_match_page() -> void:
+	_match_page = _page()
+	_match_setup = MATCH_SETUP.new()
+	_box(_match_page).add_child(_match_setup)
+	_match_setup.connect("guest_closed", func():
+		if _visible_page == _match_page:
+			_show(_main_menu))
+	_match_page.set_meta("focus", _match_setup.call("focus_target"))
 
-	_tennis_setup = _page()
-	_tennis_setup_panel = preload("res://game/ui/recanto/tennis_setup.gd").new()
-	_box(_tennis_setup).add_child(_tennis_setup_panel)
-	_tennis_setup_panel.connect("play_requested", _launch_tennis)
+## Opens the "Nova partida" page of [param sport] (olimpiada.gd ids); in an
+## online group only its leader opens it.
+func _open_match(sport: String) -> void:
+	if not _can_pick_match():
+		return
+	_match_setup.call("open", sport)
+	if _visible_page == _match_page:
+		_apply_page(_match_page)
+	else:
+		_show(_match_page)
 
-	_tennis_join = _page()
-	_join_page(_tennis_join, func(address: String, port: int):
-		_launch_tennis({"kind": "join", "address": address, "port": port}), true)
-
-func _build_volleyball_modes() -> void:
-	_volleyball_modes = _page(false, 36)
-	var groups := _mode_groups(_volleyball_modes, "Vôlei")
-	var open_setup := func(network: String):
-		_volleyball_network = network
-		_volleyball_play.text = "Criar sala" if network == "host" else "Jogar"
-		_show(_volleyball_setup)
-	var local := _mode_tile(groups[0], "Partida local", "gamepad", VISUAL.MINT,
-		open_setup.bind(""), "Jogue contra a CPU.")
-	_mode_tile(groups[1], "Hospedar LAN", "multiplayer", VISUAL.LAVENDER,
-		open_setup.bind("host"), "Abra uma sala na rede local ou VPN; vagas livres ficam com bots.")
-	_volleyball_join = _page()
-	_mode_tile(groups[1], "Entrar na LAN", "right", VISUAL.YELLOW,
-		func(): _show(_volleyball_join), "Conecte-se pelo IP do anfitrião.")
-	_volleyball_modes.set_meta("focus", local)
-	_join_page(_volleyball_join, func(address: String, _port: int):
-		GameConfig.set_meta("volleyball_lan", {"network": "join", "address": address})
-		_wipe_to("res://game/volleyball/lan_session.tscn"))
-
-func _build_volleyball_setup() -> void:
-	var box := _box(_volleyball_setup)
-	_hero_head(box, "Vôlei")
-	var names: Array = VOLLEYBALL.VENUES.map(func(venue: Array): return venue[0])
-	var map := CHOICES.add_to(box, "Quadra", names, "")
-	var row := HBoxContainer.new()
-	box.add_child(row)
-	var format := CHOICES.add_to(row, "Equipes", ["2 × 2", "3 × 3"], "multiplayer")
-	format.select(1)
-	var points := CHOICES.add_to(row, "Pontos", ["7", "15", "25"], "target")
-	points.select(1)
-	# Modo Caos (design/gdd/volei-caos.md) on any venue, as in soccer and golf.
-	var style := CHOICES.add_to(row, "Modo", ["Normal", "Caos"], "", [VISUAL.LAVENDER, VISUAL.CORAL])
-	style.tooltip_text = "Caos: eventos na quadra (avião, buraco, gelo, onda, tornado…) e os especiais Superataque e Superdefesa, que enchem com toques limpos."
-	# The beach (the last venue) is 2 × 2 only.
-	var beach := names.size() - 1
-	map.item_selected.connect(func(index: int):
-		if index == beach:
-			format.select(0)
-		format.set_disabled(index == beach))
-	# The bots of each team: up to 2 allies and 3 rivals (3 × 3), one less
-	# each in 2 × 2. "Aleatório" draws a bot not picked elsewhere.
-	var allies := _bot_pickers(box, "Aliados", 2, VISUAL.MINT, ["Hian"])
-	var rivals := _bot_pickers(box, "Adversários", 3, VISUAL.CORAL, [])
-	var fit_teams := func():
-		var size := format.selected + 2
-		for i in allies.size():
-			allies[i].visible = i < size - 1
-		for i in rivals.size():
-			rivals[i].visible = i < size
-	format.item_selected.connect(func(_index: int): fit_teams.call())
-	map.item_selected.connect(func(_index: int): fit_teams.call())
-	fit_teams.call()
-	var pick := func(pickers: Array) -> Array:
-		return pickers.filter(func(p: OptionButton): return p.visible).map(
-			func(p: OptionButton): return String(p.get_item_metadata(p.selected)))
-	var play := _menu_btn("Jogar", "primary", func():
-		GameConfig.set_meta("recanto_volleyball", {
-			"map": map.selected,
-			"team_size": format.selected + 2,
-			"points": [7, 15, 25][points.selected],
-			"chaos": style.selected == 1,
-			"allies": pick.call(allies),
-			"rivals": pick.call(rivals),
-		})
-		if _volleyball_network == "host":
-			GameConfig.set_meta("volleyball_lan", {"network": "host"})
-			_wipe_to("res://game/volleyball/lan_session.tscn")
-		else:
-			GameConfig.goto_scene("res://game/volleyball/volleyball.tscn"))
-	_action_icon(play, "right", true, 22)
-	_volleyball_play = play
-	box.add_child(play)
-
-
-## A row titled [param title] with [param count] bot pickers ("Aleatório"
-## or a named bot, its traits as the tooltip); [param picks] preselects the
-## first ones. Returns the pickers.
-func _bot_pickers(box: VBoxContainer, title: String, count: int, accent: Color, picks: Array) -> Array:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	box.add_child(row)
-	var label := VISUAL.label(title, 17, accent)
-	label.custom_minimum_size.x = 120
-	row.add_child(label)
-	var pickers: Array = []
-	for i in count:
-		var picker := OptionButton.new()
-		picker.custom_minimum_size.x = 190
-		picker.add_item(VOLLEYBALL.RANDOM)
-		picker.set_item_metadata(0, VOLLEYBALL.RANDOM)
-		picker.set_item_tooltip(0, "Um bot sorteado entre os que não foram escolhidos")
-		for name in VOLLEYBALL.BOTS:
-			picker.add_item(name)
-			var index := picker.item_count - 1
-			picker.set_item_metadata(index, name)
-			picker.set_item_tooltip(index, "%s: %s" % [name, VOLLEYBALL.describe(name)])
-		picker.select(VOLLEYBALL.BOTS.keys().find(picks[i]) + 1 if i < picks.size() else 0)
-		picker.tooltip_text = "Escolha o bot desta vaga"
-		row.add_child(picker)
-		pickers.append(picker)
-	return pickers
-
-
-func _open_tennis_setup(kind: String) -> void:
-	_tennis_setup_panel.call("open", kind)
-	_show(_tennis_setup)
-
+## Starts a tennis match with [param options] (tennis.gd "tennis_entry"); the Olympiad's.
 func _launch_tennis(options: Dictionary) -> void:
 	GameConfig.set_meta("tennis_entry", options)
 	GameConfig.goto_scene("res://game/tennis/tennis.tscn")
-
-var _basketball_map_art: Texture2D
-var _basketball_map: CHOICES.Options
-var _basketball_side: CHOICES.Options
-var _basketball_rules: CHOICES.Options
-## Normal | Caos (design/gdd/basquete-caos.md; local matches only for now).
-var _basketball_style: CHOICES.Options
-var _basketball_format: CHOICES.Options
-var _basketball_roster: HBoxContainer
-var _basketball_result_panel: VBoxContainer
-var _basketball_selects: Array[OptionButton] = []
-var _basketball_ip: LineEdit
-var _basketball_network := ""
-var _basketball_play: Button
-var _basketball_practice: Button
-var _basketball_title: Label
-const BASKETBALL_BOTS := ["Automático", "Luis", "Hian", "Anderson", "Edinho", "Gilvam", "Marcos", "Samuel", "Pedro"]
-const BASKETBALL_PREVIEWS := [
-	"res://game/basketball/previews/basketball.jpg",
-	"res://game/basketball/previews/jungle.jpg",
-	"res://game/basketball/previews/space.jpg",
-]
-
-func _build_basketball_page() -> void:
-	var page := _box(_basketball_page)
-	_basketball_page.add_theme_constant_override("margin_top", 88)
-	_basketball_page.add_theme_constant_override("margin_bottom", 70)
-	page.custom_minimum_size.x = 525
-	page.add_theme_constant_override("separation", 7)
-	_basketball_title = VISUAL.label("BASQUETE", 48, VISUAL.CREAM, VISUAL.DISPLAY)
-	page.add_child(_basketball_title)
-	_basketball_map = CHOICES.add_to(page, "Quadra", ["Urbana", "Selva", "Órbita"], "")
-	for index in BASKETBALL_PREVIEWS.size():
-		var map_button := _basketball_map.option(index)
-		map_button.icon = load(BASKETBALL_PREVIEWS[index]) as Texture2D
-		map_button.add_theme_constant_override("icon_max_width", 64)
-	_basketball_map.item_selected.connect(_basketball_preview)
-	var grid := GridContainer.new()
-	grid.columns = 2
-	page.add_child(grid)
-	_basketball_format = CHOICES.add_to(grid, "Equipes", ["1 × 1", "2 × 2", "3 × 3"], "")
-	_basketball_format.select(1)
-	_basketball_side = CHOICES.add_to(grid, "Seu lado", ["Casa", "Visitante"], "singleplayer", [VISUAL.CORAL, VISUAL.MINT])
-	var rules_row := GridContainer.new()
-	rules_row.columns = 2
-	page.add_child(rules_row)
-	_basketball_rules = CHOICES.add_to(rules_row, "Fim da partida", ["11 pts", "3 min", "5 min", "10 min"], "target")
-	_basketball_style = CHOICES.add_to(rules_row, "Modo", ["Normal", "Caos"], "", [VISUAL.YELLOW, VISUAL.CORAL])
-	_basketball_style.tooltip_text = "Caos: especiais (Z / R) que enchem jogando bem, e uma carta maluca a cada 4 cestas (Lua, Aro gigante, Bola quente…). No Caos, \"11 pts\" vira 21 pontos."
-	_basketball_format.item_selected.connect(func(_index): _basketball_rebuild_roster())
-	_basketball_side.item_selected.connect(func(_index): _basketball_rebuild_roster())
-	var roster_toggle := _menu_btn("Escalação", "secondary", func(): _basketball_roster.visible = not _basketball_roster.visible)
-	_action_icon(roster_toggle, "multiplayer", false, 24)
-	roster_toggle.tooltip_text = "Escolha os bots de cada equipe."
-	page.add_child(roster_toggle)
-	_basketball_roster = HBoxContainer.new()
-	_basketball_roster.hide()
-	_basketball_roster.add_theme_constant_override("separation", 8)
-	page.add_child(_basketball_roster)
-	_basketball_rebuild_roster()
-	var actions := HBoxContainer.new()
-	page.add_child(actions)
-	_basketball_play = _menu_btn("Jogar", "primary", func(): _basketball_launch(_basketball_network))
-	_action_icon(_basketball_play, "right", true, 22)
-	_basketball_play.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	actions.add_child(_basketball_play)
-	_basketball_practice = _menu_btn("Treino", "secondary", _basketball_launch.bind("", true))
-	_action_icon(_basketball_practice, "target", false, 22)
-	actions.add_child(_basketball_practice)
-	_basketball_result_panel = VBoxContainer.new()
-	_basketball_result_panel.add_theme_constant_override("separation", 6)
-	page.add_child(_basketball_result_panel)
-	_basketball_preview(0)
-
-func _build_basketball_modes() -> void:
-	var groups := _mode_groups(_basketball_modes, "Basquete")
-	var local := _mode_tile(groups[0], "Partida local", "gamepad", VISUAL.YELLOW,
-		_open_basketball_setup.bind(""), "Escolha a quadra, as equipes e as regras.")
-	_mode_tile(groups[0], "Treino", "target", VISUAL.CORAL,
-		_basketball_launch.bind("", true), "Pratique arremessos sem bots.")
-	_mode_tile(groups[1], "Hospedar LAN", "multiplayer", VISUAL.LAVENDER,
-		_open_basketball_setup.bind("host"), "Abra uma sala privada na rede local ou VPN.")
-	_mode_tile(groups[1], "Entrar na LAN", "right", VISUAL.MINT,
-		func(): _show(_basketball_join), "Conecte-se pelo IP do anfitrião.")
-	_basketball_modes.set_meta("focus", local)
-	_basketball_join = _page()
-	_basketball_ip = _join_page(_basketball_join, func(_address: String, _port: int):
-		_basketball_launch("join"))
-
-func _open_basketball_setup(network: String) -> void:
-	_basketball_network = network
-	var host := network == "host"
-	_basketball_title.text = "CRIAR SALA  ·  BASQUETE" if host else "PARTIDA LOCAL  ·  BASQUETE"
-	_basketball_play.text = "Criar sala" if host else "Jogar"
-	_basketball_practice.visible = not host
-	_show(_basketball_page)
-
-
-func _restore_basketball() -> void:
-	var result: String = GameConfig.get_meta("basketball_return")
-	GameConfig.remove_meta("basketball_return")
-	var settings: Dictionary = GameConfig.get_meta("basketball_settings", {})
-	var previous_teams: Array = settings.get("teams", [])
-	_basketball_side.select(int(previous_teams[0]) if not previous_teams.is_empty() else 0)
-	_basketball_format.select(int(settings.get("size", 2)) - 1)
-	_basketball_rules.select(maxi(0, [0, 180, 300, 600].find(int(settings.get("duration", 0)))))
-	_basketball_style.select(1 if settings.get("chaos", false) is bool and bool(settings.get("chaos", false)) else 0)
-	_basketball_rebuild_roster()
-	for index in BASKETBALL_ARENAS.size():
-		if Stage.info(BASKETBALL_ARENAS[index]).venue == settings.get("scene", ""):
-			_basketball_map.select(index)
-			_basketball_preview(index)
-			break
-	var bots: Array = settings.get("bots", [])
-	for index in mini(bots.size(), _basketball_selects.size()):
-		var choice: int = BASKETBALL_BOTS.find(bots[index])
-		if choice >= 0 and not _basketball_selects[index].disabled:
-			_basketball_selects[index].select(choice)
-	for child in _basketball_result_panel.get_children():
-		_basketball_result_panel.remove_child(child)
-		child.queue_free()
-	_basketball_result_panel.hide()
-	_open_basketball_setup("host" if settings.get("network", "") == "host" else "")
-
-func _basketball_preview(index: int) -> void:
-	_basketball_map_index = index
-	_basketball_map_art = load(BASKETBALL_PREVIEWS[index]) as Texture2D
-	if _visible_page == _basketball_page:
-		_backdrop.texture = FIGURE.background("basquete") if index == 0 else _basketball_map_art
-		_show_figure("basquete" if index == 0 else "")
 
 ## The player's avatar over the background, in [param sport]'s arena ("": none).
 func _show_figure(sport: String) -> void:
@@ -1167,513 +1076,6 @@ func _show_figure(sport: String) -> void:
 		add_child(_figure_view)
 	_figure_view.show_sport(sport)
 	_backdrop.figure = _figure_view.get_texture() if sport != "" else null
-
-func _basketball_rebuild_roster() -> void:
-	var previous: Array[int] = []
-	for select in _basketball_selects:
-		previous.append(select.selected)
-	for child in _basketball_roster.get_children():
-		_basketball_roster.remove_child(child)
-		child.queue_free()
-	_basketball_selects.clear()
-	var size := _basketball_format.selected + 1
-	_basketball_selects.resize(size * 2)
-	for team in range(2):
-		var team_card := PanelContainer.new()
-		team_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var accent := VISUAL.CORAL if team == 0 else VISUAL.MINT
-		var team_style := VISUAL.surface(VISUAL.NIGHT, 12, 12, accent)
-		team_card.add_theme_stylebox_override("panel", team_style)
-		_basketball_roster.add_child(team_card)
-		var team_column := VBoxContainer.new()
-		team_column.add_theme_constant_override("separation", 6)
-		team_card.add_child(team_column)
-		var title := VISUAL.label("CASA" if team == 0 else "VISITANTE", 28, accent, VISUAL.DISPLAY)
-		team_column.add_child(title)
-		for slot in range(size):
-			var seat := HBoxContainer.new()
-			seat.add_theme_constant_override("separation", 6)
-			team_column.add_child(seat)
-			var select := OptionButton.new()
-			select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			for bot_name in BASKETBALL_BOTS:
-				select.add_item(bot_name)
-			if team == _basketball_side.selected and slot == 0:
-				select.add_item("Você")
-				select.select(select.item_count - 1)
-				select.disabled = true
-			seat.add_child(select)
-			var index := team * size + slot
-			if slot == 0 and _basketball_side.selected == 1:
-				index = (1 - team) * size
-			if not select.disabled and index < previous.size() and previous[index] < BASKETBALL_BOTS.size():
-				select.select(previous[index])
-			_basketball_selects[index] = select
-
-func _basketball_launch(network: String, practice := false) -> void:
-	var address := _basketball_ip.text.strip_edges()
-	if network == "join" and address.is_empty():
-		_basketball_ip.grab_focus()
-		return
-	var bots: Array[String] = []
-	for select in _basketball_selects:
-		bots.append(select.get_item_text(select.selected))
-	var scene: String = Stage.info(BASKETBALL_ARENAS[_basketball_map.selected]).venue
-	var teams: Array[int] = []
-	var size := _basketball_format.selected + 1
-	for index in size * 2:
-		teams.append(0 if index < size else 1)
-	if _basketball_side.selected == 1:
-		teams[0] = 1
-		teams[size] = 0
-	GameConfig.set_meta("basketball_settings", {"teams": teams,
-		"duration": [0, 180, 300, 600][_basketball_rules.selected], "scene": scene, "size": _basketball_format.selected + 1, "bots": bots,
-		"home": _basketball_format.selected + 1, "away": _basketball_format.selected + 1,
-		"network": network, "address": address, "practice": practice,
-		"chaos": not practice and _basketball_style.selected == 1})
-	_wipe_to(scene if network.is_empty() else "res://game/basketball/basketball_session.tscn")
-
-
-
-# ------------------------------------------------------------------ futebol ---
-var _soccer_size: CHOICES.Options
-var _soccer_side: CHOICES.Options
-var _soccer_mode: CHOICES.Options
-var _soccer_duration: CHOICES.Options
-var _soccer_goals: CHOICES.Options
-## Normal or Futebol Caos (game/soccer/caos_futebol.gd).
-var _soccer_style: CHOICES.Options
-var _soccer_roster: HBoxContainer
-## Bot pickers by team, keeper first; the player's seat holds null.
-var _soccer_pickers: Array = [[], []]
-## Last pick of every seat ("team:slot" -> name), kept across roster rebuilds.
-var _soccer_picks := {}
-
-## Modes page (local match, host or join a LAN room, game/soccer/LAN.md)
-## and setup page: teams, side, end of the match by time or by goals and
-## the line-ups.
-func _build_soccer_pages() -> void:
-	_soccer_modes = _page(false, 36)
-	var groups := _mode_groups(_soccer_modes, "Futebol")
-	var local := _mode_tile(groups[0], "Partida local", "gamepad", VISUAL.YELLOW,
-		_open_soccer_setup.bind(""), "Escolha as equipes, o fim da partida e a escalação.")
-	_mode_tile(groups[1], "Hospedar LAN", "multiplayer", VISUAL.LAVENDER,
-		_open_soccer_setup.bind("host"), "Abra uma sala na rede local ou VPN; vagas livres e goleiros ficam com bots.")
-	_mode_tile(groups[1], "Entrar na LAN", "right", VISUAL.MINT,
-		func(): _show(_soccer_join), "Conecte-se pelo IP do anfitrião.")
-	_soccer_modes.set_meta("focus", local)
-	_soccer_join = _page()
-	_join_page(_soccer_join, func(address: String, _port: int):
-		GameConfig.set_meta("futebol_lan", {"network": "join", "address": address})
-		_wipe_to("res://game/soccer/lan_futebol.tscn"))
-
-	_soccer_setup = _page()
-	var page := _box(_soccer_setup)
-	_soccer_setup.add_theme_constant_override("margin_top", 88)
-	_soccer_setup.add_theme_constant_override("margin_bottom", 40)
-	# Wide enough for three choices a row (the Caos mode joins the first),
-	# so the 4x4 page still fits without scrolling.
-	page.custom_minimum_size.x = 940
-	page.add_theme_constant_override("separation", 7)
-	_soccer_title = VISUAL.label("PARTIDA LOCAL  ·  FUTEBOL", 44, VISUAL.CREAM, VISUAL.DISPLAY)
-	page.add_child(_soccer_title)
-	var grid := GridContainer.new()
-	grid.columns = 3
-	page.add_child(grid)
-	_soccer_size = CHOICES.add_to(grid, "Equipes", SOCCER.SIZE_LABELS, "multiplayer")
-	_soccer_size.select(SOCCER.SIZES.find(4))
-	_soccer_side = CHOICES.add_to(grid, "Seu lado", ["Casa", "Visitante"], "singleplayer", [VISUAL.CORAL, VISUAL.MINT])
-	_soccer_style = CHOICES.add_to(grid, "Modo", ["Normal", "Caos"], "", [VISUAL.YELLOW, VISUAL.CORAL])
-	_soccer_style.tooltip_text = "Caos: caixas de poder pelo campo (congelar, super chute que queima, velocidade, drible, mãos gigantes) e um especial que enche com gols, assistências, roubadas e chutes."
-	_soccer_mode = CHOICES.add_to(grid, "Fim da partida", ["Por tempo", "Por gols"], "target")
-	_soccer_duration = CHOICES.add_to(grid, "Tempo de jogo", SOCCER.DURATION_LABELS, "")
-	_soccer_goals = CHOICES.add_to(grid, "Primeiro a (até %d min)" % (SOCCER.GOALS_TIME_LIMIT / 60), SOCCER.GOAL_LABELS, "")
-	_soccer_goals.select(1)
-	_soccer_mode.item_selected.connect(func(_index: int): _soccer_fit_mode())
-	_soccer_size.item_selected.connect(func(_index: int): _soccer_rebuild_roster())
-	_soccer_side.item_selected.connect(func(_index: int): _soccer_rebuild_roster())
-	page.add_child(VISUAL.label("ESCALAÇÃO", 17, VISUAL.MUTED, VISUAL.NUMBERS))
-	_soccer_roster = HBoxContainer.new()
-	_soccer_roster.add_theme_constant_override("separation", 8)
-	page.add_child(_soccer_roster)
-	_soccer_rebuild_roster()
-	_soccer_fit_mode()
-	var play := _menu_btn("Jogar", "primary", _soccer_launch)
-	_action_icon(play, "right", true, 22)
-	page.add_child(play)
-	_soccer_play = play
-	_soccer_setup.set_meta("focus", play)
-
-## The setup page for a local match ([param network] "") or a LAN room ("host").
-func _open_soccer_setup(network: String) -> void:
-	_soccer_network = network
-	var host := network == "host"
-	_soccer_title.text = "CRIAR SALA  ·  FUTEBOL" if host else "PARTIDA LOCAL  ·  FUTEBOL"
-	_soccer_play.text = "Criar sala" if host else "Jogar"
-	_show(_soccer_setup)
-
-## Shows the time choice or the goals choice, as the end of the match says.
-func _soccer_fit_mode() -> void:
-	var by_goals := _soccer_mode.selected == 1
-	_soccer_section(_soccer_duration).visible = not by_goals
-	_soccer_section(_soccer_goals).visible = by_goals
-
-func _soccer_section(options: CHOICES.Options) -> Control:
-	return options.get_parent().get_parent() as Control
-
-## One card per team: the keeper and the outfield players, each seat a bot
-## picker ("Aleatório" or a named bot, its style as the tooltip); the
-## player's seat is fixed.
-func _soccer_rebuild_roster() -> void:
-	_soccer_store_picks()
-	for child in _soccer_roster.get_children():
-		_soccer_roster.remove_child(child)
-		child.queue_free()
-	var size: int = SOCCER.SIZES[_soccer_size.selected]
-	var own := SOCCER.own_slot(size)
-	_soccer_pickers = [[], []]
-	for team in 2:
-		var accent := VISUAL.CORAL if team == 0 else VISUAL.MINT
-		var card := PanelContainer.new()
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		card.add_theme_stylebox_override("panel", VISUAL.surface(VISUAL.NIGHT, 12, 12, accent))
-		_soccer_roster.add_child(card)
-		var column := VBoxContainer.new()
-		column.add_theme_constant_override("separation", 6)
-		card.add_child(column)
-		column.add_child(VISUAL.label("CASA" if team == 0 else "VISITANTE", 28, accent, VISUAL.DISPLAY))
-		for slot in size:
-			var seat := HBoxContainer.new()
-			seat.add_theme_constant_override("separation", 8)
-			column.add_child(seat)
-			var role := VISUAL.label("Goleiro" if slot == 0 else "Linha", 15, VISUAL.MUTED)
-			role.custom_minimum_size.x = 64
-			seat.add_child(role)
-			var picker := OptionButton.new()
-			picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			seat.add_child(picker)
-			if team == _soccer_side.selected and slot == own:
-				picker.add_item(SOCCER.YOU)
-				picker.disabled = true
-				picker.tooltip_text = "Você joga aqui; durante a partida o controle passa para quem recebe a bola. Na LAN, cada um escolhe a vaga na sala; as vagas sem gente ficam com estes bots."
-				_soccer_pickers[team].append(null)
-				continue
-			picker.add_item(SOCCER.RANDOM)
-			picker.set_item_tooltip(0, "Um bot sorteado entre os que não foram escolhidos")
-			for bot in SOCCER.BOTS:
-				picker.add_item(bot)
-				picker.set_item_tooltip(picker.item_count - 1, "%s: %s · %s" % [bot, ATTR.style_name(SOCCER.BOTS[bot]), VOLLEYBALL.describe(bot)])
-			var previous := String(_soccer_picks.get("%d:%d" % [team, slot], SOCCER.RANDOM))
-			picker.select(maxi(0, SOCCER.BOTS.keys().find(previous) + 1))
-			picker.tooltip_text = "Escolha o bot desta vaga"
-			_soccer_pickers[team].append(picker)
-
-func _soccer_store_picks() -> void:
-	for team in _soccer_pickers.size():
-		for slot in _soccer_pickers[team].size():
-			var picker: OptionButton = _soccer_pickers[team][slot]
-			if picker != null:
-				_soccer_picks["%d:%d" % [team, slot]] = picker.get_item_text(picker.selected)
-
-## The choices on the page, as futebol_settings (regras_futebol.gd).
-func _soccer_settings() -> Dictionary:
-	var roster: Array = [[], []]
-	for team in 2:
-		for picker in _soccer_pickers[team]:
-			roster[team].append(SOCCER.YOU if picker == null else (picker as OptionButton).get_item_text((picker as OptionButton).selected))
-	return SOCCER.normalize({
-		"size": SOCCER.SIZES[_soccer_size.selected],
-		"side": _soccer_side.selected,
-		"mode": "gols" if _soccer_mode.selected == 1 else "tempo",
-		"duration": SOCCER.DURATIONS[_soccer_duration.selected],
-		"goals": SOCCER.GOAL_TARGETS[_soccer_goals.selected],
-		"roster": roster,
-		"chaos": _soccer_style.selected == 1,
-	})
-
-func _soccer_launch() -> void:
-	GameConfig.set_meta("futebol_settings", _soccer_settings())
-	if _soccer_network == "host":
-		GameConfig.set_meta("futebol_lan", {"network": "host"})
-		_wipe_to("res://game/soccer/lan_futebol.tscn")
-	else:
-		_wipe_to("res://game/soccer/soccer.tscn")
-
-## Back from a match: the page shows the choices that were played.
-func _soccer_restore(previous: Dictionary) -> void:
-	var settings := SOCCER.normalize(previous)
-	_soccer_size.select(SOCCER.SIZES.find(settings.size))
-	_soccer_side.select(settings.side)
-	_soccer_mode.select(1 if settings.mode == "gols" else 0)
-	_soccer_duration.select(maxi(0, SOCCER.DURATIONS.find(settings.duration)))
-	_soccer_goals.select(maxi(0, SOCCER.GOAL_TARGETS.find(settings.goals)))
-	_soccer_style.select(1 if settings.chaos else 0)
-	_soccer_picks.clear()
-	for team in 2:
-		for slot in settings.roster[team].size():
-			_soccer_picks["%d:%d" % [team, slot]] = settings.roster[team][slot]
-	_soccer_pickers = [[], []]
-	_soccer_rebuild_roster()
-	_soccer_fit_mode()
-
-
-# -------------------------------------------------------------------- golfe ---
-const GOLF := preload("res://game/golf/golfe_config.gd")
-var _golf_modes: Control
-var _golf_setup: Control
-var _golf_join: Control
-var _golf_title: Label
-var _golf_play: Button
-var _golf_network := ""
-var _golf_course: CHOICES.Options
-var _golf_holes: CHOICES.Options
-var _golf_count: CHOICES.Options
-var _golf_mode: CHOICES.Options
-var _golf_format: CHOICES.Options
-var _golf_rivals: VBoxContainer
-var _golf_pickers: Array[OptionButton] = []
-var _golf_picks: Array = ["Aleatório", "Aleatório", "Aleatório"]
-
-## Modes page (a local round, host or join a LAN room, game/golf/LAN.md)
-## and the setup page: 3 or 9 holes, 1 to 3 friend bots. Settings:
-## golfe_settings {rivals, holes} (golfe.gd normalize()).
-func _build_golf_pages() -> void:
-	_golf_modes = _page(false, 36)
-	var groups := _mode_groups(_golf_modes, "Golfe")
-	var local := _mode_tile(groups[0], "Partida local", "gamepad", GOLF_GREEN,
-		_open_golf_setup.bind(""), "Morro ou Orla do Recanto, contra até 3 amigos bots.")
-	_mode_tile(groups[1], "Hospedar LAN", "multiplayer", VISUAL.LAVENDER,
-		_open_golf_setup.bind("host"), "Abra uma sala na rede local ou VPN; vagas livres ficam com amigos bots.")
-	_mode_tile(groups[1], "Entrar na LAN", "right", VISUAL.MINT,
-		func(): _show(_golf_join), "Conecte-se pelo IP do anfitrião.")
-	_golf_modes.set_meta("focus", local)
-	_golf_join = _page()
-	_join_page(_golf_join, func(address: String, _port: int):
-		GameConfig.set_meta("golfe_lan", {"network": "join", "address": address})
-		_wipe_to("res://game/golf/lan_golfe.tscn"))
-
-	_golf_setup = _page()
-	var page := _box(_golf_setup)
-	page.custom_minimum_size.x = 640
-	page.add_theme_constant_override("separation", 10)
-	_golf_title = VISUAL.label("PARTIDA LOCAL  ·  GOLFE", 44, VISUAL.CREAM, VISUAL.DISPLAY)
-	page.add_child(_golf_title)
-	page.add_child(VISUAL.label("Jogo por tacadas  ·  obstáculos no caminho", 18, VISUAL.MUTED, VISUAL.NUMBERS))
-	var courses: Array = []
-	for i in GOLF.COURSE.course_count():
-		courses.append(GOLF.COURSE.course_name(i))
-	_golf_course = CHOICES.add_to(page, "Campo", courses, "")
-	_golf_course.item_selected.connect(func(_index: int): _golf_fit_holes())
-	# Golfe Caos (design/gdd/golfe-caos.md), local or LAN; side by side with
-	# the format (so the page still fits without scrolling).
-	var styles := GridContainer.new()
-	styles.columns = 2
-	page.add_child(styles)
-	_golf_mode = CHOICES.add_to(styles, "Modo", ["Normal", "Caos"], "", [GOLF_GREEN, VISUAL.CORAL])
-	_golf_mode.tooltip_text = "Caos: uma carta maluca por buraco, bolas que se empurram e o Terremoto."
-	# Corrida: everyone plays at once, points by order into the cup.
-	_golf_format = CHOICES.add_to(styles, "Formato", ["Tacadas", "Corrida"], "", [GOLF_GREEN, VISUAL.MINT])
-	_golf_format.tooltip_text = "Corrida: todos jogam ao mesmo tempo; quem acerta o buraco primeiro ganha mais pontos."
-	var grid := GridContainer.new()
-	grid.columns = 2
-	page.add_child(grid)
-	_golf_holes = CHOICES.add_to(grid, "Buracos", ["3 buracos", "Campo inteiro"], "target")
-	_golf_count = CHOICES.add_to(grid, "Adversários", ["1", "2", "3"], "multiplayer")
-	_golf_count.item_selected.connect(func(_index: int): _golf_rebuild_rivals())
-	page.add_child(VISUAL.label("RIVAIS", 17, VISUAL.MUTED, VISUAL.NUMBERS))
-	_golf_rivals = VBoxContainer.new()
-	_golf_rivals.add_theme_constant_override("separation", 6)
-	page.add_child(_golf_rivals)
-	_golf_rebuild_rivals()
-	_golf_fit_holes()
-	var play := _menu_btn("Jogar", "primary", _golf_launch)
-	_action_icon(play, "right", true, 22)
-	page.add_child(play)
-	_golf_play = play
-	_golf_setup.set_meta("focus", play)
-
-## The setup page for a local round ([param network] "") or a LAN room ("host").
-func _open_golf_setup(network: String) -> void:
-	_golf_network = network
-	var host := network == "host"
-	_golf_title.text = "CRIAR SALA  ·  GOLFE" if host else "PARTIDA LOCAL  ·  GOLFE"
-	_golf_play.text = "Criar sala" if host else "Jogar"
-	_show(_golf_setup)
-
-## "Campo inteiro" names how many holes the chosen course has.
-func _golf_fit_holes() -> void:
-	var course: Array = GOLF.COURSE.COURSES[_golf_course.selected].holes
-	_golf_holes.option(1).text = "Campo inteiro (%d)" % course.size()
-
-## One friend-bot picker per rival seat, keeping what was chosen.
-func _golf_rebuild_rivals() -> void:
-	for k in _golf_pickers.size():
-		_golf_picks[k] = _golf_pickers[k].get_item_text(_golf_pickers[k].selected)
-	for child in _golf_rivals.get_children():
-		_golf_rivals.remove_child(child)
-		child.queue_free()
-	_golf_pickers.clear()
-	for k in _golf_count.selected + 1:
-		var picker := OptionButton.new()
-		picker.custom_minimum_size.y = 40
-		picker.add_item(GOLF.RANDOM)
-		picker.set_item_tooltip(0, "Um amigo sorteado entre os que não foram escolhidos")
-		for bot in FRIENDS.STYLES:
-			picker.add_item(bot)
-			picker.set_item_tooltip(picker.item_count - 1, "%s: %s · %s" % [bot, ATTR.style_name(FRIENDS.STYLES[bot]), VOLLEYBALL.describe(bot)])
-		picker.tooltip_text = "Rival %d" % (k + 1)
-		for i in picker.item_count:
-			if picker.get_item_text(i) == String(_golf_picks[k]):
-				picker.select(i)
-		_golf_rivals.add_child(picker)
-		_golf_pickers.append(picker)
-
-func _golf_settings() -> Dictionary:
-	var rivals: Array = []
-	for picker in _golf_pickers:
-		rivals.append(picker.get_item_text(picker.selected))
-	return GOLF.normalize({"rivals": rivals, "holes": GOLF.ROUNDS[_golf_holes.selected], "course": _golf_course.selected,
-		"chaos": _golf_mode.selected == 1, "race": _golf_format.selected == 1})
-
-func _golf_launch() -> void:
-	GameConfig.set_meta("golfe_settings", _golf_settings())
-	if _golf_network == "host":
-		GameConfig.set_meta("golfe_lan", {"network": "host"})
-		_wipe_to("res://game/golf/lan_golfe.tscn")
-	else:
-		_wipe_to("res://game/golf/golfe.tscn")
-
-## Back from a match: the page shows the choices that were played.
-func _golf_restore(previous: Dictionary) -> void:
-	var settings := GOLF.normalize(previous)
-	_golf_course.select(int(settings.course))
-	_golf_holes.select(maxi(0, GOLF.ROUNDS.find(int(settings.holes))))
-	_golf_mode.select(1 if bool(settings.get("chaos", false)) else 0)
-	_golf_format.select(1 if bool(settings.get("race", false)) else 0)
-	_golf_fit_holes()
-	for k in settings.rivals.size():
-		_golf_picks[k] = settings.rivals[k]
-	_golf_pickers.clear()
-	_golf_count.select(settings.rivals.size() - 1)
-	_golf_rebuild_rivals()
-
-
-
-# ------------------------------------------------------------------ sinuca ---
-# Same pages as the other sports: modes (local / host / join), the setup of
-# a local match or LAN room, and the join page. The match reads GameConfig
-# meta "sinuca_settings" (game/billiards/billiards.gd).
-var _sinuca_modes: Control
-var _sinuca_setup: Control
-var _sinuca_join: Control
-var _sinuca_title: Label
-var _sinuca_play: Button
-var _sinuca_network := ""
-var _sinuca_size: CHOICES.Options
-var _sinuca_seats: CHOICES.Options
-var _sinuca_rivals: VBoxContainer
-var _sinuca_pickers: Array[OptionButton] = []
-var _sinuca_picks: Array = ["Luis", "Hian", "Edinho"]
-
-func _build_sinuca_pages() -> void:
-	_sinuca_modes = _page(false, 36)
-	var groups := _mode_groups(_sinuca_modes, "Sinuca")
-	var local := _mode_tile(groups[0], "Partida local", "gamepad", VISUAL.MINT,
-		_open_sinuca_setup.bind(""), "Bola 8 contra amigos bots, ou revezando no mesmo aparelho.")
-	_mode_tile(groups[1], "Hospedar LAN", "multiplayer", VISUAL.LAVENDER,
-		_open_sinuca_setup.bind("host"), "Abra uma mesa na rede local ou VPN (UDP 27648); vagas livres ficam com bots.")
-	_mode_tile(groups[1], "Entrar na LAN", "right", VISUAL.MINT,
-		func(): _show(_sinuca_join), "Conecte-se pelo IP do anfitrião.")
-	_sinuca_modes.set_meta("focus", local)
-	_sinuca_join = _page()
-	_join_page(_sinuca_join, func(address: String, _port: int):
-		GameConfig.set_meta("sinuca_settings", {"size": 1, "hotseat": false, "network": "join", "address": address, "roster": []})
-		_wipe_to("res://game/billiards/billiards.tscn"))
-
-	_sinuca_setup = _page()
-	var page := _box(_sinuca_setup)
-	page.custom_minimum_size.x = 640
-	page.add_theme_constant_override("separation", 10)
-	_sinuca_title = VISUAL.label("PARTIDA LOCAL  ·  SINUCA", 44, VISUAL.CREAM, VISUAL.DISPLAY)
-	page.add_child(_sinuca_title)
-	page.add_child(VISUAL.label("Bola 8  ·  lisas contra listradas, a 8 por último", 18, VISUAL.MUTED, VISUAL.NUMBERS))
-	var grid := GridContainer.new()
-	grid.columns = 2
-	page.add_child(grid)
-	_sinuca_size = CHOICES.add_to(grid, "Equipes", ["1 × 1", "2 × 2"], "multiplayer")
-	_sinuca_size.tooltip_text = "Em duplas, os parceiros alternam a cada tacada."
-	_sinuca_size.item_selected.connect(func(_index: int): _sinuca_rebuild_rivals())
-	_sinuca_seats = CHOICES.add_to(grid, "Jogadores", ["Contra bots", "Revezar"], "gamepad", [VISUAL.MINT, VISUAL.YELLOW])
-	_sinuca_seats.tooltip_text = "Revezar: pessoas no mesmo aparelho passam o controle a cada vez."
-	page.add_child(VISUAL.label("NA MESA", 17, VISUAL.MUTED, VISUAL.NUMBERS))
-	_sinuca_rivals = VBoxContainer.new()
-	_sinuca_rivals.add_theme_constant_override("separation", 6)
-	page.add_child(_sinuca_rivals)
-	_sinuca_rebuild_rivals()
-	var play := _menu_btn("Jogar", "primary", _sinuca_launch)
-	_action_icon(play, "right", true, 22)
-	page.add_child(play)
-	_sinuca_play = play
-	_sinuca_setup.set_meta("focus", play)
-
-## The setup page for a local match ([param network] "") or a LAN room ("host").
-func _open_sinuca_setup(network: String) -> void:
-	_sinuca_network = network
-	var host := network == "host"
-	_sinuca_title.text = "CRIAR SALA  ·  SINUCA" if host else "PARTIDA LOCAL  ·  SINUCA"
-	_sinuca_play.text = "Criar sala" if host else "Jogar"
-	var seats_box := _sinuca_seats.get_parent().get_parent()
-	if seats_box is Control:
-		seats_box.visible = not host
-	else:
-		_sinuca_seats.visible = not host
-	_show(_sinuca_setup)
-
-## One friend-bot picker per seat after yours (1 × 1: the rival; 2 × 2:
-## partner and two rivals), keeping what was chosen.
-func _sinuca_rebuild_rivals() -> void:
-	for k in _sinuca_pickers.size():
-		_sinuca_picks[k] = _sinuca_pickers[k].get_item_text(_sinuca_pickers[k].selected)
-	for child in _sinuca_rivals.get_children():
-		_sinuca_rivals.remove_child(child)
-		child.queue_free()
-	_sinuca_pickers.clear()
-	var seats := (_sinuca_size.selected + 1) * 2
-	for k in seats - 1:
-		var seat := k + 1
-		var picker := OptionButton.new()
-		picker.custom_minimum_size.y = 40
-		for bot in VOLLEYBALL.BOTS:
-			picker.add_item(bot)
-			if FRIENDS.STYLES.has(bot):
-				picker.set_item_tooltip(picker.item_count - 1, "%s: %s" % [bot, ATTR.style_name(FRIENDS.STYLES[bot])])
-		picker.tooltip_text = "%s · equipe %d" % ["Parceiro" if seat % 2 == 0 else "Rival", seat % 2 + 1]
-		for i in picker.item_count:
-			if picker.get_item_text(i) == String(_sinuca_picks[k]):
-				picker.select(i)
-		_sinuca_rivals.add_child(picker)
-		_sinuca_pickers.append(picker)
-
-func _sinuca_settings() -> Dictionary:
-	var roster: Array[String] = ["Você"]
-	for picker in _sinuca_pickers:
-		roster.append(picker.get_item_text(picker.selected))
-	return {"size": _sinuca_size.selected + 1, "hotseat": _sinuca_network.is_empty() and _sinuca_seats.selected == 1,
-		"network": _sinuca_network, "address": "", "roster": roster}
-
-func _sinuca_launch() -> void:
-	GameConfig.set_meta("sinuca_settings", _sinuca_settings())
-	_wipe_to("res://game/billiards/billiards.tscn")
-
-## Back from a match: the page shows the choices that were played.
-func _sinuca_restore(previous: Dictionary) -> void:
-	_sinuca_size.select(clampi(int(previous.get("size", 1)) - 1, 0, 1))
-	_sinuca_seats.select(1 if bool(previous.get("hotseat", false)) else 0)
-	var roster: Array = previous.get("roster", [])
-	for k in mini(roster.size() - 1, _sinuca_picks.size()):
-		_sinuca_picks[k] = roster[k + 1]
-	_sinuca_pickers.clear()
-	_sinuca_rebuild_rivals()
 
 # --------------------------------------------------------------- olimpíada ---
 # Olympiad mode (design/olimpiada.md): the setup page picks the friend
@@ -1684,9 +1086,9 @@ func _sinuca_restore(previous: Dictionary) -> void:
 const OLIMP := preload("res://game/core/olimpiada.gd")
 var _olimp_setup: Control
 var _olimp_panel: Control
-var _olimp_count: CHOICES.Options
 var _olimp_bots: HBoxContainer
-var _olimp_bot_pickers: Array[OptionButton] = []
+## The friend bots of the olympiad (1 to 3 names), after you.
+var _olimp_bot_names: Array = []
 var _olimp_sport_buttons := {}
 ## Sports ticked on the setup page, in play order.
 var _olimp_order: Array = []
@@ -1697,41 +1099,72 @@ var _olimp_quit_armed := false
 func _build_olympiad_pages() -> void:
 	_olimp_setup = _page()
 	var page := _box(_olimp_setup)
-	page.custom_minimum_size.x = 680
+	page.custom_minimum_size.x = 760
 	page.add_theme_constant_override("separation", 10)
 	page.add_child(OW.header("Vários esportes · pontos e medalhas pela colocação em cada um"))
 	_olimp_resume = VBoxContainer.new()
 	_olimp_resume.add_theme_constant_override("separation", 6)
 	page.add_child(_olimp_resume)
-	_olimp_count = CHOICES.add_to(page, "Participantes (você + bots)", ["2", "3", "4"], "multiplayer")
-	_olimp_count.select(2)
-	_olimp_count.item_selected.connect(func(_index: int): _olimp_rebuild_bots())
-	page.add_child(VISUAL.label("ADVERSÁRIOS", 17, VISUAL.MUTED, VISUAL.NUMBERS))
+	# Players: you and 1 to 3 friend bots, as seat cards (match_setup.gd).
+	var players_head := HBoxContainer.new()
+	page.add_child(players_head)
+	players_head.add_child(VISUAL.label("JOGADORES", 17, VISUAL.MUTED, VISUAL.NUMBERS))
+	var hint := VISUAL.label("Clique em um bot para trocar  ·  + chama mais um", 15, VISUAL.MUTED)
+	hint.size_flags_horizontal = SIZE_EXPAND_FILL
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	players_head.add_child(hint)
 	_olimp_bots = HBoxContainer.new()
-	_olimp_bots.add_theme_constant_override("separation", 8)
+	_olimp_bots.alignment = BoxContainer.ALIGNMENT_CENTER
+	_olimp_bots.add_theme_constant_override("separation", 10)
 	page.add_child(_olimp_bots)
+	_olimp_bot_names = OLIMP.shuffled(FRIENDS.STYLES.keys(), randi()).slice(0, 3)
 	_olimp_rebuild_bots()
-	page.add_child(VISUAL.label("ESPORTES  ·  NA ORDEM EM QUE VOCÊ MARCAR", 17, VISUAL.MUTED, VISUAL.NUMBERS))
-	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
-	page.add_child(grid)
+	# Sports: one strip of toggles, numbered in the order they were ticked.
+	var sports_head := HBoxContainer.new()
+	page.add_child(sports_head)
+	sports_head.add_child(VISUAL.label("ESPORTES", 17, VISUAL.MUTED, VISUAL.NUMBERS))
+	var order_hint := VISUAL.label("Jogados na ordem em que você marcar", 15, VISUAL.MUTED)
+	order_hint.size_flags_horizontal = SIZE_EXPAND_FILL
+	order_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	sports_head.add_child(order_hint)
+	var strip := HFlowContainer.new()
+	strip.alignment = FlowContainer.ALIGNMENT_CENTER
+	strip.add_theme_constant_override("h_separation", 8)
+	strip.add_theme_constant_override("v_separation", 8)
+	page.add_child(strip)
 	for sport in OLIMP.SPORTS:
 		var button := Button.new()
 		button.toggle_mode = true
-		button.custom_minimum_size = Vector2(200, 46)
+		button.custom_minimum_size = Vector2(116, 42)
 		button.toggled.connect(func(on: bool): _olimp_toggle_sport(sport, on))
-		grid.add_child(button)
+		strip.add_child(button)
 		_olimp_sport_buttons[sport] = button
+	# Footer: LAN under "Mais opções", the start button on the right.
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 10)
+	page.add_child(actions)
+	var more_toggle := _menu_btn("Mais opções ▾", "secondary", func(): pass)
+	actions.add_child(more_toggle)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
+	actions.add_child(spacer)
 	_olimp_start = _menu_btn("Iniciar olimpíada", "primary", _olimp_begin)
 	_action_icon(_olimp_start, "right", true, 22)
-	page.add_child(_olimp_start)
+	_olimp_start.custom_minimum_size = Vector2(240, 54)
+	_olimp_start.add_theme_font_size_override("font_size", 22)
+	actions.add_child(_olimp_start)
+	var more := VBoxContainer.new()
+	more.add_theme_constant_override("separation", 8)
+	more.hide()
+	page.add_child(more)
+	more_toggle.pressed.connect(func():
+		more.visible = not more.visible
+		more_toggle.text = "Mais opções ▴" if more.visible else "Mais opções ▾")
 	# LAN (fase 2): host a olympiad room, or join one by IP.
-	page.add_child(VISUAL.label("COM AMIGOS NA REDE LOCAL", 17, VISUAL.MUTED, VISUAL.NUMBERS))
+	more.add_child(VISUAL.label("COM AMIGOS NA REDE LOCAL", 17, VISUAL.MUTED, VISUAL.NUMBERS))
 	var lan_row := HBoxContainer.new()
 	lan_row.add_theme_constant_override("separation", 8)
-	page.add_child(lan_row)
+	more.add_child(lan_row)
 	_olimp_host_button = _menu_btn("Hospedar sala", "secondary", _olimp_toggle_host)
 	_action_icon(_olimp_host_button, "multiplayer", false, 20)
 	lan_row.add_child(_olimp_host_button)
@@ -1754,7 +1187,6 @@ func _build_olympiad_pages() -> void:
 	var room := LAN_ROOM.room()
 	if room != null:
 		_olimp_watch(room)
-
 const LAN_ROOM := preload("res://game/net/olimpiada_lan.gd")
 var _olimp_host_button: Button
 var _olimp_ip: LineEdit
@@ -1783,6 +1215,10 @@ func _open_olympiad() -> void:
 		return
 	_olimp_fit_resume()
 	_olimp_fit_lan()
+	# The online group's Olympiad comes in a later step: for now it is played
+	# against bots here, or over the LAN room.
+	if Net.sports_group_id != 0 and Net.sports_group_members().size() > 1:
+		_olimp_lan_status.text = "Olimpíada online com o grupo chega em breve. Por enquanto: contra bots aqui ou pela sala na rede local."
 	_show(_olimp_setup)
 
 func _olimp_toggle_host() -> void:
@@ -1875,25 +1311,44 @@ func _olimp_fit_resume() -> void:
 	_action_icon(resume, "right", false, 20)
 	_olimp_resume.add_child(resume)
 
+## The players row: you, each friend bot (click: swap or take out) and a "+"
+## seat while there are fewer than four.
 func _olimp_rebuild_bots() -> void:
-	var previous: Array = _olimp_bot_pickers.map(func(p: OptionButton): return p.get_item_text(p.selected))
 	for child in _olimp_bots.get_children():
 		_olimp_bots.remove_child(child)
 		child.queue_free()
-	_olimp_bot_pickers.clear()
-	var friends: Array = FRIENDS.STYLES.keys()
-	for k in _olimp_count.selected + 1:
-		var picker := OptionButton.new()
-		picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		picker.add_item(VOLLEYBALL.RANDOM)
-		picker.set_item_tooltip(0, "Um amigo sorteado entre os que não foram escolhidos")
-		for bot in friends:
-			picker.add_item(bot)
-			picker.set_item_tooltip(picker.item_count - 1, "%s: %s" % [bot, ATTR.style_name(FRIENDS.STYLES[bot])])
-		picker.select(friends.find(previous[k]) + 1 if k < previous.size() else 0)
-		picker.tooltip_text = "Adversário %d" % (k + 1)
-		_olimp_bots.add_child(picker)
-		_olimp_bot_pickers.append(picker)
+	var you := MATCH_SETUP.seat_card("Você", "Seu lugar", LOOK.local_look(), VISUAL.YELLOW)
+	you.mouse_default_cursor_shape = Control.CURSOR_ARROW
+	_olimp_bots.add_child(you)
+	var accents := [VISUAL.CORAL, VISUAL.MINT, VISUAL.LAVENDER]
+	for k in _olimp_bot_names.size():
+		var bot := String(_olimp_bot_names[k])
+		var card := MATCH_SETUP.seat_card(bot, "Bot · " + ATTR.style_name(FRIENDS.STYLES[bot]),
+			VOLLEYBALL.bot_look(bot, accents[k]), accents[k])
+		card.tooltip_text = "%s: %s\nClique para trocar ou tirar." % [bot, VOLLEYBALL.describe(bot)]
+		card.pressed.connect(_olimp_pick_bot.bind(card, k, accents[k]))
+		_olimp_bots.add_child(card)
+	if _olimp_bot_names.size() < 3:
+		var accent: Color = accents[_olimp_bot_names.size()]
+		var add := MATCH_SETUP.seat_card("+ Bot", "Vaga livre", {}, accent, true)
+		add.tooltip_text = "Chame mais um adversário (até 4 participantes)."
+		add.pressed.connect(_olimp_pick_bot.bind(add, _olimp_bot_names.size(), accent))
+		_olimp_bots.add_child(add)
+
+## Bot picker of olympiad seat [param k] (k == size: a new seat); a seat
+## may be emptied while at least one rival is left.
+func _olimp_pick_bot(card: Button, k: int, accent: Color) -> void:
+	var current := String(_olimp_bot_names[k]) if k < _olimp_bot_names.size() else ""
+	var taken := _olimp_bot_names.filter(func(n): return n != current)
+	var can_empty := not current.is_empty() and _olimp_bot_names.size() > 1
+	MATCH_SETUP.bot_picker(self, card, accent, current, taken, can_empty, func(bot: String):
+		if bot.is_empty():
+			_olimp_bot_names.remove_at(k)
+		elif k < _olimp_bot_names.size():
+			_olimp_bot_names[k] = bot
+		else:
+			_olimp_bot_names.append(bot)
+		_olimp_rebuild_bots())
 
 func _olimp_toggle_sport(sport: String, on: bool) -> void:
 	_olimp_order.erase(sport)
@@ -1915,9 +1370,8 @@ func _olimp_fit_sports() -> void:
 ## draws another), the player first.
 func _olimp_participants() -> Array:
 	var picked: Array = []
-	for picker in _olimp_bot_pickers:
-		var name := picker.get_item_text(picker.selected)
-		picked.append(name if FRIENDS.is_friend(name) and name not in picked else VOLLEYBALL.RANDOM)
+	for bot in _olimp_bot_names:
+		picked.append(bot if FRIENDS.is_friend(bot) and bot not in picked else VOLLEYBALL.RANDOM)
 	var free: Array = OLIMP.shuffled(FRIENDS.STYLES.keys().filter(func(n): return n not in picked), randi())
 	for i in picked.size():
 		if picked[i] == VOLLEYBALL.RANDOM:

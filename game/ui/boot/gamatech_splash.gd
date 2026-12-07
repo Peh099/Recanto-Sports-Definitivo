@@ -42,6 +42,11 @@ var _still := false
 
 func _ready() -> void:
 	preload("res://game/avatar/avatar_look.gd").preload_body_async()
+	if "--dev" in LaunchGate.dev_args():
+		set_process(false)
+		set_process_input(false)
+		get_tree().change_scene_to_file.call_deferred("res://game/ui/menu.tscn")
+		return
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var root := get_tree().root

@@ -64,6 +64,7 @@ const TRACKS: = {
 	"futebol": {"node": "futebol", "loop": true},
 	"sinuca": {"node": "sinuca", "loop": true},
 	"golfe": {"node": "golfe", "loop": true},
+	"loja": {"node": "loja", "loop": true},
 }
 
 ## Curated Brazilian soundtrack playlists per context (Pixabay Content License,
@@ -96,6 +97,9 @@ const PLAYLISTS := {
 		{"path": "res://game/audio/musica/faixas/calendar_july_20.ogg", "trim": 1.5, "title": "Calendar July 20", "artist": "Siles Felipe", "style": "Trilha · Chill", "streamer_safe": false},
 		{"path": "res://game/audio/musica/faixas/a_sombra_e_a_luz.ogg", "trim": 1.5, "title": "A Sombra e a Luz", "artist": "Djelcy", "style": "Trilha · Acústica", "streamer_safe": false},
 		{"path": "res://game/audio/musica/eletrofunk_vestiario.ogg", "trim": 2.0, "title": "Vestiário Chill", "artist": "Recanto Original", "style": "Funk Melody", "streamer_safe": true},
+	],
+	"loja": [
+		{"path": "res://game/audio/musica/faixas/brazil_competition_funk.ogg", "trim": -5.0, "title": "Brazil Competition Funk", "artist": "SweetFinger", "style": "Brazilian Funk", "streamer_safe": false},
 	],
 	"sinuca": [
 		{"path": "res://game/audio/musica/faixas/forro_do_dragao.ogg", "trim": 1.5, "title": "Forró do Dragão", "artist": "Myiopsitta Band", "style": "Forró", "streamer_safe": false},
@@ -180,6 +184,7 @@ const RECANTO_MUSIC := {
 	"sinuca": ["res://game/audio/musica/eletrofunk_sinuca.ogg", 2.0],
 	"golfe": ["res://game/audio/musica/eletrofunk_golfe.ogg", 2.0],
 	"vestiario": ["res://game/audio/musica/eletrofunk_vestiario.ogg", 2.0],
+	"loja": ["res://game/audio/musica/eletrofunk_vestiario.ogg", -5.0],
 	"vitoria": ["res://game/audio/musica/eletrofunk_vitoria.ogg", 3.0],
 	"derrota": ["res://game/audio/musica/eletrofunk_derrota.ogg", 3.0],
 }

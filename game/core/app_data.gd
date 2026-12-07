@@ -181,39 +181,72 @@ static func cache_migrate(old_path: String, name: String) -> String:
 const BOOT_SENTINEL: = "user://.boot_pending"
 static var safe_mode: = false
 
-static func _boot_fail_count() -> int:
+## The boot sentinel holds "count:pid": how many boots in a row never reached
+## a working frame or a clean exit, and the process that armed it last.
+## (Older saves hold the count alone.)
+static func _read_boot_sentinel() -> Array:
 	if not FileAccess.file_exists(BOOT_SENTINEL):
-		return 0
+		return [0, 0]
 	var f: = FileAccess.open(BOOT_SENTINEL, FileAccess.READ)
 	if f == null:
-		return 0
-	var n: = int(f.get_as_text().strip_edges())
+		return [0, 0]
+	var parts: = f.get_as_text().strip_edges().split(":")
 	f.close()
-	return n
+	var count: = int(parts[0]) if parts.size() > 0 and parts[0].is_valid_int() else 0
+	var pid: = int(parts[1]) if parts.size() > 1 and parts[1].is_valid_int() else 0
+	return [count, pid]
 
 static func _arm_boot(count: int) -> void :
 	var f: = FileAccess.open(BOOT_SENTINEL, FileAccess.WRITE)
 	if f != null:
-		f.store_string(str(count));f.close()
+		f.store_string("%d:%d" % [count, OS.get_process_id()]);f.close()
 
 
-
+## Counts this boot and says whether to relaunch on OpenGL. A boot counts as
+## failed only if the previous one neither drew for a few seconds nor quit
+## cleanly (boot_succeeded clears it on both). A copy of the game that is still
+## running (two instances for an online test) is not a failure: its sentinel is
+## left alone and this boot runs normally.
 static func decide_safe_boot() -> bool:
 	if is_harness():
 		return false
-	var fails: = _boot_fail_count()
+	var prev: = _read_boot_sentinel()
+	var fails: = int(prev[0])
+	var other_pid: = int(prev[1])
+	if fails > 0 and other_pid > 0 and other_pid != OS.get_process_id()\
+	and _pid_alive(other_pid):
+		print("[boot] another copy of the game (pid %d) is starting; this boot is not counted" % other_pid)
+		return false
 	_arm_boot(fails + 1)
 	safe_mode = fails >= 1
+	var fallback: = fails >= 2 and RenderingServer.get_rendering_device() != null
+	if safe_mode:
+		push_warning("[boot] %d previous boot(s) did not finish: SAFE MODE this run (no shadows, MSAA, reflections)%s"
+			% [fails, "; relaunching on OpenGL (Compatibility)" if fallback else ""])
+	return fallback
 
-
-	return fails >= 2 and RenderingServer.get_rendering_device() != null
+## Whether process [param pid] exists. OS.is_process_running only knows the
+## processes Godot itself started, so this asks the system instead. Only called
+## at boot when the counter is already up (rare), so the spawn is cheap enough.
+static func _pid_alive(pid: int) -> bool:
+	var out: Array = []
+	if OS.get_name() == "Windows":
+		OS.execute("tasklist", ["/FI", "PID eq %d" % pid, "/NH", "/FO", "CSV"], out)
+		return out.size() > 0 and String(out[0]).contains("\"%d\"" % pid)
+	return OS.execute("kill", ["-0", str(pid)], out) == 0
 
 static func relaunch_compatibility() -> void :
 	OS.create_instance(PackedStringArray(["--rendering-driver", "opengl3"]))
 
 
+## Clears the boot counter: the renderer drew for a few seconds, or the game
+## quit cleanly. Only this process's own sentinel is removed, so a second copy
+## of the game never clears the count of one that is still booting.
 static func boot_succeeded() -> void :
-	if FileAccess.file_exists(BOOT_SENTINEL):
+	if not FileAccess.file_exists(BOOT_SENTINEL):
+		return
+	var pid: = int(_read_boot_sentinel()[1])
+	if pid == 0 or pid == OS.get_process_id():
 		DirAccess.remove_absolute(BOOT_SENTINEL)
 
 

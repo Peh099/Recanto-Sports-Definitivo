@@ -13,6 +13,7 @@ const ART := preload("res://game/ui/recanto/court_art.gd")
 const MOTION := preload("res://game/avatar/athlete_motion.gd")
 const ATHLETE_ARM := preload("res://game/avatar/athlete_arm.gd")
 const AVATAR_LOOK := preload("res://game/avatar/avatar_look.gd")
+const FRIEND_CATALOG := preload("res://game/volleyball/catalog.gd")
 const ATHLETE_PHYSICS := preload("res://game/avatar/athlete_physics.gd")
 const BODY_GUARD := preload("res://game/avatar/body_guard.gd")
 const COLLIDER := preload("res://game/avatar/body_collider.gd")
@@ -194,6 +195,8 @@ var local_two := false
 var local_primary_slot := 0
 var local_format := 2
 var local_bot_looks: Array = []
+## Friend bot of each local slot (slot -> name, game/core/bots_amigos.gd): its body and name.
+var local_bot_names: Dictionary = {}
 var simple := false
 var difficulty := 1
 var sets_to_win := 1
@@ -277,6 +280,7 @@ func _ready() -> void:
 		local_primary_slot = int(entry.team)
 		local_format = int(entry.count)
 		local_bot_looks = entry.get("bots", [])
+		local_bot_names = entry.get("bot_names", {})
 	previous_physics_ticks = Engine.physics_ticks_per_second
 	Engine.physics_ticks_per_second = 120
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -537,6 +541,8 @@ func _build_players() -> void:
 		athlete.add_child(rig)
 		var color := VISUAL.CORAL if _team(i) == 0 else VISUAL.MINT
 		var appearance := AVATAR_LOOK.local_look() if lan == null and i == local_primary_slot else AVATAR_LOOK.bot_look(i, color)
+		if lan == null and i != local_primary_slot and FRIEND_CATALOG.BOTS.has(String(local_bot_names.get(i, ""))):
+			appearance = FRIEND_CATALOG.bot_look(String(local_bot_names[i]), color)
 		var skin: Color = AVATAR_LOOK.clean(appearance).skin
 		special_styles.append(i % 3)
 		if i == local_primary_slot and GameConfig.character != null:
@@ -946,6 +952,8 @@ func _present_match() -> void:
 			var bot: Dictionary = local_bot_looks[i] if not on_lan and i < local_bot_looks.size() and local_bot_looks[i] is Dictionary else {}
 			# Bot configs carry an empty "name"; fall back to "CPU n" then.
 			var bot_name := String(bot.get("name", "")).strip_edges()
+			if not on_lan and local_bot_names.has(i):
+				bot_name = String(local_bot_names[i])
 			athlete.name = bot_name if not bot_name.is_empty() else "CPU %d" % (i + 1)
 		teams[_team(i)].athletes.append(athlete)
 	var length := "Torneio" if tournament else ("1 set" if sets_to_win == 1 else "Melhor de 3 sets")

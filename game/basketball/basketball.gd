@@ -1976,6 +1976,10 @@ func _ready() -> void:
 		frame.add_child(rig)
 		var color := VISUAL.CORAL if _team(i) == 0 else VISUAL.MINT
 		var appearance := AVATAR_LOOK.bot_look(i, color)
+		# A friend bot picked by name wears its own face and hair (volleyball/catalog.gd).
+		var picked: Array = match_settings.get("bots", [])
+		if i < picked.size() and FRIEND_BOTS.is_friend(String(picked[i])):
+			appearance = FRIEND_BOTS.CATALOG.bot_look(String(picked[i]), color)
 		var shared_looks: Array = match_settings.get("looks", [])
 		var player_look: Dictionary = {}
 		if i < shared_looks.size() and shared_looks[i] is Dictionary:

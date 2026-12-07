@@ -159,6 +159,8 @@ const LEGACY_CATALOG := {
 	# Face.
 	"glasses": {"name": "Óculos redondos", "slot": "rosto", "price": 65, "part": "glasses_round", "colors": [Color("#c3c7cc"), Color("#7a8f8c"), Color("#c3c7cc")], "desc": "Aro fino de metal e lentes esfumadas."},
 	"glasses_square": {"name": "Óculos quadrados", "slot": "rosto", "price": 75, "part": "glasses_square", "colors": [Color("#3a271c"), Color("#5d5d60")], "desc": "Acetato grosso cor tartaruga."},
+	"glasses_square_preto": {"name": "Óculos quadrados pretos", "slot": "rosto", "price": 75, "part": "glasses_square", "colors": [Color("#16171c"), Color(0.86, 0.92, 0.98, 0.16)], "bots_only": true, "desc": "Acetato grosso preto (visual dos bots Hian e Marcos)."},
+	"glasses_metal_fino": {"name": "Óculos de aro fino", "slot": "rosto", "price": 65, "part": "glasses_round", "colors": [Color("#4a4f5a"), Color(0.80, 0.86, 1.0, 0.18), Color("#4a4f5a")], "bots_only": true, "desc": "Aro fino de metal grafite e lentes claras (visual do bot Samuel)."},
 	"glasses_sport": {"name": "Óculos esportivos", "slot": "rosto", "price": 115, "part": "glasses_sport", "colors": [Color("#17181b"), Color("#ff7a2f")], "desc": "Lente única envolvente e espelhada."},
 	"glasses_aviator": {"name": "Óculos aviador", "slot": "rosto", "price": 140, "part": "glasses_aviator", "colors": [Color("#d4af37"), Color("#4d5b3a"), Color("#d4af37")], "desc": "Ponte dupla de metal dourado e lentes verdes em gota."},
 	"oculos_visor_neon": {"name": "Visor cyber neon", "slot": "rosto", "price": 155, "part": "glasses_cyber", "colors": [Color("#181b24"), Color("#00e8d0"), Color("#4fffe8")], "desc": "Viseira futurista envolvente com lente espelhada ciano e haste anatômica."},
@@ -1120,6 +1122,11 @@ static func _item_finish(kind: String, colors: Array) -> StandardMaterial3D:
 			material = _item_material(pick.call(1).darkened(0.25), true)
 			material.metallic = 0.55
 			material.roughness = 0.06
+			# A see-through lens colour (alpha < 1): clear prescription glass.
+			if pick.call(1).a < 0.99:
+				material.albedo_color = pick.call(1)
+				material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				material.metallic = 0.1
 		_:
 			material = _item_material(pick.call(0))
 	return material

@@ -22,7 +22,8 @@ const PROTOCOL := 1
 const SNAPSHOT_RATE := 20.0
 
 var api := SceneMultiplayer.new()
-var peer := ENetMultiplayerPeer.new()
+var peer: MultiplayerPeer
+var steam_room := false
 var hosting := false
 var started := false
 var connected := false
@@ -71,16 +72,16 @@ func _ready() -> void:
 	settings = GOLF.normalize(GameConfig.get_meta("golfe_settings", {}))
 	hosting = options.get("network", "host") == "host"
 	olimp = options.get("olimpiada", {})
+	steam_room = bool(options.get("steam", false))
 	_build_ui()
-	var error: Error
 	var port := clampi(int(options.get("port", PORT)), 1024, 65535)
+	var transport := preload("res://game/net/sport_transport.gd").open(self, options, hosting, port, seat_count() - 1, 3, 4)
+	peer = transport.peer
+	var error := int(transport.error)
 	if hosting:
-		error = peer.create_server(port, seat_count() - 1, 3)
 		var seat := int(olimp.seats[olimp.name]) if not olimp.is_empty() else 0
 		players[1] = {"seat": seat, "name": _my_name(), "look": LOOK.local_look(), "ready": true}
 		local_seat = seat
-	else:
-		error = peer.create_client(String(options.get("address", "127.0.0.1")), port, 3)
 	if error != OK:
 		_failed("Falha ao abrir a conexão (%d). A porta pode estar em uso." % error)
 		return
@@ -150,7 +151,10 @@ func _build_ui() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 14)
 	panel.add_child(box)
-	box.add_child(VISUAL.label("GOLFE LAN", 40, VISUAL.CREAM, VISUAL.DISPLAY))
+	box.add_child(VISUAL.label("GOLFE ONLINE" if steam_room else "GOLFE LAN", 40, VISUAL.CREAM, VISUAL.DISPLAY))
+	if steam_room and hosting:
+		box.add_child(VISUAL.label("Código Steam • %d" % Net.my_steam_id(), 18, VISUAL.MINT))
+		preload("res://game/net/sport_transport.gd").add_invite_controls(box)
 	status = Label.new()
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(status)
@@ -195,7 +199,7 @@ func _refresh_lobby() -> void:
 	if not connected:
 		status.text = "Conectando ao golfe LAN…"
 	elif not olimp.is_empty():
-		status.text = "Olimpíada · %s\nAguardando os jogadores entrarem; quem não chegar joga com um bot." % GOLF.COURSE.course_name(int(settings.course))
+		status.text = ("Grupo online" if olimp.get("group", false) else "Olimpíada") + " · %s\nEntrando na partida… quem não chegar joga com um bot." % GOLF.COURSE.course_name(int(settings.course))
 	var all_ready := true
 	for player in players.values():
 		all_ready = all_ready and bool(player.ready)
@@ -211,6 +215,8 @@ func _refresh_lobby() -> void:
 		var title := "Golfista %d: %s" % [seat + 1,
 			("Bot (%s)" % bot) if occupant.is_empty() else String(occupant.name) + (" ✓" if occupant.ready else " · aguardando")]
 		var button := _button(roster, title, _choose_seat.bind(seat))
+		if not occupant.is_empty():
+			preload("res://game/avatar/athlete_portrait.gd").set_button_icon(button, occupant.get("look", {}))
 		button.disabled = not connected or (not occupant.is_empty() and seat != int(mine.get("seat", -1)))
 		if seat == int(mine.get("seat", -1)):
 			button.text += " · Você"
@@ -329,6 +335,8 @@ func _host_start() -> void:
 	for player in players.values():
 		if not player.ready:
 			return
+	if steam_room:
+		Net.mark_sport_room_started()
 	generation += 1
 	var people := {}
 	for player in players.values():
@@ -534,7 +542,7 @@ func _peer_left(id: int) -> void:
 func _failed(reason: String) -> void:
 	started = false
 	connected = false
-	peer.close()
+	if peer != null: peer.close()
 	if is_instance_valid(course):
 		course.queue_free()
 		course = null
@@ -545,4 +553,4 @@ func _failed(reason: String) -> void:
 
 func _exit_tree() -> void:
 	started = false
-	peer.close()
+	if peer != null: peer.close()
