@@ -188,9 +188,16 @@ func take_rotation() -> bool:
 	_rotate_pending = false
 	return rotate
 
-## Foot fault: the server's last grounded |z| was inside the court.
+## Front of the server's foot ahead of the body centre toward the court (m).
+const SERVE_FOOT_MARGIN := 0.12
+
+## Minimum |z| of the server's centre so the foot stays behind the endline.
+func serve_line() -> float:
+	return float(_quadra.meia_profundidade) + float(_quadra.faixa) + SERVE_FOOT_MARGIN
+
+## Foot fault: any touch of the server's foot on the endline or inside the court.
 func foot_fault(last_ground_z: float) -> bool:
-	return absf(last_ground_z) < float(_quadra.meia_profundidade) - 0.05
+	return absf(last_ground_z) <= serve_line()
 
 ## Centre-line fault for a grounded, upright player.
 func line_fault(team: int, at: Vector3) -> bool:

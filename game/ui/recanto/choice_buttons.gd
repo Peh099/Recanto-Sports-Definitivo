@@ -6,6 +6,15 @@ const FX := preload("res://game/ui/recanto/menu_fx.gd")
 class Options extends HBoxContainer:
 	signal item_selected(index: int)
 
+	const PALETTE: Array[Color] = [
+		VISUAL.MINT,
+		VISUAL.CORAL,
+		VISUAL.CYAN,
+		VISUAL.YELLOW,
+		VISUAL.LAVENDER,
+		VISUAL.GOLF,
+	]
+
 	var selected := 0
 	var _buttons: Array[Button] = []
 	var _accents: Array[Color] = []
@@ -35,7 +44,7 @@ class Options extends HBoxContainer:
 				item_selected.emit(index))
 			FX.juice(button, 1.03)
 			_buttons.append(button)
-			_accents.append(accents[index] if index < accents.size() else VISUAL.MINT)
+			_accents.append(accents[index] if index < accents.size() else PALETTE[index % PALETTE.size()])
 			add_child(button)
 		select(0)
 

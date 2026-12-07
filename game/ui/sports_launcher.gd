@@ -308,7 +308,7 @@ func _build_main_menu() -> void:
 			_reset_quit())
 	for entry in [
 		["LOJA", "shoppingCart", VISUAL.CORAL, true, _open_wardrobe.bind(2)],
-		["INVENTÁRIO", "menuGrid", VISUAL.MINT, true, _open_wardrobe.bind(1)],
+		["INVENTÁRIO", "menuGrid", VISUAL.CYAN, true, _open_wardrobe.bind(1)],
 		["PERFIL", "singleplayer", VISUAL.LAVENDER, true, _open_wardrobe.bind(0)],
 		["SISTEMA", "gear", VISUAL.MUTED, false, func(): _show(_system)],
 		["CONTROLES", "gamepad", VISUAL.MUTED, false, func(): _show(_controls)],

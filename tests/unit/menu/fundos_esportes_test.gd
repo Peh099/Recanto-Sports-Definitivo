@@ -8,6 +8,7 @@ extends GdUnitTestSuite
 const FIGURE := preload("res://game/ui/recanto/atleta_no_fundo.gd")
 const METER := preload("res://game/ui/recanto/medidor_arco.gd")
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+const CHOICES := preload("res://game/ui/recanto/choice_buttons.gd")
 const SPORTS := ["basquete", "tenis", "volei", "futebol", "sinuca", "golfe"]
 const OBJECTS := ["bola_basquete", "raquete", "bola_volei", "bola_futebol", "taco_sinuca", "taco_golfe"]
 
@@ -59,3 +60,26 @@ func test_the_meter_is_yellow_charging_mint_in_the_band_and_coral_past_it() -> v
 	assert_object(meter.tint()).is_equal(VISUAL.CORAL)
 	meter.display_bar(1.0)
 	assert_object(meter.tint()).is_equal(VISUAL.MINT)
+
+func test_button_preserves_taller_min_size_and_explicit_mint_border() -> void:
+	for accent in [VISUAL.CORAL, VISUAL.MINT]:
+		var card: Button = auto_free(Button.new())
+		card.custom_minimum_size = Vector2(118, 158)
+		VISUAL.button(card, "secondary", accent, false)
+		assert_vector(card.custom_minimum_size).is_equal(Vector2(118, 158))
+		var normal := card.get_theme_stylebox("normal") as StyleBoxFlat
+		assert_object(normal).is_not_null()
+		assert_object(normal.border_color).is_equal(Color(accent, 0.45))
+
+func test_choice_options_each_use_a_distinct_color() -> void:
+	var group: CHOICES.Options = auto_free(CHOICES.Options.new())
+	group.configure(["Terraço Neon", "Jardim Murado", "Terminal Neon", "Praia do Pôr do Sol"], "")
+	var fills: Array[Color] = []
+	for i in 4:
+		group.select(i)
+		var normal := group.option(i).get_theme_stylebox("normal") as StyleBoxFlat
+		assert_object(normal).is_not_null()
+		assert_bool(normal.bg_color in fills).is_false()
+		fills.append(normal.bg_color)
+	assert_object(fills[0]).is_equal(VISUAL.MINT)
+	assert_object(fills[1]).is_equal(VISUAL.CORAL)

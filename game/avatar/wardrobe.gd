@@ -77,7 +77,7 @@ func _ready() -> void:
 		var nav_row := HBoxContainer.new()
 		nav_row.add_theme_constant_override("separation", 8)
 		header.add_child(nav_row)
-		var section_specs := [["PERFIL", VISUAL.LAVENDER], ["INVENTÁRIO", VISUAL.MINT], ["LOJA", VISUAL.CORAL]]
+		var section_specs := [["PERFIL", VISUAL.LAVENDER], ["INVENTÁRIO", VISUAL.CYAN], ["LOJA", VISUAL.CORAL]]
 		for i in section_specs.size():
 			var sb := Button.new()
 			sb.text = section_specs[i][0]

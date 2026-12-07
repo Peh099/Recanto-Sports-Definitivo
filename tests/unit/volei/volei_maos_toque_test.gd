@@ -118,7 +118,44 @@ func test_stride_style_defaults_leave_other_sports_unchanged() -> void:
 	# Assert
 	assert_float(motion.trunk_twist_scale).is_equal(1.0)
 	assert_float(motion.pelvis_swing).is_equal(0.0)
+	assert_float(motion.pelvis_roll).is_equal(0.0)
+	assert_float(motion.hip_shift).is_equal(0.0)
 	assert_float(motion.trunk_roll).is_equal(0.0)
+	assert_float(motion.trunk_bob).is_equal(0.0)
 	assert_float(motion.run_lean_extra).is_equal(0.0)
 	assert_float(motion.arm_swing_scale).is_equal(1.0)
 	assert_float(motion.walk_blend).is_equal(0.0)
+	assert_bool(motion.ease_wrists).is_false()
+
+class SpyArmAthlete extends FakeAthlete:
+	var targets := {}
+	func reach_experimental_arm(side: float, world_target: Vector3, _world_pole: Vector3, _fingers: Vector3, _palm: Vector3) -> void:
+		targets[side] = world_target
+	func palm_offset(_side: float, _fingers: Vector3, _normal: Vector3) -> Vector3:
+		return Vector3.ZERO
+	func palm_surface(side: float) -> Array:
+		return [targets.get(side, Vector3.ZERO), Vector3.UP, Vector3.FORWARD]
+
+func test_spike_support_arm_pulls_down_beside_left_hip_at_contact() -> void:
+	var motion := SpyArmAthlete.new()
+	var anim: RefCounted = ANIMATOR.new()
+	var ball := Vector3(-0.15, 2.05, 0.45)
+	anim._spike_support_arm(motion, Basis.IDENTITY, ball, 1.0)
+	var left_side: float = -ANIMATOR.HIT_SIDE
+	assert_bool(motion.targets.has(left_side)).is_true()
+	var left_wrist: Vector3 = motion.targets[left_side]
+	var left_shoulder: Vector3 = motion.experimental_shoulder(left_side)
+	# Left support hand pulls down below the shoulder and stays far from the ball.
+	assert_float(left_wrist.y).is_less(left_shoulder.y - 0.25)
+	assert_float(left_wrist.distance_to(ball)).is_greater(0.8)
+
+func test_idle_ready_platform_breathes_and_sways_smoothly() -> void:
+	var motion := SpyArmAthlete.new()
+	var anim: RefCounted = ANIMATOR.new()
+	anim._ready_platform(motion, Basis.IDENTITY, Vector3.ZERO, 0.0, false)
+	var at_0: Vector3 = motion.targets[1.0]
+	anim._ready_platform(motion, Basis.IDENTITY, Vector3.ZERO, 1.55, false)
+	var at_peak: Vector3 = motion.targets[1.0]
+	# Hands rise gently with breath rather than staying frozen in place.
+	assert_float(at_peak.y - at_0.y).is_between(0.015, 0.045)
+	assert_float(absf(at_peak.x - at_0.x)).is_greater(0.005)

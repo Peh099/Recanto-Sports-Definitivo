@@ -114,7 +114,7 @@ func _think(world: Dictionary) -> void:
 			var at: Vector3 = ball.predict_at_height(attack_height(m.body, ball))
 			var gap: float = Vector2(at.x - m.body.position.x, at.z - m.body.position.z).length()
 			if m.traits.get("hold_position", false):
-				gap *= 1.6
+				gap *= 1.20
 			# The player's attack: a bot does not run in for a ball the
 			# player can get to too.
 			if m.get("human", false):
@@ -167,12 +167,13 @@ func _think(world: Dictionary) -> void:
 			plan.spot = Vector3(landing.x, 0.0, landing.z)
 			var reach_time: float = ball.time_to_height(0.9)
 			var gap: float = Vector2(landing.x - m.body.position.x, landing.z - m.body.position.z).length()
-			var can_run: bool = gap <= m.body.max_speed() * maxf(reach_time, 0.0) + 1.0
-			var dive_gap := 0.85 if traits.get("chase", false) else 1.25
-			var skip := 0.0 if traits.get("chase", false) else float(_diff.pular_mergulho)
-			plan.dive = (not can_run or (traits.get("chase", false) and gap > dive_gap)) and gap >= dive_gap \
+			var chase: bool = traits.get("chase", false)
+			var can_run: bool = gap <= m.body.max_speed() * maxf(reach_time, 0.0) + (0.65 if chase else 1.0)
+			var dive_gap := 1.45 if chase else 1.25
+			var skip := float(_diff.pular_mergulho) * 0.5 if chase else float(_diff.pular_mergulho)
+			plan.dive = not can_run and gap >= dive_gap \
 				and gap < 1.15 + dive_length() + 1.5 and m.body.stamina >= 45.0 and rng.randf() >= skip
-			plan.sprint = traits.get("chase", false) or gap > float(_diff.disparar)
+			plan.sprint = chase or gap > float(_diff.disparar)
 		elif m.id == attacker:
 			plan.mode = Mode.ATTACK
 			if touches >= 2 and hit != Vector3.INF:
@@ -199,8 +200,11 @@ func _think(world: Dictionary) -> void:
 		else:
 			plan.mode = Mode.DEFEND if not incoming else Mode.SUPPORT
 			plan.spot = m.home
-		if traits.get("hold_position", false) and plan.mode != Mode.RECEIVE:
-			plan.spot = m.body.position
+		if traits.get("hold_position", false) and plan.mode in [Mode.DEFEND, Mode.SUPPORT, Mode.IDLE]:
+			if _flat(m.body.position, m.home) <= 1.2:
+				plan.spot = m.body.position
+			else:
+				plan.spot = m.home
 		if plan.mode in [Mode.DEFEND, Mode.SUPPORT, Mode.IDLE]:
 			plan.spot = _clear_of_humans(plan.spot, m, members, half_w, half_l)
 
@@ -217,7 +221,7 @@ func _pick_receiver(members: Array, landing: Vector3, world: Dictionary) -> int:
 		if m.traits.get("receiver", false) and touches <= 1:
 			d *= 0.5
 		if m.traits.get("hold_position", false):
-			d *= 1.6
+			d *= 1.20
 		if m.get("human", false) and m.body.airborne:
 			d *= 0.2
 		# A ball the player can reach about as soon is the player's: the bots
@@ -237,7 +241,7 @@ func _pick_blocker(members: Array, half_l: float, _world: Dictionary) -> int:
 	var best := INF
 	var chosen := -1
 	for m in members:
-		if m.get("human", false) or not m.body.is_free() or m.traits.get("hold_position", false):
+		if m.get("human", false) or not m.body.is_free():
 			continue
 		var depth: float = absf(m.body.position.z)
 		if depth < half_l * 0.5 and depth < best:

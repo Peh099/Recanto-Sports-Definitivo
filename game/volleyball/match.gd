@@ -464,6 +464,7 @@ func _start_rally(rotate: bool) -> void:
 	_formation()
 	for s in seats:
 		s.body.position = s.home
+		s.body.last_ground_z = s.home.z
 		s.body.velocity = Vector3.ZERO
 		s.body.facing = Vector3(0, 0, -side(s.team))
 		s.body.down = 0.0
@@ -476,6 +477,7 @@ func _start_rally(rotate: bool) -> void:
 		s.node.visible = true
 	var server := seat_by_id(referee.server_of(referee.serving_team))
 	server.body.position = Vector3(0.35 * half_width * side(server.team), 0.0, side(server.team) * (half_length + 0.8))
+	server.body.last_ground_z = server.body.position.z
 	ball.hold(_hands(server))
 	ball_node.visible = true
 	_landed = false
@@ -553,7 +555,7 @@ func _tick(dt: float) -> void:
 
 # --- Replay ------------------------------------------------------------------
 
-## A spike by [param s] struck at [param from] (also the chaos super
+## A spike or block by [param s] struck at [param from] (also the chaos super
 ## attack): a point won from it within replay.janela gets a replay.
 func mark_spike(s: Seat, from: Vector3) -> void:
 	_last_spike_time = referee.clock
@@ -644,6 +646,10 @@ func _rally(dt: float) -> void:
 	ball.step(dt)
 	_ball_events(before)
 	if phase == Phase.TOSSED:
+		var server := seat_by_id(referee.server_of(referee.serving_team))
+		if server != null and not server.body.airborne and referee.foot_fault(server.body.position.z):
+			referee.fault(server.team, "pé na linha")
+			return
 		_serve_hit_window()
 	_dive_receives()
 	_try_pending_touches()
@@ -702,7 +708,7 @@ func _on_point(winner: int, reason: String) -> void:
 	# The ball keeps flying (walls on) unless the venue animation took it.
 	ball.frozen = _ball_taken_out
 	ball.walls = true
-	# Spike point: the attacking team won within replay.janela of the spike.
+	# Spike or block point: the scoring team won within replay.janela of the play.
 	var r: Dictionary = TUNING.get_section("replay")
 	if winner == _last_spike_team and referee.clock - _last_spike_time <= float(r.janela):
 		_replay_window = Vector2(_last_spike_time - float(r.antes), referee.clock)
@@ -997,6 +1003,9 @@ func _human_release(me: Seat, setting: bool, charge: float) -> void:
 	var t: Dictionary = TUNING.get_section("toque")
 	var finesse := charge * float(t.carga_max) < float(t.leve)
 	if phase == Phase.SERVE_PREP and referee.server_of(referee.serving_team) == me.id and not setting:
+		if referee.foot_fault(me.body.position.z):
+			referee.fault(me.team, "pé na linha")
+			return
 		if _in_serve_zone(me):
 			var plan := toss_plan(me, charge)
 			_toss(me, float(plan.up), plan.drift)
@@ -1019,7 +1028,7 @@ func _skips_replay(event: InputEvent) -> bool:
 func _in_serve_zone(s: Seat) -> bool:
 	var sv: Dictionary = TUNING.get_section("saque")
 	var depth: float = side(s.team) * s.body.position.z
-	return depth >= half_length - float(sv.zona_tolerancia) and depth <= half_length + float(sv.zona_fundo) \
+	return depth > referee.serve_line() - float(sv.zona_tolerancia) and depth <= half_length + float(sv.zona_fundo) \
 		and absf(s.body.position.x) <= half_width + float(sv.zona_lado)
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1092,8 +1101,11 @@ func apply_lan_command(id: int, kind: String, value := 0) -> void:
 					me.body.cancel_jump_charge()
 				me.intent.dive = true
 		"toss":
-			if phase == Phase.SERVE_PREP and referee.server_of(referee.serving_team) == id and _in_serve_zone(me):
-				_toss(me, float(TUNING.get_section("saque").lancamento_rapido), Vector3.ZERO)
+			if phase == Phase.SERVE_PREP and referee.server_of(referee.serving_team) == id:
+				if referee.foot_fault(me.body.position.z):
+					referee.fault(me.team, "pé na linha")
+				elif _in_serve_zone(me):
+					_toss(me, float(TUNING.get_section("saque").lancamento_rapido), Vector3.ZERO)
 		"power":
 			if chaos != null and value in [1, 2]:
 				chaos.request_power(me, value, me.intent.aim)
@@ -1290,10 +1302,7 @@ func _receive_clip(s: Seat, at: Vector3, kick: bool) -> String:
 
 func _serve_touch(s: Seat, charge: float, target: Vector3, stick: Vector2) -> void:
 	var sv: Dictionary = TUNING.get_section("saque")
-	if referee.foot_fault(s.body.last_ground_z) and not s.body.airborne:
-		referee.fault(s.team, "pé na linha")
-		return
-	if s.body.airborne and referee.foot_fault(s.body.last_ground_z):
+	if referee.foot_fault(s.body.last_ground_z) or (not s.body.airborne and referee.foot_fault(s.body.position.z)):
 		referee.fault(s.team, "pé na linha")
 		return
 	target = _opp_side(s.team, target)
@@ -1534,6 +1543,7 @@ func _block_contact(s: Seat, offset: Vector3) -> void:
 	if s.id == local_id:
 		Haptics.pulse(Haptics.Kind.BLOCK)
 	referee.on_touch(s.id, s.team, KIND.BLOCK)
+	mark_spike(s, ball.position)
 	s.action = "block_hit"
 	s.action_time = 0.0
 	view.contact_sound(KIND.BLOCK, clampf(incoming.length() / 30.0, 0.3, 1.0))

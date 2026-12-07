@@ -7,6 +7,7 @@ extends Node3D
 ## current charge and a ring marks where the ball would come down.
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+const TUNING := preload("res://game/volleyball/sim/tuning.gd")
 
 const PULSE_HZ := 1.5
 const PULSE_DEPTH := 0.06
@@ -88,9 +89,10 @@ func serve_zone(active: bool, side: float, half_width: float, half_length: float
 		edge.visible = active
 	if not active:
 		return
+	var tape := float(TUNING.get_section("quadra").faixa)
 	var width := (half_width + float(zone.zona_lado)) * 2.0
-	var front := half_length - float(zone.zona_tolerancia)
-	var depth := float(zone.zona_fundo) + float(zone.zona_tolerancia)
+	var front := half_length + tape - float(zone.zona_tolerancia)
+	var depth := maxf(0.5, float(zone.zona_fundo) - tape + float(zone.zona_tolerancia))
 	var center := Vector3(0.0, 0.025, side * (front + depth * 0.5))
 	(_zone.mesh as QuadMesh).size = Vector2(width, depth)
 	_zone.global_position = center

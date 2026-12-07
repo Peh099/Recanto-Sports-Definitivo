@@ -223,3 +223,21 @@ func test_jump_rise_matches_the_simulated_jump() -> void:
 		top = maxf(top, body.position.y)
 	assert_float(absf(t - predicted.x)).is_less(0.03)
 	assert_float(absf(top - predicted.y)).is_less(0.08)
+
+func test_serve_zone_never_invades_the_court_and_foot_fault_calls_any_line_touch() -> void:
+	var sv: Dictionary = TUNING.get_section("saque")
+	assert_float(float(sv.zona_tolerancia)).is_equal(0.0)
+	var ref := REFEREE.new()
+	ref.new_rally(false)
+	# Inside court, on the endline, and toes reaching the endline are all faults.
+	assert_bool(ref.foot_fault(8.5)).is_true()
+	assert_bool(ref.foot_fault(9.0)).is_true()
+	assert_bool(ref.foot_fault(9.025)).is_true()
+	assert_bool(ref.foot_fault(9.12)).is_true()
+	assert_bool(ref.foot_fault(-9.0)).is_true()
+	# Standing clearly behind the endline is legal.
+	assert_bool(ref.foot_fault(9.25)).is_false()
+	assert_bool(ref.foot_fault(-9.8)).is_false()
+	# Foot fault by serving team 0 awards the point to team 1.
+	ref.fault(0, "pé na linha")
+	assert_array(ref.score).is_equal([0, 1])

@@ -162,6 +162,8 @@ func step(dt: float, intent: Intent, gravity: float) -> void:
 	else:
 		_ground_step(dt, intent)
 	_integrate(dt, gravity)
+	if not airborne:
+		last_ground_z = position.z
 
 func _stamina_step(dt: float, intent: Intent) -> void:
 	var exhaust: Array = _a.esgotado

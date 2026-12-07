@@ -129,12 +129,19 @@ var lean := 0.0
 ## into a walk: taller hips, upright trunk, nearly straight elbows.
 var trunk_twist_scale := 1.0
 var pelvis_swing := 0.0
+var pelvis_roll := 0.0
+var hip_shift := 0.0
 var trunk_roll := 0.0
+var trunk_bob := 0.0
 var run_lean_extra := 0.0
 var arm_swing_scale := 1.0
 var walk_blend := 0.0
-## Pelvis turn of the stride this frame (radians), from pelvis_swing.
+## Smoothly return Hand.L / Hand.R toward neutral when not driven by IK.
+var ease_wrists := false
+## Pelvis turn, roll and lateral shift of this frame (radians / avatar units).
 var _gait_pelvis := 0.0
+var _gait_pelvis_roll := 0.0
+var _hip_shift_now := 0.0
 ## Changes of pose (standing to stance, stopping, a defense toggled) ease in
 ## at this rate (1/s) instead of jumping: the hips' height, the trunk and the
 ## legs' angles move toward the new pose over about 1/POSE_EASE_RATE s.
@@ -447,6 +454,8 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 	var lateral := smoothstep(0.28, 0.90, absf(_stride_direction.x)) if contact_gait else 0.0
 	_breath_now = 0.0
 	_gait_pelvis = 0.0
+	_gait_pelvis_roll = 0.0
+	_hip_shift_now = 0.0
 	if contact_gait:
 		var run := stride.y
 		var walk := clampf(walk_blend, 0.0, 1.0) * (1.0 - run)
@@ -464,12 +473,15 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 		var slide := clampf(gait_slide, 0.0, 1.0) * gait_weight
 		var square := (1.0 - slide) * (1.0 - lateral)
 		var forward := lerpf(lerpf(0.045, 0.155, run) + run_lean_extra * run * run, 0.03, walk)
+		var bob_pitch := cos(cycle * 2.0) * trunk_bob * lerpf(0.65, 1.0, run) * square
 		torso = Basis(Vector3.UP, -cos(cycle) * lerpf(0.075, 0.135, run) * trunk_twist_scale * (1.0 - slide)) \
-			* Basis(Vector3.RIGHT, lerpf(forward, SLIDE_LEAN, slide))
+			* Basis(Vector3.RIGHT, lerpf(forward + bob_pitch, SLIDE_LEAN, slide))
 		# The trunk rides over the supporting leg (side 0, +x, carries the
-		# weight while sin(cycle) > 0) and the pelvis turns with the swing leg.
-		torso = Basis(Vector3.BACK, -sin(cycle) * trunk_roll * lerpf(1.0, 0.6, run) * square) * torso
-		_gait_pelvis = cos(cycle) * pelvis_swing * lerpf(0.75, 1.0, run) * square
+		# weight while sin(cycle) > 0) and the pelvis turns and tilts with the stride.
+		torso = Basis(Vector3.BACK, -sin(cycle) * trunk_roll * lerpf(1.0, 0.65, run) * square) * torso
+		_gait_pelvis = cos(cycle) * pelvis_swing * lerpf(0.80, 1.0, run) * square
+		_gait_pelvis_roll = sin(cycle) * pelvis_roll * lerpf(1.0, 0.80, run) * square
+		_hip_shift_now = sin(cycle) * hip_shift * lerpf(1.0, 0.65, run) * square
 		spine_delta.x += _stride_direction.x * lateral * 0.02 * (1.0 - slide)
 		spine_delta.y -= lateral * 0.042 * (1.0 - slide) + SLIDE_SINK * slide
 		torso = Basis(Vector3.RIGHT, clip_lean + lean) * torso
@@ -490,6 +502,11 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 		_breath_now = (1.0 - cos(_life_time * TAU / BREATH_PERIOD)) * 0.5 * alive
 		spine_delta += Vector3(sway * SWAY_SHIFT * 0.6, _breath_now * BREATH_RISE, 0.0)
 		torso = Basis(Vector3.BACK, -sway * SWAY_LEAN * 0.6) * torso
+		if hip_shift > 0.0:
+			_hip_shift_now = sway * hip_shift * 0.65
+		if pelvis_roll > 0.0:
+			_gait_pelvis_roll = sway * pelvis_roll * 0.42
+			torso = Basis(Vector3.UP, sin(_life_time * TAU / (SWAY_PERIOD * 1.45)) * 0.032 * alive) * torso
 	_body = _around(hip, torso, spine_delta)
 	var thighs: Array[Transform3D] = []
 	var shins: Array[Transform3D] = []
@@ -720,17 +737,18 @@ func _pose_experimental(torso: Basis, thighs: Array[Transform3D], shins: Array[T
 	var axis := rig.global_basis.orthonormalized().inverse() * _avatar.global_basis.orthonormalized()
 	var hip := rig.find_bone("Hips")
 	lift = _eased_value("lift", lift)
-	rig.set_bone_pose_position(hip, rig.get_bone_rest(hip).origin + axis * Vector3.UP * lift / 1.72)
-	# The stride's pelvis turn (pelvis_swing): the hips turn with the swing
-	# leg and the spine turns back by as much, so the shoulders keep the
-	# trunk's own counter-rotation and the arms (chest_chain) follow.
+	var hip_x := _eased_value("hip_x", _hip_shift_now)
+	rig.set_bone_pose_position(hip, rig.get_bone_rest(hip).origin + axis * Vector3(hip_x, lift, 0.0) / 1.72)
+	# The stride's pelvis turn (pelvis_swing) and pelvic obliquity (pelvis_roll):
+	# the hips turn and tilt with the step while the spine counter-balances so
+	# the shoulders keep their own twist and the head stays steady.
 	var pelvis := hips_yaw + _gait_pelvis
 	if not is_zero_approx(_gait_pelvis):
 		torso = Basis(Vector3.UP, -_gait_pelvis) * torso
-	if not is_zero_approx(pelvis):
-		_set_model_rotation("Hips", axis, _eased_rotation("Hips", Basis(Vector3.UP, pelvis)))
-	else:
-		_set_model_rotation("Hips", axis, _eased_rotation("Hips", Basis.IDENTITY))
+	if not is_zero_approx(_gait_pelvis_roll):
+		torso = Basis(Vector3.BACK, -_gait_pelvis_roll * 0.65) * torso
+	var pelvis_basis := Basis(Vector3.UP, pelvis) * Basis(Vector3.BACK, _gait_pelvis_roll)
+	_set_model_rotation("Hips", axis, _eased_rotation("Hips", pelvis_basis))
 	# Volume-preserving cartoon squash-and-stretch on Hips for lively game feel:
 	# stretches on airborne leaps, squashes gently on crouches/landings/dribbles.
 	var target_squash := 1.0
@@ -808,12 +826,18 @@ func _pose_experimental(torso: Basis, thighs: Array[Transform3D], shins: Array[T
 		var upper := Basis(Quaternion(upper_rest, upper_dir))
 		var lower := Basis(Quaternion(lower_rest, lower_dir))
 		var clav_basis := _apply_clavicle_rhythm(suffix, axis, upper_dir)
-		var chest_chain := Basis(Vector3.UP, pelvis) * spine_basis * Basis(Vector3.UP, spine_yaw) * chest_basis * clav_basis
+		var chest_chain := pelvis_basis * spine_basis * Basis(Vector3.UP, spine_yaw) * chest_basis * clav_basis
 		# Ease arm transitions between clips so arms never snap/teleport in 1 frame.
 		var upper_local := _eased_rotation("UpperArm" + suffix, chest_chain.inverse() * upper)
 		var lower_local := _eased_rotation("Forearm" + suffix, upper.inverse() * lower)
 		_set_model_rotation("UpperArm" + suffix, axis, upper_local)
 		_set_model_rotation("Forearm" + suffix, axis, lower_local)
+		if ease_wrists:
+			var hand_idx := _bone("Hand" + suffix)
+			if hand_idx >= 0:
+				var hand_now := rig.get_bone_pose_rotation(hand_idx)
+				rig.set_bone_pose_rotation(hand_idx, hand_now.slerp(wrist_neutral(sign_side), _ease))
+			_apply_hand_wrap(sign_side)
 
 		_update_arm_blends(suffix)
 	_read_pose_ankles()

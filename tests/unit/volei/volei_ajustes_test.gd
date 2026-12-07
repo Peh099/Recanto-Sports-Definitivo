@@ -177,3 +177,32 @@ func test_human_aim_on_own_side_still_faces_the_net() -> void:
 	for i in 30:
 		pair[0].step(DT, pair[1], 22.0)
 	assert_float(pair[0].facing.dot(Vector3(0, 0, -1))).is_greater(0.99)
+
+func test_bot_nerf_rates_are_toned_down() -> void:
+	var catalog := preload("res://game/volleyball/catalog.gd")
+	assert_float(float(catalog.BOTS["Gilvam"].set_miss)).is_between(0.10, 0.16)
+	assert_float(float(catalog.BOTS["Samuel"].jump_serve_miss)).is_between(0.08, 0.14)
+	assert_float(float(catalog.BOTS["Pedro"].attack_net_miss)).is_between(0.14, 0.20)
+	for name in catalog.BOTS:
+		assert_float(float(catalog.BOTS[name].speed)).is_greater_equal(0.75)
+		assert_float(float(catalog.BOTS[name].reach)).is_greater_equal(0.95)
+
+func test_chase_bot_runs_instead_of_spamming_dive_on_reachable_ball() -> void:
+	var brain := BOT.new(0, "normal", 7)
+	var hian := BODY.new()
+	hian.team = 0
+	hian.position = Vector3(0.0, 0.0, 5.0)
+	hian.endless_stamina = true
+	# Slow high ball landing 1.6 m away with > 1.2 s of hang time: easily reachable on foot.
+	var ball := FLIGHT.new()
+	ball.launch(KIND.BUMP, Vector3(0.0, 1.0, -4.0), Vector3(1.6, 0.0, 5.0), 0.7)
+	ball.side = 1.0
+	var world := {
+		"members": [{"id": 1, "body": hian, "traits": {"chase": true, "endurance": true}, "home": Vector3(0, 0, 5), "human": false}],
+		"opponents": [], "ball": ball, "touches": 0, "touch_team": 1, "last_toucher": 4,
+		"half_width": 4.5, "half_length": 9.0, "net_height": 2.2, "clock": 1.0, "attackers": []
+	}
+	brain.tick(0.25, world)
+	var plan = brain.plans[1]
+	assert_bool(plan.sprint).is_true()
+	assert_bool(plan.dive).is_false()

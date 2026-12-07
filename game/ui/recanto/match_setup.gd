@@ -391,7 +391,7 @@ func _build_options() -> void:
 	var side: Array[Color] = [VISUAL.CORAL, VISUAL.MINT]
 	match sport:
 		"basquete":
-			_choice("quadra", "Quadra", ["Urbana", "Selva", "Órbita"])
+			_choice("quadra", "Quadra", ["Urbana", "Selva", "Órbita"], 0, "", [VISUAL.CORAL, VISUAL.GOLF, VISUAL.LAVENDER])
 			_choice("formato", "Equipes", ["1 × 1", "2 × 2", "3 × 3"], 1, "multiplayer")
 			_choice("lado", "Seu lado", ["Casa", "Visitante"], 0, "singleplayer", side)
 			_choice("fim", "Fim da partida", ["11 pts", "3 min", "5 min", "10 min"], 0, "target")
@@ -405,10 +405,10 @@ func _build_options() -> void:
 			for index in TENNIS_SETUP.DURATION_DETAILS.size():
 				length.option(index).tooltip_text = TENNIS_SETUP.DURATION_DETAILS[index]
 			_choice("regras", "Regras", ["Especiais", "Simples"], 0, "star")
-			_choice("nivel", "Nível dos bots", ["Iniciante", "Normal", "Difícil"], 1, "gamepad")
+			_choice("nivel", "Nível dos bots", ["Iniciante", "Normal", "Difícil"], 1, "gamepad", [VISUAL.GOLF, VISUAL.YELLOW, VISUAL.CORAL])
 			_choice("jogadores", "Neste computador", ["Só eu", "2 jogadores"], 0, "gamepad")
 		"volei":
-			_choice("quadra", "Quadra", CATALOG.VENUES.map(func(venue: Array): return venue[0]))
+			_choice("quadra", "Quadra", CATALOG.VENUES.map(func(venue: Array): return venue[0]), 0, "", [VISUAL.MINT, VISUAL.CORAL, VISUAL.CYAN, VISUAL.YELLOW])
 			_choice("formato", "Equipes", ["2 × 2", "3 × 3"], 1, "multiplayer")
 			_choice("pontos", "Pontos", ["7", "15", "25"], 1, "target")
 			# Modo Caos (design/gdd/volei-caos.md) on any venue.
@@ -426,7 +426,7 @@ func _build_options() -> void:
 			var courses: Array = []
 			for i in GOLF.COURSE.course_count():
 				courses.append(GOLF.COURSE.course_name(i))
-			_choice("campo", "Campo", courses)
+			_choice("campo", "Campo", courses, 0, "", [VISUAL.GOLF, VISUAL.CYAN, VISUAL.YELLOW])
 			var chaos := _choice("modo", "Modo", ["Normal", "Caos"], 0, "", [VISUAL.GOLF, VISUAL.CORAL])
 			chaos.tooltip_text = "Caos: uma carta maluca por buraco, bolas que se empurram e o Terremoto."
 			var race := _choice("formato", "Formato", ["Tacadas", "Corrida"], 0, "", [VISUAL.GOLF, VISUAL.MINT])

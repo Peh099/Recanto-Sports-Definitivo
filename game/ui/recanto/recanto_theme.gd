@@ -86,23 +86,25 @@ static func focus() -> StyleBoxFlat:
 	style.shadow_size = 6
 	return style
 
-static func button(control: Button, kind := "secondary", accent := ACTION, style_font := true) -> void:
+static func button(control: Button, kind := "secondary", accent := Color(-1, 0, 0), style_font := true) -> void:
 	control.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var explicit_accent := accent.r >= 0.0
+	var tint := accent if explicit_accent else ACTION
 	var primary := kind == "primary"
-	var normal := accent if primary else Color(PANEL, 0.78)
+	var normal := tint if primary else Color(PANEL, 0.78)
 	var ink := ACTION_INK if primary else CREAM
-	var border := Color(accent.lightened(0.18), 0.7) if primary else (Color(accent, 0.42) if accent != ACTION else GLASS_EDGE)
-	control.custom_minimum_size.y = 48
+	var border := Color(tint.lightened(0.18), 0.7) if primary else (Color(tint, 0.45) if explicit_accent else GLASS_EDGE)
+	control.custom_minimum_size.y = maxf(control.custom_minimum_size.y, 48.0)
 	var raised := surface(normal, 10, 12, border)
-	raised.shadow_color = Color(accent, 0.24) if primary else Color(Color.BLACK, 0.28)
+	raised.shadow_color = Color(tint, 0.24) if primary else Color(Color.BLACK, 0.28)
 	raised.shadow_size = 10 if primary else 6
 	raised.shadow_offset = Vector2(0, 3)
 	var hover := raised.duplicate() as StyleBoxFlat
-	hover.bg_color = accent.lightened(0.12) if primary else Color(HOVER_BG, 0.92)
-	hover.border_color = accent.lightened(0.25) if primary else accent
-	hover.shadow_color = Color(accent, 0.36)
+	hover.bg_color = tint.lightened(0.12) if primary else Color(HOVER_BG, 0.92)
+	hover.border_color = tint.lightened(0.25) if primary else tint
+	hover.shadow_color = Color(tint, 0.36)
 	hover.shadow_size = 14
-	var pressed := surface(accent.darkened(0.14) if primary else PRESSED_BG, 10, 12, accent)
+	var pressed := surface(tint.darkened(0.14) if primary else PRESSED_BG, 10, 12, tint)
 	control.add_theme_stylebox_override("normal", raised)
 	control.add_theme_stylebox_override("hover", hover)
 	control.add_theme_stylebox_override("pressed", pressed)
@@ -192,7 +194,7 @@ static func style_settings(settings: Control) -> void:
 		elif node is Button:
 			var b := node as Button
 			var is_reset := b.custom_minimum_size.x <= 40 and b.text.length() <= 2
-			button(b, "secondary", ACTION, not is_reset)
+			button(b, "secondary", Color(-1, 0, 0), not is_reset)
 			if is_reset:
 				b.add_theme_font_override("font", BODY)
 				b.custom_minimum_size = Vector2(36, 36)
