@@ -59,6 +59,9 @@ func test_every_shop_item_has_a_visible_icon() -> void:
 	# The low sock's icon came out empty (the shoe hid it in the icon's pose).
 	var catalog: Dictionary = _script().get("CATALOG")
 	for id in catalog:
+		if catalog[id].get("bots_only", false):
+			# Never in the shop (loja_ui.gd skips them): only bots wear these.
+			continue
 		var path := "res://game/avatar/loja/icones/%s.png" % id
 		assert_bool(FileAccess.file_exists(path)).override_failure_message("%s sem ícone" % id).is_true()
 		var image := Image.load_from_file(ProjectSettings.globalize_path(path))

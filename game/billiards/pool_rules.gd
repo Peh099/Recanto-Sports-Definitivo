@@ -96,7 +96,9 @@ func resolve(events: Array[Dictionary], balls: Array[Dictionary]) -> Dictionary:
 	var legal_first: bool = first_group < 0 or groups[team] < 0 or first_group == groups[team]
 	if not breaking and first >= 0 and not legal_first: foul = "Primeiro contato na bola do adversário"
 	var black_penalty := false
-	if not breaking and (first < 0 or not legal_first):
+	# Bar rules: a wrong or missing first contact, or the cue ball pocketed
+	# or off the table, costs the opponent's lowest ball.
+	if not breaking and (first < 0 or not legal_first or scratch):
 		var penalty := _lowest_opponent(balls,team)
 		if penalty > 0 and penalty != 8: balls[penalty].live = false
 		if penalty < 0:
