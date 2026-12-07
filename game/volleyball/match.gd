@@ -1394,8 +1394,17 @@ func _bot_intent(s: Seat) -> void:
 		return
 	if plan.dive and s.body.is_free() and not s.body.airborne and to.length() > 1.2:
 		s.intent.dive = true
-	if plan.block and absf(ball.position.z) < 3.5 and ball.velocity.z * side(s.team) > 0.0 and ball.position.y > net_height:
-		_bot_jump(s, 0.62)
+	# A block goes up a beat after the rival hitter (its rise speed down to
+	# plan.block_vy), so the hands are high as the spike crosses; a ball
+	# already crossing is chased late, as before.
+	var hitter_up := false
+	if plan.block:
+		for rival in seats:
+			if rival.team != s.team and rival.body.airborne and absf(rival.body.position.z) < 4.0 \
+					and rival.body.velocity.y <= plan.block_vy:
+				hitter_up = true
+	if plan.block and (hitter_up or (absf(ball.position.z) < 3.5 and ball.velocity.z * side(s.team) > 0.0 and ball.position.y > net_height)):
+		_bot_jump(s, float(TUNING.get_section("bots").bloqueio_pulo))
 		# One press per jump: the block starts on it and lasts to the landing.
 		s.intent.block_held = s.body.airborne
 	# A blocking bot keeps its arms up for the whole jump.
