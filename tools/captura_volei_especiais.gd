@@ -34,7 +34,7 @@ func _initialize() -> void:
 	DirAccess.make_dir_recursive_absolute(_out)
 	var config := root.get_node_or_null("GameConfig")
 	if config != null:
-		config.set_meta("recanto_volleyball", {"map": 0, "team_size": 3, "points": 25})
+		config.set_meta("recanto_volleyball", {"map": 0, "chaos": true, "team_size": 3, "points": 25})
 	_match = load(SCENE).instantiate()
 	root.add_child(_match)
 

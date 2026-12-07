@@ -12,7 +12,7 @@ extends SceneTree
 const SPORTS := {
 	"basquete": ["res://game/basketball/basketball.tscn", "basketball_settings",
 		{"practice": false, "size": 2, "teams": [0, 0, 1, 1], "bots": ["Automático", "Luis", "Hian", "Aleatório"], "duration": 0, "network": ""}],
-	"volei": ["res://game/volleyball/volleyball.tscn", "recanto_volleyball", {"map": 2, "team_size": 3, "points": 25}],
+	"volei": ["res://game/volleyball/volleyball.tscn", "recanto_volleyball", {"map": 1, "team_size": 3, "points": 25}],
 	"tenis": ["res://game/tennis/tennis.tscn", "", {}],
 	"sinuca": ["res://game/billiards/billiards.tscn", "sinuca_settings", {"size": 2, "hotseat": true}],
 	"golfe": ["res://game/golf/golfe.tscn", "golfe_settings", {"rivals": ["Luis"], "holes": 3, "course": 0, "chaos": false, "race": false}],

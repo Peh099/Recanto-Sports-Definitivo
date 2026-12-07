@@ -85,6 +85,8 @@ var ball_node: MeshInstance3D
 var phase := Phase.SERVE_PREP
 var phase_time := 0.0
 var map_index := 0
+## Modo Caos (settings "chaos"; design/gdd/volei-caos.md), on any venue.
+var chaos_mode := false
 var team_size := 3
 var difficulty := "normal"
 var paused := false
@@ -136,6 +138,7 @@ func _ready() -> void:
 		GameConfig.remove_meta("recanto_volleyball")
 	played_settings = settings.duplicate(true)
 	map_index = clampi(int(settings.get("map", 0)), 0, TABLE.VENUES.size() - 1)
+	chaos_mode = TABLE.chaos(settings)
 	team_size = clampi(int(settings.get("team_size", 3)), 1, 3)
 	difficulty = String(settings.get("difficulty", "normal"))
 	var court: Dictionary = TUNING.get_section("quadra")
@@ -177,7 +180,7 @@ func _ready() -> void:
 	add_child(view)
 	view.setup(self)
 	_build_pause_menu()
-	if TABLE.venue(map_index).get("chaos", false):
+	if chaos_mode:
 		chaos = CHAOS.new()
 		add_child(chaos)
 		chaos.setup(self)
@@ -230,7 +233,7 @@ func _build_pause_menu() -> void:
 
 ## "Como jogar" text of the pause menu, with the player's keys.
 func controls_text() -> String:
-	return KEYS.fill("volei", "{mover}: mover  •  {correr}: correr  •  {lado}: de lado  •  {pular}: pular\n{tocar}: tocar na bola  •  {mergulhar}: defesa (mergulho ou bloqueio)\n{levantar}: levantar  •  {saque}: sacar  •  1 a 7: chamados para o time\n{camera}: trocar câmera  •  {zoom} ou roda do mouse: zoom" + ("\nModo Caos: {superataque} superataque  •  {superdefesa} superdefesa" if TABLE.venue(map_index).get("chaos", false) else ""))
+	return KEYS.fill("volei", "{mover}: mover  •  {correr}: correr  •  {lado}: de lado  •  {pular}: pular\n{tocar}: tocar na bola  •  {mergulhar}: defesa (mergulho ou bloqueio)\n{levantar}: levantar  •  {saque}: sacar  •  1 a 7: chamados para o time\n{camera}: trocar câmera  •  {zoom} ou roda do mouse: zoom" + ("\nModo Caos: {superataque} superataque  •  {superdefesa} superdefesa" if chaos_mode else ""))
 
 ## Commands of the moment on the card (painel_comandos.gd): the serve, in
 ## the air, or on the floor; the Caos supers at a Caos venue.
@@ -250,8 +253,8 @@ func _process(_delta: float) -> void:
 	else:
 		rows = [["tocar", "(Segure) Tocar na bola"], ["levantar", "Levantar"], ["mergulhar", "Mergulhar"],
 			["pular", "(Segure) Pular"], ["correr", "Correr"], ["lado", "Andar de lado"]]
-	# A Caos venue swaps the moving rows for the two supers (F1 has them all).
-	if TABLE.venue(map_index).get("chaos", false):
+	# The Modo Caos swaps the moving rows for the two supers (F1 has them all).
+	if chaos_mode:
 		rows = rows.filter(func(r): return r[0] not in ["correr", "lado"])
 		rows.append_array([["superataque", "Superataque"], ["superdefesa", "Superdefesa"]])
 	painel.set_rows(rows)
@@ -265,7 +268,7 @@ func _command_tabs() -> Array:
 			["levantar", "Levantar"], ["saque", "Saque rápido"]]},
 		{"title": "Câmera", "color": VISUAL.MINT, "items": [["camera", "Trocar câmera"], ["zoom", "Zoom"], ["roda", "Zoom"]]},
 	]
-	if TABLE.venue(map_index).get("chaos", false):
+	if chaos_mode:
 		tabs.append({"title": "Caos", "color": VISUAL.CORAL, "items": [["superataque", "Superataque"], ["superdefesa", "Superdefesa"]]})
 	return tabs
 
@@ -302,7 +305,7 @@ func _present_match() -> void:
 			var words := String(CATALOG.describe(seat.name)) if CATALOG.BOTS.has(seat.name) else ""
 			athlete.info = words.left(1).to_upper() + words.substr(1)
 		teams[seat.team].athletes.append(athlete)
-	var details := ["%dx%d" % [team_size, team_size], String(TABLE.venue(map_index).get("title", "")),
+	var details := ["%dx%d" % [team_size, team_size], String(TABLE.venue(map_index).get("title", "")) + (" · Caos" if chaos_mode else ""),
 		"%d pontos" % referee.points_to_win, "%d set%s" % [referee.sets_to_win, "s" if referee.sets_to_win > 1 else ""]]
 	if lan != null:
 		details.append("LAN")
@@ -816,7 +819,7 @@ func _move_bodies(dt: float, frozen_id := -1) -> void:
 			continue
 		if chaos != null:
 			chaos.apply_slow(s)
-		if map_index == 4:
+		if ball.beach_wind:
 			_beach_slow(s)
 		s.body.step(dt, s.intent, gravity)
 		# The right-click press is one-shot: drop it once the body has read it.

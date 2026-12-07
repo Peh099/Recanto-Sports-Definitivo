@@ -47,7 +47,7 @@ Sobre fora do escopo: "ainda não".
 ## Features
 - [x] Basquete 1×1 a 3×3 com bots, 3 quadras (urbana/favela, selva, órbita)
 - [x] Tênis 1v1 e 2v2 com bots, golpes especiais e energia
-- [x] Vôlei 2×2 e 3×3 com bots escolhidos (aliados e adversários), 5 quadras, Modo Caos
+- [x] Vôlei 2×2 e 3×3 com bots escolhidos (aliados e adversários), 4 quadras, Modo Caos em qualquer quadra (`design/gdd/volei-caos.md`)
 - [x] Futebol 2×2 a 4×4 com os bots amigos
 - [x] Sinuca brasileira (regras de bar), efeito, giz, 1v1 e 2v2
 - [x] Golfe em três campos (Morro do Recanto, 9 buracos; Orla do Recanto, 6; Centro do Recanto, 1), com bots; Modo Caos e formato Corrida (`design/gdd/golfe-caos.md`)

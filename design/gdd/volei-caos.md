@@ -3,11 +3,25 @@
 Complementa `volei-mecanicas.md`. Mapas, eventos e efeitos foram criados pelo autor do
 Recanto; os arquivos visuais são trazidos para `game/volleyball/venues/`.
 
+## Modo (Normal | Caos)
+
+O Modo Caos **não é um cenário**: é uma escolha da partida, **"Modo: Normal | Caos"**,
+ao lado de Equipes e Pontos, que vale em **qualquer um dos quatro cenários** (como no
+futebol e no golfe). Decisão do autor (2026-12-07).
+
+- Configuração: `recanto_volleyball.chaos: bool` (padrão `false`; só um `true` de verdade
+  liga, `venue_table.gd chaos()`). A LAN leva a escolha junto com o resto das
+  configurações da sala, e a Olimpíada tem a mesma escolha ("Modo") no painel do vôlei.
+- O título mostra o cenário com "· Caos" (apresentação, placar de sets e sala da LAN).
+- Energia, poderes e eventos abaixo são os mesmos em todos os cenários. Na Praia, o vento
+  da praia e o evento de vento se somam.
+- Antes era o cenário "Modo Caos" (cópia do Terraço Neon, índice 0). Ao sair, os índices
+  dos cenários caíram uma posição (Terraço 0, Jardim 1, Terminal 2, Praia 3).
+
 ## Cenários
 
 | Cenário | Visual | Ambiente | Jogo |
 |---|---|---|---|
-| Modo Caos | mesmo terraço do Terraço Neon | igual ao Terraço Neon | eventos e poderes abaixo |
 | Terraço Neon | deck escuro 29×39, muretas com neon ciano (laterais) e magenta (fundos), 4 luzes azul/rosa, 52 prédios com janelas acesas e balizas vermelhas | sempre **noite** por padrão: céu noturno, sol 0,3, neblina (0,1; 0,14; 0,27) de 30 a 95, piso (0,22; 0,22; 0,35), linhas (0,58; 0,96; 1,0) | bola fora cai do prédio |
 | Jardim Murado | gramado, muros bege 1,8 m, 22 árvores, 2300 folhas de grama fora da quadra | dia, sol 1,2, neblina (0,6; 0,75; 0,9) de 30 a 95, piso (0,41; 0,57; 0,31), linhas (0,98; 0,84; 0,16) | — |
 | Terminal Neon | asfalto, plataformas com cobertura e bancos, 8 ônibus, placas "PLATAFORMA 01–04" e "TERMINAL NEON", 4 luzes | fundo (0,085; 0,13; 0,24) sem céu, brilho ligado, neblina (0,13; 0,20; 0,31) de 25 a 78, sol 0,62, piso (0,15; 0,31; 0,43), linhas (0,84; 0,95; 1,0) | — |

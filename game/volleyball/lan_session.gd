@@ -62,7 +62,8 @@ func _ready() -> void:
 	settings = GameConfig.get_meta("recanto_volleyball", {}).duplicate(true)
 	settings.team_size = clampi(int(settings.get("team_size", 3)), 1, 3)
 	settings.map = clampi(int(settings.get("map", 0)), 0, MATCH.TABLE.VENUES.size() - 1)
-	if int(settings.map) == 4:
+	settings.chaos = MATCH.TABLE.chaos(settings)
+	if MATCH.TABLE.venue(int(settings.map)).get("beach_wind", false):
 		settings.team_size = 2
 	hosting = options.get("network", "host") == "host"
 	olimp = options.get("olimpiada", {})
@@ -171,14 +172,14 @@ func _refresh_lobby() -> void:
 		(func():
 			if keep < roster.get_child_count():
 				(roster.get_child(keep) as Control).grab_focus()).call_deferred()
-	status.text = "%s · %d × %d · %d conectados\n%s" % [MATCH.TABLE.venue(int(settings.map)).title,
+	status.text = "%s · %d × %d · %d conectados\n%s" % [_venue_title(),
 		settings.team_size, settings.team_size, players.size(),
 		"Compartilhe seu IP da rede/VPN. Escolha uma vaga; as outras serão bots." if hosting else "Escolha uma vaga e marque Pronto. Aguardando o anfitrião."]
 	if not connected:
 		status.text = "Conectando ao vôlei LAN…"
 	elif not olimp.is_empty():
 		status.text = "Olimpíada · %s · %d × %d\nAguardando os jogadores entrarem; quem não chegar joga com um bot." % [
-			MATCH.TABLE.venue(int(settings.map)).title, settings.team_size, settings.team_size]
+			_venue_title(), settings.team_size, settings.team_size]
 	var all_ready := true
 	for player in players.values():
 		all_ready = all_ready and bool(player.ready)
@@ -584,3 +585,7 @@ func _failed(reason: String) -> void:
 func _exit_tree() -> void:
 	started = false
 	peer.close()
+
+## The venue's title, with " · Caos" when the room plays the Modo Caos.
+func _venue_title() -> String:
+	return String(MATCH.TABLE.venue(int(settings.get("map", 0))).title) + (" · Caos" if MATCH.TABLE.chaos(settings) else "")

@@ -1,6 +1,7 @@
 extends RefCounted
-## The five volleyball venues (design/gdd/volei-caos.md): builder script,
-## environment and court colours, as they render by default.
+## The four volleyball venues (design/gdd/volei-caos.md): builder script,
+## environment and court colours, as they render by default. The Modo Caos
+## is not a venue: it is the match setting "chaos", played on any of them.
 
 const SKY_DAY := 0
 const SKY_EVENING := 1
@@ -9,14 +10,6 @@ const SKY_FLAT := 3
 const SKY_SUNSET := 4
 
 const VENUES := [
-	{
-		"id": "chaos_court", "title": "Modo Caos", "builder": "res://game/volleyball/venues/neon_rooftop.gd",
-		"chaos": true, "sky": SKY_NIGHT, "sky_color": Color(0.10, 0.14, 0.28),
-		"sun": 0.55, "sun_color": Color("#e3eaff"), "ambient": Color("#c0ccdf"), "ambient_energy": 0.62,
-		"fog": Color(0.1, 0.14, 0.27), "fog_begin": 30.0, "fog_end": 95.0, "bloom": false,
-		"floor": Color("#39445c"), "lines": Color("#b1e4e5"), "body_tint": Color(0.36, 0.44, 0.74),
-		"out_style": "rooftop",
-	},
 	{
 		"id": "rooftop_night", "title": "Terraço Neon", "builder": "res://game/volleyball/venues/neon_rooftop.gd",
 		"sky": SKY_NIGHT, "sky_color": Color(0.10, 0.14, 0.28),
@@ -48,6 +41,11 @@ const VENUES := [
 	},
 ]
 
-## Venue by index (0 = Modo Caos), clamped.
+## Venue by index (0 = Terraço Neon), clamped.
 static func venue(index: int) -> Dictionary:
 	return VENUES[clampi(index, 0, VENUES.size() - 1)]
+
+## Whether [param settings] ask for the Modo Caos: only a real `true` does.
+static func chaos(settings: Dictionary) -> bool:
+	var value: Variant = settings.get("chaos", false)
+	return value is bool and bool(value)

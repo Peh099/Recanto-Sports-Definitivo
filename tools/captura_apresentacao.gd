@@ -53,7 +53,7 @@ func _run() -> void:
 	config.set_meta("tennis_entry", {"kind": "local", "team": 0, "count": 4, "length": 0, "simple": 0,
 		"difficulty": 1, "local_two": false, "fill_bots": true, "bots": bots})
 	await _sport("tenis", "res://game/tennis/tennis.tscn")
-	config.set_meta("recanto_volleyball", {"map": 4, "team_size": 2, "points": 7, "allies": [], "rivals": []})
+	config.set_meta("recanto_volleyball", {"map": 3, "team_size": 2, "points": 7, "allies": [], "rivals": []})
 	await _sport("volei", "res://game/volleyball/volleyball.tscn")
 	print("CAPTURA_APRESENTACAO_%s" % ("FALHOU" if _failed else "OK"))
 	quit(1 if _failed else 0)

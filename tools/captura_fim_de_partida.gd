@@ -110,7 +110,7 @@ func _launch(menu: Node, sport: String) -> void:
 		"basquete": menu.call("_basketball_launch", "")
 		"tenis": menu.get("_tennis_setup_panel").call("_play")
 		"volei":
-			_config.set_meta("recanto_volleyball", {"map": 1, "team_size": 2, "points": 7, "allies": ["Hian"], "rivals": ["Luis", "Edinho"]})
+			_config.set_meta("recanto_volleyball", {"map": 0, "team_size": 2, "points": 7, "allies": ["Hian"], "rivals": ["Luis", "Edinho"]})
 			_config.goto_scene("res://game/volleyball/volleyball.tscn")
 		"sinuca":
 			_config.set_meta("sinuca_settings", {"size": 1, "hotseat": false, "network": "", "roster": ["Você", "Luis"]})

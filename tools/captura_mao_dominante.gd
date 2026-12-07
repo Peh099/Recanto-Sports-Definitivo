@@ -37,7 +37,7 @@ func _run() -> void:
 		cover.queue_free()
 		await _wait(0.2)
 	# Volleyball match.
-	root.get_node("GameConfig").set_meta("recanto_volleyball", {"map": 2, "team_size": 2, "points": 7, "allies": [], "rivals": []})
+	root.get_node("GameConfig").set_meta("recanto_volleyball", {"map": 1, "team_size": 2, "points": 7, "allies": [], "rivals": []})
 	change_scene_to_file("res://game/volleyball/volleyball.tscn")
 	await _wait(6.5)
 	var court := current_scene

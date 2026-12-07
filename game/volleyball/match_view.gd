@@ -79,7 +79,7 @@ const BALL_SNAP_EASE := 0.09
 
 func setup(owner_match: Node3D) -> void:
 	match_node = owner_match
-	_chaos_venue = bool(match_node.TABLE.venue(match_node.map_index).get("chaos", false))
+	_chaos_venue = bool(match_node.chaos_mode)
 	for i in 4:
 		var player := AudioStreamPlayer.new()
 		add_child(player)
@@ -370,7 +370,7 @@ func refresh() -> void:
 	var ref = m.referee
 	_combo.visible = ref.touches > 0 and m.phase in [m.Phase.LIVE, m.Phase.TOSSED]
 	_score.text = "%d  ×  %d" % [ref.score[0], ref.score[1]]
-	_sets.text = "Sets %d × %d · %s" % [ref.sets[0], ref.sets[1], m.TABLE.venue(m.map_index).title]
+	_sets.text = "Sets %d × %d · %s%s" % [ref.sets[0], ref.sets[1], m.TABLE.venue(m.map_index).title, " · Caos" if m.chaos_mode else ""]
 	var serving: bool = m.phase == m.Phase.SERVE_PREP
 	_status.text = ("Saque: %.0f s" % maxf(0.0, float(TUNING.get_section("saque").relogio) - m.phase_time)) if serving else ""
 	_event_left -= dt

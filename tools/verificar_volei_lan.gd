@@ -4,7 +4,9 @@ const SESSION := preload("res://game/volleyball/lan_session.gd")
 var session: Node
 var role := "host"
 var port := 17828
-var map_index := 2
+var map_index := 1
+## Modo Caos (-- --volei-caos), on the venue of --volei-map.
+var chaos := false
 var team_size := 2
 var rematch := false
 var started_at := 0
@@ -20,6 +22,8 @@ func _ready() -> void:
 			port = int(arg.get_slice("=", 1))
 		if arg.begins_with("--volei-map="):
 			map_index = int(arg.get_slice("=", 1))
+		if arg == "--volei-caos":
+			chaos = true
 		if arg.begins_with("--volei-size="):
 			team_size = int(arg.get_slice("=", 1))
 		if arg == "--volei-aterrissagem":
@@ -48,7 +52,7 @@ func _run() -> void:
 	AppData.boot_succeeded()
 	var config := get_tree().root.get_node("GameConfig")
 	config.set_meta("volleyball_lan", {"network": role, "address": "127.0.0.1", "port": port})
-	config.set_meta("recanto_volleyball", {"team_size": team_size, "map": map_index, "points": 7, "sets": 2})
+	config.set_meta("recanto_volleyball", {"team_size": team_size, "map": map_index, "chaos": chaos, "points": 7, "sets": 2})
 	session = SESSION.new()
 	session.name = "VolleyballLAN"
 	get_tree().root.add_child(session)

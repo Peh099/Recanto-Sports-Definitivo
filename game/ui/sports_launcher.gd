@@ -949,10 +949,15 @@ func _build_volleyball_setup() -> void:
 	format.select(1)
 	var points := CHOICES.add_to(row, "Pontos", ["7", "15", "25"], "target")
 	points.select(1)
+	# Modo Caos (design/gdd/volei-caos.md) on any venue, as in soccer and golf.
+	var style := CHOICES.add_to(row, "Modo", ["Normal", "Caos"], "", [VISUAL.LAVENDER, VISUAL.CORAL])
+	style.tooltip_text = "Caos: eventos na quadra (avião, buraco, gelo, onda, tornado…) e os especiais Superataque e Superdefesa, que enchem com toques limpos."
+	# The beach (the last venue) is 2 × 2 only.
+	var beach := names.size() - 1
 	map.item_selected.connect(func(index: int):
-		if index == 4:
+		if index == beach:
 			format.select(0)
-		format.set_disabled(index == 4))
+		format.set_disabled(index == beach))
 	# The bots of each team: up to 2 allies and 3 rivals (3 × 3), one less
 	# each in 2 × 2. "Aleatório" draws a bot not picked elsewhere.
 	var allies := _bot_pickers(box, "Aliados", 2, VISUAL.MINT, ["Hian"])
@@ -974,6 +979,7 @@ func _build_volleyball_setup() -> void:
 			"map": map.selected,
 			"team_size": format.selected + 2,
 			"points": [7, 15, 25][points.selected],
+			"chaos": style.selected == 1,
 			"allies": pick.call(allies),
 			"rivals": pick.call(rivals),
 		})
@@ -1941,7 +1947,8 @@ func _olimp_specs(sport: String) -> Array:
 		"tenis":
 			return [["regras", "Regras", ["Especiais", "Simples"]], ["duracao", "Duração", ["1 set", "Melhor de 3", "Torneio"]]]
 		"volei":
-			return [["quadra", "Quadra", VOLLEYBALL.VENUES.map(func(venue: Array): return venue[0])], ["pontos", "Pontos", ["7", "15", "25"]]]
+			return [["quadra", "Quadra", VOLLEYBALL.VENUES.map(func(venue: Array): return venue[0])], ["modo", "Modo", ["Normal", "Caos"]],
+				["pontos", "Pontos", ["7", "15", "25"]]]
 		"futebol":
 			return [["fim", "Fim da partida", ["Por tempo", "Por gols"]], ["tempo", "Tempo de jogo", SOCCER.DURATION_LABELS],
 				["gols", "Primeiro a (por gols)", SOCCER.GOAL_LABELS]]
@@ -2312,7 +2319,7 @@ func _olimp_volleyball(played: Dictionary, pick: Callable) -> void:
 	var seats := OLIMP.seats(played)
 	var bot := func(id): return VOLLEYBALL.RANDOM if id == OLIMP.FILL else String(id)
 	GameConfig.set_meta("recanto_volleyball", {"map": pick.call("quadra"), "team_size": played.teams[0].size(),
-		"points": [7, 15, 25][pick.call("pontos")], "allies": seats.mates.map(bot), "rivals": seats.rivals.map(bot)})
+		"points": [7, 15, 25][pick.call("pontos")], "chaos": pick.call("modo") == 1, "allies": seats.mates.map(bot), "rivals": seats.rivals.map(bot)})
 	GameConfig.goto_scene("res://game/volleyball/volleyball.tscn")
 
 ## futebol_settings: the player in the forward's seat, slot 0 the keeper.
@@ -2473,7 +2480,7 @@ func _olimp_volleyball_lan(state: Dictionary, room: Node, played: Dictionary, pi
 	var size: int = played.teams[0].size()
 	var bot := func(id): return VOLLEYBALL.RANDOM if id == OLIMP.FILL or id in humans else String(id)
 	GameConfig.set_meta("recanto_volleyball", {"map": pick.call("quadra"), "team_size": size,
-		"points": [7, 15, 25][pick.call("pontos")], "allies": seats.mates.map(bot), "rivals": seats.rivals.map(bot)})
+		"points": [7, 15, 25][pick.call("pontos")], "chaos": pick.call("modo") == 1, "allies": seats.mates.map(bot), "rivals": seats.rivals.map(bot)})
 	var slots := {String(room.me): 0}
 	for i in seats.mates.size():
 		slots[String(seats.mates[i])] = 1 + i

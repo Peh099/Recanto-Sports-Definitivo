@@ -59,7 +59,7 @@ func _run() -> void:
 	change_scene_to_file("res://game/tennis/tennis.tscn")
 	await _wait(2.5)
 	_check("tênis", "tenis")
-	config.set_meta("recanto_volleyball", {"map": 2, "team_size": 2, "points": 7, "allies": [], "rivals": []})
+	config.set_meta("recanto_volleyball", {"map": 1, "team_size": 2, "points": 7, "allies": [], "rivals": []})
 	change_scene_to_file("res://game/volleyball/volleyball.tscn")
 	await _wait(2.5)
 	_check("vôlei", "volei")

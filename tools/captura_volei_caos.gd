@@ -1,11 +1,11 @@
 extends SceneTree
 ## Captures the Modo Caos events on the athletes and a super attack replay
-## (3×3 with bots, map 0, dynamic camera):
+## (3×3 with bots, the Modo Caos on venue <mapa> (default 0), dynamic camera):
 ##   evento-<nome>-N.png   wave, tornado, hole, spikes, ice, wind, plane
 ##   replay-N.png          the replay of a super attack point (crater,
 ##                         texts and the event pieces as they were)
 ##
-##   tools/rodar_oculto.sh tools/captura_volei_caos.gd <pasta-de-saida>
+##   tools/rodar_oculto.sh tools/captura_volei_caos.gd <pasta-de-saida> [mapa]
 
 const SCENE := "res://game/volleyball/volleyball.tscn"
 const EVENTS := ["wave", "tornado", "hole", "spikes", "ice", "wind", "plane"]
@@ -25,7 +25,8 @@ func _initialize() -> void:
 	DirAccess.make_dir_recursive_absolute(_out)
 	var config := root.get_node_or_null("GameConfig")
 	if config != null:
-		config.set_meta("recanto_volleyball", {"map": 0, "team_size": 3, "points": 25})
+		var map := int(args[1]) if args.size() > 1 else 0
+		config.set_meta("recanto_volleyball", {"map": map, "chaos": true, "team_size": 2 if map == 3 else 3, "points": 25})
 	_match = load(SCENE).instantiate()
 	root.add_child(_match)
 

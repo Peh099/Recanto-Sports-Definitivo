@@ -736,7 +736,7 @@ func _tenis() -> bool:
 # --- vôlei: the beach at sunset, a rally the bots play, a spike -----------
 
 func _volei() -> bool:
-	root.get_node("GameConfig").set_meta("recanto_volleyball", {"map": 4, "team_size": 2, "points": 25})
+	root.get_node("GameConfig").set_meta("recanto_volleyball", {"map": 3, "team_size": 2, "points": 25})
 	var game = await _open("res://game/volleyball/volleyball.tscn")
 	# The player's seat plays itself too: the avatar stays on court.
 	for seat in game.seats:

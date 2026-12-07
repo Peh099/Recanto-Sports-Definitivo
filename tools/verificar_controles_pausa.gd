@@ -87,7 +87,7 @@ func _run() -> void:
 	await _wait(6.5)
 	await _pause_keys("basquete", current_scene, "proteger", KEY_G, "G: proteger")
 
-	config.set_meta("recanto_volleyball", {"map": 4, "team_size": 2, "points": 7, "allies": [], "rivals": []})
+	config.set_meta("recanto_volleyball", {"map": 3, "team_size": 2, "points": 7, "allies": [], "rivals": []})
 	change_scene_to_file("res://game/volleyball/volleyball.tscn")
 	await _wait(6.5)
 	var court := current_scene

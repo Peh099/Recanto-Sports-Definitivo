@@ -1,7 +1,6 @@
 extends RefCounted
 
 const VENUES := [
-	["Modo Caos", Color("#312c50"), Color("#78edfa"), Color("#17142c")],
 	["Terraço Neon", Color("#262c56"), Color("#fe79d4"), Color("#161a38")],
 	["Jardim Murado", Color("#708452"), Color("#fff0be"), Color("#9eb89b")],
 	["Terminal Neon", Color("#244356"), Color("#87f6ee"), Color("#142739")],

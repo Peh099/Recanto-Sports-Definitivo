@@ -44,7 +44,7 @@ func _athlete(height: float, weight: float, card: Dictionary) -> void:
 	LOOK.save_profile(data)
 
 func _match(name: String) -> Node:
-	root.get_node("GameConfig").set_meta("recanto_volleyball", {"map": 2, "team_size": 2, "points": 7, "allies": [], "rivals": []})
+	root.get_node("GameConfig").set_meta("recanto_volleyball", {"map": 1, "team_size": 2, "points": 7, "allies": [], "rivals": []})
 	change_scene_to_file("res://game/volleyball/volleyball.tscn")
 	await _wait(1.7)
 	_shot(name + "_apresentacao")

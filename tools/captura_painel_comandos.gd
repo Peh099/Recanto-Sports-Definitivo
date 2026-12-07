@@ -15,7 +15,7 @@ const SPORTS := {
 	"golfe": ["res://game/golf/golfe.tscn", "golfe_settings", {}],
 	"tenis": ["res://game/tennis/tennis.tscn", "tennis_entry", {"kind": "local", "team": 0, "count": 2,
 		"length": 0, "simple": 0, "difficulty": 1, "local_two": false, "fill_bots": true, "bots": []}],
-	"volei": ["res://game/volleyball/volleyball.tscn", "recanto_volleyball", {"map": 0, "team_size": 2, "points": 7, "allies": [], "rivals": []}],
+	"volei": ["res://game/volleyball/volleyball.tscn", "recanto_volleyball", {"map": 0, "chaos": true, "team_size": 2, "points": 7, "allies": [], "rivals": []}],
 	"sinuca": ["res://game/billiards/billiards.tscn", "sinuca_settings",
 		{"size": 1, "hotseat": false, "network": "", "address": "", "roster": ["Você", "Hian"]}],
 }
