@@ -37,11 +37,11 @@ func test_the_bag_deals_all_four_before_any_repeats_and_never_twice_in_a_row() -
 			previous = kind
 		assert_int(seen.size()).is_equal(4)
 
-func test_the_first_event_waits_eight_seconds_then_ten_to_sixteen() -> void:
-	assert_float(EVENTS.first_wait()).is_equal_approx(8.0, 0.001)
+func test_the_first_event_waits_five_seconds_then_six_to_eleven() -> void:
+	assert_float(EVENTS.first_wait()).is_equal_approx(5.0, 0.001)
 	var rng := _rng(3)
 	for _i in 40:
-		assert_float(EVENTS.next_wait(rng)).is_between(10.0, 16.0)
+		assert_float(EVENTS.next_wait(rng)).is_between(6.0, 11.0)
 
 # ------------------------------------------------------------------- gate ---
 func test_an_event_starts_only_when_nothing_else_is_going_on() -> void:
@@ -54,11 +54,12 @@ func test_an_event_starts_only_when_nothing_else_is_going_on() -> void:
 	early.waited = false
 	assert_bool(EVENTS.may_start(early)).is_false()
 
-func test_nobody_is_out_of_play_longer_than_one_point_two_seconds() -> void:
-	assert_float(EVENTS.knock(0.6)).is_equal_approx(0.6, 0.001)
-	assert_float(EVENTS.knock(3.0)).is_equal_approx(1.2, 0.001)
+func test_nobody_is_out_of_play_longer_than_volta_max() -> void:
+	assert_float(EVENTS.knock(1.9)).is_equal_approx(1.9, 0.001)
+	assert_float(EVENTS.knock(4.0)).is_equal_approx(2.5, 0.001)
 	for kind in ["pipa", "moto", "raiz", "meteoros"]:
-		assert_float(EVENTS.knock_of(kind)).is_less_equal(1.2)
+		assert_float(EVENTS.knock_of(kind)).is_less_equal(2.5)
+		assert_float(EVENTS.knock_of(kind)).is_greater_equal(1.5)
 
 func test_every_event_is_warned_at_least_one_second_ahead() -> void:
 	assert_float(EVENTS.warning()).is_greater_equal(1.0)
@@ -74,12 +75,22 @@ func test_running_across_the_kite_line_trips_but_walking_or_jumping_passes() -> 
 # ------------------------------------------------------------------ moto ---
 func test_the_bike_hits_inside_its_lane_and_pushes_toward_the_middle() -> void:
 	var lane := EVENTS.bike_lane(1.0, HALF)
-	assert_float(lane).is_equal_approx(10.8, 0.001)
+	assert_float(lane).is_equal_approx(10.6, 0.001)
 	assert_bool(EVENTS.bike_hits(Vector3(2.0, 0, 11.2), lane, 2.5)).is_true()
-	assert_bool(EVENTS.bike_hits(Vector3(2.0, 0, 9.5), lane, 2.5)).is_false()
+	assert_bool(EVENTS.bike_hits(Vector3(2.0, 0, 9.2), lane, 2.5)).is_false()
 	assert_bool(EVENTS.bike_hits(Vector3(5.0, 0, 11.2), lane, 2.5)).is_false()
 	var pushed := EVENTS.bike_push(Vector3(2.0, 0, 11.2), lane)
-	assert_float(pushed.z).is_equal_approx(11.2 - 1.4, 0.001)
+	assert_float(pushed.z).is_equal_approx(11.2 - 2.2, 0.001)
+	# Multiple passes span varied regions of the whole court.
+	var lanes := EVENTS.bike_lanes(_rng(9), 3, HALF)
+	assert_int(lanes.size()).is_equal(3)
+	var lo := INF
+	var hi := -INF
+	for z in lanes:
+		assert_float(absf(z)).is_less_equal(HALF.y - 1.4)
+		lo = minf(lo, z)
+		hi = maxf(hi, z)
+	assert_float(hi - lo).is_greater(HALF.y * 0.7)
 
 # ----------------------------------------------------- roots and craters ---
 func test_the_spots_stay_on_the_court_and_apart() -> void:

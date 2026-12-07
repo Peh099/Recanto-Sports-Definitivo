@@ -290,25 +290,28 @@ const CENTRO := [
 	{
 		# From the tee up a street to the crossroads, right along the avenue
 		# (cars both ways), then up past the big tree to the green. Cutting
-		# the corners means the buildings.
+		# the corners means flying over the buildings (or landing on the rooftop).
 		"name": "Cruzamento", "par": 5, "city": true,
-		"path": [Vector2(0, 0), Vector2(0, -140), Vector2(175, -140), Vector2(175, -254)], "heights": [1.0, 0.0, 0.5],
+		"path": [Vector2(0, 0), Vector2(0, -165), Vector2(205, -165), Vector2(205, -305)], "heights": [1.0, 0.0, 0.5],
 		"fairway_half": 12.0, "fairway_from": 0.1, "corridor_half": 24.0,
 		"green_radius": 13.0, "green_slope": Vector2(0.025, 0.02),
-		"bunkers": [[Vector2(190, -242), 4.5], [Vector2(158, -264), 4.0]],
+		"bunkers": [[Vector2(220, -292), 4.5], [Vector2(188, -316), 4.0]],
 		"lakes": [],
-		"trees": [[Vector2(164, -172), 3.2]],
-		"road": [Vector2(-480, -140), Vector2(520, -140), 8.0],
-		"buildings": [[Vector2(-92, -212), Vector2(24, 30), 74.0]],
-		"mounds": [[Vector2(-6, -60), 9.0, 1.4], [Vector2(8, -96), 7.0, 1.0], [Vector2(186, -206), 8.0, 1.2]],
+		"trees": [[Vector2(194, -198), 3.2]],
+		"road": [Vector2(-480, -165), Vector2(540, -165), 8.5],
+		"buildings": [[Vector2(-92, -238), Vector2(24, 30), 74.0]],
+		"mounds": [[Vector2(-6, -68), 9.0, 1.4], [Vector2(8, -112), 7.0, 1.0], [Vector2(216, -242), 8.0, 1.2]],
 		"movers": [
-			[Vector2(520, -137.0), Vector2(-480, -137.0), "carro", 0.0],
-			[Vector2(520, -137.0), Vector2(-480, -137.0), "carro", 260.0],
-			[Vector2(520, -137.0), Vector2(-480, -137.0), "carro", 540.0],
-			[Vector2(520, -137.0), Vector2(-480, -137.0), "carro", 790.0],
-			[Vector2(-480, -143.0), Vector2(520, -143.0), "carro", 120.0],
-			[Vector2(-480, -143.0), Vector2(520, -143.0), "carro", 470.0],
-			[Vector2(-480, -143.0), Vector2(520, -143.0), "carro", 720.0],
+			[Vector2(540, -161.5), Vector2(-480, -161.5), "carro", 0.0],
+			[Vector2(540, -161.5), Vector2(-480, -161.5), "carro", 200.0],
+			[Vector2(540, -161.5), Vector2(-480, -161.5), "carro", 410.0],
+			[Vector2(540, -161.5), Vector2(-480, -161.5), "carro", 620.0],
+			[Vector2(540, -161.5), Vector2(-480, -161.5), "carro", 830.0],
+			[Vector2(-480, -168.5), Vector2(540, -168.5), "carro", 95.0],
+			[Vector2(-480, -168.5), Vector2(540, -168.5), "carro", 300.0],
+			[Vector2(-480, -168.5), Vector2(540, -168.5), "carro", 510.0],
+			[Vector2(-480, -168.5), Vector2(540, -168.5), "carro", 720.0],
+			[Vector2(-480, -168.5), Vector2(540, -168.5), "carro", 920.0],
 		],
 	},
 ]
@@ -364,13 +367,13 @@ static func hole(index: int) -> Dictionary:
 ## goes through the same warp, so it keeps its place beside the path; bends
 ## go away from the big waters by the sea. Holes not listed (the Centro) are
 ## played as laid out. The par grows with the length when it must.
-const SHAPE_SCALE := 1.35
+const SHAPE_SCALE := 1.50
 const CURVES := {
-	"Mirante": [38.0, 1], "Ladeira": [45.0, 1], "Terraços": [55.0, 2, 1.2], "Varanda": [-48.0, 1],
-	"Caixa d'Água": [-40.0, 1], "Beco": [50.0, 1], "Laje": [-60.0, 2, 1.15], "Ribanceira": [30.0, 1],
-	"Volta pra Casa": [-50.0, 1],
-	"Quiosque": [-50.0, 1], "Duna": [42.0, 1], "Píer": [45.0, 1], "Esquina": [0.0, 0, 1.1],
-	"Coqueiral": [-55.0, 2], "Pôr do Sol": [55.0, 1],
+	"Mirante": [38.0, 2, 1.78], "Ladeira": [55.0, 1, 1.45], "Terraços": [62.0, 2, 1.28], "Varanda": [-58.0, 1, 1.45],
+	"Caixa d'Água": [-56.0, 1, 1.65], "Beco": [58.0, 1, 1.42], "Laje": [-66.0, 2, 1.20], "Ribanceira": [48.0, 1, 1.95],
+	"Volta pra Casa": [-58.0, 1, 1.35],
+	"Quiosque": [-58.0, 1, 1.45], "Duna": [56.0, 1, 1.65], "Píer": [55.0, 1, 1.45], "Esquina": [0.0, 0, 1.12],
+	"Coqueiral": [-62.0, 2, 1.40], "Pôr do Sol": [62.0, 1, 1.24],
 }
 ## A lake this long (m, as played) is the sea or a bay beside the hole: it
 ## only stretches, it does not shift across (an ellipse cannot bend with the
@@ -382,37 +385,44 @@ const PAR_REACH := [[250.0, 3], [470.0, 4], [650.0, 5]]
 const SHAPE_STEP := 25.0
 static var _shaped_holes := {}
 
-## The current course's holes as played (shaped once).
+## The current course's holes as played (shaped once per mode).
 static func _course_holes() -> Array:
 	var id := String(COURSES[_course].id)
-	if not _shaped_holes.has(id):
+	var key := "%s%s" % [id, "/caos" if roof else ""]
+	if not _shaped_holes.has(key):
 		var list: Array = []
 		for h in COURSES[_course].holes:
-			list.append(_with_course_props(shaped(h), list.size(), id))
-		_shaped_holes[id] = list
-	return _shaped_holes[id]
+			list.append(_with_course_props(shaped(h), list.size(), id, roof))
+		_shaped_holes[key] = list
+	return _shaped_holes[key]
 
 ## Place hazards along the final course path so the layouts stay consistent
-## in local matches and on LAN, including the bent holes.
-static func _with_course_props(h: Dictionary, index: int, course_id: String) -> Dictionary:
+## in local matches and on LAN, including the bent holes. In Chaos mode
+## ([param chaos_on]), adds denser fairway bumpers, extra movers/capybaras,
+## mud traps and mid-air wind arches so full-power drives cannot skip events.
+static func _with_course_props(h: Dictionary, index: int, course_id: String, chaos_on := false) -> Dictionary:
 	var out := h.duplicate(true)
 	out["props"] = []
-	out["movers"] = out.get("movers", [])
+	out["movers"] = (out.get("movers", []) as Array).duplicate(true)
 	var side_sign := 1.0 if index % 2 == 0 else -1.0
-	var kinds := ["fardos", "barris", "rebatedor"]
-	for i in kinds.size():
-		var section := _path_section(out.path, [0.24, 0.48, 0.75][i])
+	var prop_fracs: Array = [0.18, 0.30, 0.44, 0.58, 0.72, 0.84] if chaos_on else [0.24, 0.48, 0.75]
+	var kinds := ["rebatedor", "barris", "fardos"] if chaos_on else ["fardos", "barris", "rebatedor"]
+	for i in prop_fracs.size():
+		var section := _path_section(out.path, float(prop_fracs[i]))
+		var offset := (2.8 + float(i % 3) * 1.9) if chaos_on else (8.0 + float(i) * 2.0)
 		for side in [side_sign, -side_sign]:
-			var spot: Vector2 = section[0] + section[1] * side * (8.0 + i * 2.0)
+			var spot: Vector2 = section[0] + section[1] * side * offset
 			if _prop_spot_open(out, spot):
 				out.props.append([spot, kinds[(i + index) % kinds.size()]])
 				break
 		side_sign *= -1.0
-	for i in 2:
+	var mover_fracs: Array = [0.22, 0.40, 0.58, 0.76] if chaos_on else [0.35, 0.63]
+	var mover_span := 14.5 if chaos_on else 12.0
+	for i in mover_fracs.size():
 		for shift in [0.0, -0.05, 0.05, -0.10, 0.10]:
-			var section := _path_section(out.path, [0.35, 0.63][i] + shift)
-			var a: Vector2 = section[0] - section[1] * 12.0
-			var b: Vector2 = section[0] + section[1] * 12.0
+			var section := _path_section(out.path, float(mover_fracs[i]) + shift)
+			var a: Vector2 = section[0] - section[1] * mover_span
+			var b: Vector2 = section[0] + section[1] * mover_span
 			var clear := true
 			for step in 9:
 				if not _prop_spot_open(out, a.lerp(b, step / 8.0)):
@@ -420,8 +430,55 @@ static func _with_course_props(h: Dictionary, index: int, course_id: String) -> 
 					break
 			if clear:
 				var kind := "varredeira" if (i == 1 or course_id == "centro") else "cortador"
+				if chaos_on:
+					if course_id == "centro":
+						kind = "varredeira" if i % 2 == 0 else "bicicleta"
+					elif i == 2:
+						kind = "capivara"
+					elif i == 3:
+						kind = "bicicleta" if course_id == "orla" else "carrinho"
 				out.movers.append([a, b, kind, float((index * 7 + i * 13) % 24)])
 				break
+	if chaos_on:
+		out["rings"] = (out.get("rings", []) as Array).duplicate(true)
+		var ring_side := 1.0 if index % 2 == 0 else -1.0
+		for frac in [0.32, 0.64]:
+			var section := _path_section(out.path, float(frac))
+			var center: Vector2 = section[0]
+			var across: Vector2 = section[1]
+			var forward := Vector2(across.y, -across.x).normalized()
+			var near_existing := false
+			for existing in out.rings:
+				if center.distance_to(existing[0]) < 24.0:
+					near_existing = true
+					break
+			if not near_existing and center.distance_to(out.path[0]) > 28.0 and center.distance_to(out.path[out.path.size() - 1]) > 28.0:
+				# Crosswind aerial ring: bends even high full-power drives!
+				var gust := (across * ring_side * 0.85 - forward * 0.45).normalized()
+				out.rings.append([center, 7.5, gust, 9.5])
+				ring_side *= -1.0
+		# City holes: elevated aerial guide rings over the buildings toward the rooftop!
+		if bool(out.get("city", false)):
+			var top_block := roof_block(out)
+			if not top_block.is_empty():
+				var tee_p: Vector2 = out.path[0]
+				var roof_p: Vector2 = top_block.c
+				var to_roof := (roof_p - tee_p).normalized()
+				var roof_y := height(out, roof_p.x, roof_p.y) + float(top_block.tall)
+				for frac in [0.38, 0.72]:
+					var p := tee_p.lerp(roof_p, float(frac))
+					var local_h := height(out, p.x, p.y)
+					var ring_h := maxf(12.0, roof_y - local_h + 3.5)
+					out.rings.append([p, ring_h, to_roof, 10.0])
+		# Extra mud traps in landing zones (away from tee, green, water and road).
+		out["mud"] = (out.get("mud", []) as Array).duplicate(true)
+		var mud_side := -1.0 if index % 2 == 0 else 1.0
+		for frac in [0.42, 0.74]:
+			var section := _path_section(out.path, float(frac))
+			var spot: Vector2 = section[0] + section[1] * mud_side * 6.5
+			if _prop_spot_open(out, spot) and spot.distance_to(out.path[0]) > 35.0 and spot.distance_to(out.path[out.path.size() - 1]) > 30.0:
+				out.mud.append([spot, 5.5])
+			mud_side *= -1.0
 	return out
 
 static func _path_section(path: Array, fraction: float) -> Array[Vector2]:
@@ -941,17 +998,18 @@ static func mover_at(h: Dictionary, k: int, time: float) -> Dictionary:
 	var a: Vector2 = mover[0]
 	var b: Vector2 = mover[1]
 	var info: Dictionary = MOVERS.get(String(mover[2]), MOVERS.carrinho)
+	var spd := float(info.speed) * (1.35 if roof else 1.0)
 	var span := maxf(a.distance_to(b), 0.1)
-	var run := time * float(info.speed) + (float(mover[3]) if mover.size() > 3 else k * 37.0)
+	var run := time * spd + (float(mover[3]) if mover.size() > 3 else k * 37.0)
 	if bool(info.get("loop", false)):
 		# One way only: at the far end it starts again (out of sight, past
 		# the hole).
 		var ahead := (b - a) / span
-		return {"p": a.lerp(b, fmod(run, span) / span), "dir": ahead, "v": ahead * float(info.speed),
+		return {"p": a.lerp(b, fmod(run, span) / span), "dir": ahead, "v": ahead * spd,
 			"r": float(info.r), "top": float(info.top)}
 	var going := fmod(run, span * 2.0) < span
 	var dir := (b - a) / span * (1.0 if going else -1.0)
-	return {"p": a.lerp(b, pingpong(run, span) / span), "dir": dir, "v": dir * float(info.speed),
+	return {"p": a.lerp(b, pingpong(run, span) / span), "dir": dir, "v": dir * spd,
 		"r": float(info.r), "top": float(info.top)}
 
 static func _cell(p: Vector2) -> Vector2i:
@@ -1939,8 +1997,9 @@ static func _flag(root: Node3D, h: Dictionary, at := Vector3.INF, label := "▼ 
 	sign.position.y = 4.6
 	flag.add_child(sign)
 
-## The rooftop building: walls with bands of windows, a lawn on its flat
-## roof with the rooftop cup and its flag in the middle.
+## The rooftop building: walls with bands of windows, upward glowing markers,
+## a bullseye lawn on its flat roof, a bright mint rim and sky beacon, and
+## the rooftop cup with a big legible sign from the tee.
 static func _rooftop(root: Node3D, h: Dictionary, block: Dictionary) -> void:
 	var kit = SCENERY.Kit.new()
 	var w := float(block.w)
@@ -1955,9 +2014,10 @@ static func _rooftop(root: Node3D, h: Dictionary, block: Dictionary) -> void:
 		for face in [[Vector3.BACK, w, d], [Vector3.FORWARD, w, d], [Vector3.RIGHT, d, w], [Vector3.LEFT, d, w]]:
 			var normal: Vector3 = face[0]
 			kit.panel(normal * float(face[2]) * 0.5 + Vector3.UP * y, normal, float(face[1]) - 1.6, 1.4, glass, 1.0, 0.04)
-	# A pale trim around the roof edge, the lawn just above it.
-	kit.box(Vector3(0, tall - 0.05, 0), Vector3(w + 0.3, 0.2, d + 0.3), Color("#f3efe6"))
-	kit.box(Vector3(0, tall + 0.07, 0), Vector3(w - 0.4, 0.06, d - 0.4), Color("#78bf58"))
+	# Bright glowing mint/gold trim around the roof edge and a bullseye lawn on top.
+	kit.box(Vector3(0, tall - 0.02, 0), Vector3(w + 0.6, 0.45, d + 0.6), VISUAL.MINT)
+	kit.box(Vector3(0, tall + 0.24, 0), Vector3(w + 0.3, 0.16, d + 0.3), VISUAL.YELLOW)
+	kit.box(Vector3(0, tall + 0.08, 0), Vector3(w - 0.5, 0.08, d - 0.5), Color("#6fd45a"))
 	var node: MeshInstance3D = kit.node("PredioTelhado")
 	var c: Vector2 = block.c
 	var front: Vector2 = block.front
@@ -1965,7 +2025,66 @@ static func _rooftop(root: Node3D, h: Dictionary, block: Dictionary) -> void:
 	node.rotation.y = atan2(front.x, front.y)
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	root.add_child(node)
-	_flag(root, h, roof_cup(h), "▼ TELHADO")
+	# Glowing vertical accent strips & roof target rings so it stands out from every angle.
+	var glow_mint := StandardMaterial3D.new()
+	glow_mint.albedo_color = VISUAL.MINT
+	glow_mint.emission_enabled = true
+	glow_mint.emission = VISUAL.MINT
+	glow_mint.emission_energy_multiplier = 1.15
+	var glow_gold := StandardMaterial3D.new()
+	glow_gold.albedo_color = VISUAL.YELLOW
+	glow_gold.emission_enabled = true
+	glow_gold.emission = VISUAL.YELLOW
+	glow_gold.emission_energy_multiplier = 1.0
+	var pad_r := minf(w, d) * 0.38
+	for ring_spec in [[pad_r, glow_gold], [pad_r * 0.62, glow_mint]]:
+		var ring_mesh := TorusMesh.new()
+		ring_mesh.outer_radius = float(ring_spec[0])
+		ring_mesh.inner_radius = maxf(0.3, float(ring_spec[0]) - 0.45)
+		ring_mesh.rings = 32
+		ring_mesh.ring_segments = 8
+		var ring := MeshInstance3D.new()
+		ring.mesh = ring_mesh
+		ring.position = Vector3(0.0, tall + 0.14, 0.0)
+		ring.material_override = ring_spec[1]
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(ring)
+	# Luminous vertical stripes along the four corners pointing straight up to the roof.
+	for cx in [-1.0, 1.0]:
+		for cz in [-1.0, 1.0]:
+			var strip := MeshInstance3D.new()
+			var sm := BoxMesh.new()
+			sm.size = Vector3(0.45, tall, 0.45)
+			strip.mesh = sm
+			strip.position = Vector3(cx * (w * 0.5 + 0.06), tall * 0.5, cz * (d * 0.5 + 0.06))
+			strip.material_override = glow_mint
+			strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.add_child(strip)
+	# Tall translucent mint sky beacon visible above surrounding skyscrapers from the tee.
+	var beacon := MeshInstance3D.new()
+	var col := CylinderMesh.new()
+	col.top_radius = 1.4
+	col.bottom_radius = 0.55
+	col.height = 42.0
+	col.radial_segments = 16
+	beacon.mesh = col
+	beacon.position = Vector3(0.0, tall + 21.0, 0.0)
+	var bmat := StandardMaterial3D.new()
+	bmat.albedo_color = Color(VISUAL.MINT.r, VISUAL.MINT.g, VISUAL.MINT.b, 0.22)
+	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	beacon.material_override = bmat
+	beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(beacon)
+	var cup_at := roof_cup(h)
+	_flag(root, h, cup_at, "★ TELHADO · JOGUE POR CIMA! ▼")
+	var roof_flag := root.get_child(root.get_child_count() - 1)
+	var sign := roof_flag.get_node_or_null("Placa") as Label3D
+	if sign != null:
+		VISUAL.world_label(sign, VISUAL.MINT)
+		sign.pixel_size = 0.0012
+		sign.position.y = 6.8
 
 ## The things that pass across the hole: a paved track under the carts and
 ## bikes, and a model per mover (moved by place_movers() every frame).

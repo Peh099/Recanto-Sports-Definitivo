@@ -14,8 +14,8 @@ const LOCOMOTION := preload("res://game/basketball/locomotion.gd")
 const NAMES := {"apagao": "APAGÃO", "vira_lata": "VIRA-LATA", "pipa": "PIPA COM CEROL", "moto": "MOTO NA RUA",
 	"cipo": "CIPÓ DA SORTE", "macaco": "MACACO LADRÃO", "chuva": "CHUVA TROPICAL", "raiz": "RAIZ BROTANDO",
 	"gravidade_zero": "GRAVIDADE ZERO", "portais": "PORTAIS", "meteoros": "CHUVA DE METEOROS", "aro_orbita": "ARO EM ÓRBITA"}
-const HINTS := {"apagao": "só a bola e os aros brilham", "vira_lata": "encoste nele (E) para pegar a bola",
-	"pipa": "não cruze a linha correndo", "moto": "saia da linha de fundo",
+const HINTS := {"apagao": "só a bola e os aros brilham", "vira_lata": "ele persegue a bola! encoste (E) para recuperar",
+	"pipa": "não cruze a linha correndo", "moto": "saia da faixa luminosa",
 	"cipo": "enterrada do cipó novo vale 3", "macaco": "ele pega bola solta e passe",
 	"chuva": "o piso escorrega", "raiz": "saia da terra tremendo",
 	"gravidade_zero": "tudo flutua", "portais": "a bola atravessa de um para o outro",
@@ -52,10 +52,10 @@ static func draw(rng: RandomNumberGenerator, arena: String, bag: Array, previous
 	return String(bag.pop_front())
 
 static func first_wait() -> float:
-	return float(tuning().get("espera_inicial", 8.0))
+	return float(tuning().get("espera_inicial", 5.0))
 
 static func next_wait(rng: RandomNumberGenerator) -> float:
-	var span: Array = tuning().get("espera", [10.0, 16.0])
+	var span: Array = tuning().get("espera", [6.0, 11.0])
 	return rng.randf_range(float(span[0]), float(span[1]))
 
 ## The warning before an event touches anyone.
@@ -64,7 +64,7 @@ static func warning() -> float:
 
 ## Seconds after a dead ball with no new event.
 static func restart_quiet() -> float:
-	return float(tuning().get("reposicao", 1.5))
+	return float(tuning().get("reposicao", 1.0))
 
 ## [param state]: event (one going on), special (a special in flight),
 ## restart (a basket shown, the tip-off or a fresh restart), waited (the
@@ -75,7 +75,7 @@ static func may_start(state: Dictionary) -> bool:
 
 ## Time out of play, capped at caos.eventos.volta_max.
 static func knock(seconds: float) -> float:
-	return minf(seconds, float(tuning().get("volta_max", 1.2)))
+	return minf(seconds, float(tuning().get("volta_max", 2.5)))
 
 ## The knock of event [param kind].
 static func knock_of(kind: String) -> float:
@@ -92,20 +92,42 @@ static func duration(kind: String) -> float:
 static func kite_trips(before: Vector3, now: Vector3, line: float, speed: float) -> bool:
 	var p := of("pipa")
 	var crossed := signf(before.z - line) != signf(now.z - line)
-	return crossed and speed > float(p.get("corrida", 4.3)) and maxf(before.y, now.y) < float(p.get("pulo", 0.35))
+	return crossed and speed > float(p.get("corrida", 3.9)) and maxf(before.y, now.y) < float(p.get("pulo", 0.35))
 
 # --- Moto ---------------------------------------------------------------------
 
 ## The z of the lane by the baseline on [param side] (±1).
 static func bike_lane(side: float, half: Vector2) -> float:
-	return side * (half.y - float(of("moto").get("do_fundo", 1.2)))
+	return side * (half.y - float(of("moto").get("do_fundo", 1.4)))
+
+## [param count] distinct lanes spread across the whole court (baselines, wings, mid-court).
+static func bike_lanes(rng: RandomNumberGenerator, count: int, half: Vector2) -> Array[float]:
+	var margin := float(of("moto").get("do_fundo", 1.4))
+	var reach := maxf(1.0, half.y - margin)
+	var lanes: Array[float] = []
+	var n := maxi(1, count)
+	for i in n:
+		var lo := lerpf(-reach, reach, float(i) / float(n))
+		var hi := lerpf(-reach, reach, float(i + 1) / float(n))
+		var pad := (hi - lo) * 0.15
+		lanes.append(rng.randf_range(lo + pad, hi - pad))
+	# Shuffle so the bike crosses varied zones unpredictably.
+	for i in range(lanes.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp := lanes[i]
+		lanes[i] = lanes[j]
+		lanes[j] = tmp
+	return lanes
 
 static func bike_hits(at: Vector3, lane: float, bike_x: float) -> bool:
-	return absf(at.z - lane) < float(of("moto").get("faixa", 1.5)) * 0.5 and absf(at.x - bike_x) < 1.0
+	return absf(at.z - lane) < float(of("moto").get("faixa", 1.8)) * 0.5 and absf(at.x - bike_x) < 1.15
 
-## Where an athlete hit in the lane ends up: pushed toward the middle.
+## Where an athlete hit in the lane ends up: pushed toward the middle when near
+## a baseline, or away from the lane when near mid-court.
 static func bike_push(at: Vector3, lane: float) -> Vector3:
-	return at - Vector3(0, 0, signf(lane) * float(of("moto").get("empurra", 1.4)))
+	var push := float(of("moto").get("empurra", 2.2))
+	var dir := -signf(lane) if absf(lane) >= 3.0 else (signf(at.z - lane) if absf(at.z - lane) > 0.05 else 1.0)
+	return at + Vector3(0, 0, dir * push)
 
 # --- Roots and craters --------------------------------------------------------
 

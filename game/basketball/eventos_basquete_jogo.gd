@@ -82,6 +82,7 @@ var _dog_legs: Array[Node3D] = []
 var _dog_heading := Vector3.ZERO
 var _dog_turn := 0.0
 var _dog_exit := Vector3.ZERO
+var _dog_steal_wait := 0.0
 var _kite_line: MeshInstance3D
 var _kite: Node3D
 var _kite_string: MeshInstance3D
@@ -90,6 +91,9 @@ var _bike: Node3D
 var _bike_beam: MeshInstance3D
 var _lane := 0.0
 var _bike_dir := 1.0
+var _bike_lanes: Array[float] = []
+var _bike_dirs: Array[float] = []
+var _bike_pass := 0
 var _lucky := {}
 var _lucky_vine := -1
 var _lucky_branch: MeshInstance3D
@@ -240,9 +244,13 @@ func _start(which: String) -> void:
 func _active_time(which: String) -> float:
 	match which:
 		"moto":
-			return float(EVENTS.of("moto").get("travessia", 1.4))
+			var m := EVENTS.of("moto")
+			var passes := maxi(1, int(m.get("passagens", 3)))
+			var travel := float(m.get("travessia", 1.35))
+			var gap := float(m.get("pausa_faixa", 0.65))
+			return passes * travel + maxi(0, passes - 1) * gap
 		"meteoros":
-			return float(EVENTS.of("meteoros").get("buraco", 4.0))
+			return float(EVENTS.of("meteoros").get("buraco", 7.0))
 	return EVENTS.duration(which)
 
 func _step(dt: float) -> void:
@@ -358,8 +366,8 @@ func _build_hud() -> void:
 	_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_banner.offset_left = -300
 	_banner.offset_right = 300
-	_banner.offset_top = 158
-	_banner.offset_bottom = 182
+	_banner.offset_top = 102
+	_banner.offset_bottom = 126
 	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner.add_theme_constant_override("outline_size", 6)
 	_banner.add_theme_color_override("font_outline_color", Color(0.04, 0.04, 0.09))
@@ -499,9 +507,12 @@ func _build_vira_lata(root: Node3D) -> void:
 
 func _begin_vira_lata() -> void:
 	var side := 1.0 if rng.randf() < 0.5 else -1.0
-	_dog.position = Vector3(side * (court.HALF.x + 0.9), 0.0, rng.randf_range(-8.0, 8.0))
+	var z_limit: float = court.HALF.y * 0.85
+	var start_z := clampf(court.ball.position.z + rng.randf_range(-3.0, 3.0), -z_limit, z_limit)
+	_dog.position = Vector3(side * (court.HALF.x + 0.9), 0.0, start_z)
 	_dog_heading = Vector3(-side, 0.0, 0.0)
-	_dog_exit = Vector3(-side * (court.HALF.x + 2.5), 0.0, _dog.position.z)
+	_dog_exit = Vector3(-side * (court.HALF.x + 2.5), 0.0, start_z)
+	_dog_steal_wait = 0.0
 	_dog.rotation.y = atan2(-_dog_heading.x, -_dog_heading.z)
 
 func _warn_vira_lata(_dt: float) -> void:
@@ -513,13 +524,14 @@ func _on_vira_lata(dt: float) -> void:
 		_trot(dt)
 		return
 	var v := EVENTS.of("vira_lata")
-	var speed := float(v.get("velocidade", 5.2))
+	var speed := float(v.get("velocidade", 6.4))
+	_dog_steal_wait = maxf(0.0, _dog_steal_wait - dt)
 	var goal := _dog.position + _dog_heading
 	if _holding:
 		_dog_turn -= dt
 		if _dog_turn <= 0.0:
 			# Zigzag away from the nearest athlete.
-			_dog_turn = float(v.get("zigue", 0.6))
+			_dog_turn = float(v.get("zigue", 0.55))
 			var away := Vector3.ZERO
 			var nearest := INF
 			for athlete: Node3D in court.roster:
@@ -530,32 +542,50 @@ func _on_vira_lata(dt: float) -> void:
 			_dog_heading = away.rotated(Vector3.UP, rng.randf_range(-1.0, 1.0)) if not away.is_zero_approx() else _dog_heading
 		goal = _dog.position + _dog_heading
 		for i in court.roster.size():
-			if float(court.knock_time[i]) > 0.0 or court._flat_distance(court.roster[i].position, _dog.position) > float(v.get("pega", 0.9)):
+			if float(court.knock_time[i]) > 0.0 or court._flat_distance(court.roster[i].position, _dog.position) > float(v.get("pega", 0.95)):
 				continue
 			if court._human_slot(i) and not KEYS.held("basquete", "roubar"):
 				continue
 			_give(i)
+			_dog_steal_wait = 1.1
 			break
-	elif _ball_loose_low(0.9):
-		goal = Vector3(court.ball.position.x, 0.0, court.ball.position.z)
-		if court._flat_distance(goal, _dog.position) < 0.55:
-			_holding = true
-			_dog_turn = 0.0
-			court.message = "O vira-lata pegou a bola!"
 	else:
-		goal = _dog_exit
+		# Always tracks the ball anywhere on the court (loose, carried, or in flight).
+		var ball_spot := _clamp_court(Vector3(court.ball.position.x, 0.0, court.ball.position.z), 0.25)
+		goal = ball_spot
+		if _dog_steal_wait <= 0.0 and court.basket_display_left <= 0.0 and not court.opening_tip:
+			var owner := int(court.owner_index)
+			if owner < 0:
+				if String(court.flight_kind) in ["loose", "swatted", "pass", ""] and court.ball.position.y < 1.6 \
+						and court._flat_distance(ball_spot, _dog.position) < 0.75:
+					_holding = true
+					_dog_turn = 0.0
+					court.pass_target = -1
+					court.message = "O vira-lata pegou a bola!"
+			elif not chaos.busy(owner) and court.roster[owner].position.y < 0.5 \
+					and court._flat_distance(court.roster[owner].position, _dog.position) < float(v.get("rouba", 0.85)):
+				# Snatches the ball right from the carrier anywhere on the court.
+				court.owner_index = -1
+				court.pass_target = -1
+				var stumble := EVENTS.knock(float(v.get("tropeco", 0.6)))
+				court.knock_time[owner] = maxf(float(court.knock_time[owner]), stumble)
+				stats.volta_max = maxf(float(stats.volta_max), stumble)
+				_holding = true
+				_dog_turn = 0.0
+				court._basket_sound(court.STEAL_AUDIO)
+				court.message = "O vira-lata roubou a bola!"
+				chaos._ring_at(Vector3(_dog.position.x, 0.05, _dog.position.z), CARAMEL, 1.0, 0.35)
 	var to := _flat(goal - _dog.position)
 	if to.length() > 0.05:
 		_dog_heading = to.normalized()
 	if _holding:
 		# Carrying the ball it trots slower than a bot chasing it (4,2 m/s).
-		speed = float(v.get("com_bola", 3.6))
+		speed = float(v.get("com_bola", 3.9))
 	var next := _dog.position + _dog_heading * speed * dt
-	if _holding:
-		var clamped := _clamp_court(next, 0.6)
-		if not clamped.is_equal_approx(next):
-			_dog_heading = _flat(-_dog.position).normalized()
-		next = clamped
+	var clamped := _clamp_court(next, 0.35)
+	if _holding and not clamped.is_equal_approx(next):
+		_dog_heading = _flat(-_dog.position).normalized()
+	next = clamped
 	_dog.position = Vector3(next.x, 0.0, next.z)
 	_dog.rotation.y = lerp_angle(_dog.rotation.y, atan2(-_dog_heading.x, -_dog_heading.z), 1.0 - exp(-14.0 * dt))
 	_trot(dt)
@@ -600,7 +630,8 @@ func _build_pipa(root: Node3D) -> void:
 	_kite_string = _stick(root, 0.006, Color("#e8e4f0"))
 
 func _begin_pipa() -> void:
-	_line_z = rng.randf_range(-8.5, 8.5)
+	var z_span: float = court.HALF.y * 0.72
+	_line_z = rng.randf_range(-z_span, z_span)
 	var height := float(EVENTS.of("pipa").get("altura", 1.3))
 	var half: float = court.HALF.x + 0.3
 	_place_stick(_kite_line, Vector3(-half, height, _line_z), Vector3(half, height, _line_z))
@@ -616,12 +647,17 @@ func _go_pipa() -> void:
 
 func _on_pipa(_dt: float) -> void:
 	_sway_kite()
+	var p := EVENTS.of("pipa")
+	var cooldown := float(p.get("recarga", 2.4))
 	for i in court.roster.size():
-		if _hit.has(i) or i >= _before.size():
+		if i >= _before.size():
+			continue
+		if _hit.has(i) and (clock - float(_hit[i])) < cooldown:
 			continue
 		var motion: Vector3 = court.movement_velocity[i]
 		if EVENTS.kite_trips(_before[i], court.roster[i].position, _line_z, Vector2(motion.x, motion.z).length()):
-			_knock(i, float(EVENTS.of("pipa").get("tropeco", 0.6)))
+			_knock(i, float(p.get("tropeco", 1.9)))
+			_hit[i] = clock
 			chaos._ring_at(Vector3(court.roster[i].position.x, 0.05, _line_z), Color("#f4f0ff"), 1.0, 0.35)
 
 func _sway_kite() -> void:
@@ -659,9 +695,17 @@ func _build_moto(root: Node3D) -> void:
 	_bike_beam = _part(root, strip, Vector3.ZERO, Color(1.0, 0.9, 0.35, 0.32))
 
 func _begin_moto() -> void:
-	var side := 1.0 if rng.randf() < 0.5 else -1.0
-	_lane = EVENTS.bike_lane(side, court.HALF)
-	_bike_dir = 1.0 if rng.randf() < 0.5 else -1.0
+	var m := EVENTS.of("moto")
+	var passes := maxi(1, int(m.get("passagens", 3)))
+	_bike_lanes = EVENTS.bike_lanes(rng, passes, court.HALF)
+	_bike_dirs.clear()
+	var dir := 1.0 if rng.randf() < 0.5 else -1.0
+	for k in passes:
+		_bike_dirs.append(dir)
+		dir = -dir
+	_bike_pass = 0
+	_lane = _bike_lanes[0]
+	_bike_dir = _bike_dirs[0]
 	_bike.position = Vector3(-_bike_dir * (court.HALF.x + 5.0), 0.0, _lane)
 	_bike.rotation.y = atan2(-_bike_dir, 0.0)
 	_bike_beam.position = Vector3(0, 0.025, _lane)
@@ -676,9 +720,42 @@ func _go_moto() -> void:
 	_bike_beam.show()
 
 func _on_moto(_dt: float) -> void:
-	var travel := float(EVENTS.of("moto").get("travessia", 1.4))
-	var share := 1.0 - left / travel
-	_bike.position.x = lerpf(-_bike_dir * (court.HALF.x + 2.0), _bike_dir * (court.HALF.x + 5.0), share)
+	var m := EVENTS.of("moto")
+	var travel := float(m.get("travessia", 1.35))
+	var gap := float(m.get("pausa_faixa", 0.65))
+	var passes := maxi(1, _bike_lanes.size())
+	var seg := travel + gap
+	# Pass 0 drives right after warn_left; subsequent passes telegraph during gap then drive.
+	var idx := 0
+	var in_gap := false
+	var share := 0.0
+	if clock < travel or passes == 1:
+		idx = 0
+		share = clampf(clock / travel, 0.0, 1.0)
+	else:
+		var rest := clock - travel
+		idx = mini(passes - 1, 1 + int(rest / seg))
+		var local_t := rest - float(idx - 1) * seg
+		if local_t < gap:
+			in_gap = true
+			share = local_t / maxf(gap, 0.01)
+		else:
+			share = clampf((local_t - gap) / travel, 0.0, 1.0)
+	if idx != _bike_pass:
+		_bike_pass = idx
+		_lane = _bike_lanes[idx]
+		_bike_dir = _bike_dirs[idx]
+		_hit.clear()
+		_bike_beam.position = Vector3(0, 0.025, _lane)
+		_bike.position.z = _lane
+		_bike.rotation.y = atan2(-_bike_dir, 0.0)
+	if in_gap:
+		_bike_beam.visible = fmod(share * 5.0, 1.0) < 0.55
+		_bike.position = Vector3(-_bike_dir * (court.HALF.x + 2.5 + (1.0 - share) * 2.5), 0.0, _lane)
+		_bike.rotation.z = 0.0
+		return
+	_bike_beam.show()
+	_bike.position = Vector3(lerpf(-_bike_dir * (court.HALF.x + 2.0), _bike_dir * (court.HALF.x + 5.0), share), 0.0, _lane)
 	_bike.rotation.z = sin(share * 18.0) * 0.04
 	if mirror:
 		return
@@ -688,8 +765,8 @@ func _on_moto(_dt: float) -> void:
 			continue
 		var pushed := _clamp_court(EVENTS.bike_push(at, _lane), 0.35)
 		court.roster[i].position = Vector3(pushed.x, at.y, pushed.z)
-		_knock(i, float(EVENTS.of("moto").get("queda", 0.8)))
-		chaos._ring_at(Vector3(at.x, 0.05, at.z), VISUAL.YELLOW, 1.2, 0.35)
+		_knock(i, float(m.get("queda", 2.3)))
+		chaos._ring_at(Vector3(at.x, 0.05, at.z), VISUAL.YELLOW, 1.3, 0.35)
 
 func _end_moto() -> void:
 	_bike_beam.hide()
@@ -763,7 +840,7 @@ func _build_macaco(root: Node3D) -> void:
 
 func _begin_macaco() -> void:
 	var side := 1.0 if rng.randf() < 0.5 else -1.0
-	_monkey_home = Vector3(side * 5.2, 2.9, rng.randf_range(-7.0, 7.0))
+	_monkey_home = Vector3(side * (court.HALF.x * 0.62), 2.9, rng.randf_range(-court.HALF.y * 0.68, court.HALF.y * 0.68))
 	_monkey.global_position = _monkey_home + Vector3.UP * 6.0
 	_monkey.rotation.y = PI * 0.5 * side
 	_monkey_grabbed = -1.0
@@ -798,10 +875,10 @@ func _on_macaco(dt: float) -> void:
 			_monkey_grabbed = 0.0
 			court.pass_target = -1
 			court.message = "O macaco roubou a bola!"
-		elif _ball_loose_low(1.2) and court._flat_distance(court.ball.position, _monkey_home) < float(m.get("alcance_chao", 4.0)):
+		elif _ball_loose_low(1.6) and court._flat_distance(court.ball.position, _monkey_home) < float(m.get("alcance_chao", 7.5)):
 			# It swings down to the loose ball.
 			var to: Vector3 = court.ball.position + Vector3(0.0, 0.75, 0.25) - _monkey.global_position
-			_monkey.global_position += to.limit_length(7.0 * dt)
+			_monkey.global_position += to.limit_length(8.5 * dt)
 		else:
 			_monkey.global_position = _monkey.global_position.move_toward(_monkey_home, 4.0 * dt)
 	else:
@@ -986,10 +1063,13 @@ func _build_portais(root: Node3D) -> void:
 
 func _begin_portais() -> void:
 	var p := EVENTS.of("portais")
-	var span: Array = p.get("do_meio", [4.0, 6.5])
+	var span: Array = p.get("do_meio", [3.5, 7.5])
 	var height := float(p.get("altura", 1.9))
-	_portal_at = [Vector3(rng.randf_range(-3.0, 3.0), height, -rng.randf_range(float(span[0]), float(span[1]))),
-		Vector3(rng.randf_range(-3.0, 3.0), height, rng.randf_range(float(span[0]), float(span[1])))]
+	var x_span: float = court.HALF.x * 0.55
+	var z_max: float = minf(float(span[1]), court.HALF.y - 2.5)
+	var z_min: float = minf(float(span[0]), z_max)
+	_portal_at = [Vector3(rng.randf_range(-x_span, x_span), height, -rng.randf_range(z_min, z_max)),
+		Vector3(rng.randf_range(-x_span, x_span), height, rng.randf_range(z_min, z_max))]
 	for k in 2:
 		_portals[k].position = _portal_at[k]
 		_portals[k].scale = Vector3.ONE * 0.01

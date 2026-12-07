@@ -6,6 +6,7 @@ extends Node3D
 ## The rules are caos_basquete.gd's; basketball.gd calls the hooks below.
 
 const RULES := preload("res://game/basketball/caos_basquete.gd")
+const CARD_VIEW := preload("res://game/basketball/carta_caos_basquete.gd")
 const EVENTS := preload("res://game/basketball/eventos_basquete.gd")
 const EVENTS_GAME := preload("res://game/basketball/eventos_basquete_jogo.gd")
 const KEYS := preload("res://game/core/teclas_esportes.gd")
@@ -15,6 +16,9 @@ const SPECIAL_TINT := Color("#b9a4ff")
 const COLORS := {RULES.METEORO: VISUAL.CORAL, RULES.TELEGUIADO: VISUAL.LAVENDER,
 	RULES.IMA: VISUAL.MINT, RULES.RELAMPAGO: VISUAL.YELLOW}
 const GOLD := Color("#ffc94a")
+const CARD_HOLD := 1.45
+const CARD_BIG := 0.80
+const CARD_SMALL := 0.40
 
 var court: Node3D
 var rng := RandomNumberGenerator.new()
@@ -65,8 +69,10 @@ var _meter: ProgressBar
 var _meter_fill: StyleBoxFlat
 var _meter_label: Label
 var _meter_box: Control
-var _card_label: Label
-var _card_hint: Label
+var _card_view: Control
+var _card_tween: Tween
+var _card_deal_pending := false
+var _card_dealt := ""
 var _shout: Label
 var _shout_left := 0.0
 var _ready_tags: Array[Label3D] = []
@@ -581,8 +587,8 @@ func _set_card(next: String, zone_team: int) -> void:
 		if team < 0:
 			team = court._team(int(court.owner_index)) if int(court.owner_index) >= 0 else rng.randi() % 2
 		_place_zone(team)
+	_card_deal_pending = true
 	_show_card()
-	_shout_text("CARTA: " + String(RULES.CARD_NAMES.get(card, card.to_upper())), GOLD, 1.6)
 
 ## The card's look: the rims' size and the golden zone.
 func _show_card() -> void:
@@ -642,6 +648,7 @@ func apply_lan_state(state: Array) -> void:
 	if next != card:
 		card = next
 		stats.cartas.append(card)
+		_card_deal_pending = true
 		_show_card()
 	elif _zone_disc != null and _zone_disc.visible:
 		_show_card()
@@ -706,22 +713,9 @@ func _build_hud() -> void:
 	_meter.show_percentage = false
 	_meter.custom_minimum_size = Vector2(260, 10)
 	column.add_child(_meter)
-	var card_panel := VISUAL.hud_panel(GOLD, 10)
-	_layer.add_child(card_panel)
-	card_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	card_panel.offset_left = -170
-	card_panel.offset_right = 170
-	card_panel.offset_top = 96
-	var card_column := VBoxContainer.new()
-	card_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card_column.add_theme_constant_override("separation", 0)
-	card_panel.add_child(card_column)
-	_card_label = VISUAL.label("", 18, GOLD, VISUAL.DISPLAY)
-	_card_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	card_column.add_child(_card_label)
-	_card_hint = VISUAL.label("", 13, VISUAL.MUTED)
-	_card_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	card_column.add_child(_card_hint)
+	_card_view = CARD_VIEW.new()
+	_card_view.visible = false
+	_layer.add_child(_card_view)
 	_shout = VISUAL.label("", 46, VISUAL.CORAL, VISUAL.DISPLAY)
 	_layer.add_child(_shout)
 	_shout.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -815,6 +809,38 @@ func _ring_at(at: Vector3, color: Color, radius: float, seconds: float) -> void:
 	ring.scale = Vector3.ONE * 0.2
 	_rings.append({"node": ring, "radius": radius, "left": seconds, "time": seconds})
 
+func _card_tucked_position() -> Vector2:
+	var dev_visible: bool = court.developer_camera_label != null and court.developer_camera_label.visible
+	var corner := Vector2(18.0, 48.0 if dev_visible else 18.0)
+	var pivot: Vector2 = CARD_VIEW.CARD_SIZE * 0.5
+	return corner - pivot * (1.0 - CARD_SMALL)
+
+## Deals the active chaos card: flips in large near the center, holds briefly,
+## then shrinks to stay tucked in the top-left corner of the HUD.
+func _deal_card() -> void:
+	if _card_view == null or card.is_empty():
+		return
+	_card_deal_pending = false
+	_card_dealt = card
+	if _card_tween != null:
+		_card_tween.kill()
+	var view := get_viewport().get_visible_rect().size
+	var pivot: Vector2 = CARD_VIEW.CARD_SIZE * 0.5
+	_card_view.card = card
+	_card_view.note = ""
+	_card_view.urgent = false
+	_card_view.visible = true
+	_card_view.position = Vector2(view.x * 0.5 - pivot.x, view.y * 0.5 - pivot.y - 24.0)
+	_card_view.scale = Vector2(0.02, 1.0)
+	_card_view.modulate.a = 1.0
+	var tucked := _card_tucked_position()
+	_card_tween = create_tween()
+	_card_tween.tween_property(_card_view, "scale", Vector2.ONE * CARD_BIG, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_card_tween.tween_interval(CARD_HOLD)
+	_card_tween.tween_property(_card_view, "position", tucked, 0.45).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	_card_tween.parallel().tween_property(_card_view, "scale", Vector2.ONE * CARD_SMALL, 0.45).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	court._basket_sound(court.BOUNCE_AUDIO, -6.0, 1.6)
+
 func _update_hud(dt: float) -> void:
 	var me: int = court.local_slot
 	var mine := energy[me] if me < energy.size() else 0.0
@@ -824,12 +850,24 @@ func _update_hud(dt: float) -> void:
 	_meter_label.text = KEYS.fill("basquete", "ESPECIAL · PRONTO  {especial1} / {especial2}") if full else "ESPECIAL  %d%%" % roundi(mine * 100.0)
 	_meter_label.add_theme_color_override("font_color", VISUAL.YELLOW if full else VISUAL.CREAM)
 	_meter_box.visible = not court.finished and not court.presenting
-	_card_label.text = "CARTA: " + String(RULES.CARD_NAMES.get(card, card.to_upper()))
-	var hint := String(RULES.CARD_HINTS.get(card, ""))
-	if card == "bola_quente" and hot_time > 0.05:
-		hint = "BOLA QUENTE  %.1f s" % maxf(0.0, RULES.hot_limit() - hot_time)
-	_card_hint.text = hint
-	_card_label.get_parent().get_parent().visible = not court.finished and not court.presenting
+	var show_card: bool = not court.finished and not court.presenting and not card.is_empty()
+	if not show_card:
+		if _card_tween != null and _card_tween.is_running():
+			_card_tween.kill()
+		if _card_view != null:
+			_card_view.visible = false
+	elif _card_deal_pending or _card_dealt != card:
+		_deal_card()
+	elif _card_view != null:
+		_card_view.visible = true
+		if _card_tween == null or not _card_tween.is_running():
+			_card_view.position = _card_tucked_position()
+			_card_view.scale = Vector2.ONE * CARD_SMALL
+	if _card_view != null and show_card:
+		var settled := _card_tween == null or not _card_tween.is_running()
+		var burning: bool = settled and card == "bola_quente" and hot_time > 0.15
+		_card_view.urgent = burning
+		_card_view.note = "QUEIMA EM %.1f s" % maxf(0.0, RULES.hot_limit() - hot_time) if burning else ""
 	_shout_left = maxf(0.0, _shout_left - dt)
 	_shout.visible = _shout_left > 0.0
 	_shout.modulate.a = clampf(_shout_left / 0.3, 0.0, 1.0)

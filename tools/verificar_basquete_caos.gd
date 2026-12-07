@@ -74,10 +74,12 @@ func _report() -> void:
 	# match need not end); otherwise the match ends at 21.
 	var ok: bool
 	if "--eventos" in OS.get_cmdline_user_args():
-		var deck: Array = load("res://game/basketball/eventos_basquete.gd").deck(String(_court.arena_kind))
+		var rules = load("res://game/basketball/eventos_basquete.gd")
+		var deck: Array = rules.deck(String(_court.arena_kind))
 		var seen: Array = events.stats.eventos if events != null else []
+		var cap: float = float(rules.tuning().get("volta_max", 2.5))
 		ok = events != null and deck.all(func(k): return seen.has(k)) and seen.all(func(k): return deck.has(k)) \
-			and float(events.stats.volta_max) <= 1.2 + 0.001 and int(events.stats.sobrepostos) == 0
+			and float(events.stats.volta_max) <= cap + 0.001 and int(events.stats.sobrepostos) == 0
 	elif "--encher" in OS.get_cmdline_user_args():
 		ok = kinds.values().all(func(n): return n > 0)
 	else:

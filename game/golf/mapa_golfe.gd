@@ -168,13 +168,21 @@ func _draw() -> void:
 		if inner.grow(-4.0).has_point(spot):
 			draw_rect(Rect2(spot - Vector2(3.5, 3.5), Vector2(7, 7)), VISUAL.YELLOW)
 			draw_rect(Rect2(spot - Vector2(3.5, 3.5), Vector2(7, 7)), VISUAL.NIGHT, false, 1.0)
-	# The rooftop cup (Golfe Caos).
+	# The rooftop cup (Golfe Caos): highlighted pad, dashed aerial shortcut from tee, and flag.
 	if roof_cup.is_finite():
 		var top := to_map(f, roof_cup)
+		var tee_map := to_map(f, COURSE.tee(hole))
+		var shortcut := clip_segment(tee_map, top, inner)
+		if not shortcut.is_empty():
+			draw_dashed_line(shortcut[0], shortcut[1], Color(VISUAL.MINT, 0.72), 1.8, 5.0)
 		if inner.grow(-8.0).has_point(top):
-			draw_line(top, top + Vector2(0, -11), VISUAL.CREAM, 1.5)
-			draw_colored_polygon(PackedVector2Array([top + Vector2(0, -11), top + Vector2(7, -8.5), top + Vector2(0, -6)]), VISUAL.MINT)
+			var pad := Rect2(top - Vector2(6.5, 6.5), Vector2(13.0, 13.0))
+			draw_rect(pad, Color(VISUAL.MINT, 0.32))
+			draw_rect(pad, VISUAL.YELLOW, false, 1.5)
+			draw_line(top, top + Vector2(0, -12), VISUAL.CREAM, 1.5)
+			draw_colored_polygon(PackedVector2Array([top + Vector2(0, -12), top + Vector2(8, -9), top + Vector2(0, -6)]), VISUAL.MINT)
 			draw_circle(top, 2.0, VISUAL.NIGHT)
+			draw_string(VISUAL.BODY_BOLD, top + Vector2(-22, 16), "TELHADO", HORIZONTAL_ALIGNMENT_CENTER, 46, 10, VISUAL.MINT)
 	# The cup.
 	var pin := to_map(f, COURSE.pin(hole))
 	draw_line(pin, pin + Vector2(0, -13), VISUAL.CREAM, 1.5)

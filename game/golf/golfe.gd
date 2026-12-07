@@ -1353,6 +1353,8 @@ func _fly(dt: float) -> void:
 			_show_message("ATROPELOU A BOLA!", 1.4, VISUAL.CORAL)
 			_sound(SOUND_BOUNCE, 0.0, 0.6)
 		_take_boxes()
+		if String(g.ball.state) == "rolando":
+			_capybaras(g)
 	_flight_camera(dt)
 	if g.ball.moving():
 		return
@@ -3043,17 +3045,21 @@ func show_boxes_taken(taken: Array) -> void:
 	if _map != null:
 		_map.set("boxes", _box_spots())
 
-## After a shot: balls left at rest by a capybara are taken for a ride
-## (in a race, only [param only]'s: the others may be lining up a shot).
+## After a shot (or while rolling slowly): balls near a capybara are taken for
+## a ride (in a race, only [param only]'s: the others may be lining up a shot).
 func _capybaras(only: Golfer = null) -> void:
 	for g in golfers:
 		if only != null and g != only:
 			continue
-		if g.holed or g.ball.moving() or _rides.any(func(r: Dictionary) -> bool: return r.g == g):
+		if g.holed or _rides.any(func(r: Dictionary) -> bool: return r.g == g):
+			continue
+		if g.ball.moving() and not (String(g.ball.state) == "rolando" and g.ball.vel.length() < 4.5):
 			continue
 		var k := CHAOS.capybara_near(hole_data, g.ball.pos, COURSE.clock)
 		if k < 0:
 			continue
+		g.ball.vel = Vector3.ZERO
+		g.ball.state = "parada"
 		_rides.append({"g": g, "k": k, "until": COURSE.clock + CHAOS.ride_time(), "from": g.ball.pos})
 		_show_message("A CAPIVARA LEVOU A BOLA DE %s!" % ("VOCÊ" if g.own else g.name.to_upper()), 1.8, VISUAL.YELLOW)
 
@@ -3439,9 +3445,12 @@ func _update_chaos_hud() -> void:
 	var you := own_golfer()
 	# The card itself is on screen (the small card under this panel); only
 	# the bomb's fuse is written here.
-	var text := ""
+	var parts: Array[String] = []
 	if chaos_card == "bomba":
-		text = "BOMBA · já explodiu" if you.bombed else "BOMBA · pavio %d/%d" % [you.fuse, CHAOS.fuse(int(hole_data.par))]
+		parts.append("BOMBA · já explodiu" if you.bombed else "BOMBA · pavio %d/%d" % [you.fuse, CHAOS.fuse(int(hole_data.par))])
+	if _roof_cup.is_finite():
+		parts.append("★ TELHADO: jogue por cima dos prédios")
+	var text := "  ·  ".join(parts)
 	_chaos_label.text = text
 	_chaos_label.visible = not text.is_empty()
 	var item_text := ""

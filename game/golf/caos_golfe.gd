@@ -15,7 +15,7 @@ const LABELS := {
 	"gelo": ["GREEN DE GELO", "a bola corre muito mais"],
 	"pulapula": ["PULA-PULA", "a bola quica alto"],
 	"mare": ["MARÉ ALTA", "bunker virou água"],
-	"bomba": ["BOLA-BOMBA", "acerte até o par + 1 ou a bola explode"],
+	"bomba": ["BOLA-BOMBA", "acerte até o par ou a bola explode"],
 }
 
 static func tuning() -> Dictionary:
@@ -139,10 +139,10 @@ static func boxes(h: Dictionary) -> Array:
 	var path: Array = h.path
 	var tee: Vector2 = path[0]
 	var pin: Vector2 = path[path.size() - 1]
-	var margin := float(box.get("margem", 30.0))
-	var side := float(box.get("lado", 0.6)) * float(h.get("fairway_half", 12.0))
+	var margin := float(box.get("margem", 20.0))
+	var side := float(box.get("lado", 0.55)) * float(h.get("fairway_half", 12.0))
 	var spots: Array = []
-	for fraction in (box.get("fracoes", [0.3, 0.5, 0.7]) as Array).slice(0, int(box.get("por_buraco", 3))):
+	for fraction in (box.get("fracoes", [0.22, 0.38, 0.54, 0.70, 0.84]) as Array).slice(0, int(box.get("por_buraco", 5))):
 		var at := _along_path(path, float(fraction))
 		var ahead := _path_dir(path, float(fraction))
 		var across := Vector2(-ahead.y, ahead.x)
@@ -179,7 +179,7 @@ static func _path_dir(path: Array, t: float) -> Vector2:
 ## flying just over it).
 static func takes_box(ball: Vector3, box: Vector2, ground_y: float) -> bool:
 	var info: Dictionary = tuning().get("caixas", {})
-	return Vector2(ball.x, ball.z).distance_to(box) < float(info.get("raio", 6.0)) and ball.y < ground_y + float(info.get("altura", 2.5))
+	return Vector2(ball.x, ball.z).distance_to(box) < float(info.get("raio", 7.5)) and ball.y < ground_y + float(info.get("altura", 6.0))
 
 ## An item from a box.
 static func draw_item(rng: RandomNumberGenerator) -> String:

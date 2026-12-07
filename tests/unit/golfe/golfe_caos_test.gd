@@ -93,8 +93,8 @@ func test_on_ice_a_putt_on_a_sloped_green_still_comes_to_rest() -> void:
 func test_the_bouncy_card_bounces_more() -> void:
 	assert_int(_drive(4, CHAOS.ball_mods("pulapula")).bounces).is_greater(_drive(4, {}).bounces)
 
-func test_the_hurricane_triples_the_wind_and_others_leave_it() -> void:
-	assert_float(CHAOS.wind_scale("furacao")).is_equal(3.0)
+func test_the_hurricane_quadruples_the_wind_and_others_leave_it() -> void:
+	assert_float(CHAOS.wind_scale("furacao")).is_equal(4.0)
 	assert_float(CHAOS.wind_scale("gelo")).is_equal(1.0)
 
 # ------------------------------------------------------------- collisions ---
@@ -103,7 +103,7 @@ func test_a_ball_rolling_into_a_resting_one_passes_its_speed_on() -> void:
 	var hit := CHAOS.collide(Vector3.ZERO, Vector3(0, 0, -5), Vector3(0, 0, -0.3))
 	# Assert
 	assert_bool(hit.is_empty()).is_false()
-	assert_float((hit.rest as Vector3).z).is_equal_approx(-4.5, 0.001)
+	assert_float((hit.rest as Vector3).z).is_equal_approx(-5.25, 0.001)
 	assert_float((hit.moving as Vector3).length()).is_less(0.01)
 
 func test_a_ball_flying_over_or_passing_wide_does_not_touch() -> void:
@@ -501,3 +501,13 @@ func test_the_rooftop_cup_counts_as_holed() -> void:
 	# Assert
 	assert_str(String(ball.state)).is_equal("buraco")
 	assert_vector(ball.pos).is_equal_approx(cup, Vector3.ONE * 0.01)
+
+func test_chaos_courses_have_aerial_rings_dense_hazards_and_longer_holes() -> void:
+	COURSE.roof = true
+	for c in COURSE.course_count():
+		COURSE.use(c)
+		for i in COURSE.count():
+			var h := COURSE.hole(i)
+			assert_float(COURSE.length(h)).override_failure_message("%s %d" % [COURSE.course_name(c), i + 1]).is_greater(240.0)
+			assert_int((h.get("rings", []) as Array).size()).override_failure_message("%s %d rings" % [COURSE.course_name(c), i + 1]).is_greater_equal(2)
+			assert_int((h.get("movers", []) as Array).size()).override_failure_message("%s %d movers" % [COURSE.course_name(c), i + 1]).is_greater_equal(3)
