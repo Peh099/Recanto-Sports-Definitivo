@@ -79,6 +79,8 @@ func _ready() -> void :
 
 
 
+	print("[boot] renderer: %s (%s)" % [RenderingServer.get_current_rendering_method(),
+		RenderingServer.get_current_rendering_driver_name()])
 	if AppData.decide_safe_boot():
 		AppData.relaunch_compatibility()
 		get_tree().quit.call_deferred()
@@ -743,8 +745,14 @@ func flush_saves() -> void :
 	if has_node("/root/Career"):
 		get_node("/root/Career").save_now()
 
+## Quitting cleanly (window closed or quit from a menu) proves the renderer was
+## fine: a boot closed early is never counted as a failed one.
+func _exit_tree() -> void :
+	AppData.boot_succeeded()
+
 func _notification(what: int) -> void :
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		AppData.boot_succeeded()
 		flush_saves()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		_app_focused = what == NOTIFICATION_APPLICATION_FOCUS_IN
