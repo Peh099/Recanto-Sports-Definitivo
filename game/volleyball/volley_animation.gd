@@ -31,6 +31,8 @@ const REACH_AHEAD := 0.4
 const LUNGE_FLAT := 0.25
 const LUNGE_UP := 0.35
 const LUNGE_RATE := 10.0
+## A setter on the floor may step this far (m) to get under the ball.
+const SET_LUNGE := 0.30
 ## Modo Caos super attack swing (seat.power_swing): the arm stays cocked
 ## behind the head until SWING_WHIP of the wind-up, then whips to the ball;
 ## after the contact it follows through across the body to the far hip
@@ -75,6 +77,16 @@ const PIVOT_FULL := 1.8
 const STOP_STEPS_MAX := 0.7
 const MOVE_EASE := 15.0
 const RUN_SPEED := 6.1
+## Stride style on the court (athlete_motion's stride knobs): shoulders'
+## counter-rotation ×TRUNK_TWIST, pelvis turn and trunk side-bend (radians),
+## extra forward lean at a full run (radians), arm drive ×ARM_SWING. Below
+## WALK_SPEED.x (m/s) the stride is a walk, a run from WALK_SPEED.y.
+const TRUNK_TWIST := 1.7
+const PELVIS_SWING := 0.11
+const TRUNK_ROLL := 0.05
+const RUN_LEAN_EXTRA := 0.10
+const ARM_SWING := 1.2
+const WALK_SPEED := Vector2(1.4, 2.7)
 ## Running off the ball faster than a sideways step (court_stride
 ## quadril_virar_de → quadril_virar_ate, m/s) the drawn hips and trunk turn
 ## the way the athlete runs (basketball _turn_hips); the game's facing stays.
@@ -234,7 +246,10 @@ func animate(s, dt: float, ball: Vector3, clock := 0.0, ball_velocity := Vector3
 	if swing_pitch != INF:
 		st.pitch = lerpf(float(st.get("pitch", 0.0)), swing_pitch, 1.0 - exp(-30.0 * dt))
 	else:
-		st.pitch = lerpf(float(st.get("pitch", 0.0)), 0.0 if grounded else air_pitch, weight)
+		# A spike arches the trunk back while the arm is cocked and folds it
+		# forward through the strike (st.arch, set by _reach_arms last frame).
+		var arch := float(st.get("arch", 0.0)) if not grounded else 0.0
+		st.pitch = lerpf(float(st.get("pitch", 0.0)), 0.0 if grounded else air_pitch + arch, weight)
 	var tilt := -clampf(corner * CORNER_LEAN, -CORNER_LEAN_MAX, CORNER_LEAN_MAX) if grounded else 0.0
 	if b.airborne and b.blocking:
 		tilt = -float(b.block_lane) * BLOCK_LANE_LEAN * _team_right_sign(b, face)
@@ -272,6 +287,15 @@ func animate(s, dt: float, ball: Vector3, clock := 0.0, ball_velocity := Vector3
 	st.lean = lerpf(float(st.lean), clampf(accel * ACCEL_LEAN, LEAN_LIMIT.x, LEAN_LIMIT.y), 1.0 - exp(-6.0 * dt))
 	motion.lean = float(st.lean) if grounded else 0.0
 	var run_intensity := smoothstep(2.0, RUN_SPEED * 0.92, speed)
+	# A human stride: the pelvis turns with each step and the shoulders
+	# against it, the trunk rides over the supporting leg, a run leans in;
+	# slow steps are a walk (tall, upright, arms swinging loose).
+	motion.trunk_twist_scale = TRUNK_TWIST
+	motion.pelvis_swing = PELVIS_SWING
+	motion.trunk_roll = TRUNK_ROLL
+	motion.run_lean_extra = RUN_LEAN_EXTRA
+	motion.arm_swing_scale = ARM_SWING
+	motion.walk_blend = 1.0 - smoothstep(WALK_SPEED.x, WALK_SPEED.y, speed) if moving else 0.0
 	var stride := Vector2(gait.phase, run_intensity) if moving else Vector2(-1.0, 0.0)
 	var pace := lerpf(0.78, 1.04, run_intensity) if moving else 1.0
 	var local_motion := node.global_basis.inverse() * flat
@@ -378,6 +402,9 @@ func _reach_arms(s, motion, node: Node3D, clip: String, phase: float, ball: Vect
 	var since := clock - float(contact.get("clock", -INF))
 	motion.stretch_limit = POSE_STRETCH
 	var state := _seat_state(s.id)
+	# Set again below by the branch that poses this frame's arms.
+	state.arch = 0.0
+	state.reach_kind = -1
 	if bool(state.dive_recovery) and not b.airborne and since > CONTACT_HOLD:
 		var from_contact: Dictionary = state.get("dive_palms", {}) if since < CONTACT_HOLD + 0.12 else {}
 		_floor_support(motion, basis, node.global_position, phase, b.diving > 0.0,
@@ -411,10 +438,19 @@ func _reach_arms(s, motion, node: Node3D, clip: String, phase: float, ball: Vect
 	elif since >= 0.0 and since < CONTACT_HOLD:
 		motion.stretch_limit = REACH_STRETCH
 		var contact_at: Vector3 = contact.at
-		if int(contact.kind) == KIND.SPIKE or int(contact.kind) == KIND.DUMP:
-			contact_at += attack_direction(basis) * ATTACK_PALM_TRAVEL * smoothstep(0.03, CONTACT_HOLD, since)
-		_contact_hands(motion, basis, contact_at, contact)
+		var attack := int(contact.kind) == KIND.SPIKE or int(contact.kind) == KIND.DUMP
+		var travel := ATTACK_PALM_TRAVEL * smoothstep(0.03, CONTACT_HOLD, since)
+		if attack and not bool(contact.get("serve", false)):
+			# The palm comes down on top of the ball and drives through it.
+			var way := attack_direction(basis)
+			_pose_palm(motion, basis, HIT_SIDE, attack_palm(motion, basis, contact_at) + way * travel, way, basis.z)
+			state.arch = lerpf(SPIKE_ARCH, SPIKE_CRUNCH, smoothstep(0.0, CONTACT_HOLD, since))
+		else:
+			if attack:
+				contact_at += attack_direction(basis) * travel
+			_contact_hands(motion, basis, contact_at, contact)
 		_seat_state(s.id).reaching = contact.at
+		_seat_state(s.id).reach_kind = int(contact.kind)
 	elif since >= CONTACT_HOLD and since < 0.30 and int(contact.get("kind", -1)) == KIND.BLOCK:
 		var recovery := smoothstep(CONTACT_HOLD, 0.30, since)
 		var at: Vector3 = TOUCH.clear_ball(motion, contact.at, BALL_RADIUS, basis.z)
@@ -425,8 +461,10 @@ func _reach_arms(s, motion, node: Node3D, clip: String, phase: float, ball: Vect
 		var head := TOUCH.head_center(motion)
 		var finish := node.global_position + basis * hit_x(Vector3(-0.20, 0.72, 0.45))
 		var way := attack_direction(basis)
-		var start: Vector3 = contact.at + way * (ATTACK_PALM_TRAVEL - BALL_RADIUS - TOUCH.SKIN)
+		var start: Vector3 = attack_palm(motion, basis, contact.at) + way * ATTACK_PALM_TRAVEL
+		state.arch = lerpf(SPIKE_CRUNCH, 0.0, u)
 		if bool(contact.get("serve", false)):
+			state.arch = 0.0
 			var safe := TOUCH.clear_ball(motion, contact.at + way * ATTACK_PALM_TRAVEL, BALL_RADIUS, basis.z)
 			way = _serve_direction(motion, basis, safe)
 			start = safe - way * (BALL_RADIUS + TOUCH.SKIN)
@@ -523,13 +561,18 @@ func _lunge(s, st: Dictionary, motion, dt: float) -> void:
 	var want := Vector3.ZERO
 	var target: Vector3 = st.reaching
 	if target != Vector3.INF and s.body.down <= 0.0 and s.body.diving <= 0.0:
-		var kind := int(s.contact.get("kind", KIND.SET))
+		var kind := int(st.get("reach_kind", -1))
+		if kind < 0:
+			kind = int(s.contact.get("kind", KIND.SET))
 		var palms: Vector3 = TOUCH.palms(motion, touch_sides(kind))
 		var away := (target - TOUCH.head_center(motion)).normalized()
 		var gap := target - away * (BALL_RADIUS + TOUCH.SKIN) - palms
 		# The palms already carry the current lean: add what is still missing.
 		want = (st.lunge as Vector3) + gap
 		var flat_cap := LUNGE_FLAT if s.body.airborne else LUNGE_FLAT * 0.45
+		if kind == KIND.SET and not s.body.airborne:
+			# A setter steps under the ball so the hands stay over the forehead.
+			flat_cap = SET_LUNGE
 		want = Vector3(want.x, 0.0, want.z).limit_length(flat_cap) \
 			+ Vector3.UP * clampf(want.y, 0.0 if not s.body.airborne else -LUNGE_UP, LUNGE_UP)
 	st.lunge = (st.lunge as Vector3).lerp(want, 1.0 - exp(-LUNGE_RATE * dt))
@@ -593,9 +636,10 @@ func _hands_at(motion, basis: Basis, at: Vector3, kind: int) -> void:
 			_block_palms(motion, basis, at, 0.0)
 		KIND.SPIKE, KIND.DUMP:
 			motion.stretch_limit = REACH_STRETCH
-			# Palm above the ball, facing down and forward through the strike.
+			# Palm on top of the ball, facing down and forward through the
+			# strike, the ball high and in front of the hitting shoulder.
 			var way := attack_direction(basis)
-			_pose_palm(motion, basis, HIT_SIDE, at - way * (BALL_RADIUS + TOUCH.SKIN), way, basis.z)
+			_pose_palm(motion, basis, HIT_SIDE, attack_palm(motion, basis, at), way, basis.z)
 		KIND.BUMP, KIND.CAROM:
 			var chest := head + Vector3.DOWN * 0.45
 			var way := (at - chest).normalized()
@@ -614,7 +658,10 @@ func _hands_at(motion, basis: Basis, at: Vector3, kind: int) -> void:
 					var hand := skeleton.to_global(skeleton.get_bone_global_pose(hand_bone).origin)
 					wrist += (platform - elbow.lerp(hand, 0.68)).limit_length(0.06)
 		_:
-			# Both hands on the ball's near side, a hand's width apart.
+			# Both hands on the ball's near side, a hand's width apart, always
+			# above and in front of the forehead (never reaching back over
+			# the head: the body steps under the ball instead, _lunge).
+			at = TOUCH.clear_ball(motion, set_point(motion, basis, at), BALL_RADIUS, basis.z)
 			var way := (at - head).normalized()
 			for side in [-1.0, 1.0]:
 				var apart := 0.10
@@ -664,6 +711,50 @@ func _ready_platform(motion, basis: Basis, feet: Vector3) -> void:
 		_pose_palm(motion, basis, side, palm, (Vector3.UP + basis.z).normalized(), basis.z)
 
 const ATTACK_PALM_TRAVEL := 0.22
+## The set window: the ball's centre at least SET_WINDOW.z ahead of and
+## SET_WINDOW.y above the head's centre, within SET_WINDOW.x to a side
+## (athlete space, m). A ball outside it moves toward it by at most
+## WINDOW_SHIFT (the drawn ball sits on the palms at the touch anyway).
+const SET_WINDOW := Vector3(0.30, 0.26, 0.22)
+const WINDOW_SHIFT := 0.24
+## The set window's top (m above the head's centre): a ball still higher is
+## waited for with the hands there, in front of the forehead, not straight up.
+const SET_TOP := 0.50
+## The hitting palm at the strike: this far from the hitting shoulder, as a
+## share of the arm, along ATTACK_REACH (athlete space, +x = hitting side):
+## high and a little in front, so the hand comes down onto the ball's top.
+const ATTACK_REACH := Vector3(0.10, 0.86, 0.42)
+const ATTACK_ARM_SHARE := 0.93
+## Before the strike the palm waits above the ball (ATTACK_RAISE m up and
+## ATTACK_BACK m back) and comes down onto it as the ball arrives.
+const ATTACK_RAISE := 0.34
+const ATTACK_BACK := 0.16
+## Trunk pitch of a spike (radians, + = forward): arched back while the arm
+## is cocked, folding forward through the strike.
+const SPIKE_ARCH := -0.13
+const SPIKE_CRUNCH := 0.20
+
+## Where a set plays ball [param at] (world): moved toward the set window
+## above and in front of the forehead, by at most [param max_shift] m.
+static func set_point(motion, basis: Basis, at: Vector3, max_shift := WINDOW_SHIFT) -> Vector3:
+	var head := TOUCH.head_center(motion)
+	var local := basis.inverse() * (at - head)
+	var wanted := Vector3(clampf(local.x, -SET_WINDOW.x, SET_WINDOW.x),
+		clampf(local.y, SET_WINDOW.y, SET_TOP), maxf(local.z, SET_WINDOW.z))
+	return at + (basis * (wanted - local)).limit_length(max_shift)
+
+## The hitting palm on ball [param at] for a spike or a dump: on the ball's
+## top, the ball moved toward the strike point (high, in front of the
+## hitting shoulder) by at most WINDOW_SHIFT.
+static func attack_palm(motion, basis: Basis, at: Vector3) -> Vector3:
+	var way := attack_direction(basis)
+	var shoulder: Vector3 = motion.experimental_shoulder(HIT_SIDE)
+	var reach: float = motion.experimental_arm_length(HIT_SIDE) * ATTACK_ARM_SHARE
+	var strike := shoulder + (basis * hit_x(ATTACK_REACH)).normalized() * reach
+	var ball := strike + way * (BALL_RADIUS + TOUCH.SKIN)
+	ball = at + (ball - at).limit_length(WINDOW_SHIFT)
+	ball = TOUCH.clear_ball(motion, ball, BALL_RADIUS, basis.z)
+	return ball - way * (BALL_RADIUS + TOUCH.SKIN)
 
 ## Downward attack direction also used when placing the ball against the palm.
 static func attack_direction(basis: Basis) -> Vector3:
@@ -728,22 +819,56 @@ func _ready_hands(s, motion, basis: Basis, ball: Vector3, ball_velocity: Vector3
 			kind = KIND.SPIKE if ball.y - b.position.y >= float(t.ataque_altura) else KIND.DUMP
 		elif to_ball.y > 0.0 or s.get("holding_set") == true:
 			kind = KIND.SET
+		var state := _seat_state(s.id)
+		state.reaching = ball
+		state.reach_kind = kind
+		if kind == KIND.SPIKE or kind == KIND.DUMP:
+			# The palm waits above and behind the ball's top and comes down
+			# onto it as the ball arrives: the strike is from above.
+			var arrive := 1.0 - smoothstep(reach * 0.8, reach + REACH_AHEAD, ball.distance_to(chest))
+			var raise := (Vector3.UP * ATTACK_RAISE - basis.z * ATTACK_BACK) * (1.0 - arrive)
+			var way := attack_direction(basis)
+			_pose_palm(motion, basis, HIT_SIDE, attack_palm(motion, basis, ball) + raise, way, basis.z.lerp(Vector3.UP, 0.5 * (1.0 - arrive)).normalized())
+			_aim_off_arm(motion, basis, ball)
+			state.arch = SPIKE_ARCH * (1.0 - arrive * 0.5)
+			return
+		if kind == KIND.SET:
+			# Waiting for the ball: the hands in the set window, whatever its
+			# height; the touch itself snaps the drawn ball onto them.
+			_hands_at(motion, basis, set_point(motion, basis, ball, INF), kind)
+			return
 		_hands_at(motion, basis, ball, kind)
-		_seat_state(s.id).reaching = ball
 		return
 	if to_ball.length() > READY_RANGE:
 		return
 	if b.airborne:
-		var cocked := TOUCH.around_head(motion, basis * hit_x(Vector3(0.9, 0.45, -0.45)), 0.1)
-		motion.reach_experimental_arm(HIT_SIDE, cocked, basis * hit_x(Vector3(1.0, -0.2, -0.3)), basis * hit_x(Vector3(0.9, 0.45, -0.45)), basis * Vector3(0, 0.2, 1))
+		# Bow and arrow: the hitting elbow high, the hand cocked up behind the
+		# head; the other arm reaches up toward the ball.
+		var cocked := TOUCH.around_head(motion, basis * hit_x(Vector3(0.62, 0.78, -0.42)), 0.12)
+		motion.reach_experimental_arm(HIT_SIDE, cocked, basis * hit_x(Vector3(1.0, 0.35, -0.45)), basis * hit_x(Vector3(0.3, 0.9, -0.3)), basis * Vector3(0, 0.2, 1))
+		_aim_off_arm(motion, basis, ball)
+		_seat_state(s.id).arch = SPIKE_ARCH
 	elif to_ball.y > 0.0 or s.get("holding_set") == true:
 		for side in [-1.0, 1.0]:
-			var wrist := TOUCH.overhead_wrist(motion, basis, side, 0.1)
+			# Hands up in front of the forehead (not straight overhead).
+			var wrist := TOUCH.overhead_wrist(motion, basis, side, 0.1, 0.0, 1.6)
 			motion.reach_experimental_arm(side, wrist, basis * Vector3(side, -0.1, 0.5), Vector3.UP, basis * Vector3(0, 1.0, 1.1))
 	else:
 		for side in [-1.0, 1.0]:
 			var wrist := node_point(basis, b.position, BUMP_HANDS, side)
 			motion.reach_experimental_arm(side, wrist, basis * Vector3(side, -0.3, -0.2), basis * Vector3(0, -0.3, 1).normalized(), basis * Vector3(-side, 0.4, 0.0))
+
+## The non-hitting arm of a spike points up at the ball (aim and balance),
+## never lower than OFF_ARM_RISE up from the shoulder.
+const OFF_ARM_RISE := 0.45
+
+func _aim_off_arm(motion, basis: Basis, ball: Vector3) -> void:
+	var shoulder: Vector3 = motion.experimental_shoulder(-HIT_SIDE)
+	var way := shoulder.direction_to(ball)
+	way = (way + basis.z * 0.35).normalized()
+	way.y = maxf(way.y, OFF_ARM_RISE)
+	var wrist := TOUCH.reach_point(motion, -HIT_SIDE, way.normalized(), 0.9)
+	motion.reach_experimental_arm(-HIT_SIDE, wrist, basis * hit_x(Vector3(-1.0, -0.3, -0.2)), way.normalized(), basis * Vector3(0, 0.3, 1))
 
 static func node_point(basis: Basis, origin: Vector3, local: Vector3, side: float) -> Vector3:
 	return origin + basis * Vector3(side * local.x, local.y, local.z)

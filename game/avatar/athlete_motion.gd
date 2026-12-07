@@ -118,6 +118,23 @@ const SLIDE_ARM_SPREAD := 0.55
 ## Extra forward lean of the trunk (radians, + = forward; set before
 ## animate(), kept): into a start, back against a stop.
 var lean := 0.0
+## Stride style (set before animate(), kept; the defaults are the stride the
+## other sports use). A sport may ask for a more human trunk:
+## [member trunk_twist_scale] scales the shoulders' counter-rotation against
+## each step; [member pelvis_swing] (radians) turns the pelvis with the
+## swinging leg, opposite the shoulders; [member trunk_roll] (radians) bends
+## the trunk over the supporting leg; [member run_lean_extra] (radians) leans
+## a full run further forward; [member arm_swing_scale] scales how far the
+## arms drive. [member walk_blend] (0..1, for this frame) turns a slow stride
+## into a walk: taller hips, upright trunk, nearly straight elbows.
+var trunk_twist_scale := 1.0
+var pelvis_swing := 0.0
+var trunk_roll := 0.0
+var run_lean_extra := 0.0
+var arm_swing_scale := 1.0
+var walk_blend := 0.0
+## Pelvis turn of the stride this frame (radians), from pelvis_swing.
+var _gait_pelvis := 0.0
 ## Changes of pose (standing to stance, stopping, a defense toggled) ease in
 ## at this rate (1/s) instead of jumping: the hips' height, the trunk and the
 ## legs' angles move toward the new pose over about 1/POSE_EASE_RATE s.
@@ -429,8 +446,10 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 	var torso := Basis(Quaternion(Vector3.UP, torso_axis))
 	var lateral := smoothstep(0.28, 0.90, absf(_stride_direction.x)) if contact_gait else 0.0
 	_breath_now = 0.0
+	_gait_pelvis = 0.0
 	if contact_gait:
 		var run := stride.y
+		var walk := clampf(walk_blend, 0.0, 1.0) * (1.0 - run)
 		var cycle := stride.x * TAU
 		var load := (1.0 - cos(cycle * 2.0)) * 0.5
 		spine_delta = Vector3(-cos(cycle) * lerpf(0.020, 0.014, run),
@@ -438,11 +457,19 @@ func _apply(grounded: bool, stride: Vector2, contact_gait: bool) -> void:
 		if gait_weight > 0.0:
 			# The court's stride sets the bounce (low at mid-stance, high in the flight).
 			spine_delta.y = lerpf(spine_delta.y, lerpf(-0.060, -0.085, run) + gait_bounce / AVATAR_TO_WORLD, gait_weight)
+		# A walk carries the hips tall over nearly straight legs.
+		spine_delta.y = lerpf(spine_delta.y, -0.022 + load * 0.012, walk)
 		# Lean into the run while the shoulders counter-rotate against each stride;
 		# sliding, the trunk stays square and leans forward over low, level hips.
 		var slide := clampf(gait_slide, 0.0, 1.0) * gait_weight
-		torso = Basis(Vector3.UP, -cos(cycle) * lerpf(0.075, 0.135, run) * (1.0 - slide)) \
-			* Basis(Vector3.RIGHT, lerpf(lerpf(0.045, 0.155, run), SLIDE_LEAN, slide))
+		var square := (1.0 - slide) * (1.0 - lateral)
+		var forward := lerpf(lerpf(0.045, 0.155, run) + run_lean_extra * run * run, 0.03, walk)
+		torso = Basis(Vector3.UP, -cos(cycle) * lerpf(0.075, 0.135, run) * trunk_twist_scale * (1.0 - slide)) \
+			* Basis(Vector3.RIGHT, lerpf(forward, SLIDE_LEAN, slide))
+		# The trunk rides over the supporting leg (side 0, +x, carries the
+		# weight while sin(cycle) > 0) and the pelvis turns with the swing leg.
+		torso = Basis(Vector3.BACK, -sin(cycle) * trunk_roll * lerpf(1.0, 0.6, run) * square) * torso
+		_gait_pelvis = cos(cycle) * pelvis_swing * lerpf(0.75, 1.0, run) * square
 		spine_delta.x += _stride_direction.x * lateral * 0.02 * (1.0 - slide)
 		spine_delta.y -= lateral * 0.042 * (1.0 - slide) + SLIDE_SINK * slide
 		torso = Basis(Vector3.RIGHT, clip_lean + lean) * torso
@@ -694,8 +721,14 @@ func _pose_experimental(torso: Basis, thighs: Array[Transform3D], shins: Array[T
 	var hip := rig.find_bone("Hips")
 	lift = _eased_value("lift", lift)
 	rig.set_bone_pose_position(hip, rig.get_bone_rest(hip).origin + axis * Vector3.UP * lift / 1.72)
-	if not is_zero_approx(hips_yaw):
-		_set_model_rotation("Hips", axis, _eased_rotation("Hips", Basis(Vector3.UP, hips_yaw)))
+	# The stride's pelvis turn (pelvis_swing): the hips turn with the swing
+	# leg and the spine turns back by as much, so the shoulders keep the
+	# trunk's own counter-rotation and the arms (chest_chain) follow.
+	var pelvis := hips_yaw + _gait_pelvis
+	if not is_zero_approx(_gait_pelvis):
+		torso = Basis(Vector3.UP, -_gait_pelvis) * torso
+	if not is_zero_approx(pelvis):
+		_set_model_rotation("Hips", axis, _eased_rotation("Hips", Basis(Vector3.UP, pelvis)))
 	else:
 		_set_model_rotation("Hips", axis, _eased_rotation("Hips", Basis.IDENTITY))
 	# Volume-preserving cartoon squash-and-stretch on Hips for lively game feel:
@@ -775,7 +808,7 @@ func _pose_experimental(torso: Basis, thighs: Array[Transform3D], shins: Array[T
 		var upper := Basis(Quaternion(upper_rest, upper_dir))
 		var lower := Basis(Quaternion(lower_rest, lower_dir))
 		var clav_basis := _apply_clavicle_rhythm(suffix, axis, upper_dir)
-		var chest_chain := Basis(Vector3.UP, hips_yaw) * spine_basis * Basis(Vector3.UP, spine_yaw) * chest_basis * clav_basis
+		var chest_chain := Basis(Vector3.UP, pelvis) * spine_basis * Basis(Vector3.UP, spine_yaw) * chest_basis * clav_basis
 		# Ease arm transitions between clips so arms never snap/teleport in 1 frame.
 		var upper_local := _eased_rotation("UpperArm" + suffix, chest_chain.inverse() * upper)
 		var lower_local := _eased_rotation("Forearm" + suffix, upper.inverse() * lower)
@@ -872,9 +905,15 @@ func _limit_elbow(upper: Vector3, lower: Vector3) -> Vector3:
 func _pump_arm(sign_side: float, thigh: Vector3) -> Array[Vector3]:
 	var swing := clampf(-atan2(thigh.z, -thigh.y) / 0.6, -1.0, 1.0)
 	var run := clampf(_gait_run, 0.0, 1.0)
-	var angle := swing * lerpf(0.55, 0.85, run) + 0.05
+	var angle := swing * lerpf(0.55, 0.85, run) * arm_swing_scale + 0.05
 	var flex := lerpf(1.25, 1.6, run) + maxf(swing, 0.0) * 0.2
 	var spread := deg_to_rad(lerpf(8.0, 12.0, run))
+	# Walking: the arms hang and swing from the shoulder, the elbows soft,
+	# bending a little more as the hand comes forward.
+	var walk := clampf(walk_blend, 0.0, 1.0) * (1.0 - run)
+	angle = lerpf(angle, swing * 0.36 + 0.03, walk)
+	flex = lerpf(flex, 0.28 + maxf(swing, 0.0) * 0.32, walk)
+	spread = lerpf(spread, deg_to_rad(6.0), walk)
 	# Sliding: arms out from the sides, elbows bent, hands active and quiet.
 	var slide := clampf(gait_slide, 0.0, 1.0) * gait_weight
 	angle = lerpf(angle, 0.3, slide)
