@@ -68,6 +68,30 @@
 			"pula_pula": {"quique": 2.0, "quique_max": 0.92, "aro": 1.4},
 			"bola_quente": {"limite": 3.0, "fumaca": 2.0, "protegendo": 1.5, "drible_movendo": 1.0},
 			"zona_dourada": {"raio": 1.4, "pontos": 5, "distancia": [3.0, 8.0]}
+		},
+		"eventos": {
+			"espera_inicial": 8.0,
+			"espera": [10.0, 16.0],
+			"aviso": 1.0,
+			"volta_max": 1.2,
+			"reposicao": 1.5,
+			"baralhos": {
+				"street": ["apagao", "vira_lata", "pipa", "moto"],
+				"jungle": ["cipo", "macaco", "chuva", "raiz"],
+				"space": ["gravidade_zero", "portais", "meteoros", "aro_orbita"]
+			},
+			"apagao": {"duracao": 5.0, "escuro": 0.88, "brilho": 70.0},
+			"vira_lata": {"duracao": 6.0, "velocidade": 5.2, "com_bola": 3.6, "pega": 0.9, "zigue": 0.6},
+			"pipa": {"duracao": 5.0, "altura": 1.3, "corrida": 4.3, "pulo": 0.35, "tropeco": 0.6},
+			"moto": {"faixa": 1.5, "travessia": 1.4, "empurra": 1.4, "queda": 0.8, "do_fundo": 1.2},
+			"cipo": {"duracao": 10.0, "perto_aro": 2.4, "pontos": 3, "do_aro": 4.6},
+			"macaco": {"duracao": 7.0, "pega": 1.2, "alcance_chao": 4.0, "segura": 2.0, "arremesso": 1.1},
+			"chuva": {"duracao": 8.0, "frenagem": 0.5, "quique": 0.8},
+			"raiz": {"quantas": 3, "raio": 0.7, "tropeco": 0.6, "duracao": 5.0, "distancia": 1.8},
+			"gravidade_zero": {"duracao": 4.0, "bola": 0.2, "pulo": 0.7},
+			"portais": {"duracao": 8.0, "raio": 0.9, "altura": 1.9, "do_meio": [4.0, 6.5]},
+			"meteoros": {"quantas": 3, "raio": 1.3, "queda": 1.0, "buraco": 4.0, "lento": 0.6, "distancia": 2.4},
+			"aro_orbita": {"duracao": 6.0, "raio": 0.6, "volta": 3.0, "rampa": 0.5}
 		}
 	}
 }

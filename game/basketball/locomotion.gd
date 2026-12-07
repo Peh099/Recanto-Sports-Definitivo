@@ -8,10 +8,11 @@ var landing := 0.0
 var _grounded := true
 var _fall_speed := 0.0
 
-static func velocity(previous: Vector3, desired: Vector3, delta: float) -> Vector3:
+## [param braking_scale] below 1 is a slippery floor (Basquete Caos rain).
+static func velocity(previous: Vector3, desired: Vector3, delta: float, braking_scale := 1.0) -> Vector3:
 	# Braking and reversing need a planted push before accelerating again.
 	var braking := desired.length_squared() < previous.length_squared() or previous.dot(desired) < 0.0
-	return previous.move_toward(desired, (BRAKING if braking else ACCELERATION) * maxf(delta, 0.0))
+	return previous.move_toward(desired, (BRAKING * braking_scale if braking else ACCELERATION) * maxf(delta, 0.0))
 
 func update(delta: float, speed: float, grounded: bool, vertical_speed: float, defending: bool) -> void:
 	var dt := maxf(delta, 0.0)

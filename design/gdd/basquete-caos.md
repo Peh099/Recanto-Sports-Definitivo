@@ -5,6 +5,11 @@ Complementa o basquete normal (`game/basketball/`, números em
 fases. **Fase 1 feita** (2026-12-07): `game/basketball/caos_basquete.gd` (regras),
 `caos_basquete_jogo.gd` (partida), testes em `tests/unit/basquete_caos/`, verificação
 `tools/verificar_basquete_caos.gd` e capturas `tools/captura_basquete_caos.gd`.
+**Fase 2 feita** (2026-12-07): `game/basketball/eventos_basquete.gd` (regras),
+`eventos_basquete_jogo.gd` (partida e visual), testes em
+`tests/unit/basquete_caos/eventos_basquete_test.gd`, verificação
+`verificar_basquete_caos.gd -- <quadra> 150 --eventos` e capturas
+`tools/captura_basquete_eventos.gd`.
 
 **Modo, não quadra.** Como no vôlei, no futebol e no golfe, o Caos é a escolha
 **"Modo: Normal | Caos"** da partida e vale nas **três quadras** (Urbana, Selva,
@@ -205,8 +210,12 @@ não no cipó). Sem alvo válido, o especial **não sai**, a energia fica e apar
   `tests/unit/basquete_caos/`, no padrão de `game/soccer/caos_futebol.gd`.
 - Novo `game/basketball/efeitos_caos_basquete.gd`, com o visual (textos, rastros,
   trincas, anéis, carta no HUD).
-- Para a fase 2, os kits de efeitos do vôlei (`game/volleyball/venues/chaos_fx_kit.gd`,
-  `chaos_weather.gd`) podem ser reaproveitados.
+- Fase 2: `game/basketball/eventos_basquete.gd` (regras) e `eventos_basquete_jogo.gd`
+  (partida e visual), que usa o kit de efeitos do vôlei
+  (`game/volleyball/venues/chaos_fx_kit.gd`). Em `basketball.gd`, os ganchos ficam em
+  `_hoop` (aro em órbita), `_move` (cratera, raiz, piso molhado), `_jump_gravity`,
+  `_ball_lodged` (o macaco segura a bola no alto), a enterrada (cipó) e `add_vine`.
+  Em `locomotion.gd`, `velocity` ganhou a escala de frenagem (chuva).
 
 ## Números ajustáveis (`mecanicas_basquete.json` → `caos`)
 
@@ -250,13 +259,16 @@ não no cipó). Sem alvo válido, o especial **não sai**, a energia fica e apar
 10. Captura de tela retida em `production/qa/evidence/basquete-caos-<data>/`: os
     quatro especiais, as cinco cartas e o HUD, nas três quadras.
 
-## Fase 2 (especificação): eventos da quadra
+## Fase 2: eventos da quadra (feita)
 
 - Eventos sorteados de um baralho (como no vôlei): espera inicial 8 s, depois de 10 a
   16 s entre eventos (`caos.eventos.espera`). O basquete é mais rápido e mais curto
-  que um rally, então os eventos são mais espaçados.
+  que um rally, então os eventos são mais espaçados. O baralho é embaralhado e
+  distribuído inteiro antes de repetir, e nunca sai o mesmo evento duas vezes seguidas.
 - **Um evento grande por vez.** Não começa durante um voo de especial nem na
-  reposição.
+  reposição (cesta sendo mostrada, bola ao alto, ou até 1,5 s depois de uma bola
+  morta, `caos.eventos.reposicao`).
+- Quem cai com a bola na mão (moto, raiz, meteoro, pipa) a solta: ela quica solta.
 - **Sempre avisado:** cada evento mostra um aviso de 1,0 s antes de atingir alguém
   (trinca, sombra, som).
 - **Volta rápida:** quem cai ou é tirado de jogo volta em **até 1,2 s**. Ficar 3 s fora,
@@ -266,34 +278,62 @@ não no cipó). Sem alvo válido, o especial **não sai**, a energia fica e apar
 ### Urbana (favela)
 | Evento | Efeito |
 |---|---|
-| **Apagão** | 5 s de escuridão: a quadra fica escura e só a bola, os aros e as linhas brilham (neon). Ninguém é atingido; é um evento de leitura. |
-| **Vira-lata** | Um cachorro entra pela calçada. Se a bola estiver solta, ele a pega e foge em zigue-zague por até 6 s. Quem encostar nele (E) fica com a bola. Ele nunca tira a bola da mão de ninguém. |
-| **Pipa com cerol** | Uma linha atravessa a quadra na altura do peito, com aviso da pipa no céu. Quem cruzar a linha correndo tropeça por 0,6 s. Andando ou pulando, passa. |
-| **Moto na rua** | Uma moto cruza a linha de fundo de um lado, com farol e buzina 1,0 s antes. Quem estiver na faixa (1,5 m) é empurrado para o lado e cai por 0,8 s. |
+| **Apagão** | 5 s de escuridão: a quadra fica escura e só a bola e os aros ficam iluminados, com um anel neon. As luzes piscam durante o aviso. Ninguém é atingido; é um evento de leitura. As linhas da quadra não brilham: o escuro é uma camada sobre a tela, com furos de luz na bola e nos aros. |
+| **Vira-lata** | Um cachorro caramelo entra pela lateral. Se a bola estiver solta no chão, ele a pega e foge em zigue-zague (para longe de quem está mais perto) por até 6 s. Quem encostar nele fica com a bola: o jogador aperta E; os bots só precisam encostar. Ele nunca tira a bola da mão de ninguém. Correndo atrás da bola vai a 5,2 m/s, mas com a bola na boca trota a 3,6 m/s, abaixo dos 4,2 m/s dos bots que perseguem bola solta; mais rápido, nenhum bot o alcançava. Num teste, o bot recuperou a bola em 4,5–5 s. |
+| **Pipa com cerol** | Por 5 s, uma linha atravessa a quadra de lado a lado a 1,3 m de altura, presa a uma pipa no céu. Durante o aviso, a linha pisca. Quem cruzar a linha correndo (acima de 4,3 m/s) tropeça por 0,6 s. Andando ou pulando (pés acima de 0,35 m), passa. |
+| **Moto na rua** | Uma moto cruza a quadra em 1,4 s, numa faixa de 1,5 m a 1,2 m da linha de fundo de um lado. Durante o aviso, o farol pisca a faixa no chão. Não há buzina, porque o jogo ainda não tem esse som. Quem estiver na faixa quando a moto passa é empurrado 1,4 m para o meio da quadra e cai por 0,8 s. |
 
 ### Selva
 | Evento | Efeito |
 |---|---|
-| **Cipó da sorte** | Um cipó extra desce perto do aro de um time (o cipó já existe, `vine_rope.gd`). Quem pega o cipó com a bola e solta perto do aro faz uma enterrada aérea que vale 3. |
-| **Macaco ladrão** | Um macaco desce de uma árvore e pega a bola solta (ou um passe que passa a até 1,2 m dele), sobe na árvore e a joga de volta na quadra num ponto sorteado depois de 2 s. É o "avião" da Selva. |
-| **Chuva tropical** | 8 s: o piso fica escorregadio, as paradas e os cortes deslizam (frenagem × 0,5) e a bola quica menos (× 0,8). |
-| **Raiz brotando** | Raízes sobem do chão em 3 pontos marcados (aviso de terra tremendo, 1,0 s). Quem estiver em cima tropeça; as raízes ficam 5 s como obstáculo. |
+| **Cipó da sorte** | Por 10 s, um cipó extra desce da copa no meio da quadra, a 4,6 m de um dos aros. Ele usa o mesmo cipó da Selva (`add_vine` em `basketball.gd`). A enterrada aérea feita depois de soltar esse cipó vale 3 se o atleta estiver a até 2,4 m do aro. O cipó só sobe de volta quando ninguém está pendurado nele. Os bots não usam cipós, então o cipó é do jogador. |
+| **Macaco ladrão** | Por 7 s, um macaco fica pendurado num cipó, a 5,2 m do meio da quadra pela lateral. Ele pega a bola solta ou o passe que passa a até 1,2 m da mão dele. Se a bola estiver no chão a até 4 m, ele desce até ela. Depois sobe e, 2 s depois de pegar, a joga num ponto sorteado da quadra (voo de 1,1 s). Se ainda estiver com a bola quando o tempo acaba, a joga antes de ir embora. |
+| **Chuva tropical** | 8 s de chuva, com o céu acinzentado e o piso molhado e brilhando. O piso fica escorregadio: as paradas e os cortes deslizam (frenagem × 0,5) e a bola quica menos (× 0,8). Durante o aviso, a chuva começa fraca. |
+| **Raiz brotando** | Raízes sobem do chão em 3 pontos, a pelo menos 1,8 m um do outro. Durante o aviso, a terra treme e solta poeira. Quem estiver em cima (0,7 m) tropeça por 0,6 s e é empurrado para fora. As raízes ficam 5 s como obstáculo, e ninguém passa por elas a pé. |
 
 ### Órbita
 | Evento | Efeito |
 |---|---|
-| **Gravidade zero** | 4 s: a bola e quem está no ar flutuam (gravidade × 0,1), e o chão segura quem está nele com gravidade × 0,4. Arremessos saem quase retos. |
-| **Portais** | Dois portais (azul e laranja) aparecem por 8 s, um em cada meia quadra. A bola que entra num sai pelo outro com a mesma velocidade. Dá para arremessar através deles. |
-| **Chuva de meteoros** | 3 crateras com aviso (sombra crescendo, 1,0 s). Quem estiver dentro cai por 1,0 s, e a cratera vira um buraco raso por 4 s (anda mais devagar dentro, × 0,6). |
-| **Aro em órbita** | Por 6 s, o aro de um lado gira devagar em volta do poste (raio 0,6 m, uma volta a cada 3 s). |
+| **Gravidade zero** | 4 s: a bola flutua (gravidade × 0,2) e os pulos sobem mais e caem devagar (gravidade do pulo × 0,7). Pontinhos de poeira sobem pela quadra. A especificação pedia × 0,1, mas um arremesso que sobe a 6 m/s chegaria a 18 m e ficaria no ar mais que o próprio evento. O "chão × 0,4" virou só a gravidade do pulo, porque com × 0,4 um pulo passaria de 6 m. |
+| **Portais** | Dois portais (azul e laranja) aparecem por 8 s, um em cada meia quadra, a 4–6,5 m do meio e 1,9 m do chão. Durante o aviso, crescem. A bola solta que entra num (raio 0,9 m) sai pelo outro, no mesmo ponto do anel e com a mesma velocidade. Dá para arremessar através deles. |
+| **Chuva de meteoros** | 3 meteoros caem do céu em 1,0 s, cada um sobre uma sombra que cresce no chão, a pelo menos 2,4 m uma da outra. Quem estiver dentro (1,3 m) quando caem fica 1,0 s no chão, e cada ponto vira uma cratera rasa por 4 s (anda mais devagar dentro, × 0,6). |
+| **Aro em órbita** | Por 6 s, o aro de um lado gira (uma volta a cada 3 s) num círculo de raio 0,6 m que passa pelo lugar normal do aro e fica do lado da quadra, porque a tabela está atrás. Ele começa e para suave (0,5 s). Durante o aviso, o aro pisca. Tabela e suporte ficam parados. |
+
+### Números ajustáveis (`mecanicas_basquete.json` → `caos.eventos`)
+
+| Chave | Padrão | Faixa segura |
+|---|---|---|
+| `espera_inicial` / `espera` | 8 s / [10; 16] s | 5–15 / [8; 25] s |
+| `aviso` | 1,0 s | ≥ 1,0 s (critério 1) |
+| `volta_max` | 1,2 s | ≤ 1,2 s (critério 3) |
+| `reposicao` | 1,5 s | 1–3 s |
+| `vira_lata.velocidade` / `com_bola` | 5,2 / 3,6 m/s | `com_bola` abaixo de 4,2 (a perseguição dos bots, `bots_basquete.json`) |
+| `pipa.corrida` / `pulo` / `tropeco` | 4,3 m/s / 0,35 m / 0,6 s | `corrida` acima da caminhada (3,8) |
+| `moto.faixa` / `travessia` / `empurra` / `queda` | 1,5 m / 1,4 s / 1,4 m / 0,8 s | — |
+| `cipo.perto_aro` / `pontos` / `do_aro` | 2,4 m / 3 / 4,6 m | — |
+| `macaco.pega` / `alcance_chao` / `segura` | 1,2 m / 4 m / 2 s | — |
+| `chuva.frenagem` / `quique` | 0,5 / 0,8 | 0,3–0,8 |
+| `raiz.raio` / `tropeco` / `duracao` | 0,7 m / 0,6 s / 5 s | — |
+| `gravidade_zero.bola` / `pulo` | 0,2 / 0,7 | 0,15–0,4 / 0,6–0,9 |
+| `portais.raio` / `altura` | 0,9 / 1,9 m | — |
+| `meteoros.raio` / `queda` / `buraco` / `lento` | 1,3 m / 1,0 s / 4 s / 0,6 | — |
+| `aro_orbita.raio` / `volta` | 0,6 m / 3 s | 0,3–0,8 m |
 
 ### Critérios de aceite (fase 2)
 1. Cada quadra só sorteia os próprios 4 eventos, todos com aviso de pelo menos 1,0 s.
+   (testes do baralho; `verificar_basquete_caos.gd -- <quadra> 150 --eventos` nas três
+   quadras: só os 4 da quadra, todos saíram.)
 2. Nunca há dois eventos ao mesmo tempo, e nenhum começa durante um especial ou na
-   reposição.
-3. Ninguém fica fora de jogo por mais de 1,2 s.
+   reposição. (teste de `may_start`; a verificação conta 0 sobrepostos.)
+3. Ninguém fica fora de jogo por mais de 1,2 s. (teste de `knock`; a captura põe o
+   jogador no caminho e registra 0,8 s na moto, 0,6 s na raiz e 1,0 s no meteoro.)
 4. Ferramenta de captura `tools/captura_basquete_eventos.gd`, como a do vôlei, com
-   imagens de cada evento retidas.
+   imagens de cada evento retidas em
+   `production/qa/evidence/basquete-caos-eventos-2026-12-07/{basketball,jungle,space}/`.
+
+**Ainda não visto em jogo de verdade:** a enterrada de 3 do Cipó da sorte. O valor é
+coberto pelo teste, mas o voo do cipó até o aro não foi jogado. Os bots também não
+desviam dos avisos de propósito; eles só se mexem com o jogo.
 
 ## Fase 3 (especificação): Caos na LAN e mais cartas
 

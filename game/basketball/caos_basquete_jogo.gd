@@ -6,6 +6,8 @@ extends Node3D
 ## The rules are caos_basquete.gd's; basketball.gd calls the hooks below.
 
 const RULES := preload("res://game/basketball/caos_basquete.gd")
+const EVENTS := preload("res://game/basketball/eventos_basquete.gd")
+const EVENTS_GAME := preload("res://game/basketball/eventos_basquete_jogo.gd")
 const KEYS := preload("res://game/core/teclas_esportes.gd")
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 
@@ -42,6 +44,8 @@ var _bot_wait: Dictionary = {}
 ## What happened (tools/verificar_basquete_caos.gd reads it): specials by
 ## slot and by kind, the cards in the order they came.
 var stats := {"especiais": {}, "tipos": {}, "cartas": []}
+## The court events (fase 2), or null on a court without a deck.
+var events: EVENTS_GAME
 
 # Look.
 var _layer: CanvasLayer
@@ -71,6 +75,11 @@ func setup(owner_court: Node3D) -> void:
 	_build_hud()
 	_build_world()
 	_set_card(RULES.draw_card(rng, ""), rng.randi() % 2)
+	if not EVENTS.deck(String(court.arena_kind)).is_empty():
+		events = EVENTS_GAME.new()
+		events.name = "Eventos"
+		add_child(events)
+		events.setup(court, self)
 
 # --- Hooks from basketball.gd -------------------------------------------------
 
@@ -87,14 +96,43 @@ func busy(index: int) -> bool:
 func protects(index: int) -> bool:
 	return not active.is_empty() and active.kind == RULES.METEORO and int(active.actor) == index
 
+## The ball's share of gravity: the Lua card and the Gravidade zero event.
 func gravity_scale() -> float:
-	return RULES.gravity_scale(card)
+	return RULES.gravity_scale(card) * (events.ball_gravity_scale() if events != null else 1.0)
+
+## The athletes' share of gravity in a jump.
+func jump_gravity_scale() -> float:
+	return RULES.gravity_scale(card) * (events.jump_gravity_scale() if events != null else 1.0)
+
+## Pace of athlete [param index] (a crater slows it).
+func speed_scale(index: int) -> float:
+	return events.speed_scale(index) if events != null else 1.0
+
+## The floor's braking (the rain makes it slippery).
+func braking_scale() -> float:
+	return events.braking_scale() if events != null else 1.0
+
+## A standing root blocks [param at].
+func blocked(at: Vector3) -> bool:
+	return events != null and events.blocked(at)
+
+## Where the rim of [param team] is moved to (Aro em órbita).
+func rim_offset(team: int) -> Vector3:
+	return events.rim_offset(team) if events != null else Vector3.ZERO
+
+## A dunk of [param index] normally worth [param normal] (the lucky vine's is 3).
+func dunk_value(index: int, normal: int) -> int:
+	return events.dunk_value(index, normal) if events != null else normal
+
+## An animal of an event holds the ball.
+func holds_ball() -> bool:
+	return events != null and events.holds_ball()
 
 func rim_scale() -> float:
 	return RULES.rim_scale(card)
 
 func floor_bounce(impact: float, up: float) -> float:
-	return RULES.floor_bounce(card, impact, up)
+	return RULES.floor_bounce(card, impact, up) * (events.bounce_scale() if events != null else 1.0)
 
 func rim_bounce_scale() -> float:
 	return RULES.rim_bounce_scale(card)
@@ -152,9 +190,13 @@ func on_dead_ball() -> void:
 	_end_special()
 	hot_time = 0.0
 	_maybe_change_card()
+	if events != null:
+		events.on_dead_ball()
 
 ## Before basketball.gd steps the ball: true when a special moves it.
 func drives_ball(dt: float) -> bool:
+	if events != null and events.drives_ball(dt):
+		return true
 	if active.is_empty():
 		return false
 	match int(active.kind):
@@ -181,6 +223,8 @@ func tick(dt: float) -> void:
 		RULES.RELAMPAGO:
 			_tick_dash(dt)
 	_tick_hot_ball(dt)
+	if events != null:
+		events.tick(dt)
 
 ## Every rendered frame: the HUD and the effects.
 func _process(dt: float) -> void:

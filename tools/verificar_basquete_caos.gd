@@ -10,6 +10,9 @@ extends SceneTree
 ## meters every 4 s (the player stands still, so one team is a bot short
 ## and earns little): it checks that the bots use all four specials. Without
 ## it, the run reports how fast the meters fill on their own.
+## --eventos checks fase 2 instead (critérios 1–3): the court drew only its
+## own four events, all of them, never two at once, nobody out of play over
+## 1,2 s.
 
 const PLAYER_AT := Vector3(6.0, 0, 0)
 
@@ -64,10 +67,18 @@ func _report() -> void:
 	print("verificar_basquete_caos: placar %d × %d em %.0f s · fim %s" % [_court.score[0], _court.score[1], _time, _court.finished])
 	print("verificar_basquete_caos: especiais por tipo %s · por vaga %s" % [kinds, stats.especiais])
 	print("verificar_basquete_caos: cartas %s" % [stats.cartas])
+	var events = _court.chaos.events
+	if events != null:
+		print("verificar_basquete_caos: eventos %s · fora de jogo no máximo %.2f s · sobrepostos %d" % [events.stats.eventos, events.stats.volta_max, events.stats.sobrepostos])
 	# --encher: every special used (the full meters cancel each other, so the
 	# match need not end); otherwise the match ends at 21.
 	var ok: bool
-	if "--encher" in OS.get_cmdline_user_args():
+	if "--eventos" in OS.get_cmdline_user_args():
+		var deck: Array = load("res://game/basketball/eventos_basquete.gd").deck(String(_court.arena_kind))
+		var seen: Array = events.stats.eventos if events != null else []
+		ok = events != null and deck.all(func(k): return seen.has(k)) and seen.all(func(k): return deck.has(k)) \
+			and float(events.stats.volta_max) <= 1.2 + 0.001 and int(events.stats.sobrepostos) == 0
+	elif "--encher" in OS.get_cmdline_user_args():
 		ok = kinds.values().all(func(n): return n > 0)
 	else:
 		ok = stats.cartas.size() >= 2 and _court.finished and maxi(_court.score[0], _court.score[1]) >= 21

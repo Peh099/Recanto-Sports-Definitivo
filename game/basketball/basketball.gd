@@ -751,7 +751,7 @@ func _gravity() -> float:
 	return MEC.ball_gravity() * (8.4 / GRAVITY if arena_kind == "space" else 1.0) * _chaos_gravity()
 
 func _jump_gravity() -> float:
-	return (9.5 if arena_kind == "space" else 17.0) * _chaos_gravity()
+	return (9.5 if arena_kind == "space" else 17.0) * (chaos.jump_gravity_scale() if chaos != null else 1.0)
 
 ## The Lua card's share of gravity (1 outside the Caos).
 func _chaos_gravity() -> float:
@@ -902,25 +902,8 @@ func _build_jungle(rng: RandomNumberGenerator) -> void:
 	_box(Vector3(0, -0.35, 0), Vector3(92, 0.40, 92), Color("#355e60"))
 	_build_jungle_canopy()
 	for anchor in [Vector3(0.65, 6.3, -3.35), Vector3(-0.65, 6.3, 3.35)]:
-		vine_anchors.append(anchor)
-		vine_riders.append(-1)
-		vine_swing_signs.append(0)
-		vine_angles.append(Vector2.ZERO)
-		vine_rates.append(Vector2.ZERO)
 		_grow_vine_tree(anchor)
-		var vine := CylinderMesh.new()
-		vine.top_radius = 0.065
-		vine.bottom_radius = 0.045
-		vine.height = VINE_LENGTH
-		var pendulum := _mesh(vine, anchor - Vector3.UP * VINE_LENGTH * 0.5, Color("#86a756"))
-		# The rigid pendulum stays as the gameplay reference (grip point, LAN
-		# sync); what players see is the bending rope that follows it.
-		pendulum.visible = false
-		vine_meshes.append(pendulum)
-		var rope := VINE_ROPE.new()
-		add_child(rope)
-		rope.setup(anchor, VINE_LENGTH)
-		vine_ropes.append(rope)
+		add_vine(anchor)
 
 	for side in [-1.0, 1.0]:
 		for i in range(8):
@@ -965,6 +948,29 @@ func _build_station() -> void:
 	for side in [-1.0, 1.0]:
 		for i in range(4):
 			_place_model("space/rock_crystalsLargeA", Vector3(side * (21 + i * 2.5), -4.0 - i, -22 + i * 15), Vector3(8, 5, 7), i * 0.7)
+
+## A vine hanging from [param anchor]; returns its index. The Selva's two,
+## and the Basquete Caos "Cipó da sorte".
+func add_vine(anchor: Vector3) -> int:
+	vine_anchors.append(anchor)
+	vine_riders.append(-1)
+	vine_swing_signs.append(0)
+	vine_angles.append(Vector2.ZERO)
+	vine_rates.append(Vector2.ZERO)
+	var vine := CylinderMesh.new()
+	vine.top_radius = 0.065
+	vine.bottom_radius = 0.045
+	vine.height = VINE_LENGTH
+	var pendulum := _mesh(vine, anchor - Vector3.UP * VINE_LENGTH * 0.5, Color("#86a756"))
+	# The rigid pendulum stays as the gameplay reference (grip point, LAN
+	# sync); what players see is the bending rope that follows it.
+	pendulum.visible = false
+	vine_meshes.append(pendulum)
+	var rope := VINE_ROPE.new()
+	add_child(rope)
+	rope.setup(anchor, VINE_LENGTH)
+	vine_ropes.append(rope)
+	return vine_anchors.size() - 1
 
 func _grow_vine_tree(anchor: Vector3) -> void:
 	var side := signf(anchor.z)
@@ -2432,7 +2438,7 @@ func _physics_process(dt: float) -> void:
 ## True once the loose ball has stayed out of reach and still (see
 ## LODGED_HEIGHT) for LODGED_TIME seconds.
 func _ball_lodged(dt: float) -> bool:
-	var stuck := owner_index < 0 and not opening_tip and not shooting_practice and basket_display_left <= 0.0 \
+	var stuck := owner_index < 0 and not opening_tip and not (chaos != null and chaos.holds_ball()) and not shooting_practice and basket_display_left <= 0.0 \
 		and flight_kind not in ["scored", "dunk_reach"] and ball.position.y > LODGED_HEIGHT \
 		and ball_velocity.length() < LODGED_SPEED
 	lodged_left = lodged_left - dt if stuck else LODGED_TIME
@@ -2726,9 +2732,11 @@ func _move(index: int, direction: Vector3, dt: float, speed: float) -> void:
 	var previous: Vector3 = movement_velocity[index]
 	var vine_flight := last_vine.has(index) and roster[index].position.y > 0.05
 	var desired := direction.limit_length() * speed
+	if chaos != null:
+		desired *= chaos.speed_scale(index)
 	if vine_flight:
 		desired = previous if direction.is_zero_approx() else direction.normalized() * maxf(previous.length(), speed)
-	var next := previous.lerp(desired, 1.0 - exp(-0.9 * dt)) if vine_flight else LOCOMOTION.velocity(previous, desired, dt)
+	var next := previous.lerp(desired, 1.0 - exp(-0.9 * dt)) if vine_flight else LOCOMOTION.velocity(previous, desired, dt, chaos.braking_scale() if chaos != null else 1.0)
 	movement_velocity[index] = next
 	var athlete := roster[index]
 	var start := athlete.position
@@ -2746,6 +2754,8 @@ func _move(index: int, direction: Vector3, dt: float, speed: float) -> void:
 			if _flat_distance(candidate, other.position) < minf(BODY_WIDTH, _flat_distance(athlete.position, other.position)):
 				candidate[axis] = athlete.position[axis]
 				break
+		if chaos != null and candidate.y < 0.6 and chaos.blocked(candidate) and not chaos.blocked(athlete.position):
+			candidate[axis] = athlete.position[axis]
 		athlete.position = candidate
 	var actual := (athlete.position - start) / maxf(dt, 0.001)
 	movement_velocity[index] = actual
@@ -3201,7 +3211,7 @@ func _shoot(index: int, duration: float, aim: Vector3) -> void:
 	if dunk:
 		shot_shooter = index
 		shot_team = _team(index)
-		shot_value = 2
+		shot_value = chaos.dunk_value(index, 2) if chaos != null else 2
 		dunk_actor = index
 		dunk_landing_anchors.clear()
 		dunk_landing_age = 0.0
@@ -5093,7 +5103,9 @@ func reach_limit() -> Vector2:
 	return HALF - Vector2(0.35, 0.35)
 
 func _hoop(team: int) -> Vector3:
-	return Vector3(0, HOOP_Y, -10.6 if team == 0 else 10.6)
+	var rim := Vector3(0, HOOP_Y, -10.6 if team == 0 else 10.6)
+	# Aro em órbita (Basquete Caos, Órbita) moves one rim for a while.
+	return rim + chaos.rim_offset(team) if chaos != null else rim
 
 func _team(index: int) -> int:
 	var teams: Array = match_settings.get("teams", [])
