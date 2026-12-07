@@ -105,8 +105,10 @@ static func background(name: String) -> Texture2D:
 func _init() -> void:
 	transparent_bg = true
 	own_world_3d = true
-	msaa_3d = Viewport.MSAA_2X
-	size = Vector2i(1280, 720)
+	msaa_3d = Viewport.MSAA_4X
+	anisotropic_filtering_level = Viewport.ANISOTROPY_16X
+	texture_mipmap_bias = -0.35
+	size = Vector2i(1600, 900)
 	render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 ## Shows the player in [param name]'s arena ("" hides and stops drawing).

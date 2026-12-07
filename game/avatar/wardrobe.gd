@@ -239,7 +239,9 @@ func _build_preview(parent: Control) -> void:
 	parent.add_child(frame)
 	var viewport := SubViewport.new()
 	viewport.own_world_3d = true
-	viewport.msaa_3d = Viewport.MSAA_2X
+	viewport.msaa_3d = Viewport.MSAA_4X
+	viewport.anisotropic_filtering_level = Viewport.ANISOTROPY_16X
+	viewport.texture_mipmap_bias = -0.35
 	_viewport = viewport
 	frame.add_child(viewport)
 	var studio := Node3D.new()

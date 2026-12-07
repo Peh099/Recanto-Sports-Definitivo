@@ -59,7 +59,7 @@ const DEFAULTS: = {
 
 
 	"window_mode": 0, "window_size": Vector2i(1600, 900), 
-	"resolution_3d": 100, "msaa": 0, "vsync": true, "max_fps": 60, "background_fps": 10, 
+	"resolution_3d": 100, "msaa": 2, "vsync": true, "max_fps": 60, "background_fps": 10, 
 	"split_pref": 0, "shadows": 2, 
 	"reflections": true, "bloom": true, "grass": true, 
 	"hair_physics": true, "floor_sunlight": true, "court_dome": true, 

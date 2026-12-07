@@ -202,7 +202,9 @@ func _build_ui() -> void:
 	_viewport.transparent_bg = true
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_viewport.own_world_3d = true
-	_viewport.msaa_3d = Viewport.MSAA_2X
+	_viewport.msaa_3d = Viewport.MSAA_4X
+	_viewport.anisotropic_filtering_level = Viewport.ANISOTROPY_16X
+	_viewport.texture_mipmap_bias = -0.35
 	container.add_child(_viewport)
 
 	if intro:

@@ -13,6 +13,9 @@ const ATHLETE_PHYSICS := preload("res://game/avatar/athlete_physics.gd")
 const COLLIDER := preload("res://game/avatar/body_collider.gd")
 const KEYS := preload("res://game/core/teclas_esportes.gd")
 const PORT := 27648
+## Visual resting tilt so the bold number medallions face cleanly toward both
+## the first-person and top-down cameras without altering physics spin.
+const BALL_DISPLAY_ROT := Quaternion(0.3826834, 0.0, 0.0, 0.9238795)
 var physics := PHYSICS.new(true)
 var rules := RULES.new()
 var settings := {}
@@ -64,6 +67,8 @@ var view_actor := -1
 var view_pitch := 0.28
 var view_cue: Node3D
 var view_chalk: MeshInstance3D
+var _view_table_solids: Array = []
+var _cue_elevation := 0.0
 var options_panel: Control
 var footer_panel: Control
 var power_panel: Control
@@ -134,6 +139,7 @@ func _ready() -> void:
 
 func _build_room() -> void:
 	TABLE.build(self,physics)
+	_view_table_solids = MOTION.view_table_shapes(global_transform)
 	for id in physics.balls.size(): balls.append(TABLE.ball(self,id,true))
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
@@ -445,10 +451,15 @@ func _physics_process(dt: float) -> void:
 				var forca_ctx := "saque" if rules.breaking or shot_power >= 0.8 else ""
 				var tec_ctx := "recepcao" if shot_spin.length() > 0.25 or bank else ""
 				var tec_mult := _attr(rules.turn, "tecnica", tec_ctx)
+				if _view_table_solids.is_empty():
+					_view_table_solids = MOTION.view_table_shapes(global_transform)
+				var strike_vec := MOTION.view_cue_aim(shot_white, Vector3(shot_direction.x, 0.0, shot_direction.y), _view_table_solids)
+				var shot_elev := asin(clampf(-strike_vec.y, 0.0, 0.92))
 				var mods := {
 					"forca": _attr(rules.turn, "forca", forca_ctx),
 					"tecnica": tec_mult,
 					"chalk_cost": actor_attrs[rules.turn].stamina_cost() if rules.turn < actor_attrs.size() else 1.0,
+					"elevation": shot_elev,
 				}
 				var strike_dir := shot_direction
 				if _human(rules.turn):
@@ -680,7 +691,7 @@ func _process(dt: float) -> void:
 		var b := physics.balls[id]
 		balls[id].visible = b.live
 		balls[id].position = _world(b.p)
-		(balls[id].get_child(0) as Node3D).quaternion = b.q
+		(balls[id].get_child(0) as Node3D).quaternion = (b.q as Quaternion) * BALL_DISPLAY_ROT
 	var white := shot_white if state in ["positioning","stroke","rolling"] else _world(placement if rules.ball_in_hand else physics.balls[0].p)
 	var d := Vector3(shot_direction.x,0,shot_direction.y) if state in ["positioning","stroke","rolling"] else Vector3(cos(angle),0,sin(angle))
 	var back := -d
@@ -740,6 +751,17 @@ func _update_view(dt: float, white: Vector3, direction: Vector3) -> void:
 	if view_actor != rules.turn:
 		camera_initialized = false
 		view_actor = rules.turn
+	if _view_table_solids.is_empty():
+		_view_table_solids = MOTION.view_table_shapes(global_transform)
+	var cue_strike := MOTION.view_cue_aim(white, direction, _view_table_solids)
+	var pitch_rad := asin(clampf(-cue_strike.y, 0.0, 0.92))
+	_cue_elevation = pitch_rad
+	var elev_t := clampf((rad_to_deg(pitch_rad) - 4.0) / 28.0, 0.0, 1.0)
+	var cam_back := lerpf(0.72, 0.92, elev_t)
+	var cue_y_at_cam := maxf(0.0, (cam_back - PHYSICS.R) * tan(pitch_rad))
+	# Keep the camera cleanly ABOVE the cue shaft at all elevation angles so the
+	# butt stays in the lower portion of the frame and never blocks the table.
+	var cam_height := maxf(view_pitch, cue_y_at_cam + 0.25)
 	var target: Vector3
 	var focus: Vector3
 	if camera_mode == 0:
@@ -751,8 +773,8 @@ func _update_view(dt: float, white: Vector3, direction: Vector3) -> void:
 			target = white - direction * 1.15 + Vector3.UP * (view_pitch + 0.55)
 			focus = white.lerp(live_white, 0.55) + Vector3.UP * 0.025
 		else:
-			target = white-direction*0.72+Vector3.UP*view_pitch
-			focus = white+direction*0.75+Vector3.UP*0.025
+			target = white - direction * cam_back + Vector3.UP * cam_height
+			focus = white + direction * lerpf(0.75, 0.55, elev_t) + Vector3.UP * 0.025
 	else:
 		camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 		camera.keep_aspect = Camera3D.KEEP_HEIGHT
@@ -768,8 +790,9 @@ func _update_view(dt: float, white: Vector3, direction: Vector3) -> void:
 	view_cue.visible = camera_mode == 0 and state in ["aim","positioning","stroke","chalking","rolling"] and (state != "rolling" or stroke_time < 0.85) and not rules.ball_in_hand
 	var rest_retract := 0.04 + (power * 0.22 if charging else 0.0)
 	var retract := MOTION.cue_retraction(stroke_time, rest_retract)
-	view_cue.position = white-direction*(PHYSICS.R+retract)+Vector3.UP*0.003
-	view_cue.basis = Basis.looking_at(direction,Vector3.UP,true)
+	var tip_contact := white - direction * PHYSICS.R + Vector3.UP * 0.003
+	view_cue.position = tip_contact - cue_strike * retract
+	view_cue.basis = Basis.looking_at(cue_strike, Vector3.UP, true)
 	view_chalk.visible = camera_mode == 0 and state == "chalking"
 	if view_chalk.visible:
 		view_cue.visible = true
@@ -847,7 +870,8 @@ func _hud() -> void:
 	chalk_bar.value = quality * 100
 	chalk_button.text = "Giz · %d%%" % roundi(quality * 100)
 	power_bar.value = power * 100
-	spin_label.text = "Lat %+.0f%% · Vert %+.0f%%" % [spin.x * 100, spin.y * 100]
+	var elev_deg := roundi(rad_to_deg(_cue_elevation))
+	spin_label.text = "Lat %+.0f%% · Vert %+.0f%%" % [spin.x * 100, spin.y * 100] + (" · Taco %d° (curva)" % elev_deg if elev_deg >= 10 else "")
 	if spin_control.hit_point != spin or spin_control.coverage != quality:
 		spin_control.hit_point = spin
 		spin_control.coverage = quality

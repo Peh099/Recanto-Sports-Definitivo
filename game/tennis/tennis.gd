@@ -398,7 +398,8 @@ func _build_court() -> void:
 	side_win_box.size = Vector3(0.08, 0.54, 0.72)
 	_multimesh_batch(side_win_box, side_win_xforms, side_win_colors, Color.WHITE)
 	_arena_polish()
-	get_viewport().msaa_3d = Viewport.MSAA_2X
+	if get_viewport().msaa_3d == Viewport.MSAA_DISABLED:
+		get_viewport().msaa_3d = Viewport.MSAA_2X
 	var sphere := SphereMesh.new()
 	sphere.radius = R
 	sphere.height = R * 2

@@ -98,11 +98,14 @@ func shoot(direction: Vector2, power: float, offset: Vector2, chalk: float, mods
 	var forca_mult := float(mods.get("forca", 1.0))
 	var tec_mult := float(mods.get("tecnica", 1.0))
 	var chalk_cost := clampf(float(mods.get("chalk_cost", 1.0)), 0.45, 1.6)
+	# Real cue elevation angle in radians (0 = level cue, >0 = butt raised over rail).
+	var elevation := clampf(float(mods.get("elevation", 0.0)), 0.0, deg_to_rad(55.0))
 	direction = direction.normalized()
 	offset = offset.limit_length(max_spin_offset(tec_mult))
 	var coverage := clampf(chalk,0.0,1.0)
 	var mu := lerpf(0.32,0.82,coverage) * clampf(tec_mult, 0.75, 1.35)
-	var tangent := offset.length()/sqrt(1.0-offset.length_squared())
+	# Steep downward cue strikes slightly increase tip-slip risk when applying spin.
+	var tangent := offset.length()/sqrt(1.0-offset.length_squared()) + sin(elevation) * offset.length() * 0.22
 	var miscue := tangent > mu
 	if miscue:
 		# Tip slides: deterministic glancing impulse and reduced transfer.
@@ -114,15 +117,27 @@ func shoot(direction: Vector2, power: float, offset: Vector2, chalk: float, mods
 	var speed := lerpf(0.12,8.5,pow(clampf(power,0,1),1.4))/(1.0+2.5*offset.length_squared())
 	speed *= ATTR.power_scale(forca_mult, 1.25)
 	if miscue: speed *= 0.45
-	var forward := Vector3(direction.x,0,direction.y)
-	var right := forward.cross(Vector3.UP)
-	var contact := -forward*R*sqrt(1.0-offset.length_squared())+right*offset.x*R+Vector3.UP*offset.y*R
-	balls[0].v = direction*speed
-	balls[0].w = contact.cross(forward*speed)/(0.4*R*R)
+	# Downward cue elevation transfers cos(elevation) into horizontal motion
+	# (the vertical component is absorbed by the slate bed) and tilts the spin
+	# axis so side english produces real cloth swerve (massé) in _cloth().
+	var cos_e := cos(elevation)
+	var sin_e := sin(elevation)
+	var horiz_speed := speed * cos_e
+	var flat_fwd := Vector3(direction.x, 0.0, direction.y)
+	var right := flat_fwd.cross(Vector3.UP)
+	var strike_3d := (flat_fwd * cos_e + Vector3.DOWN * sin_e).normalized()
+	var cue_up := right.cross(strike_3d).normalized()
+	var contact := -strike_3d * R * sqrt(1.0 - offset.length_squared()) + right * offset.x * R + cue_up * offset.y * R
+	balls[0].v = direction * horiz_speed
+	balls[0].w = contact.cross(strike_3d * speed) / (0.4 * R * R)
+	# Steep elevation also trims clean low-ball draw slightly as the ball is driven into the bed.
+	if elevation > 0.08 and offset.y < 0.0:
+		var draw_keep := lerpf(1.0, 0.65, clampf(sin_e, 0.0, 1.0))
+		balls[0].w = Vector3(balls[0].w.x * draw_keep, balls[0].w.y, balls[0].w.z * draw_keep)
 	events.clear()
 	elapsed = 0.0
 	var wear := (0.16 + offset.length() * 0.10 + power * 0.04) * chalk_cost
-	return {"miscue":miscue,"chalk":maxf(0,coverage-wear),"speed":speed}
+	return {"miscue":miscue,"chalk":maxf(0,coverage-wear),"speed":horiz_speed,"elevation":elevation}
 
 func moving() -> bool:
 	for b in balls:

@@ -813,7 +813,8 @@ func _save_settings() -> void :
 			"camera_occlusion": camera_occlusion, 
 			"window_w": window_size.x, "window_h": window_size.y, "msaa": _kept("msaa", msaa, 0),
 			"shadows": _kept("shadows", shadows, 0),
-			"window_user_sized": window_user_sized, 
+			"window_user_sized": window_user_sized,
+			"sharpness_v1": true, 
 		}, 
 		"debug": {
 			"menu": debug_menu, 
@@ -978,7 +979,9 @@ func _load_settings() -> void :
 	window_size = Vector2i(int(video.get("window_w", WINDOWED_SIZE.x)), 
 		int(video.get("window_h", WINDOWED_SIZE.y)))
 	window_user_sized = bool(video.get("window_user_sized", false))
-	msaa = int(video.get("msaa", 0))
+	msaa = int(video.get("msaa", 2))
+	if not bool(video.get("sharpness_v1", false)) and msaa == 0:
+		msaa = 2
 	shadows = clampi(int(video.get("shadows", 2)), 0, 2)
 
 
@@ -1450,7 +1453,7 @@ var court_dome: = true
 
 
 
-var msaa: = 0
+var msaa: = 2
 
 
 
@@ -1895,18 +1898,30 @@ func _ui_mips(node: Node) -> void :
 			up = up.get_parent()
 
 func apply_msaa() -> void :
-
-
 	var tree: = Engine.get_main_loop() as SceneTree
 	if tree == null or tree.root == null:
 		return
-	tree.root.msaa_3d = clampi(msaa, 0, 3) as Viewport.MSAA
-
-
-
-
+	var aa_3d := clampi(msaa, 0, 3) as Viewport.MSAA
 	var supports_ui_msaa := RenderingServer.get_current_rendering_method() != "gl_compatibility"
-	tree.root.msaa_2d = MSAA_2D if root_ui_aa and supports_ui_msaa else Viewport.MSAA_DISABLED
+	var aa_2d := MSAA_2D if root_ui_aa and supports_ui_msaa else Viewport.MSAA_DISABLED
+	var ssa := Viewport.SCREEN_SPACE_AA_FXAA if msaa == 0 else Viewport.SCREEN_SPACE_AA_DISABLED
+	var pos_shadows := 4096 if shadows >= 2 else (2048 if shadows == 1 else 0)
+	_apply_viewport_sharpness(tree.root, aa_3d, aa_2d, ssa, pos_shadows)
+	for vp in tree.get_nodes_in_group(ROOT_LIKE_VIEWS):
+		_apply_viewport_sharpness(vp as Viewport, aa_3d, aa_2d, ssa, pos_shadows)
+
+
+func _apply_viewport_sharpness(vp: Viewport, aa_3d: Viewport.MSAA, aa_2d: Viewport.MSAA, ssa: Viewport.ScreenSpaceAA, pos_shadows: int) -> void:
+	if vp == null:
+		return
+	vp.msaa_3d = aa_3d
+	vp.msaa_2d = aa_2d
+	vp.screen_space_aa = ssa
+	vp.anisotropic_filtering_level = Viewport.ANISOTROPY_16X
+	vp.texture_mipmap_bias = -0.35
+	vp.mesh_lod_threshold = 0.35
+	vp.use_debanding = true
+	vp.positional_shadow_atlas_size = pos_shadows
 
 
 

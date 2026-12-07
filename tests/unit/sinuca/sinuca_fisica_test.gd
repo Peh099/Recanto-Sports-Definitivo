@@ -165,3 +165,58 @@ func test_atributos_afetam_potencia_precisao_giz_e_guia() -> void:
 	assert_float(pulmao.chalk).is_greater(cansa.chalk)
 	# Alcance estende o comprimento da linha guia de mira.
 	assert_float(P.aim_guide_reach(1.15)).is_greater(P.aim_guide_reach(0.88) + 1.5)
+
+func test_taco_primeira_pessoa_nao_atravessa_borda_da_mesa() -> void:
+	var motion_cls := preload("res://game/billiards/motion.gd")
+	var table_cls := preload("res://game/billiards/table.gd")
+	var solids: Array = motion_cls.view_table_shapes(Transform3D.IDENTITY)
+	var cases := [
+		[Vector3(0.0, table_cls.H + P.R, P.HALF.y - 0.12), Vector3(0.0, 0.0, -1.0)],
+		[Vector3(P.HALF.x - 0.10, table_cls.H + P.R, 0.25), Vector3(-1.0, 0.0, 0.0)],
+		[Vector3(P.HALF.x - 0.14, table_cls.H + P.R, P.HALF.y - 0.14), Vector3(-1.0, 0.0, -1.0).normalized()],
+	]
+	for entry in cases:
+		var white: Vector3 = entry[0]
+		var dir: Vector3 = entry[1]
+		var strike: Vector3 = motion_cls.view_cue_aim(white, dir, solids)
+		assert_float(strike.y).is_less(-0.08)
+		var tip: Vector3 = white - dir * P.R + Vector3.UP * 0.003
+		for retract: float in [0.04, 0.26]:
+			var xf := Transform3D(Basis.looking_at(strike, Vector3.UP, true), tip - strike * retract)
+			assert_float(motion_cls.view_cue_gap(xf, solids)).is_greater_equal(-0.0005)
+
+func test_mesa_monta_todas_as_malhas_e_cantoneiras_sem_erros() -> void:
+	var mesh_cls := preload("res://game/billiards/table_mesh.gd")
+	var root: Node3D = auto_free(Node3D.new())
+	var phys := P.new(true)
+	mesh_cls.build(root, phys)
+	var mesh_count := 0
+	for child in root.get_children():
+		if child is MeshInstance3D:
+			var mi := child as MeshInstance3D
+			assert_object(mi.mesh).is_not_null()
+			assert_int(mi.mesh.get_surface_count()).is_greater(0)
+			mesh_count += 1
+	assert_int(mesh_count).is_greater(50)
+
+func test_inclinacao_do_taco_reduz_velocidade_horizontal_e_gera_curva_masse() -> void:
+	# 1) Tacada inclinada transfere cos(elevacao) na horizontal.
+	var plano := isolated().shoot(Vector2.RIGHT, 0.7, Vector2.ZERO, 1.0, {"elevation": 0.0})
+	var inclinado := isolated().shoot(Vector2.RIGHT, 0.7, Vector2.ZERO, 1.0, {"elevation": deg_to_rad(30.0)})
+	assert_float(inclinado.speed).is_equal_approx(plano.speed * cos(deg_to_rad(30.0)), 0.01)
+	# 2) Tacada inclinada com efeito lateral direito vs esquerdo gera curva (swerve/masse) no pano.
+	var dir_p := isolated()
+	dir_p.balls[0].p = Vector2(-0.5, 0.0)
+	dir_p.shoot(Vector2.RIGHT, 0.45, Vector2(0.45, 0.0), 1.0, {"elevation": deg_to_rad(32.0)})
+	var v0_dir: Vector2 = dir_p.balls[0].v.normalized()
+	dir_p.advance(0.6)
+	var v1_dir: Vector2 = dir_p.balls[0].v.normalized()
+	var esq_p := isolated()
+	esq_p.balls[0].p = Vector2(-0.5, 0.0)
+	esq_p.shoot(Vector2.RIGHT, 0.45, Vector2(-0.45, 0.0), 1.0, {"elevation": deg_to_rad(32.0)})
+	var v0_esq: Vector2 = esq_p.balls[0].v.normalized()
+	esq_p.advance(0.6)
+	var v1_esq: Vector2 = esq_p.balls[0].v.normalized()
+	# Curva lateral: o vetor velocidade gira para a direita (+y) com efeito direito e esquerda (-y) com efeito esquerdo.
+	assert_float(v1_dir.y - v0_dir.y).is_greater(0.05)
+	assert_float(v1_esq.y - v0_esq.y).is_less(-0.05)

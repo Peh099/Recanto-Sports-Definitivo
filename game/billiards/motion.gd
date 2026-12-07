@@ -86,7 +86,11 @@ const CHALK_TIP := 0.20
 ## to just behind the tip) stay this far (m) outside the rails and the bed.
 const CUE_CLEAR := 0.016
 ## Most the cue tilts up (butt raised) to pass over the rail, degrees.
-const CUE_MAX_PITCH := 20
+const CUE_MAX_PITCH := 34
+## Clearance and max pitch for the first-person view cue over the cushion nose,
+## wooden rails, and metal pocket castings.
+const VIEW_CUE_CLEAR := 0.015
+const VIEW_CUE_MAX_PITCH := 38.0
 ## The bridge sits this far behind the white ball (m), or moves along the
 ## cue until the hand is BRIDGE_HEAD_CLEAR outside the big head leaning over
 ## it (bridge_distance(); the hand used to end up inside the head).
@@ -120,6 +124,13 @@ const BRIDGE_MIN := 0.15
 const BRIDGE_REACH := 0.93
 const BRIDGE_HEAD_CLEAR := 0.06
 static var cue_points := COLLIDER.rod_points(Vector3(0, 0, -CUE_LENGTH), Vector3(0, 0, -0.04), 16)
+static var view_cue_points := _build_view_cue_points()
+
+static func _build_view_cue_points() -> Array[Vector3]:
+	var pts: Array[Vector3] = []
+	pts.append_array(COLLIDER.rod_points(Vector3(0, 0, -0.52), Vector3(0, 0, -0.015), 42))
+	pts.append_array(COLLIDER.rod_points(Vector3(0, 0, -CUE_LENGTH), Vector3(0, 0, -0.56), 14))
+	return pts
 
 # A small twist around the cue axis while the working face stays on the tip.
 static func chalk_pose(tip: Vector3, axis: Vector3, side: Vector3, elapsed: float) -> Transform3D:
@@ -265,6 +276,57 @@ static func cue_aim(tip: Vector3, direction: Vector3, table: Array) -> Vector3:
 		if cue_gap(Transform3D(Basis.looking_at(aim, Vector3.UP, true), tip), table) >= 0.0:
 			return aim
 	return (flat * cos(deg_to_rad(CUE_MAX_PITCH)) + Vector3.DOWN * sin(deg_to_rad(CUE_MAX_PITCH))).normalized()
+
+## Solids covering the bed, cushion noses (0.053 m), wooden rails, and metal
+## pocket castings (0.060 m) for realistic first-person cue clearance without
+## over-elevating when near the inner cushion lip.
+static func view_table_shapes(xf: Transform3D) -> Array:
+	var out_x := P.HALF.x + 0.186
+	var out_z := P.HALF.y + 0.186
+	var cush_h := 0.052 * 0.5
+	var cush_w := 0.032 * 0.5
+	var rail_h := 0.060 * 0.5
+	var rail_w := 0.154 * 0.5
+	var rail_cx := P.HALF.x + 0.032 + rail_w
+	var rail_cz := P.HALF.y + 0.032 + rail_w
+	return [
+		COLLIDER.box(xf * Transform3D(Basis(), Vector3(0, TABLE.H * 0.5, 0)), Vector3(out_x, TABLE.H * 0.5, out_z), "mesa"),
+		COLLIDER.box(xf * Transform3D(Basis(), Vector3(P.HALF.x + cush_w, TABLE.H + cush_h, 0)), Vector3(cush_w, cush_h, P.HALF.y + 0.032), "almofada"),
+		COLLIDER.box(xf * Transform3D(Basis(), Vector3(-P.HALF.x - cush_w, TABLE.H + cush_h, 0)), Vector3(cush_w, cush_h, P.HALF.y + 0.032), "almofada"),
+		COLLIDER.box(xf * Transform3D(Basis(), Vector3(0, TABLE.H + cush_h, P.HALF.y + cush_w)), Vector3(P.HALF.x + 0.032, cush_h, cush_w), "almofada"),
+		COLLIDER.box(xf * Transform3D(Basis(), Vector3(0, TABLE.H + cush_h, -P.HALF.y - cush_w)), Vector3(P.HALF.x + 0.032, cush_h, cush_w), "almofada"),
+		COLLIDER.box(xf * Transform3D(Basis(), Vector3(rail_cx, TABLE.H + rail_h, 0)), Vector3(rail_w, rail_h, out_z), "tabela"),
+		COLLIDER.box(xf * Transform3D(Basis(), Vector3(-rail_cx, TABLE.H + rail_h, 0)), Vector3(rail_w, rail_h, out_z), "tabela"),
+		COLLIDER.box(xf * Transform3D(Basis(), Vector3(0, TABLE.H + rail_h, rail_cz)), Vector3(out_x, rail_h, rail_w), "tabela"),
+		COLLIDER.box(xf * Transform3D(Basis(), Vector3(0, TABLE.H + rail_h, -rail_cz)), Vector3(out_x, rail_h, rail_w), "tabela"),
+	]
+
+## Smallest clearance (m) between the first-person cue at [param xf] and
+## [param solids] (cushion noses + wooden rails + metal castings).
+static func view_cue_gap(xf: Transform3D, solids: Array) -> float:
+	var worst := INF
+	for local in view_cue_points:
+		for shape in solids:
+			worst = minf(worst, float(COLLIDER.gap_to(shape, xf * local)[0]) - VIEW_CUE_CLEAR)
+	return worst
+
+## Elevated strike direction for the first-person view cue aimed from [param white]
+## along [param direction]: smoothly raises the butt in 0.5° steps so the cue
+## shaft never clips through the cushion edge, wooden rail, or metal castings.
+static func view_cue_aim(white: Vector3, direction: Vector3, solids: Array, min_pitch_deg := 2.5) -> Vector3:
+	var flat := Vector3(direction.x, 0.0, direction.z).normalized()
+	if flat.length_squared() < 0.0001:
+		return Vector3.FORWARD
+	var tip := white - flat * P.R + Vector3.UP * 0.003
+	var steps := int(ceil((VIEW_CUE_MAX_PITCH - min_pitch_deg) * 2.0))
+	for s in steps + 1:
+		var deg := minf(VIEW_CUE_MAX_PITCH, min_pitch_deg + float(s) * 0.5)
+		var rad := deg_to_rad(deg)
+		var aim := (flat * cos(rad) + Vector3.DOWN * sin(rad)).normalized()
+		if view_cue_gap(Transform3D(Basis.looking_at(aim, Vector3.UP, true), tip), solids) >= 0.002:
+			return aim
+	var max_rad := deg_to_rad(VIEW_CUE_MAX_PITCH)
+	return (flat * cos(max_rad) + Vector3.DOWN * sin(max_rad)).normalized()
 
 ## Smallest gap (m) between a cue placed at [param xf] and the [param table]
 ## (below 0 it goes into the rail or the bed).
