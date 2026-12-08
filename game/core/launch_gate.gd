@@ -135,7 +135,10 @@ static func check() -> Dictionary:
 		var up: = s != null and Net.steam_init()
 		return _v(VERDICT_OK, "steam check DISABLED (steam_ok=%s) app %d" % [str(up), app_id])\
 		if not _expired(s) else _v(VERDICT_EXPIRED, "expired (steam check disabled)")
-	if s != null and not _editor() and s.has_method("restartAppIfNecessary"):
+	# Spacewar (480) is never relaunched through Steam: that would open Valve's
+	# Spacewar instead of this game.
+	if s != null and not _editor() and app_id != Net.STEAM_APP_ID_SPACEWAR\
+			and s.has_method("restartAppIfNecessary"):
 		if bool(s.restartAppIfNecessary(app_id)):
 			return _v(VERDICT_RESTART, "steam is relaunching app %d" % app_id)
 	var steam_ok: = s != null and Net.steam_init()

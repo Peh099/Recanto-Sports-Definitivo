@@ -646,7 +646,12 @@ static func steam_app_id() -> int:
 		return STEAM_APP_ID_SPACEWAR
 	if OS.has_feature("demo"):
 		return STEAM_APP_ID_DEMO
-	return STEAM_APP_ID_PLAYTEST if OS.has_feature("playtest") else STEAM_APP_ID_MAIN
+	if OS.has_feature("playtest"):
+		return STEAM_APP_ID_PLAYTEST
+	# Recanto Sports has no App ID of its own yet (5037200 belongs to the
+	# volleyball project, see design/game-brief.md), so release builds use
+	# Spacewar (480), which every Steam account can start.
+	return STEAM_APP_ID_SPACEWAR
 const STEAM_GAME_KEY: = "volleyball-arcade"
 const STEAM_GAME_KEY_DEMO: = "volleyball-arcade-demo"
 
