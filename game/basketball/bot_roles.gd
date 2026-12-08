@@ -32,6 +32,13 @@ static func pick(gaps: Dictionary, holder: int, keep: float) -> int:
 			best = int(index)
 	return best
 
+## Whether a defending bot takes the defensive stance (low, arms wide): only
+## the one marking the ball handler ([param is_marker]) or one within
+## postura_defesa_ate (m) of the ball ([param ball_gap]). Defenders farther
+## off the play stay in a relaxed ready stance, arms down.
+static func defensive_stance(values: Dictionary, is_marker: bool, ball_gap: float) -> bool:
+	return is_marker or ball_gap <= float(values.get("postura_defesa_ate", 3.0))
+
 ## Height (m) at which an athlete meets a loose ball at [param ball_height]:
 ## the chest for a ball in the air, lower (bending) for one near the floor.
 static func receive_height(values: Dictionary, ball_height: float) -> float:

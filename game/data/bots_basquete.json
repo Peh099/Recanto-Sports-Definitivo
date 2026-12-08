@@ -35,9 +35,10 @@
 	"reposicionar_de": 2.4,
 	"reposicionar_ate": 3.6,
 	"arremesso_alinhamento_max": 0.3,
-	"passe_alinhamento_max": 1.1,
+	"passe_alinhamento_max": 0.3,
 	"marcacao_distancia": 1.9,
 	"marcacao_reacao_s": 0.3,
 	"marcacao_velocidade": 3.9,
-	"roubo_tentativas_por_s": 0.35
+	"roubo_tentativas_por_s": 0.35,
+	"postura_defesa_ate": 3.0
 }

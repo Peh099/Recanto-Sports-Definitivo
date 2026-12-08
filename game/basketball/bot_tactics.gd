@@ -190,7 +190,10 @@ func _offense() -> bool:
 		facing = rim - at
 		return true
 	if pass_to >= 0:
+		# Plants and squares up to the receiver before passing (basketball.gd
+		# waits for passe_alinhamento_max), never passing over the shoulder.
 		action = &"pass"
+		target = at
 		facing = _at(pass_to) - at
 	return true
 

@@ -90,9 +90,30 @@ func test_shot_waits_until_the_body_faces_the_rim() -> void:
 	# ...squared up, yes.
 	assert_bool(ROLES.faces(Vector2(0, -1), 0.05, rim, limit)).is_true()
 
-func test_pass_goes_to_the_side_but_not_behind() -> void:
-	var limit := 1.1
-	assert_bool(ROLES.faces(Vector2(0, -1), 0.0, Vector2(3, -2), limit)).is_true()
+func test_pass_waits_until_the_body_faces_the_receiver() -> void:
+	# Arrange: 0.3 rad (about 17 degrees) allowed, as in bots_basquete.json.
+	var limit := 0.3
+	# Act / Assert: a receiver off to the side (56 degrees) is not passed to yet...
+	assert_bool(ROLES.faces(Vector2(0, -1), 0.0, Vector2(3, -2), limit)).is_false()
+	# ...nor one behind...
 	assert_bool(ROLES.faces(Vector2(0, -1), 0.0, Vector2(1, 3), limit)).is_false()
-	# Facing and hips each within the limit, but adding up past it: not facing.
-	assert_bool(ROLES.faces(Vector2(-1, -1).normalized(), -0.9, Vector2(1, 0), limit)).is_false()
+	# ...nor with the body facing them but the hips still turned...
+	assert_bool(ROLES.faces(Vector2(0, -1), 0.6, Vector2(0.4, -3), limit)).is_false()
+	# ...turned to them, squared up, yes.
+	assert_bool(ROLES.faces(Vector2(0.55, -0.83).normalized(), 0.0, Vector2(2, -3), limit)).is_true()
+
+func test_marker_takes_defensive_stance_even_far_from_the_ball() -> void:
+	# Arrange: the bot marking the ball handler, 5 m off the ball.
+	var values := {"postura_defesa_ate": 3.0}
+	# Act / Assert
+	assert_bool(ROLES.defensive_stance(values, true, 5.0)).is_true()
+
+func test_defender_near_the_ball_takes_defensive_stance() -> void:
+	var values := {"postura_defesa_ate": 3.0}
+	assert_bool(ROLES.defensive_stance(values, false, 3.0)).is_true()
+
+func test_defender_off_the_play_stays_relaxed() -> void:
+	# Arrange: a helper defender 3.5 m from the ball, not marking it.
+	var values := {"postura_defesa_ate": 3.0}
+	# Act / Assert: no crouch, no arms wide.
+	assert_bool(ROLES.defensive_stance(values, false, 3.5)).is_false()

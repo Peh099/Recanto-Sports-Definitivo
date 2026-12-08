@@ -2619,8 +2619,9 @@ func _bots(dt: float) -> void:
 				var charge := DUNK_RELEASE if _can_dunk(i) else randf_range(0.37, 0.65)
 				_shoot(i, charge, rim + Vector3(randf_range(-0.33, 0.33), 0, 0))
 			&"pass":
-				# The receiver must be in front or to the side, not behind.
-				if tactics.pass_to < 0 or not _bot_faces(i, roster[tactics.pass_to].position, float(BOT_ROLES.tuning().get("passe_alinhamento_max", 1.6))):
+				# Only facing the receiver, hips square: until then the bot stops
+				# and turns to them (tactics.facing).
+				if tactics.pass_to < 0 or not _bot_faces(i, roster[tactics.pass_to].position, float(BOT_ROLES.tuning().get("passe_alinhamento_max", 0.3))):
 					continue
 				decision = 0.55
 				_pass(i, tactics.pass_to, randf_range(0.22, 0.49))
@@ -2810,7 +2811,7 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	if not locomotion_states.has(index):
 		locomotion_states[index] = LOCOMOTION.new()
 	var locomotion: LOCOMOTION = locomotion_states[index]
-	locomotion.update(dt, speed, grounded, velocity.y, _bot_defending(index) or _defending(index))
+	locomotion.update(dt, speed, grounded, velocity.y, _bot_in_stance(index) or _defending(index))
 	var weight := 1.0 - exp(-16.0 * dt)
 	var air_pitch := clampf(-velocity.y * 0.016, -0.14, 0.14)
 	var rebound_reach := _receive_weight(index) if not grounded and _airborne_rebound(index) else 0.0
@@ -2826,7 +2827,7 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	if gait == null:
 		gait = GAIT.new()
 		gaits[index] = gait
-	gait.defensive = _bot_defending(index) or _defending(index) or _is_guarding(index)
+	gait.defensive = _bot_in_stance(index) or _defending(index) or _is_guarding(index)
 	var corner := _transitions(index, gait, velocity, grounded, dt)
 	var swipe_lean := -_steal_side(index) * 0.045 if steal_attempts.has(index) else 0.0
 	# Leaning into a curve or a cut (the rig is turned half a turn: + tilts
@@ -3137,9 +3138,17 @@ func _bot_defending(index: int) -> bool:
 		return _team(owner_index) != _team(index)
 	return flight_kind in ["pass", "shot", "dunk_reach"] and shot_team != _team(index)
 
+## A defending bot close to the play (marking the ball handler or near the
+## ball, BOT_ROLES.defensive_stance): only then it crouches with arms wide.
+func _bot_in_stance(index: int) -> bool:
+	if not _bot_defending(index):
+		return false
+	var marker := owner_index >= 0 and int(bot_roles.get("marca%d" % _team(index), -1)) == index
+	return BOT_ROLES.defensive_stance(BOT_ROLES.tuning(), marker, _flat_distance(roster[index].position, ball.position))
+
 func _defending(index: int) -> bool:
 	if _bot_defending(index):
-		return not steal_attempts.has(index)
+		return _bot_in_stance(index) and not steal_attempts.has(index)
 	return owner_index >= 0 and _team(owner_index) != _team(index) and roster[index].position.y < 0.1 \
 		and Vector2(movement_velocity[index].x, movement_velocity[index].z).length() < 3.0 \
 		and not steal_attempts.has(index) and not _riding_vine(index)
