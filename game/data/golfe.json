@@ -1,11 +1,11 @@
 {
 	"_comentario": "Golfe arcade do Recanto (game/golf/). Distâncias em metros, tempos em segundos. tacos: distância de voo+rolagem com força total no fairway sem vento; angulo de saída (graus); giro = backspin base. terrenos: forca (multiplica a distância), erro (multiplica o desvio), quique (restituição), atrito (desaceleração ao rolar, m/s²), retencao (parte do embalo mantida ao cair: a areia e a lama seguram a bola). terrenos também: mato (além do rough, dentro do campo desenhado: jogável), duna (o mesmo na Orla: areia fofa), calcada (o mesmo num buraco de cidade), agua (bater de dentro da água). obstaculos: impulso (m/s² das faixas de seta na bola rolando), arco (m/s² dos arcos de vento na bola em voo), solido_quique (velocidade que a bola mantém ao bater numa árvore ou pedra). medidor: velocidade da marca (barra por segundo), zona_perfeita e erro_max (fração da barra), curva_por_erro (graus de desvio por barra inteira de erro), errou_forca (força de uma tacada errada). fisica: arrasto, sustentacao (backspin), curva (efeito lateral), buraco (raio de captura, m), captura (velocidade máxima que cai, m/s), parada (velocidade em que a bola para), inclinacao_green (peso da inclinação no rolar).",
 	"tacos": [
-		{"id": "driver", "nome": "Driver", "distancia": 230.0, "angulo": 12.0, "giro": 0.8},
-		{"id": "madeira3", "nome": "Madeira 3", "distancia": 200.0, "angulo": 15.0, "giro": 1.0},
-		{"id": "ferro5", "nome": "Ferro 5", "distancia": 165.0, "angulo": 24.0, "giro": 1.4},
-		{"id": "ferro7", "nome": "Ferro 7", "distancia": 135.0, "angulo": 31.0, "giro": 1.8},
-		{"id": "wedge", "nome": "Wedge", "distancia": 95.0, "angulo": 42.0, "giro": 2.4},
+		{"id": "driver", "nome": "Driver", "distancia": 300.0, "angulo": 12.0, "giro": 0.8},
+		{"id": "madeira3", "nome": "Madeira 3", "distancia": 262.0, "angulo": 15.0, "giro": 1.0},
+		{"id": "ferro5", "nome": "Ferro 5", "distancia": 215.0, "angulo": 24.0, "giro": 1.4},
+		{"id": "ferro7", "nome": "Ferro 7", "distancia": 175.0, "angulo": 31.0, "giro": 1.8},
+		{"id": "wedge", "nome": "Wedge", "distancia": 125.0, "angulo": 42.0, "giro": 2.4},
 		{"id": "putter", "nome": "Putter", "distancia": 30.0, "angulo": 0.0, "giro": 0.0}
 	],
 	"terrenos": {
@@ -25,6 +25,7 @@
 	},
 	"obstaculos": {"impulso": 8.5, "arco": 75.0, "solido_quique": 0.35},
 	"areia_wedge": 0.85,
+	"inclinacao": {"_comentario": "Inclinação da tacada escolhida na mira (W/S): graus somados ao ângulo do taco (min mais baixa e corre mais, max mais alta para passar por cima das montanhas), velocidade em graus por segundo segurando a tecla, teto: ângulo máximo de saída. O bot tenta a tacada alta (bot) quando a normal não fica em jogo.", "min": -10.0, "max": 25.0, "velocidade": 22.0, "teto": 62.0, "bot": 18.0},
 	"medidor": {"velocidade": 0.85, "zona_perfeita": 0.02, "erro_max": 0.13, "curva_por_erro": 42.0, "errou_forca": 0.35},
 	"vento": {"max": 6.0, "efeito": 0.11},
 	"efeito": {"topspin_rolagem": 0.5, "backspin_rolagem": 0.6, "curva_graus": 9.0},
@@ -40,7 +41,7 @@
 		"pausa": 0.6
 	},
 	"caos": {
-		"_comentario": "Golfe Caos (design/gdd/golfe-caos.md). cartas: multiplicadores da física da bola em cada buraco (lua.gravidade; furacao.vento multiplica o vento sorteado, sorteado de novo a cada tacada; gelo.atrito por terreno e gelo.inclinacao (o peso da inclinação cai junto, senão a bola acelera morro abaixo e nunca para); pulapula.quique multiplica a restituição até quique_max, retencao no primeiro toque). bomba_pavio_extra: tacadas além do par antes de explodir. colisao: raio (m entre centros), altura (m máx. da bola em movimento sobre a parada), transfere (parte da velocidade passada), cadeia (níveis de bola empurrando bola). energia: ganhos (0 a 1) e bônus de virada por tacada atrás do líder até virada_max. terremoto: raio (m), forca perto/longe (m/s horizontais), altura (m/s para cima). Fase 2: caixas (por buraco, nas fracoes do caminho, raio de pegar em m, altura: m acima da caixa em que uma bola voando ainda a pega, margem do tee e do green em m, lado = parte da meia-largura do fairway), itens (foguete multiplica a velocidade de saída; ima: raio do buraco em m, puxao m/s² (pouco acima do atrito do green: empurra sem acelerar demais), guia (quanto por segundo a direção vira para o buraco), captura multiplica a velocidade que ainda cai), capivara (raio em m, tempo em s levando a bola), transito (veículo: multiplica a velocidade passada à bola; sobe: m/s mínimos para cima). Fase 3: telhado.bot (chance de um bot tentar o buraco do telhado quando ao alcance e mais perto); terrenos.telhado é o telhado do prédio do atalho (como o fairway).",
+		"_comentario": "Golfe Caos (design/gdd/golfe-caos.md). cartas: multiplicadores da física da bola em cada buraco (lua.gravidade; furacao.vento multiplica o vento sorteado, sorteado de novo a cada tacada; gelo.atrito por terreno e gelo.inclinacao (o peso da inclinação cai junto, senão a bola acelera morro abaixo e nunca para); pulapula.quique multiplica a restituição até quique_max, retencao no primeiro toque). bomba_pavio_extra: tacadas além do par antes de explodir. colisao: raio (m entre centros), altura (m máx. da bola em movimento sobre a parada), transfere (parte da velocidade passada), cadeia (níveis de bola empurrando bola). energia: ganhos (0 a 1) e bônus de virada por tacada atrás do líder até virada_max. terremoto: raio (m), forca perto/longe (m/s horizontais), altura (m/s para cima). Fase 2: caixas (por buraco, nas fracoes do caminho, raio de pegar em m, altura: m acima da caixa em que uma bola voando ainda a pega, margem do tee e do green em m, lado = parte da meia-largura do fairway), itens (foguete multiplica a velocidade de saída; ima: raio do buraco em m, puxao m/s² (pouco acima do atrito do green: empurra sem acelerar demais), guia (quanto por segundo a direção vira para o buraco), captura multiplica a velocidade que ainda cai), capivara (raio em m, tempo em s levando a bola), transito (veículo: multiplica a velocidade passada à bola; sobe: m/s mínimos para cima). eventos_carta: tempestade_intervalo e guerra_intervalo (s entre eventos da carta), raio_impacto (m, tempestade); a Zona de Guerra joga uma bomba ao lado de uma bola parada (nunca a de quem está jogando) com um círculo de aviso no chão guerra_aviso s antes, raio guerra_raio m, empurrão na bola guerra_empurrao m/s (perto, borda) e guerra_sobe m/s para cima, sem arremessar atletas. caixas: respawn = s até uma caixa pega reaparecer em outro lugar. Fase 3: telhado.bot (chance de um bot tentar o buraco do telhado quando ao alcance e mais perto); terrenos.telhado é o telhado do prédio do atalho (como o fairway).",
 		"cartas": {
 			"lua": {"gravidade": 0.48},
 			"furacao": {"vento": 4.0},
@@ -52,16 +53,16 @@
 		"energia": {"perfeita": 0.36, "bom_lugar": 0.28, "consolo": 0.38, "virada_por_tacada": 0.15, "virada_max": 0.75},
 		"terremoto": {"raio": 20.0, "forca_perto": 26.0, "forca_longe": 10.0, "altura": 9.5},
 		"bot_terremoto": true,
-		"caixas": {"por_buraco": 10, "extras_laterais": 8, "fracoes": [0.12, 0.20, 0.28, 0.36, 0.44, 0.52, 0.60, 0.68, 0.76, 0.85], "raio": 11.5, "raio_pe": 3.8, "altura": 18.0, "margem": 18.0, "lado": 0.28, "respawn": 10.0},
+		"caixas": {"por_buraco": 4, "extras_laterais": 0, "fracoes": [0.22, 0.42, 0.62, 0.8], "raio": 9.0, "raio_pe": 3.8, "altura": 14.0, "margem": 18.0, "lado": 0.28, "respawn": 25.0},
 		"itens": {
 			"foguete": 1.38,
 			"ima": {"raio": 14.0, "puxao": 0.85, "guia": 3.2, "captura": 1.65},
 			"canhao": {"forca": 24.0, "altura": 10.5},
 			"raio": {"forca": 18.0, "altura": 11.0},
-			"guerra": {"forca": 21.0, "altura": 12.0, "salvas": 4, "raio": 16.0}
+			"guerra": {"forca": 21.0, "altura": 12.0, "salvas": 3, "raio": 8.0, "aviso": 1.2}
 		},
 		"capivara": {"raio": 14.0, "raio_caramelo": 11.5, "tempo": 6.5, "espera": 6.0, "invasao_mult": 1.45},
-		"eventos_carta": {"tempestade_intervalo": 7.5, "guerra_intervalo": 6.5, "raio_impacto": 15.0},
+		"eventos_carta": {"tempestade_intervalo": 7.5, "guerra_intervalo": 12.0, "raio_impacto": 15.0, "guerra_raio": 6.0, "guerra_aviso": 2.2, "guerra_empurrao": [8.0, 3.5], "guerra_sobe": 4.0},
 		"telhado": {"bot": 0.42},
 		"transito": {"multiplica": 3.2, "sobe": 9.5}
 	}

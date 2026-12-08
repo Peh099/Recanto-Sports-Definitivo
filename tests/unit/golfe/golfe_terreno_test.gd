@@ -227,7 +227,10 @@ func test_a_bunker_is_a_real_hollow_with_a_lip() -> void:
 	var out := Vector2(1, 0)
 	# Act
 	var floor_y := COURSE.height(h, c.x, c.y)
-	var lip_y := COURSE.height(h, (c + out * (r + 1.2)).x, (c + out * (r + 1.2)).y)
+	# Both lips, opposite: on a mountain face their mean cancels the slope.
+	var lip_a := c + out * (r + 1.2)
+	var lip_b := c - out * (r + 1.2)
+	var lip_y := (COURSE.height(h, lip_a.x, lip_a.y) + COURSE.height(h, lip_b.x, lip_b.y)) * 0.5
 	# Assert
 	assert_float(lip_y - floor_y).is_greater(0.6)
 

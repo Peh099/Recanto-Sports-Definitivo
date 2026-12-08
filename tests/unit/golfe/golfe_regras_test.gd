@@ -113,10 +113,11 @@ func test_an_early_press_pulls_left_and_a_late_one_pushes_right() -> void:
 	assert_float(late.pos.x).is_greater(3.0)
 
 func test_club_choice_by_distance_and_lie() -> void:
-	assert_str(String(RULES.club(RULES.best_club(220.0, "tee")).id)).is_equal("driver")
-	assert_str(String(RULES.club(RULES.best_club(220.0, "fairway")).id)).is_equal("madeira3")
-	assert_str(String(RULES.club(RULES.best_club(120.0, "fairway")).id)).is_equal("ferro7")
-	assert_str(String(RULES.club(RULES.best_club(60.0, "fairway")).id)).is_equal("wedge")
+	# The clubs reach about 30 % farther since the mountain courses (driver 300 m).
+	assert_str(String(RULES.club(RULES.best_club(290.0, "tee")).id)).is_equal("driver")
+	assert_str(String(RULES.club(RULES.best_club(290.0, "fairway")).id)).is_equal("madeira3")
+	assert_str(String(RULES.club(RULES.best_club(160.0, "fairway")).id)).is_equal("ferro7")
+	assert_str(String(RULES.club(RULES.best_club(80.0, "fairway")).id)).is_equal("wedge")
 	assert_str(String(RULES.club(RULES.best_club(8.0, "green")).id)).is_equal("putter")
 	assert_bool(RULES.allowed(_club("putter"), "fairway")).is_false()
 	assert_bool(RULES.allowed(_club("driver"), "green")).is_false()

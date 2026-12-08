@@ -283,3 +283,80 @@ tentam o telhado.
    (`verificar_golfe --corrida`); na LAN com dois processos, o convidado bate enquanto
    o anfitrião também joga (`verificar_golfe_lan --corrida`). Capturas do telhado e da
    Corrida em `production/qa/evidence/`.
+
+## Fase 4 — atravessar o terreno (2026-12-08)
+
+Pedido depois de jogar: o golfe ainda estava injogável. Vale para o Golfe Normal e para o Caos.
+
+### Terreno: montanhas e rios (todos os 33 buracos, os 5 campos)
+- **Saída no alto de uma montanha, green no alto de outra.** No meio há 1 a 3 vales
+  (um a cada ~240 m de buraco, `campo_golfe.gd` `VALLEY_EVERY`). Montanhas no meio
+  têm um platô de pouso (`PLATEAU`). Os picos ficam entre 26 e 46 m (na cidade são morros de 9 a 16 m). Cada
+  pico fica limitado ao espaço que a encosta tem.
+- **Encostas onde a bola para:** inclinação máxima **0,5** (`MAX_FACE`). Uma aproximação curta
+  fica na encosta e não rola de volta para o rio. Margens de água sobem a 0,45 e depois
+  a 0,5 (`BANK_SLOPE`, `BANK_CLIMB`). Fora do caminho, a altura mistura as pernas do
+  buraco (`_soft_path_y`, `PATH_BLEND` 10 m), então curvas não viram penhascos.
+- **Um rio em cada vale**, de lado a lado do buraco (fica longe da saída, do green
+  e da rua). Para a bola ele é **água** (regra de água de sempre). A pé, **atravessa
+  nadando, mais devagar** (`WADE_SPEED` 0,45), sem morrer e sem penalidade.
+- **Ponte de madeira** onde o caminho cruza o rio. Ela cobre toda a água no caminho; se o rio
+  cruza um lago, a ponte é longa. Na ponte se anda no deck (`BRIDGE_DECK` 1,3 m acima da água).
+
+### Andar até a bola (Normal e Caos, tacadas; a Corrida segue teleportando)
+- Depois da tacada **ninguém é teletransportado.** A pessoa fica onde bateu e anda
+  até a bola. Os bots andam (7 m/s, correndo 12 m/s na vez ou de longe), contornam lava e
+  abismo, atravessam a água devagar e passam pelas pontes.
+- O bot só bate quando chega à bola. Se foi arremessado ou morreu no caminho, sai de novo.
+  Se em 30 s (`BOT_WALK_GIVEUP`) ainda não chegou, é posto na bola, para a rodada nunca travar.
+
+### Golfe Normal é só golfe
+- Sem caixas, sem itens, sem especial, sem animais ladrões, sem carta, sem bombas,
+  sem obstáculos do Caos (rebatedores, máquinas, aros, lama, impulsos). Fica o campo:
+  rios, lagos, areia, árvores e o vento.
+
+### Tacos e inclinação
+- Alcance (`golfe.json` "tacos"): Driver **300 m**, Madeira 3 262, Ferro 5 215,
+  Ferro 7 175, Wedge 125.
+- **W / S na mira** inclinam a tacada de **−10° a +25°** sobre o ângulo do taco, com teto de
+  62° (`inclinacao`). Não vale no putter. A inclinação volta a 0 a cada vez.
+  O HUD mostra "inclinação +N° (W/S)". Os bots tentam a tacada normal e, se ela não
+  acaba em jogo, a alta (+18°, `inclinacao.bot`).
+- Os bots descartam uma tacada que volta encosta abaixo (que fica a menos de um terço
+  do caminho ao alvo). A correção de mira deles é de no máximo ~30° por tentativa,
+  e só quando a bola foi para a frente.
+
+### HUD: onde está a sua bola
+- Com a bola parada longe de você, aparece uma etiqueta na sua cor sobre a bola,
+  "SUA BOLA · N m". Se a bola está fora da tela, vira uma seta na borda. O mapa desenha a sua bola por cima,
+  maior, com um anel pulsando e uma linha tracejada de você até ela.
+
+### Caos: menos caixas, armas em primeira pessoa, bombardeio avisado
+- **Caixas:** 4 por buraco (`caixas.por_buraco`, nenhuma extra nas laterais). Uma caixa pega volta
+  em outro lugar só depois de **25 s** (`caixas.respawn`).
+- **Armas (canhão, raio, guerra):** mirar é em **primeira pessoa**. A câmera fica nos olhos, há uma
+  mira no centro, e a arma aparece em primeiro plano com as mãos. O tiro sai do olho.
+  Em terceira pessoa a arma fica no ombro: a mão do gatilho segura o cabo e a outra, a frente.
+- **Zona de Guerra (carta):** a cada 12 s (`eventos_carta.guerra_intervalo`) cai **uma**
+  bomba ao lado de uma bola parada. Nunca cai na de quem está jogando nem perto de quem está batendo.
+  Um **círculo vermelho no chão** avisa **2,2 s** antes (`guerra_aviso`). A bomba só
+  **empurra um pouco** a bola (`guerra_empurrao` [8, 3,5] m/s, `guerra_sobe` 4 m/s):
+  não arremessa atletas, e o escudo protege. O item Guerra (3 salvas) também avisa, 1,2 s antes.
+
+### Critérios de aceite (fase 4)
+1. Todo buraco de todo campo cruza ao menos um rio. A saída e o green ficam ≥ 10 m acima
+   do ponto mais baixo do caminho (cidade ≥ 6 m). *(teste `golfe_montanhas_test`)*
+2. Sob a ponte é água para a bola; na ponte se anda no deck; ao lado se atravessa
+   com água pela cintura. *(teste)*
+3. Uma bola lenta num platô de montanha para lá. *(teste)*
+4. No Normal não há caixas, itens, animais ladrões nem obstáculos do Caos. *(testes)*
+5. Inclinação: +25° lança mais alto que 0°, e mais que o teto não passa do teto. W/S não
+   inclinam o putter. *(testes)*
+6. Depois da tacada a pessoa fica onde estava e o bot anda até a bola. Um bot tirado do
+   caminho sai de novo e nunca trava a vez. *(testes)*
+7. Zona de Guerra: a bomba é marcada ao lado da bola parada de outro, avisa antes e
+   só empurra a bola. *(teste)*
+8. Um bot de frente para uma encosta que não alcança continua mirando para a frente e não
+   chama a tacada de segura. *(teste de regressão, visto falhando sem a correção)*
+9. Partidas com bots, Normal e Caos, terminam (`verificar_golfe`, `--caos`). Capturas em
+   `production/qa/evidence/golfe-montanhas-2026-12-08/` (`captura_golfe_montanhas.gd`).

@@ -322,8 +322,9 @@ func _run() -> void:
 		if game.state != last_state:
 			if game.state == "resultado" and game.current >= 0:
 				var g = game.golfers[game.current]
-				print("TACADA buraco %d %s: %s, %s, %.0f m do buraco, tacada %d" % [game.hole_index + 1, g.name,
-					game.RULES.club(g.club).nome, g.ball.state if g.ball.state != "parada" else g.ball.lie, game._distance(g), g.strokes])
+				print("TACADA buraco %d %s: %s, %s, %.0f m do buraco, tacada %d, em %s, inclinação %+.0f" % [game.hole_index + 1, g.name,
+					game.RULES.club(g.club).nome, g.ball.state if g.ball.state != "parada" else g.ball.lie, game._distance(g), g.strokes,
+					g.ball.pos.snapped(Vector3(0.1, 0.1, 0.1)), g.loft])
 			if game.state == "fim_buraco" and not shots.has("placar"):
 				shots.placar = true
 				await _wait(0.4)

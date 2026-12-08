@@ -596,14 +596,18 @@ func test_offensive_chaos_items_launch_rival_balls() -> void:
 	you.item = "guerra"
 	game._use_instant_item(you)
 	assert_bool(game._barrage.is_empty()).is_false()
-	game._chaos_tick(2.0)
+	# The shells show their warning first: nothing is hit yet.
+	game._tick_barrage(0.5)
+	assert_bool(luis.ball.moving()).is_false()
+	game._tick_barrage(1.5)
 	assert_bool(luis.ball.moving()).is_true()
 
 func test_chaos_courses_have_more_animals_boxes_and_boost_pads() -> void:
 	COURSE.roof = true
 	COURSE.use(0)
 	var h := COURSE.hole(1) # Ladeira
-	assert_int(CHAOS.boxes(h).size()).is_greater_equal(7)
+	# A few boxes, not a field of them.
+	assert_int(CHAOS.boxes(h).size()).is_between(3, 5)
 	assert_int((h.get("props", []) as Array).size()).is_greater_equal(7)
 	assert_int((h.get("pads", []) as Array).size()).is_greater_equal(2)
 	var animals := 0
@@ -624,7 +628,7 @@ func test_centro_course_has_six_distinct_city_holes_with_rooftops() -> void:
 		seen[String(h.name)] = true
 		assert_bool(COURSE.roof_block(h).is_empty()).override_failure_message(String(h.name)).is_false()
 
-func test_volcano_and_abyss_courses_exist_with_lava_pits_and_abundant_boxes() -> void:
+func test_volcano_and_abyss_courses_exist_with_lava_pits_and_a_few_boxes() -> void:
 	assert_int(COURSE.course_count()).is_equal(5)
 	COURSE.roof = true
 	# Course 3: Vulcão do Recanto — lava pools + deadly abyss pits + abundant item boxes.
@@ -636,7 +640,7 @@ func test_volcano_and_abyss_courses_exist_with_lava_pits_and_abundant_boxes() ->
 	var pit_c: Vector2 = v0.pits[0][0]
 	assert_str(COURSE.lie(v0, lava_c.x, lava_c.y)).is_equal("lava")
 	assert_str(COURSE.lie(v0, pit_c.x, pit_c.y)).is_equal("abismo")
-	assert_int(CHAOS.boxes(v0).size()).is_greater_equal(12)
+	assert_int(CHAOS.boxes(v0).size()).is_between(3, 5)
 	# Course 4: Ilha do Abismo — deep chasm pits + ocean surrounds.
 	COURSE.use(4)
 	assert_str(COURSE.theme()).is_equal("abismo")
@@ -644,13 +648,11 @@ func test_volcano_and_abyss_courses_exist_with_lava_pits_and_abundant_boxes() ->
 	var a0 := COURSE.hole(0)
 	var apit: Vector2 = a0.pits[0][0]
 	assert_str(COURSE.lie(a0, apit.x, apit.y)).is_equal("abismo")
-	assert_int(CHAOS.boxes(a0).size()).is_greater_equal(12)
+	assert_int(CHAOS.boxes(a0).size()).is_between(3, 5)
 
 func test_roaming_capybara_actively_chases_and_steals_resting_off_turn_ball() -> void:
-	# Works even in NORMAL Golf (chaos = false) while the player is stopped off-turn!
-	GameConfig.set_meta("golfe_settings", {"rivals": ["Luis"], "holes": 3, "course": 0, "chaos": false})
-	var game = auto_free(load("res://game/golf/golfe.gd").new())
-	add_child(game)
+	# Golfe Caos, while the player is stopped off-turn.
+	var game := _game()
 	var you = game.golfers[0]
 	assert_bool(game._animal_roam.is_empty()).is_false()
 	var cap: Dictionary = game._animal_roam[0]
@@ -768,11 +770,39 @@ func test_item_box_vanishes_and_relocates_to_new_random_spot() -> void:
 	you.item = ""
 	game._tick_boxes(0.016)
 	assert_bool(box.taken).is_true()
-	# After 0.3 s the box reappears at a different random position across the map.
+	# Not right back: it stays gone for its respawn time...
 	COURSE.clock += 0.35
+	game._tick_boxes(0.016)
+	assert_bool(box.taken).is_true()
+	# ...then reappears at a different random position across the map.
+	you.free_pos = COURSE.tee(game.hole_data)
+	you.node.position = you.free_pos
+	you.item = "escudo"
+	COURSE.clock += CHAOS.box_respawn()
 	game._tick_boxes(0.016)
 	assert_bool(box.taken).is_false()
 	assert_float((box.p as Vector2).distance_to(old_p)).is_greater(20.0)
+
+func test_normal_golf_has_no_boxes_items_nor_thieving_animals() -> void:
+	# Arrange
+	GameConfig.set_meta("golfe_settings", {"rivals": ["Luis"], "holes": 3, "course": 0, "chaos": false})
+	var game = auto_free(load(GAME_SCENE).instantiate())
+	add_child(game)
+	var you = game.golfers[0]
+	you.ball.pos = _spot(game, 60.0)
+	you.ball.state = "parada"
+	game.current = 1
+	game.state = "bot"
+	# Act: a while of play off-turn, the athlete on top of where a box would be.
+	for _i in 30:
+		COURSE.clock += 0.1
+		game._physics_process(0.1)
+	# Assert
+	assert_bool(game._boxes.is_empty()).is_true()
+	assert_bool(game._animal_roam.is_empty()).is_true()
+	assert_bool(game._rides.is_empty()).is_true()
+	assert_str(you.item).is_equal("")
+	assert_int((game.hole_data.get("props", []) as Array).size()).is_equal(0)
 
 func test_player_must_walk_to_ball_before_swinging() -> void:
 	var game := _game()

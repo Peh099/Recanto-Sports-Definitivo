@@ -713,21 +713,13 @@ static func _with_course_props(h: Dictionary, index: int, course_id: String, cha
 	if not bool(out.get("city", false)):
 		out["corridor_half"] = float(out.get("corridor_half", 36.0)) * 1.22
 		out["fairway_half"] = float(out.get("fairway_half", 13.0)) * 1.12
-	var total_len := length(out)
-	var base_h0 := float((out.get("heights", [0.0]) as Array)[0])
-	# Build steep mountainous elevation profiles (climbing 16-38 m across ridges)
-	# while keeping centerline slope smooth enough for playable drives & putts.
-	var max_climb := clampf(total_len * 0.072, 14.0, 38.0)
-	if bool(out.get("city", false)):
-		max_climb = clampf(total_len * 0.052, 12.0, 22.0)
-	match index % 3:
-		0:
-			out["heights"] = [base_h0, base_h0 + max_climb * 0.55, base_h0 + max_climb * 0.96, base_h0 + max_climb * 0.90]
-		1:
-			out["heights"] = [base_h0 + max_climb * 0.08, base_h0 + max_climb * 0.48, base_h0 + max_climb * 0.72, base_h0 + max_climb]
-		_:
-			out["heights"] = [base_h0 + max_climb * 0.68, base_h0 + max_climb * 0.32, base_h0 + max_climb * 0.86, base_h0 + max_climb * 0.58]
+	_mountains(out)
 	out["props"] = []
+	if not chaos_on:
+		# Golfe Normal: the course as laid out (mountains, rivers, bunkers,
+		# trees, rocks and what the hole's own data has passing); the extra
+		# props, movers, pits, pads and arches are the Caos'.
+		return out
 	out["movers"] = (out.get("movers", []) as Array).duplicate(true)
 	out["pits"] = (out.get("pits", []) as Array).duplicate(true)
 	var tee_pt: Vector2 = out.path[0]
@@ -863,6 +855,247 @@ static func _with_course_props(h: Dictionary, index: int, course_id: String, cha
 				out.mud.append([spot, 5.5])
 			mud_side *= -1.0
 	return out
+
+# --------------------------------------------------------- mountains ---
+## Every hole crosses the land: the tee on a mountain top, then down into a
+## valley with a river running right across it, up the next mountain (a
+## landing plateau on top), and so on to the green on its own plateau.
+## Heights (m) a mountain may have over the valleys (the city's are hills).
+const PEAK := Vector2(26.0, 46.0)
+const CITY_PEAK := Vector2(9.0, 16.0)
+## Half length (m) of a plateau on a middle mountain (the landing zone) and
+## of the flat valley floor the river runs through.
+const PLATEAU := 32.0
+const VALLEY := 14.0
+## Steepest a mountain face may get (rise / run, at its middle): gentle
+## enough for a ball to stop on it (bola_golfe.gd, grip against the slope),
+## so a short approach rests on the face instead of rolling into the river.
+const MAX_FACE := 0.5
+## One valley (and river) per this many m of hole.
+const VALLEY_EVERY := 240.0
+## Height (m) of the valley floors.
+const VALLEY_FLOOR := 2.0
+## Rivers: half width (m; a canal in the city), how far down the water sits
+## below the valley floor, how far each runs off the path (m) and the gap it
+## keeps from the tee and the green.
+const RIVER_HALF := 7.0
+const CANAL_HALF := 5.0
+const RIVER_DROP := 0.5
+const RIVER_REACH := 150.0
+const RIVER_CLEAR := 14.0
+## The bridge over a river on the path: width (m) and how high its deck
+## stands over the water.
+const BRIDGE_WIDTH := 3.6
+const BRIDGE_DECK := 1.3
+## Samples of the height profile along the path (it is smooth already: the
+## path's height is interpolated linearly between them).
+const PROFILE_SAMPLES := 64
+## The banks around water (lakes, rivers, lava): how steep (rise / run) the
+## ground climbs from the water, and how deep the bed is.
+const BANK_SLOPE := 0.45
+const BED_DEPTH := 1.3
+## Past the shore the bank climbs at most this steep (rise / run) to the
+## land around: a valley a ball can rest on, not a gorge.
+const BANK_CLIMB := 0.5
+## How far (m) from the water the bank still cuts the land (past it the
+## bank stands above the tallest mountain).
+const BANK_REACH := 120.0
+## How far (m) the height of one leg of a bent path reaches into the next
+## (_soft_path_y()).
+const PATH_BLEND := 10.0
+
+## Gives hole [param out] its mountains (its "heights", dense) and rivers
+## ("rivers": [[Vector2 a, Vector2 b, half width, water level, Vector2
+## bridge centre, Vector2 bridge direction, bridge half length]]), and the water level of its
+## lakes and lava pools (their 3rd value). Deterministic per hole name.
+static func _mountains(out: Dictionary) -> void:
+	var total := maxf(length(out), 1.0)
+	var city := bool(out.get("city", false))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(String(out.name) + "montanhas")
+	var valleys := clampi(roundi(total / VALLEY_EVERY), 1, 3)
+	var seg := 1.0 / valleys
+	var tee_flat := (TEE_RADIUS + 20.0) / total
+	var green_flat := (float(out.green_radius) + 14.0) / total
+	var valley_half := VALLEY / total
+	var peaks := CITY_PEAK if city else PEAK
+	# Keypoints [t, height], in order along the path.
+	var keys: Array = []
+	for i in valleys + 1:
+		var tm := i * seg
+		var half := PLATEAU / total
+		if i == 0:
+			half = tee_flat
+		elif i == valleys:
+			half = green_flat
+		# Room for the faces down to the valleys beside it.
+		var run := (seg * 0.5 - half - valley_half) * total
+		var top := rng.randf_range(peaks.x, peaks.y)
+		top = minf(top, maxf(4.0, run * MAX_FACE / 1.5))
+		var y := VALLEY_FLOOR + top
+		if i == 0:
+			keys.append([0.0, y])
+			keys.append([tee_flat, y])
+		elif i == valleys:
+			keys.append([1.0 - green_flat, y])
+			keys.append([1.0, y])
+		else:
+			keys.append([tm - half, y])
+			keys.append([tm + half, y])
+		if i < valleys:
+			var tv := tm + seg * 0.5
+			keys.append([tv - valley_half, VALLEY_FLOOR])
+			keys.append([tv + valley_half, VALLEY_FLOOR])
+	var heights: Array = []
+	for n in PROFILE_SAMPLES + 1:
+		var t := float(n) / PROFILE_SAMPLES
+		heights.append(_profile_at(keys, t))
+	out["heights"] = heights
+	# The rivers, one in each valley (a canal in the city, clear of the street).
+	var rivers: Array = []
+	var half_w := CANAL_HALF if city else RIVER_HALF
+	for j in valleys:
+		var tv := j * seg + seg * 0.5
+		for shift: float in [0.0, 0.05, -0.05, 0.1, -0.1]:
+			var t := clampf(tv + shift, 0.1, 0.9)
+			var section := _path_section(out.path, t)
+			var centre: Vector2 = section[0]
+			if out.has("road") and road_distance_raw(out, centre) < float((out.road as Array)[2]) + half_w + 8.0:
+				continue
+			var across: Vector2 = section[1]
+			var ends: Array = []
+			for side: float in [-1.0, 1.0]:
+				var reach := 0.0
+				while reach < RIVER_REACH:
+					var p: Vector2 = centre + across * side * (reach + 4.0)
+					if p.distance_to(out.path[0]) < TEE_RADIUS + RIVER_CLEAR + half_w:
+						break
+					if p.distance_to(out.path[out.path.size() - 1]) < float(out.green_radius) + RIVER_CLEAR + half_w:
+						break
+					if out.has("road") and road_distance_raw(out, p) < float((out.road as Array)[2]) + half_w + 3.0:
+						break
+					# Never across another stretch of the same fairway.
+					var near := _path_t(out.path, p)
+					if near.x < float(out.fairway_half) + half_w + 6.0 and absf(near.y - t) > 0.12:
+						break
+					reach += 4.0
+				ends.append(centre + across * side * reach)
+			var way := Vector2(across.y, -across.x)
+			rivers.append([ends[0], ends[1], half_w, VALLEY_FLOOR - RIVER_DROP, centre, way])
+			break
+	out["rivers"] = rivers
+	# Lakes and lava pools sit at the height of the path beside them; the
+	# sea (a big lake) at the valleys'.
+	var probe := Shape.new(out)
+	for lake in out.get("lakes", []):
+		var c: Vector2 = lake[0]
+		var r: Vector2 = lake[1]
+		var level := VALLEY_FLOOR - 0.35
+		if maxf(r.x, r.y) < SEA_LAKE * 0.4:
+			level = _path_y(probe, _along(probe, c.x, c.y).y) - 0.35
+		if lake.size() > 2:
+			lake[2] = level
+		else:
+			lake.append(level)
+	for lava in out.get("lava", []):
+		var c: Vector2 = lava[0]
+		var level := _path_y(probe, _along(probe, c.x, c.y).y) - 0.45
+		if lava.size() > 2:
+			lava[2] = level
+		else:
+			lava.append(level)
+	# Each bridge spans all the water on the path (a river crossing a lake
+	# gets a long one), to dry ground past both shores.
+	for river: Array in rivers:
+		var centre: Vector2 = river[4]
+		var way: Vector2 = river[5]
+		var half := float(river[2]) + 3.0
+		for side: float in [-1.0, 1.0]:
+			var reach := 0.0
+			while reach < 120.0 and _lake_in(probe, centre.x + way.x * side * reach, centre.y + way.y * side * reach) < 1.0:
+				reach += 1.0
+			half = maxf(half, reach + 3.0)
+		river.append(half)
+
+## The profile through [param keys] ([t, height] in order) at [param t]:
+## flat on each key pair, an S between them.
+static func _profile_at(keys: Array, t: float) -> float:
+	if t <= float(keys[0][0]):
+		return float(keys[0][1])
+	for k in range(1, keys.size()):
+		var t1 := float(keys[k][0])
+		if t <= t1:
+			var t0 := float(keys[k - 1][0])
+			var u := (t - t0) / maxf(t1 - t0, 0.00001)
+			return lerpf(float(keys[k - 1][1]), float(keys[k][1]), smoothstep(0.0, 1.0, u))
+	return float(keys[keys.size() - 1][1])
+
+## Distance from [param p] to the path of [param path] and the t (0..1)
+## there: Vector2(d, t).
+static func _path_t(path: Array, p: Vector2) -> Vector2:
+	var total := 0.0
+	for i in range(1, path.size()):
+		total += (path[i - 1] as Vector2).distance_to(path[i])
+	var best := INF
+	var best_t := 0.0
+	var walked := 0.0
+	for i in range(1, path.size()):
+		var a: Vector2 = path[i - 1]
+		var b: Vector2 = path[i]
+		var q := Geometry2D.get_closest_point_to_segment(p, a, b)
+		var d := p.distance_to(q)
+		if d < best:
+			best = d
+			best_t = (walked + a.distance_to(q)) / maxf(total, 0.001)
+		walked += a.distance_to(b)
+	return Vector2(best, best_t)
+
+## Distance from [param p] to a hole's street (before its shape is built).
+static func road_distance_raw(h: Dictionary, p: Vector2) -> float:
+	var road: Array = h.get("road", [])
+	if road.is_empty():
+		return INF
+	return p.distance_to(Geometry2D.get_closest_point_to_segment(p, road[0], road[1]))
+
+## The rivers of [param h] (see _mountains()).
+static func rivers(h: Dictionary) -> Array:
+	return h.get("rivers", [])
+
+## Where an athlete on foot stands at (x, z): the ground, the deck of a
+## bridge, or wading in a river or a lake (the water's surface less
+## [param wade] m).
+static func walk_height(h: Dictionary, x: float, z: float, wade := 0.0) -> float:
+	var ground := height(h, x, z)
+	var p := Vector2(x, z)
+	for river in rivers(h):
+		var deck := _bridge_deck(river, p)
+		if is_finite(deck):
+			return maxf(ground, deck)
+	if wade > 0.0 and _lake_value(h, x, z) < 1.0:
+		return maxf(ground, water_surface(h, x, z) - wade)
+	return ground
+
+## Whether (x, z) is on a bridge's deck.
+static func on_bridge(h: Dictionary, x: float, z: float) -> bool:
+	for river in rivers(h):
+		if is_finite(_bridge_deck(river, Vector2(x, z))):
+			return true
+	return false
+
+## The deck height of [param river]'s bridge at [param p] (INF off it).
+static func _bridge_deck(river: Array, p: Vector2) -> float:
+	var c: Vector2 = river[4]
+	var way: Vector2 = river[5]
+	var rel := p - c
+	var along_deck := absf(rel.dot(way))
+	var across := absf(rel.dot(Vector2(-way.y, way.x)))
+	if across > BRIDGE_WIDTH * 0.5 or along_deck > bridge_half(river):
+		return INF
+	return float(river[3]) + BRIDGE_DECK
+
+## Half the length of [param river]'s bridge (m): the water and its banks.
+static func bridge_half(river: Array) -> float:
+	return float(river[6]) if river.size() > 6 else float(river[2]) + 7.0
 
 static func _path_section(path: Array, fraction: float) -> Array[Vector2]:
 	var length := 0.0
@@ -1036,6 +1269,14 @@ class Shape:
 	var bunker_r := PackedFloat32Array()
 	var mud_c := PackedVector2Array()
 	var mud_r := PackedFloat32Array()
+	var lake_level := PackedFloat32Array()
+	var lava_level := PackedFloat32Array()
+	var river_a := PackedVector2Array()
+	var river_b := PackedVector2Array()
+	var river_w := PackedFloat32Array()
+	var river_level := PackedFloat32Array()
+	## Heights sampled densely along the path (_mountains()): linear between.
+	var dense := false
 	var city := false
 	var has_road := false
 	var road_a := Vector2.ZERO
@@ -1049,6 +1290,7 @@ class Shape:
 			total += path[i - 1].distance_to(path[i])
 		for y in h.heights:
 			heights.append(float(y))
+		dense = heights.size() > 12
 		corridor = float(h.corridor_half)
 		fairway = float(h.fairway_half)
 		fairway_from = float(h.fairway_from)
@@ -1059,9 +1301,16 @@ class Shape:
 		for lake in h.get("lakes", []):
 			lake_c.append(lake[0])
 			lake_r.append(lake[1])
+			lake_level.append(float(lake[2]) if lake.size() > 2 else NAN)
 		for lava in h.get("lava", []):
 			lava_c.append(lava[0])
 			lava_r.append(lava[1])
+			lava_level.append(float(lava[2]) if lava.size() > 2 else NAN)
+		for river in h.get("rivers", []):
+			river_a.append(river[0])
+			river_b.append(river[1])
+			river_w.append(float(river[2]))
+			river_level.append(float(river[3]))
 		for pit in h.get("pits", []):
 			pit_c.append(pit[0])
 			pit_r.append(float(pit[1]))
@@ -1088,10 +1337,12 @@ static func _shape(h: Dictionary) -> Shape:
 	var last: Array = _last_shape
 	if is_same(last[0], h):
 		return last[1]
-	var key := "%s/%s" % [String(COURSES[_course].id), String(h.name)]
+	var key := "%s/%s%s" % [String(COURSES[_course].id), String(h.name), "/caos" if roof else ""]
 	var s: Shape = _shapes.get(key)
 	# A hole made up by a caller (tests) under a known name: its own shape.
-	if s == null or s.path.size() != (h.path as Array).size() or s.path[s.path.size() - 1] != h.path[h.path.size() - 1]:
+	if s == null or s.path.size() != (h.path as Array).size() or s.path[s.path.size() - 1] != h.path[h.path.size() - 1] \
+			or s.heights.size() != (h.heights as Array).size() or s.river_a.size() != (h.get("rivers", []) as Array).size() \
+			or s.pit_c.size() != (h.get("pits", []) as Array).size():
 		s = Shape.new(h)
 		_shapes[key] = s
 	_last_shape = [h, s]
@@ -1146,10 +1397,37 @@ static func direction(h: Dictionary, x: float, z: float) -> Vector2:
 static func _path_height(h: Dictionary, t: float) -> float:
 	return _path_y(_shape(h), t)
 
+## The path's height felt at [param p] (off the path): every leg's nearest
+## point counts, the nearer ones far more (within ~PATH_BLEND m of the
+## nearest). The nearest point alone jumps from one leg to the next on the
+## inside of a bend, and with mountains on the path that jump is a cliff.
+static func _soft_path_y(s: Shape, p: Vector2, nearest: float) -> float:
+	var path := s.path
+	if path.size() < 3:
+		return _path_y(s, _along(s, p.x, p.y).y)
+	var total := maxf(s.total, 0.001)
+	var walked := 0.0
+	var sum := 0.0
+	var weight := 0.0
+	for i in range(1, path.size()):
+		var a := path[i - 1]
+		var seg := path[i] - a
+		var long := seg.length()
+		var u := clampf((p - a).dot(seg) / maxf(seg.length_squared(), 0.001), 0.0, 1.0)
+		var d := p.distance_to(a + seg * u)
+		var k := exp(-(d - nearest) / PATH_BLEND)
+		if k > 0.001:
+			sum += _path_y(s, (walked + long * u) / total) * k
+			weight += k
+		walked += long
+	return sum / maxf(weight, 0.001)
+
 static func _path_y(s: Shape, t: float) -> float:
 	var hs := s.heights
 	var f := clampf(t, 0.0, 1.0) * (hs.size() - 1)
 	var i := mini(int(f), hs.size() - 2)
+	if s.dense:
+		return lerpf(hs[i], hs[i + 1], f - i)
 	return lerpf(hs[i], hs[i + 1], smoothstep(0.0, 1.0, f - i))
 
 static func _lakes(h: Dictionary) -> Array:
@@ -1167,7 +1445,75 @@ static func _lake_in(s: Shape, x: float, z: float) -> float:
 		var u := (x - c.x) / r.x
 		var v := (z - c.y) / r.y
 		best = minf(best, u * u + v * v)
+	# A river counts as a lake: (distance from its middle / half width)².
+	for k in s.river_a.size():
+		var p := Vector2(x, z)
+		var q := Geometry2D.get_closest_point_to_segment(p, s.river_a[k], s.river_b[k])
+		var w := p.distance_to(q) / s.river_w[k]
+		best = minf(best, w * w)
 	return best
+
+## How far (m) (x, z) is past the edge of the nearest water (lake or river)
+## — negative inside — and that water's level: Vector2(edge, level);
+## Vector2(INF, 0) without any with a level.
+static func _water_edge(s: Shape, x: float, z: float) -> Vector2:
+	var best := Vector2(INF, 0.0)
+	var p := Vector2(x, z)
+	for k in s.lake_c.size():
+		if is_nan(s.lake_level[k]):
+			continue
+		var c := s.lake_c[k]
+		var r := s.lake_r[k]
+		var u := (x - c.x) / r.x
+		var v := (z - c.y) / r.y
+		var edge := (sqrt(u * u + v * v) - 1.0) * minf(r.x, r.y)
+		if edge < best.x:
+			best = Vector2(edge, s.lake_level[k])
+	for k in s.river_a.size():
+		var q := Geometry2D.get_closest_point_to_segment(p, s.river_a[k], s.river_b[k])
+		var edge := p.distance_to(q) - s.river_w[k]
+		if edge < best.x:
+			best = Vector2(edge, s.river_level[k])
+	return best
+
+## _lake_in() and _water_edge() together (the ground's sums ask for both):
+## Vector3(lake value, edge m, level).
+static func _waters(s: Shape, x: float, z: float) -> Vector3:
+	var best := INF
+	var edge_best := INF
+	var level := 0.0
+	for k in s.lake_c.size():
+		var c := s.lake_c[k]
+		var r := s.lake_r[k]
+		var u := (x - c.x) / r.x
+		var v := (z - c.y) / r.y
+		var value := u * u + v * v
+		best = minf(best, value)
+		if not is_nan(s.lake_level[k]) and value < 36.0:
+			var edge := (sqrt(value) - 1.0) * minf(r.x, r.y)
+			if edge < edge_best:
+				edge_best = edge
+				level = s.lake_level[k]
+	for k in s.river_a.size():
+		var a := s.river_a[k]
+		var seg := s.river_b[k] - a
+		var u := clampf(((x - a.x) * seg.x + (z - a.y) * seg.y) / maxf(seg.length_squared(), 0.001), 0.0, 1.0)
+		var dx := x - (a.x + seg.x * u)
+		var dz := z - (a.y + seg.y * u)
+		var d := sqrt(dx * dx + dz * dz)
+		var w := d / s.river_w[k]
+		best = minf(best, w * w)
+		var edge := d - s.river_w[k]
+		if edge < edge_best:
+			edge_best = edge
+			level = s.river_level[k]
+	return Vector3(best, edge_best, level)
+
+## The ground a bank allows [param edge] m from water at [param level]:
+## the bed under it, rising from the shore at BANK_SLOPE, then at BANK_CLIMB
+## (the land around keeps its own shape: only the shore is cut down).
+static func _bank(edge: float, level: float) -> float:
+	return level - BED_DEPTH + maxf(0.0, edge + 2.0) * BANK_SLOPE + maxf(0.0, edge - 6.0) * (BANK_CLIMB - BANK_SLOPE)
 
 static func _lava_in(s: Shape, x: float, z: float) -> float:
 	var best := INF
@@ -1197,6 +1543,11 @@ static func water_surface(h: Dictionary, x: float, z: float) -> float:
 		var r: Vector2 = lakes[k][1]
 		if pow((x - c.x) / r.x, 2) + pow((z - c.y) / r.y, 2) < 1.05:
 			return water_level(h, k)
+	var p := Vector2(x, z)
+	for river in rivers(h):
+		var q := Geometry2D.get_closest_point_to_segment(p, river[0], river[1])
+		if p.distance_to(q) < float(river[2]) * 1.03:
+			return float(river[3])
 	return height(h, x, z)
 
 ## Height of the ground at (x, z).
@@ -1232,10 +1583,13 @@ static func visible_height(h: Dictionary, x: float, z: float, mesh: Dictionary =
 ## height() on the shape, with the point's _along() [param w] (d, t).
 static func _height(s: Shape, x: float, z: float, w: Vector2) -> float:
 	var p := Vector2(x, z)
-	var y := _path_y(s, w.y)
+	var y := _soft_path_y(s, p, w.x)
 	# Rolling swells (flattened around the water, so lakes stay bowls), the
 	# hole's mounds, and the land rising past the rough (the hill, the dunes).
-	var lake := _lake_in(s, x, z)
+	# The water around (lakes and rivers) in one pass: how deep inside the
+	# nearest (< 1 is water), and the shore of the nearest one with a level.
+	var waters := _waters(s, x, z)
+	var lake := waters.x
 	# In the city the swells stay on the lawns: the street and the sidewalks
 	# past the rough are flat.
 	var lawn := 1.0
@@ -1273,7 +1627,26 @@ static func _height(s: Shape, x: float, z: float, w: Vector2) -> float:
 	var green_w := 1.0 - smoothstep(s.green_radius, s.green_radius + GREEN_BLEND, to_pin.length())
 	var green_y := s.heights[s.heights.size() - 1] + s.green_slope.dot(to_pin)
 	y = lerpf(y, green_y, green_w)
-	# Bunkers sink, with a little lip; mud sits in a shallow dip.
+	# Lakes and lava pools are bowls; deadly pits drop steeply into dark chasms.
+	if lake < 1.6:
+		y -= 1.4 * (1.0 - smoothstep(0.6, 1.6, lake))
+	# The shore: the ground comes down to every lake's and river's water.
+	if waters.y < BANK_REACH:
+		y = minf(y, _bank(waters.y, waters.z))
+	var lava := _lava_in(s, x, z)
+	if lava < 1.6:
+		y -= 1.5 * (1.0 - smoothstep(0.6, 1.6, lava))
+	for k in s.lava_c.size():
+		if is_nan(s.lava_level[k]):
+			continue
+		var r := s.lava_r[k]
+		var u := (x - s.lava_c[k].x) / r.x
+		var v := (z - s.lava_c[k].y) / r.y
+		var edge := (sqrt(u * u + v * v) - 1.0) * minf(r.x, r.y)
+		if edge < BANK_REACH:
+			y = minf(y, _bank(edge, s.lava_level[k]))
+	# Bunkers sink, with a little lip; mud sits in a shallow dip (after the
+	# banks: a bunker by a river keeps its hollow).
 	for k in s.bunker_c.size():
 		var d := p.distance_to(s.bunker_c[k])
 		var r := s.bunker_r[k]
@@ -1284,12 +1657,6 @@ static func _height(s: Shape, x: float, z: float, w: Vector2) -> float:
 	for k in s.mud_c.size():
 		var d := p.distance_to(s.mud_c[k])
 		y -= 0.15 * (1.0 - smoothstep(s.mud_r[k] - 1.0, s.mud_r[k] + 0.5, d))
-	# Lakes and lava pools are bowls; deadly pits drop steeply into dark chasms.
-	if lake < 1.6:
-		y -= 1.4 * (1.0 - smoothstep(0.6, 1.6, lake))
-	var lava := _lava_in(s, x, z)
-	if lava < 1.6:
-		y -= 1.5 * (1.0 - smoothstep(0.6, 1.6, lava))
 	var pit := _pit_in(s, x, z)
 	if pit < 1.35:
 		y -= 7.5 * (1.0 - smoothstep(0.55, 1.25, pit))
@@ -1375,7 +1742,10 @@ static func water_level(h: Dictionary, lake_index := 0) -> float:
 	var lakes := _lakes(h)
 	if lakes.is_empty():
 		return -INF
-	var c: Vector2 = lakes[clampi(lake_index, 0, lakes.size() - 1)][0]
+	var lake: Array = lakes[clampi(lake_index, 0, lakes.size() - 1)]
+	if lake.size() > 2:
+		return float(lake[2])
+	var c: Vector2 = lake[0]
 	return _path_height(h, along(h, c.x, c.y).t) - 0.35
 
 ## The lie the ball plays from: past the rough but inside the drawn ground
@@ -2099,6 +2469,63 @@ static func _water(root: Node3D, h: Dictionary) -> void:
 		mesh.material_override = material
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mesh)
+	_rivers(root, h)
+
+## The rivers across the hole (a strip of water down its valley, past the
+## ends where the banks rise over it) and the wooden bridge on the path.
+static func _rivers(root: Node3D, h: Dictionary) -> void:
+	var list := rivers(h)
+	if list.is_empty():
+		return
+	var wood := _flat("#8a6440")
+	var dark_wood := _flat("#5e4329")
+	for k in list.size():
+		var river: Array = list[k]
+		var a: Vector2 = river[0]
+		var b: Vector2 = river[1]
+		var w := float(river[2])
+		var level := float(river[3])
+		var run := b - a
+		var dir := run.normalized() if run.length() > 0.01 else Vector2(1, 0)
+		var strip := PlaneMesh.new()
+		strip.size = Vector2(w * 2.0, run.length() + w * 2.0)
+		strip.subdivide_depth = 8
+		var water := MeshInstance3D.new()
+		water.name = "Rio%d" % k
+		water.mesh = strip
+		var mid := (a + b) * 0.5
+		water.position = Vector3(mid.x, level, mid.y)
+		water.rotation.y = atan2(dir.x, dir.y)
+		var material := ShaderMaterial.new()
+		material.shader = WATER_SHADER
+		material.set_shader_parameter("detail", _noise_texture())
+		material.set_shader_parameter("deep", Color("#2a6f86") if theme() != "vulcao" else Color("#3a6a70"))
+		water.material_override = material
+		water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(water)
+		# The bridge: a deck along the path, rails, posts down into the water.
+		var centre: Vector2 = river[4]
+		var way: Vector2 = river[5]
+		var half := bridge_half(river)
+		var deck_y := level + BRIDGE_DECK
+		var bridge := Node3D.new()
+		bridge.name = "Ponte%d" % k
+		bridge.position = Vector3(centre.x, deck_y, centre.y)
+		bridge.rotation.y = atan2(way.x, way.y)
+		root.add_child(bridge)
+		_box(bridge, Vector3(BRIDGE_WIDTH, 0.22, half * 2.0), Vector3(0, -0.11, 0), wood)
+		for side: float in [-1.0, 1.0]:
+			var x := side * (BRIDGE_WIDTH * 0.5 - 0.08)
+			_box(bridge, Vector3(0.1, 0.1, half * 2.0), Vector3(x, 0.95, 0), dark_wood)
+			var posts := int(half * 2.0 / 2.5) + 1
+			for n in posts:
+				var z := -half + n * (half * 2.0 / maxf(posts - 1, 1))
+				_box(bridge, Vector3(0.12, 1.0, 0.12), Vector3(x, 0.45, z), dark_wood)
+			# Pillars down into the water, about every 8 m.
+			var spans := maxi(1, int(ceil(half * 2.0 / 8.0)))
+			for n in range(1, spans):
+				var z := -half + n * (half * 2.0 / spans)
+				_box(bridge, Vector3(0.3, BRIDGE_DECK + 1.4, 0.3), Vector3(side * (BRIDGE_WIDTH * 0.5 - 0.2), -(BRIDGE_DECK + 1.4) * 0.5, z), dark_wood)
 
 ## Molten glowing lava pools (Vulcão do Recanto): lethal to balls and athletes.
 static func _lava(root: Node3D, h: Dictionary) -> void:
@@ -2115,7 +2542,7 @@ static func _lava(root: Node3D, h: Dictionary) -> void:
 		mesh.name = "Lava%d" % k
 		mesh.mesh = disc
 		mesh.scale = Vector3(r.x, 1.0, r.y)
-		var y := _path_height(h, along(h, c.x, c.y).t) - 0.45
+		var y := float(pools[k][2]) if (pools[k] as Array).size() > 2 else _path_height(h, along(h, c.x, c.y).t) - 0.45
 		mesh.position = Vector3(c.x, y, c.y)
 		var material := ShaderMaterial.new()
 		material.shader = LAVA_SHADER

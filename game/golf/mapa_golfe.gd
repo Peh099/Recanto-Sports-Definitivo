@@ -229,15 +229,28 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([at - ahead * 6.0, at + ahead * 12.0 + side * 8.0, at + ahead * 12.0 - side * 8.0]), Color(1, 1, 1, 0.35))
 		draw_arc(at, 5.0, 0, TAU, 14, Color.WHITE, 2.0)
 	# The balls: the one at play bigger, the own one with a white ring.
-	for ball in balls:
+	# The own ball last, on top, bigger, with a pulsing white ring (seen at a
+	# glance among the others).
+	var mine: Array = balls.filter(func(b: Dictionary) -> bool: return bool(b.own))
+	var others: Array = balls.filter(func(b: Dictionary) -> bool: return not bool(b.own))
+	for ball in others + mine:
 		var at := to_map(f, ball.p)
 		var radius := 4.5 if ball.playing else 3.5
+		if ball.own:
+			radius = 5.5
+			var pulse := 0.5 + 0.5 * sin(COURSE.clock * 5.0)
+			draw_arc(at, radius + 4.0 + pulse * 3.0, 0, TAU, 20, Color(1, 1, 1, 0.35 + 0.4 * (1.0 - pulse)), 2.0)
 		draw_circle(at, radius + 1.5, VISUAL.NIGHT)
 		draw_circle(at, radius, ball.color)
 		if ball.own:
-			draw_arc(at, radius + 2.5, 0, TAU, 14, Color.WHITE, 1.5)
+			draw_arc(at, radius + 2.0, 0, TAU, 16, Color.WHITE, 2.0)
 	if runner_pos.is_finite():
 		var rp := to_map(f, runner_pos)
+		# The way from the athlete on foot to the own ball.
+		for ball in mine:
+			var way := clip_segment(rp, to_map(f, ball.p), inner)
+			if not way.is_empty():
+				draw_dashed_line(way[0], way[1], Color(1, 1, 1, 0.6), 1.5, 4.0)
 		if inner.grow(-5.0).has_point(rp):
 			draw_circle(rp, 5.5, VISUAL.NIGHT)
 			draw_circle(rp, 4.0, VISUAL.MINT)

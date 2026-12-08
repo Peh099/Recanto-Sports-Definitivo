@@ -6,7 +6,16 @@ extends GdUnitTestSuite
 const COURSE := preload("res://game/golf/campo_golfe.gd")
 
 func after_test() -> void:
+	COURSE.roof = false
 	COURSE.use(0)
+
+func test_normal_golf_courses_have_no_props_nor_extra_machines() -> void:
+	COURSE.roof = false
+	_each_hole(func(course: String, i: int, h: Dictionary):
+		var label := "%s %d" % [course, i + 1]
+		assert_int((h.get("props", []) as Array).size()).override_failure_message(label).is_equal(0)
+		for mover in h.get("movers", []):
+			assert_bool(String(mover[2]) in ["cortador", "varredeira"]).override_failure_message(label).is_false())
 
 ## Calls [param check] with (course name, hole index, hole) for every hole.
 func _each_hole(check: Callable) -> void:
@@ -83,7 +92,9 @@ func test_obstacles_answer_the_ground_query() -> void:
 	assert_float(float(r.ring.high)).is_greater(float(r.ring.low))
 
 func test_the_ground_has_no_steps() -> void:
-	# Walking along each hole in 0.5 m steps, the height never jumps.
+	# Walking along each hole in 0.5 m steps, the height never jumps: the
+	# mountain faces climb (up to ~1.6 m per 1 m on the steepest bank), but
+	# never a step of more than 0.9 m in 0.5 m.
 	_each_hole(func(course: String, i: int, h: Dictionary):
 		var path: Array = h.path
 		for k in range(1, path.size()):
@@ -94,7 +105,7 @@ func test_the_ground_has_no_steps() -> void:
 			for s in range(1, steps + 1):
 				var p := a.lerp(b, float(s) / steps)
 				var y := COURSE.height(h, p.x, p.y)
-				assert_float(absf(y - last)).override_failure_message("%s %d degrau em %s" % [course, i + 1, p]).is_less(0.25)
+				assert_float(absf(y - last)).override_failure_message("%s %d degrau em %s" % [course, i + 1, p]).is_less(0.9)
 				last = y)
 
 func test_the_green_tilts_by_its_slope() -> void:
@@ -104,6 +115,9 @@ func test_the_green_tilts_by_its_slope() -> void:
 		assert_float(fall.length()).override_failure_message("%s %d" % [course, i + 1]).is_greater(0.005))
 
 func test_new_hazards_are_distributed_and_affect_the_ball() -> void:
+	# The props and the maintenance machines are the Caos' (Golfe Normal is
+	# the course alone).
+	COURSE.roof = true
 	_each_hole(func(course: String, i: int, h: Dictionary):
 		var label := "%s %d" % [course, i + 1]
 		assert_int(h.props.size()).override_failure_message(label).is_greater_equal(2)

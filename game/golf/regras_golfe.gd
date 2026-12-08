@@ -170,7 +170,7 @@ static func keep_for(index: int, spin: float) -> float:
 ## [param aim]: horizontal direction of the shot. [param spin]: x curve
 ## (-1 draw .. +1 fade), y (+1 topspin .. -1 backspin), as chosen during
 ## the swing. [param card]: multipliers {forca, tecnica, alcance, velocidade}
-## (1.0 each without a card).
+## (1.0 each without a card) and the shot's "loft" (degrees, launch_angle()).
 static func shot(index: int, result: Dictionary, aim: Vector3, lie: String, spin: Vector2, card: Dictionary) -> Dictionary:
 	var c := club(index)
 	var flat_aim := Vector3(aim.x, 0.0, aim.z).normalized()
@@ -195,10 +195,25 @@ static func shot(index: int, result: Dictionary, aim: Vector3, lie: String, spin
 		return {"velocity": direction * speed, "back": 0.0, "side": 0.0, "keep": 1.0}
 	var curve_deg := float(tuning().get("efeito", {}).get("curva_graus", 9.0)) * spin.x
 	var side := (curve_deg - error_deg * 0.6) * 0.12 * float(card.get("velocidade", 1.0))
-	var angle := deg_to_rad(float(c.angulo))
+	var angle := deg_to_rad(launch_angle(index, float(card.get("loft", 0.0))))
 	var back := float(c.giro) * (1.0 - 0.35 * spin.y) * float(card.get("velocidade", 1.0))
 	return {"velocity": direction * cos(angle) * speed + Vector3.UP * sin(angle) * speed,
 		"back": back, "side": side, "keep": keep_for(index, spin.y)}
+
+
+## The launch angle (degrees) of [param index] tilted by [param loft]
+## degrees (the shot's inclination chosen at the aim: + higher, - lower),
+## kept within game/data/golfe.json "inclinacao" {min, max} of the club and
+## never under 2°.
+static func launch_angle(index: int, loft: float) -> float:
+	var tilt: Dictionary = tuning().get("inclinacao", {})
+	var chosen := clampf(loft, float(tilt.get("min", -10.0)), float(tilt.get("max", 25.0)))
+	return clampf(float(club(index).angulo) + chosen, 2.0, float(tilt.get("teto", 62.0)))
+
+## The inclination range the aim offers (degrees): Vector2(min, max).
+static func loft_range() -> Vector2:
+	var tilt: Dictionary = tuning().get("inclinacao", {})
+	return Vector2(float(tilt.get("min", -10.0)), float(tilt.get("max", 25.0)))
 
 
 # ----------------------------------------------------------------- wind ---
