@@ -167,6 +167,11 @@ func _draw() -> void:
 		var c: Vector2 = pad[0]
 		var d: Vector2 = (pad[1] as Vector2).normalized() * float(pad[2]) * 0.5
 		draw_line(to_map(f, Vector3(c.x - d.x, 0, c.y - d.y)), to_map(f, Vector3(c.x + d.x, 0, c.y + d.y)), VISUAL.YELLOW, 3.0)
+	for jump in hole.get("jumps", []):
+		var jc := to_map(f, Vector3(jump[0].x, 0, jump[0].y))
+		if inner.grow(-4.0).has_point(jc):
+			draw_circle(jc, 4.0, VISUAL.MINT)
+			draw_arc(jc, 4.5, 0, TAU, 12, VISUAL.YELLOW, 1.5)
 	for ring in hole.get("rings", []):
 		draw_arc(to_map(f, Vector3(ring[0].x, 0, ring[0].y)), maxf(3.0, float(ring[3]) * scale), 0, TAU, 16, VISUAL.MINT, 1.5)
 	# The things passing across: their track, and where they are now.

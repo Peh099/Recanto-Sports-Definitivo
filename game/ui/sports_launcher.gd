@@ -1693,8 +1693,8 @@ func _olimp_specs(sport: String) -> Array:
 			var courses: Array = []
 			for i in GOLF.COURSE.course_count():
 				courses.append(GOLF.COURSE.course_name(i))
-			return [["campo", "Campo", courses], ["modo", "Modo", ["Normal", "Caos"]],
-				["formato", "Formato", ["Tacadas", "Corrida"]], ["buracos", "Buracos", ["3 buracos", "Campo inteiro"]]]
+			return [["campo", "Campo", courses], ["modo", "Modo", ["Normal", "Caos", "Caos Corrida"]],
+				["buracos", "Buracos", ["3 buracos", "Campo inteiro"]]]
 	return []
 
 ## A sport setting chosen on the panel (defaults as the sport's own page).
@@ -2125,7 +2125,7 @@ func _olimp_golf_lan(state: Dictionary, room: Node, played: Dictionary, pick: Ca
 	var order: Array = [room.me] + played.golfers.filter(func(id): return id != room.me)
 	var rivals: Array = order.slice(1).map(func(id): return GOLF.RANDOM if id in humans else id)
 	GameConfig.set_meta("golfe_settings", GOLF.normalize({"rivals": rivals, "holes": GOLF.ROUNDS[pick.call("buracos")],
-		"course": pick.call("campo"), "chaos": pick.call("modo") == 1, "race": pick.call("formato") == 1}))
+		"course": pick.call("campo"), "chaos": pick.call("modo") >= 1, "race": pick.call("modo") == 2}))
 	var seats := {}
 	for i in order.size():
 		seats[order[i]] = i
@@ -2233,5 +2233,5 @@ func _olimp_volleyball_lan(state: Dictionary, room: Node, played: Dictionary, pi
 func _olimp_golf(played: Dictionary, pick: Callable) -> void:
 	var rivals: Array = played.golfers.filter(func(id): return id != OLIMP.YOU)
 	GameConfig.set_meta("golfe_settings", GOLF.normalize({"rivals": rivals, "holes": GOLF.ROUNDS[pick.call("buracos")],
-		"course": pick.call("campo"), "chaos": pick.call("modo") == 1, "race": pick.call("formato") == 1}))
+		"course": pick.call("campo"), "chaos": pick.call("modo") >= 1, "race": pick.call("modo") == 2}))
 	_wipe_to("res://game/golf/golfe.tscn")

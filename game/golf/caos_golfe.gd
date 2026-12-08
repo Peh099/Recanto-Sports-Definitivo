@@ -125,10 +125,14 @@ static func quake_velocity(centre: Vector3, at: Vector3) -> Vector3:
 
 # ------------------------------------------------------- phase 2: boxes ---
 const COURSE := preload("res://game/golf/campo_golfe.gd")
-## The items a box gives, and their names.
-const ITEMS := ["foguete", "ima", "fantasma", "canhao", "escudo", "raio", "guerra"]
-## Instant-use tactical items (fire immediately on {item} press instead of arming the next swing).
-const INSTANT_ITEMS := ["canhao", "escudo", "raio", "guerra"]
+## Non-weapon powers available in both Caos Normal and Caos Corrida.
+const POWER_ITEMS := ["foguete", "ima", "fantasma", "escudo"]
+## Weapons exclusive to Caos Corrida (can knock enemies far into deep water or eliminate them).
+const WEAPON_ITEMS := ["canhao", "raio", "guerra", "escopeta", "sniper", "bazuca"]
+## All items a box can give, and their names.
+const ITEMS := ["foguete", "ima", "fantasma", "escudo", "canhao", "raio", "guerra", "escopeta", "sniper", "bazuca"]
+## Instant-use tactical items (fire/activate immediately on {item} press instead of arming the next swing).
+const INSTANT_ITEMS := ["escudo", "canhao", "raio", "guerra", "escopeta", "sniper", "bazuca"]
 const ITEM_NAMES := {
 	"foguete": "FOGUETE",
 	"ima": "ÍMÃ",
@@ -137,6 +141,9 @@ const ITEM_NAMES := {
 	"escudo": "ESCUDO",
 	"raio": "RAIO",
 	"guerra": "GUERRA",
+	"escopeta": "ESCOPETA DE CHOQUE",
+	"sniper": "SNIPER LASER",
+	"bazuca": "BAZUCA",
 }
 ## Animals capable of snatching and carrying away a ball.
 const THIEF_ANIMALS := ["capivara", "caramelo"]
@@ -146,28 +153,35 @@ const BOX_TRIES := 14
 static func is_instant_item(item: String) -> bool:
 	return item in INSTANT_ITEMS
 
+static func is_weapon_item(item: String) -> bool:
+	return item in WEAPON_ITEMS
+
 ## Respawn delay (s) for a collected item box.
-static func box_respawn() -> float:
-	return float(tuning().get("caixas", {}).get("respawn", 16.0))
+static func box_respawn(race_on := false) -> float:
+	var cfg: Dictionary = tuning().get("caixas", {})
+	if race_on:
+		return float(cfg.get("respawn_corrida", 12.0))
+	return float(cfg.get("respawn", 20.0))
 
 ## Where the item boxes of hole [param h] stand (x, z): along its path at
 ## the tuned fractions, right across the playable fairway so players almost
 ## always pass through them, never on water, sand or the green nor near the
 ## tee or the cup. Deterministic per hole name (safe on LAN).
-static func boxes(h: Dictionary) -> Array:
+static func boxes(h: Dictionary, race_on := false) -> Array:
 	var box: Dictionary = tuning().get("caixas", {})
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(String(h.get("name", "")) + "caixas")
+	rng.seed = hash(String(h.get("name", "")) + ("caixas_corrida" if race_on else "caixas"))
 	var path: Array = h.path
 	var tee: Vector2 = path[0]
 	var pin: Vector2 = path[path.size() - 1]
 	var margin := float(box.get("margem", 18.0))
 	var fw := float(h.get("fairway_half", 12.0))
 	var corr := float(h.get("corridor_half", 36.0))
-	var side := float(box.get("lado", 0.28)) * fw
+	var side := float(box.get("lado", 0.32)) * fw
 	var default_fracs := [0.12, 0.20, 0.28, 0.36, 0.44, 0.52, 0.60, 0.68, 0.76, 0.85]
+	var count := int(box.get("por_buraco_corrida", 8)) if race_on else int(box.get("por_buraco", 10))
 	var spots: Array = []
-	for fraction in (box.get("fracoes", default_fracs) as Array).slice(0, int(box.get("por_buraco", 10))):
+	for fraction in (box.get("fracoes", default_fracs) as Array).slice(0, count):
 		var at := _along_path(path, float(fraction))
 		var ahead := _path_dir(path, float(fraction))
 		var across := Vector2(-ahead.y, ahead.x)
@@ -178,8 +192,9 @@ static func boxes(h: Dictionary) -> Array:
 			if lie in ["fairway", "rough"] and p.distance_to(tee) > margin and p.distance_to(pin) > margin:
 				spots.append(p)
 				break
-	# Abundant off-fairway exploration boxes along the wider flanks for running athletes.
-	var extras := int(box.get("extras_laterais", 8))
+	# Extra boxes spread across the flanks so Caos Normal has plenty of power boxes
+	# and Race mode has exploration boxes on every mountain.
+	var extras := int(box.get("extras_laterais_corrida", 5)) if race_on else int(box.get("extras_laterais", 6))
 	var side_sign := 1.0
 	for k in extras:
 		var frac := lerpf(0.16, 0.84, float(k) / maxf(1.0, float(extras - 1)))
@@ -223,9 +238,14 @@ static func takes_box(ball: Vector3, box: Vector2, ground_y: float) -> bool:
 	var info: Dictionary = tuning().get("caixas", {})
 	return Vector2(ball.x, ball.z).distance_to(box) < float(info.get("raio", 7.5)) and ball.y < ground_y + float(info.get("altura", 6.0))
 
-## An item from a box.
-static func draw_item(rng: RandomNumberGenerator) -> String:
-	return String(ITEMS[rng.randi_range(0, ITEMS.size() - 1)])
+## An item from a box: Caos Normal only draws non-weapon powers; Race mode
+## includes all weapons (weighted toward weapons for active combat).
+static func draw_item(rng: RandomNumberGenerator, allow_weapons := false) -> String:
+	if not allow_weapons:
+		return String(POWER_ITEMS[rng.randi_range(0, POWER_ITEMS.size() - 1)])
+	if rng.randf() < 0.65:
+		return String(WEAPON_ITEMS[rng.randi_range(0, WEAPON_ITEMS.size() - 1)])
+	return String(POWER_ITEMS[rng.randi_range(0, POWER_ITEMS.size() - 1)])
 
 ## What an armed [param item] does to the ball (bola_golfe.gd mods).
 static func item_mods(item: String) -> Dictionary:

@@ -635,8 +635,16 @@ static var clock := 0.0
 ## Golfe Caos: city holes get the rooftop hole (golfe.gd sets it before a
 ## hole is built; design/gdd/golfe-caos.md, fase 3).
 static var roof := false
+## Golfe Caos Corrida: ascending separated mountains crossed only by bridges
+## and jump pads over deep lethal rivers/seas.
+static var race_mode := false
 ## Heights (m) the rooftop building may have.
 const ROOF_TALL := Vector2(16.0, 34.0)
+
+static func _mode_tag() -> String:
+	if race_mode:
+		return "/corrida"
+	return "/caos" if roof else ""
 
 
 static func course_count() -> int:
@@ -695,11 +703,11 @@ static var _shaped_holes := {}
 ## The current course's holes as played (shaped once per mode).
 static func _course_holes() -> Array:
 	var id := String(COURSES[_course].id)
-	var key := "%s%s" % [id, "/caos" if roof else ""]
+	var key := "%s%s" % [id, _mode_tag()]
 	if not _shaped_holes.has(key):
 		var list: Array = []
 		for h in COURSES[_course].holes:
-			list.append(_with_course_props(shaped(h), list.size(), id, roof))
+			list.append(_with_course_props(shaped(h), list.size(), id, roof or race_mode))
 		_shaped_holes[key] = list
 	return _shaped_holes[key]
 
@@ -909,6 +917,9 @@ const PATH_BLEND := 10.0
 ## bridge centre, Vector2 bridge direction, bridge half length]]), and the water level of its
 ## lakes and lava pools (their 3rd value). Deterministic per hole name.
 static func _mountains(out: Dictionary) -> void:
+	if race_mode:
+		_mountains_race(out)
+		return
 	var total := maxf(length(out), 1.0)
 	var city := bool(out.get("city", false))
 	var rng := RandomNumberGenerator.new()
@@ -999,7 +1010,7 @@ static func _mountains(out: Dictionary) -> void:
 			lake.append(level)
 	for lava in out.get("lava", []):
 		var c: Vector2 = lava[0]
-		var level := _path_y(probe, _along(probe, c.x, c.y).y) - 0.45
+		var level := _path_y(probe, _along(probe, c.x, c.y).y) - 0.55
 		if lava.size() > 2:
 			lava[2] = level
 		else:
@@ -1016,6 +1027,147 @@ static func _mountains(out: Dictionary) -> void:
 				reach += 1.0
 			half = maxf(half, reach + 3.0)
 		river.append(half)
+
+## Race-mode terrain across all 5 courses:
+## - Ascending mountains (climbing up toward the cup, never descending overall) with accessible peaks;
+## - Separated by wide deep rivers/seas spanning the full map width so mountains cannot be walked around;
+## - Bridges and jump pads (trampolines) are the only way across from one mountain to the next;
+## - The cup is always on a later mountain, never on the starting accessible mountain.
+const RACE_RIVER_HALF := 11.5
+const RACE_CANAL_HALF := 8.0
+const RACE_RIVER_REACH := 260.0
+const RACE_WATER_LEVEL := 0.2
+
+static func _mountains_race(out: Dictionary) -> void:
+	var total := maxf(length(out), 1.0)
+	var city := bool(out.get("city", false))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(String(out.name) + "corrida_montanhas")
+	var valleys := clampi(roundi(total / 205.0), 1, 3)
+	var seg := 1.0 / valleys
+	var tee_flat := (TEE_RADIUS + 18.0) / total
+	var green_flat := (float(out.green_radius) + 14.0) / total
+	var valley_half := (18.0 if not city else 14.0) / total
+	# Progressive climb: mountain 0 (tee) starts low, every subsequent mountain climbs higher,
+	# and the final mountain (cup) is always the highest accessible peak.
+	var base_start := 6.0 if city else 8.0
+	var climb_step := (5.0 if city else 11.0)
+	var keys: Array = []
+	var prev_y := base_start
+	for i in valleys + 1:
+		var tm := i * seg
+		var half := (26.0 if not city else 20.0) / total
+		if i == 0:
+			half = tee_flat
+		elif i == valleys:
+			half = green_flat
+		var run := maxf(18.0, (seg * 0.5 - half - valley_half) * total)
+		var max_accessible := VALLEY_FLOOR + maxf(6.0, run * MAX_FACE / 1.45)
+		var target_y := base_start if i == 0 else (prev_y + climb_step * rng.randf_range(0.85, 1.15))
+		var y := minf(target_y, max_accessible)
+		if i > 0 and y <= prev_y + 2.0:
+			y = minf(prev_y + 4.5, max_accessible + 6.0)
+		prev_y = y
+		if i == 0:
+			keys.append([0.0, y])
+			keys.append([tee_flat, y])
+		elif i == valleys:
+			keys.append([1.0 - green_flat, y])
+			keys.append([1.0, y])
+		else:
+			keys.append([tm - half, y])
+			keys.append([tm + half, y])
+		if i < valleys:
+			var tv := tm + seg * 0.5
+			keys.append([tv - valley_half, VALLEY_FLOOR])
+			keys.append([tv + valley_half, VALLEY_FLOOR])
+	var heights: Array = []
+	for n in PROFILE_SAMPLES + 1:
+		var t := float(n) / PROFILE_SAMPLES
+		heights.append(_profile_at(keys, t))
+	out["heights"] = heights
+	# Wide deep lethal rivers/seas cutting completely across every valley between mountains.
+	var rivers: Array = []
+	var jumps: Array = []
+	var half_w := RACE_CANAL_HALF if city else RACE_RIVER_HALF
+	for j in valleys:
+		var tv := j * seg + seg * 0.5
+		for shift: float in [0.0, 0.04, -0.04, 0.08, -0.08]:
+			var t := clampf(tv + shift, 0.14, 0.86)
+			var section := _path_section(out.path, t)
+			var centre: Vector2 = section[0]
+			if out.has("road") and road_distance_raw(out, centre) < float((out.road as Array)[2]) + half_w + 6.0:
+				continue
+			var across: Vector2 = section[1]
+			var ends: Array = []
+			for side: float in [-1.0, 1.0]:
+				var reach := 0.0
+				while reach < RACE_RIVER_REACH:
+					var p: Vector2 = centre + across * side * (reach + 4.0)
+					if p.distance_to(out.path[0]) < TEE_RADIUS + RIVER_CLEAR + half_w:
+						break
+					if p.distance_to(out.path[out.path.size() - 1]) < float(out.green_radius) + RIVER_CLEAR + half_w:
+						break
+					if out.has("road") and road_distance_raw(out, p) < float((out.road as Array)[2]) + half_w + 3.0:
+						break
+					var near := _path_t(out.path, p)
+					if near.x < float(out.fairway_half) + half_w + 6.0 and absf(near.y - t) > 0.12:
+						break
+					reach += 4.0
+				ends.append(centre + across * side * reach)
+			var way := Vector2(across.y, -across.x)
+			# Ensure way points forward along the path (toward the cup).
+			var ahead_pt := _path_section(out.path, minf(1.0, t + 0.04))[0]
+			if (ahead_pt - centre).dot(way) < 0.0:
+				way = -way
+			# 8th entry = true marks this river/sea as deep & lethal on foot in Race mode.
+			rivers.append([ends[0], ends[1], half_w, RACE_WATER_LEVEL, centre, way])
+			break
+	out["rivers"] = rivers
+	var probe := Shape.new(out)
+	for lake in out.get("lakes", []):
+		var c: Vector2 = lake[0]
+		var r: Vector2 = lake[1]
+		var level := RACE_WATER_LEVEL
+		if maxf(r.x, r.y) < SEA_LAKE * 0.4:
+			level = minf(_path_y(probe, _along(probe, c.x, c.y).y) - 0.4, RACE_WATER_LEVEL + 1.0)
+		if lake.size() > 2:
+			lake[2] = level
+		else:
+			lake.append(level)
+	for lava in out.get("lava", []):
+		var c: Vector2 = lava[0]
+		var level := _path_y(probe, _along(probe, c.x, c.y).y) - 0.55
+		if lava.size() > 2:
+			lava[2] = level
+		else:
+			lava.append(level)
+	for k in rivers.size():
+		var river: Array = rivers[k]
+		var centre: Vector2 = river[4]
+		var way: Vector2 = river[5]
+		var across := Vector2(-way.y, way.x)
+		var half := float(river[2]) + 3.5
+		for side: float in [-1.0, 1.0]:
+			var reach := 0.0
+			while reach < 120.0 and _lake_in(probe, centre.x + way.x * side * reach, centre.y + way.y * side * reach) < 1.0:
+				reach += 1.0
+			half = maxf(half, reach + 3.5)
+		river.append(half)
+		river.append(true)
+		# Place a jump pad (trampoline) beside the bridge on the near bank launching to the next mountain,
+		# plus a return jump pad on the far bank.
+		var side_sign := 1.0 if k % 2 == 0 else -1.0
+		var lateral := across * side_sign * (BRIDGE_WIDTH * 0.5 + 6.0)
+		var span := half * 2.0 + 8.0
+		var launch_v := 15.5
+		var flight_t := 2.0 * launch_v / 18.0
+		var launch_h := clampf(span / maxf(flight_t, 0.8), 18.0, 32.0)
+		var from_pad: Vector2 = centre - way * (half + 2.5) + lateral
+		var back_pad: Vector2 = centre + way * (half + 2.5) - lateral
+		jumps.append([from_pad, way, 3.2, launch_h, launch_v])
+		jumps.append([back_pad, -way, 3.2, launch_h, launch_v])
+	out["jumps"] = jumps
 
 ## The profile through [param keys] ([t, height] in order) at [param t]:
 ## flat on each key pair, an S between them.
@@ -1060,6 +1212,35 @@ static func road_distance_raw(h: Dictionary, p: Vector2) -> float:
 ## The rivers of [param h] (see _mountains()).
 static func rivers(h: Dictionary) -> Array:
 	return h.get("rivers", [])
+
+## The jump pads (trampolines) of [param h] in Race mode:
+## [[Vector2 pos, Vector2 dir, float radius, float speed_h, float speed_v]].
+static func jumps(h: Dictionary) -> Array:
+	return h.get("jumps", [])
+
+## Returns the jump pad dict {pos, dir, speed_h, speed_v} if (x, z) stands on one, else {}.
+static func jump_at(h: Dictionary, x: float, z: float) -> Dictionary:
+	var p := Vector2(x, z)
+	for j in jumps(h):
+		var c: Vector2 = j[0]
+		if p.distance_to(c) <= float(j[2]):
+			return {"pos": c, "dir": j[1], "speed_h": float(j[3]), "speed_v": float(j[4])}
+	return {}
+
+## Whether (x, z) is in a deep lethal river/sea (Race mode, off any bridge).
+static func is_deep_water(h: Dictionary, x: float, z: float) -> bool:
+	if on_bridge(h, x, z):
+		return false
+	var p := Vector2(x, z)
+	for river in rivers(h):
+		if river.size() > 7 and bool(river[7]):
+			var q := Geometry2D.get_closest_point_to_segment(p, river[0], river[1])
+			if p.distance_to(q) < float(river[2]):
+				return true
+	# In Race mode, any lake is also deep lethal water.
+	if not jumps(h).is_empty() and _lake_value(h, x, z) < 1.0:
+		return true
+	return false
 
 ## Where an athlete on foot stands at (x, z): the ground, the deck of a
 ## bridge, or wading in a river or a lake (the water's surface less
@@ -1337,7 +1518,7 @@ static func _shape(h: Dictionary) -> Shape:
 	var last: Array = _last_shape
 	if is_same(last[0], h):
 		return last[1]
-	var key := "%s/%s%s" % [String(COURSES[_course].id), String(h.name), "/caos" if roof else ""]
+	var key := "%s/%s%s" % [String(COURSES[_course].id), String(h.name), _mode_tag()]
 	var s: Shape = _shapes.get(key)
 	# A hole made up by a caller (tests) under a known name: its own shape.
 	if s == null or s.path.size() != (h.path as Array).size() or s.path[s.path.size() - 1] != h.path[h.path.size() - 1] \
@@ -1882,12 +2063,13 @@ static func _tuning_push(key: String, fallback: float) -> float:
 ## The hole's obstacles, ready for query(): solids in lookup cells, pads and
 ## rings with their pushes (built once per hole).
 static func _grid(h: Dictionary) -> Dictionary:
+	var mode_sig := _mode_tag()
 	var last: Array = _last
-	if is_same(last[0], h) and last.size() > 2 and bool(last[2]) == roof:
+	if is_same(last[0], h) and last.size() > 2 and String(last[2]) == mode_sig:
 		return last[1]
-	var key := "%s/%s%s" % [String(COURSES[_course].id), String(h.name), "/telhado" if roof else ""]
+	var key := "%s/%s%s" % [String(COURSES[_course].id), String(h.name), mode_sig]
 	if _grids.has(key):
-		_last = [h, _grids[key], roof]
+		_last = [h, _grids[key], mode_sig]
 		return _grids[key]
 	var solids := {}
 	var add := func(c: Vector2, r: float, top: float, on_top := false, rebound := -1.0) -> void:
@@ -1946,7 +2128,7 @@ static func _grid(h: Dictionary) -> Dictionary:
 	var grid := {"solids": solids, "pads": pads, "rings": rings, "total": _shape(h).total, "mesh": mesh,
 		"rooftop": top_block, "roof_height": roof_cup(h).y, "ceilings": _ceilings(h, solids, rings)}
 	_grids[key] = grid
-	_last = [h, grid, roof]
+	_last = [h, grid, mode_sig]
 	return grid
 
 ## Per lookup cell, the highest anything reaches in it or the cells around
@@ -2258,6 +2440,7 @@ static func build(parent: Node3D, index: int) -> Node3D:
 	_tufts(root, h)
 	_boundary(root, h)
 	_pads(root, h)
+	_jumps(root, h)
 	_rings(root, h)
 	_movers(root, h)
 	if bool(h.get("city", false)):
@@ -2526,6 +2709,68 @@ static func _rivers(root: Node3D, h: Dictionary) -> void:
 			for n in range(1, spans):
 				var z := -half + n * (half * 2.0 / spans)
 				_box(bridge, Vector3(0.3, BRIDGE_DECK + 1.4, 0.3), Vector3(side * (BRIDGE_WIDTH * 0.5 - 0.2), -(BRIDGE_DECK + 1.4) * 0.5, z), dark_wood)
+
+## Glowing trampoline jump pads placed beside Race-mode deep rivers to launch
+## athletes across separated mountains.
+static func _jumps(root: Node3D, h: Dictionary) -> void:
+	var list := jumps(h)
+	if list.is_empty():
+		return
+	var base_mat := _flat("#1f2937", 0.5)
+	var glow_mat := StandardMaterial3D.new()
+	glow_mat.albedo_color = VISUAL.MINT
+	glow_mat.emission_enabled = true
+	glow_mat.emission = VISUAL.MINT
+	glow_mat.emission_energy_multiplier = 1.4
+	var arrow_mat := StandardMaterial3D.new()
+	arrow_mat.albedo_color = VISUAL.YELLOW
+	arrow_mat.emission_enabled = true
+	arrow_mat.emission = VISUAL.YELLOW
+	arrow_mat.emission_energy_multiplier = 1.6
+	for k in list.size():
+		var j: Array = list[k]
+		var c: Vector2 = j[0]
+		var dir: Vector2 = (j[1] as Vector2).normalized()
+		var r := float(j[2])
+		var y := height(h, c.x, c.y)
+		var pad := Node3D.new()
+		pad.name = "Jump%d" % k
+		pad.position = Vector3(c.x, y + 0.14, c.y)
+		pad.rotation.y = atan2(dir.x, dir.y)
+		root.add_child(pad)
+		var disc := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = r * 0.92
+		cyl.bottom_radius = r
+		cyl.height = 0.28
+		cyl.radial_segments = 24
+		disc.mesh = cyl
+		disc.material_override = base_mat
+		pad.add_child(disc)
+		var ring := MeshInstance3D.new()
+		var tor := TorusMesh.new()
+		tor.inner_radius = r * 0.72
+		tor.outer_radius = r * 0.90
+		tor.rings = 24
+		tor.ring_segments = 8
+		ring.mesh = tor
+		ring.position.y = 0.16
+		ring.scale = Vector3(1.0, 0.4, 1.0)
+		ring.material_override = glow_mat
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pad.add_child(ring)
+		# Two bright directional chevrons pointing toward the next mountain (+Z in pad local space).
+		for s in [-0.6, 0.5]:
+			for side: float in [-1.0, 1.0]:
+				var bar := MeshInstance3D.new()
+				var bm := BoxMesh.new()
+				bm.size = Vector3(0.28, 0.08, 1.15)
+				bar.mesh = bm
+				bar.position = Vector3(side * 0.36, 0.2, s)
+				bar.rotation.y = -side * 0.65
+				bar.material_override = arrow_mat
+				bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				pad.add_child(bar)
 
 ## Molten glowing lava pools (Vulcão do Recanto): lethal to balls and athletes.
 static func _lava(root: Node3D, h: Dictionary) -> void:

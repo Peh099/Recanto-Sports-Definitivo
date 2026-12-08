@@ -11,6 +11,7 @@ const GAME_SCENE := "res://game/golf/golfe.tscn"
 
 func after_test() -> void:
 	COURSE.roof = false
+	COURSE.race_mode = false
 	COURSE.use(0)
 
 ## A point [param t] (0..1) of the way along [param path].
@@ -130,8 +131,10 @@ func test_w_and_s_at_the_aim_tilt_the_shot_and_never_a_putt() -> void:
 
 # --------------------------------------------------- walking to the ball ---
 func test_after_a_shot_the_player_stays_and_the_bot_walks_to_its_ball() -> void:
-	# Arrange: both off the tee, the balls far down the hole.
-	var game := _game()
+	# Walking to the ball is exclusive to Caos Corrida.
+	GameConfig.set_meta("golfe_settings", {"rivals": ["Luis"], "holes": 3, "course": 0, "chaos": true, "race": true})
+	var game: Node = auto_free(load(GAME_SCENE).instantiate())
+	add_child(game)
 	game.require_walk_to_ball = true # (off headless by default)
 	var you = game.golfers[0]
 	var luis = game.golfers[1]
@@ -218,9 +221,11 @@ func test_a_bot_facing_a_wall_it_cannot_clear_keeps_aiming_ahead() -> void:
 	assert_bool(plan.safe).is_false()
 
 func test_a_bot_knocked_off_its_walk_sets_out_again_and_never_stalls_the_turn() -> void:
-	# Arrange: Luis' turn, his ball far down the hole, him standing still
+	# Arrange: Luis' turn in Race mode, his ball far down the hole, him standing still
 	# with no walk (a cannon threw him off it).
-	var game := _game(true)
+	GameConfig.set_meta("golfe_settings", {"rivals": ["Luis"], "holes": 3, "course": 0, "chaos": true, "race": true})
+	var game: Node = auto_free(load(GAME_SCENE).instantiate())
+	add_child(game)
 	game.require_walk_to_ball = true
 	var luis = game.golfers[1]
 	game.current = 1

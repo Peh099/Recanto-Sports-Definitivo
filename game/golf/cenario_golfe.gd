@@ -74,6 +74,7 @@ static var _theme := "morro"
 static var _centre := Vector2.ZERO
 static var _y0 := 0.0
 static var _valley := 0.0
+static var _lava_floor := -18.0
 static var _sea_dir := Vector2(-1, 0)
 static var _side := Vector2(0, 1)
 static var _support := 0.0
@@ -172,15 +173,24 @@ static func _setup(info: Dictionary) -> void:
 	_ridge.fractal_octaves = 3
 	_ridge.seed = seed + 7
 	_zone.seed = seed + 13
-	# The level of the hole's edge, all around.
+	# The level of the hole's edge, all around, and the lowest ground inside the hole.
 	var total := 0.0
+	var min_y := INF
 	var n := 0
 	for k in 64:
 		var p := _ring_point(0.0, k / 8.0)
-		total += float(_height.call(p.x, p.y))
+		var hy := float(_height.call(p.x, p.y))
+		total += hy
+		min_y = minf(min_y, hy)
 		n += 1
+	for ix in 5:
+		for iz in 5:
+			var px := lerpf(_rect.position.x, _rect.end.x, float(ix) / 4.0)
+			var pz := lerpf(_rect.position.y, _rect.end.y, float(iz) / 4.0)
+			min_y = minf(min_y, float(_height.call(px, pz)))
 	_y0 = total / n
 	_valley = _y0 - 34.0
+	_lava_floor = minf(min_y - 12.0, -14.0)
 	# By the sea: the sea lies beyond the hole's biggest lake (or west).
 	_sea_dir = Vector2(-1, 0)
 	var biggest := 3000.0
@@ -219,8 +229,8 @@ static func _land(p: Vector2, off: float) -> float:
 	var big := _big.get_noise_2d(p.x, p.y)
 	var bumps := _small.get_noise_2d(p.x, p.y) * (1.2 + off * 0.01)
 	if _theme == "vulcao":
-		# Volcanic caldera: drops to a glowing magma basin, then rises into jagged jagged crater rims.
-		var basin := lerpf(_y0 + 1.0, _valley - 12.0 + big * 8.0, smoothstep(35.0, 190.0, off))
+		# Volcanic caldera: drops to a glowing magma basin well below the playable course, then rises into jagged crater rims.
+		var basin := lerpf(_y0 + 1.0, _lava_floor - 4.0 + big * 6.0, smoothstep(35.0, 190.0, off))
 		var rim := smoothstep(340.0, 920.0, off)
 		return basin + rim * (220.0 + 140.0 * big + 180.0 * _ridge.get_noise_2d(p.x, p.y)) + bumps
 	if _theme == "abismo":
@@ -473,7 +483,7 @@ static func _terrain(info: Dictionary) -> MeshInstance3D:
 		var plane := PlaneMesh.new()
 		plane.size = Vector2(4400, 4400)
 		magma.mesh = plane
-		magma.position = Vector3(_centre.x, _valley - 8.0, _centre.y)
+		magma.position = Vector3(_centre.x, _lava_floor, _centre.y)
 		var lava_mat := ShaderMaterial.new()
 		lava_mat.shader = LAVA_SHADER
 		lava_mat.set_shader_parameter("detail", info.noise)
@@ -534,7 +544,7 @@ static func _paint(p: Vector2, y: float, off: float) -> Array:
 	if _theme == "vulcao":
 		var rock := Color("#2a2220").lerp(Color("#473530"), smoothstep(-0.2, 0.5, zone))
 		var ember := Color("#6b2a14")
-		var glow_edge := 1.0 - smoothstep(_valley - 8.0, _valley + 12.0, y)
+		var glow_edge := 1.0 - smoothstep(_lava_floor, _lava_floor + 18.0, y)
 		return [Color(rock.lerp(ember, glow_edge * 0.65), 1.0), Vector2.ZERO, 0.0]
 	if _theme == "abismo":
 		var cliff := Color("#4f524c").lerp(Color("#364538"), smoothstep(-0.2, 0.45, zone))

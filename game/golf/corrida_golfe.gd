@@ -16,9 +16,20 @@ static func points_for(place: int) -> int:
 		return 0
 	return int(table[place - 1])
 
+## Total time limit (s) for a hole in Race mode from the moment play begins.
+static func hole_time_limit(par: int) -> float:
+	var cfg := tuning()
+	if par >= 5:
+		return float(cfg.get("tempo_buraco_par5", 150.0))
+	return float(cfg.get("tempo_buraco", 120.0))
+
 ## Seconds the others have to hole out once the first one did.
 static func deadline() -> float:
 	return float(tuning().get("prazo", 45.0))
+
+## Respawn wait (s) when an athlete dies in Race mode (longer time penalty).
+static func death_respawn() -> float:
+	return float(tuning().get("morte_respawn", 5.0))
 
 ## A bot's wait (s) before its next shot, between the tuned bounds.
 static func reaction(rng: RandomNumberGenerator) -> float:

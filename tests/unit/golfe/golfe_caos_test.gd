@@ -23,6 +23,7 @@ const SHORT_PUTT := 2.2
 func after_test() -> void:
 	COURSE.use(0)
 	COURSE.roof = false
+	COURSE.race_mode = false
 	if Engine.get_main_loop().root.has_node("GameConfig"):
 		GameConfig.set_meta("golfe_settings", {})
 
@@ -604,10 +605,11 @@ func test_offensive_chaos_items_launch_rival_balls() -> void:
 
 func test_chaos_courses_have_more_animals_boxes_and_boost_pads() -> void:
 	COURSE.roof = true
+	COURSE.race_mode = false
 	COURSE.use(0)
 	var h := COURSE.hole(1) # Ladeira
-	# A few boxes, not a field of them.
-	assert_int(CHAOS.boxes(h).size()).is_between(3, 5)
+	# Caos Normal has plenty of power boxes spread across the map.
+	assert_int(CHAOS.boxes(h, false).size()).is_greater_equal(10)
 	assert_int((h.get("props", []) as Array).size()).is_greater_equal(7)
 	assert_int((h.get("pads", []) as Array).size()).is_greater_equal(2)
 	var animals := 0
@@ -640,7 +642,7 @@ func test_volcano_and_abyss_courses_exist_with_lava_pits_and_a_few_boxes() -> vo
 	var pit_c: Vector2 = v0.pits[0][0]
 	assert_str(COURSE.lie(v0, lava_c.x, lava_c.y)).is_equal("lava")
 	assert_str(COURSE.lie(v0, pit_c.x, pit_c.y)).is_equal("abismo")
-	assert_int(CHAOS.boxes(v0).size()).is_between(3, 5)
+	assert_int(CHAOS.boxes(v0, false).size()).is_greater_equal(8)
 	# Course 4: Ilha do Abismo — deep chasm pits + ocean surrounds.
 	COURSE.use(4)
 	assert_str(COURSE.theme()).is_equal("abismo")
@@ -648,7 +650,7 @@ func test_volcano_and_abyss_courses_exist_with_lava_pits_and_a_few_boxes() -> vo
 	var a0 := COURSE.hole(0)
 	var apit: Vector2 = a0.pits[0][0]
 	assert_str(COURSE.lie(a0, apit.x, apit.y)).is_equal("abismo")
-	assert_int(CHAOS.boxes(a0).size()).is_between(3, 5)
+	assert_int(CHAOS.boxes(a0, false).size()).is_greater_equal(8)
 
 func test_roaming_capybara_actively_chases_and_steals_resting_off_turn_ball() -> void:
 	# Golfe Caos, while the player is stopped off-turn.
@@ -674,7 +676,13 @@ func test_roaming_capybara_actively_chases_and_steals_resting_off_turn_ball() ->
 	assert_float(Vector2(you.ball.pos.x, you.ball.pos.z).distance_to(ball_xy)).is_greater(2.5)
 
 func test_running_golfer_picks_up_item_box_on_foot() -> void:
-	var game := _game()
+	# Walking/roaming the map to grab boxes on foot is exclusive to Caos Corrida.
+	var normal_chaos := _game()
+	normal_chaos.set_roaming(true)
+	assert_bool(normal_chaos._roaming).is_false()
+	GameConfig.set_meta("golfe_settings", {"rivals": ["Luis"], "holes": 3, "course": 0, "chaos": true, "race": true})
+	var game = auto_free(load(GAME_SCENE).instantiate())
+	add_child(game)
 	var you = game.golfers[0]
 	assert_bool(game._boxes.is_empty()).is_false()
 	var box: Dictionary = game._boxes[0]
@@ -718,7 +726,10 @@ func test_attack_launches_rival_character_and_lethal_terrain_kills_with_penalty(
 	assert_bool(luis.node.visible).is_true()
 
 func test_manual_weapon_equip_and_aimed_projectile_launches_rival() -> void:
-	var game := _game()
+	# Manual weapons are exclusive to Caos Corrida.
+	GameConfig.set_meta("golfe_settings", {"rivals": ["Luis"], "holes": 3, "course": 0, "chaos": true, "race": true})
+	var game = auto_free(load(GAME_SCENE).instantiate())
+	add_child(game)
 	var you = game.golfers[0]
 	var luis = game.golfers[1]
 	you.item = "canhao"
@@ -738,13 +749,14 @@ func test_manual_weapon_equip_and_aimed_projectile_launches_rival() -> void:
 	for _i in 30:
 		game._tick_projectiles(0.05)
 	assert_bool(luis.body_air).is_false()
+	assert_float(luis.dead_left).is_equal(0.0)
 	assert_int(you.weapon_ammo).is_equal(2)
-	# Now aim directly AT Luis: projectile flies and blasts Luis airborne!
+	# Now aim directly AT Luis: projectile flies and either blasts Luis airborne or eliminates him!
 	var dir_to_luis: Vector3 = (((luis.node.position as Vector3) + Vector3.UP * 1.0) - ((you.node.position as Vector3) + Vector3.UP * 1.38)).normalized()
 	game.fire_aimed_weapon(you, dir_to_luis)
 	for _i in 20:
 		game._tick_projectiles(0.03)
-	assert_bool(luis.body_air).is_true()
+	assert_bool(luis.body_air or luis.dead_left > 0.0).is_true()
 	assert_int(you.weapon_ammo).is_equal(1)
 
 func test_ball_never_stops_in_unplayable_spot() -> void:
@@ -765,8 +777,8 @@ func test_item_box_vanishes_and_relocates_to_new_random_spot() -> void:
 	var you = game.golfers[0]
 	var box: Dictionary = game._boxes[0]
 	var old_p: Vector2 = box.p
-	you.free_pos = Vector3(old_p.x, float(box.y), old_p.y)
-	you.node.position = you.free_pos
+	you.ball.pos = Vector3(old_p.x, float(box.y), old_p.y)
+	you.ball.state = "parada"
 	you.item = ""
 	game._tick_boxes(0.016)
 	assert_bool(box.taken).is_true()
@@ -775,10 +787,9 @@ func test_item_box_vanishes_and_relocates_to_new_random_spot() -> void:
 	game._tick_boxes(0.016)
 	assert_bool(box.taken).is_true()
 	# ...then reappears at a different random position across the map.
-	you.free_pos = COURSE.tee(game.hole_data)
-	you.node.position = you.free_pos
+	you.ball.pos = COURSE.tee(game.hole_data)
 	you.item = "escudo"
-	COURSE.clock += CHAOS.box_respawn()
+	COURSE.clock += CHAOS.box_respawn(false)
 	game._tick_boxes(0.016)
 	assert_bool(box.taken).is_false()
 	assert_float((box.p as Vector2).distance_to(old_p)).is_greater(20.0)
@@ -805,7 +816,14 @@ func test_normal_golf_has_no_boxes_items_nor_thieving_animals() -> void:
 	assert_int((game.hole_data.get("props", []) as Array).size()).is_equal(0)
 
 func test_player_must_walk_to_ball_before_swinging() -> void:
-	var game := _game()
+	# Walking to the ball is exclusive to Caos Corrida (not required in Caos Normal).
+	var chaos_normal := _game()
+	chaos_normal.require_walk_to_ball = true
+	chaos_normal._check_walk_to_ball(chaos_normal.golfers[0])
+	assert_bool(chaos_normal._must_walk_to_ball).is_false()
+	GameConfig.set_meta("golfe_settings", {"rivals": ["Luis"], "holes": 3, "course": 0, "chaos": true, "race": true})
+	var game = auto_free(load(GAME_SCENE).instantiate())
+	add_child(game)
 	game.require_walk_to_ball = true
 	var you = game.golfers[0]
 	var luis = game.golfers[1]
@@ -867,7 +885,9 @@ func test_close_putt_over_or_near_cup_funnels_in_and_drops() -> void:
 	assert_str(medium_putt.state).is_equal("buraco")
 
 func test_roam_camera_mouse_look_and_club_stays_visible_with_equipped_weapon() -> void:
-	var game := _game()
+	GameConfig.set_meta("golfe_settings", {"rivals": ["Luis"], "holes": 3, "course": 0, "chaos": true, "race": true})
+	var game = auto_free(load(GAME_SCENE).instantiate())
+	add_child(game)
 	var you = game.golfers[0]
 	# Equip weapon while roaming: mouse motion turns camera yaw & pitch freely.
 	you.item = "canhao"

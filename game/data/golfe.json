@@ -34,9 +34,12 @@
 	"regras": {"max_tacadas": 8, "penalidade": 1, "sem_putter_do_tee": true},
 	"agua": {"_comentario": "Bater de dentro da água (a bola fica onde caiu; voltar custa +1): desvio em graus para cada lado, forca: parte da tacada que sai (mín., máx.), sobe: m/s mínimos para cima, bot_perto: até quantos m do buraco um bot bate da água (mais longe, volta com +1).", "desvio": 25.0, "forca": [0.55, 1.0], "sobe": 6.0, "bot_perto": 45.0},
 	"corrida": {
-		"_comentario": "Golfe Corrida (design/gdd/golfe-caos.md, fase 3): todos jogam ao mesmo tempo. pontos: por ordem de chegada no buraco (1º, 2º...); prazo: s para os outros terminarem depois do primeiro acerto; reacao: s (mín., máx.) que um bot espera antes da próxima tacada; pausa: s que uma pessoa espera depois que a bola para.",
+		"_comentario": "Golfe Corrida (design/gdd/golfe-caos.md, fase 3/5): modo específico do Caos onde todos jogam ao mesmo tempo, andam pelo mapa, usam armas e se atrapalham. pontos: por ordem de chegada no buraco (1º, 2º...); tempo_buraco: tempo limite total (s) do buraco desde o início; prazo: s máximos para os outros terminarem depois do primeiro acerto; morte_respawn: tempo (s) perdido ao morrer na corrida; reacao: s (mín., máx.) que um bot espera antes da próxima tacada; pausa: s que uma pessoa espera depois que a bola para.",
 		"pontos": [3, 2, 1, 0],
+		"tempo_buraco": 120.0,
+		"tempo_buraco_par5": 150.0,
 		"prazo": 45.0,
+		"morte_respawn": 5.0,
 		"reacao": [0.8, 2.0],
 		"pausa": 0.6
 	},
@@ -53,13 +56,16 @@
 		"energia": {"perfeita": 0.36, "bom_lugar": 0.28, "consolo": 0.38, "virada_por_tacada": 0.15, "virada_max": 0.75},
 		"terremoto": {"raio": 20.0, "forca_perto": 26.0, "forca_longe": 10.0, "altura": 9.5},
 		"bot_terremoto": true,
-		"caixas": {"por_buraco": 4, "extras_laterais": 0, "fracoes": [0.22, 0.42, 0.62, 0.8], "raio": 9.0, "raio_pe": 3.8, "altura": 14.0, "margem": 18.0, "lado": 0.28, "respawn": 25.0},
+		"caixas": {"por_buraco": 10, "extras_laterais": 6, "por_buraco_corrida": 8, "extras_laterais_corrida": 5, "fracoes": [0.12, 0.20, 0.28, 0.36, 0.44, 0.52, 0.60, 0.68, 0.76, 0.85], "raio": 9.0, "raio_pe": 3.8, "altura": 14.0, "margem": 18.0, "lado": 0.32, "respawn": 20.0, "respawn_corrida": 12.0},
 		"itens": {
 			"foguete": 1.38,
 			"ima": {"raio": 14.0, "puxao": 0.85, "guia": 3.2, "captura": 1.65},
-			"canhao": {"forca": 24.0, "altura": 10.5},
-			"raio": {"forca": 18.0, "altura": 11.0},
-			"guerra": {"forca": 21.0, "altura": 12.0, "salvas": 3, "raio": 8.0, "aviso": 1.2}
+			"canhao": {"forca": 28.0, "altura": 11.5},
+			"raio": {"forca": 22.0, "altura": 11.5},
+			"guerra": {"forca": 26.0, "altura": 13.0, "salvas": 3, "raio": 8.5, "aviso": 1.2},
+			"escopeta": {"forca": 42.0, "altura": 14.0},
+			"sniper": {"forca": 48.0, "altura": 13.0},
+			"bazuca": {"forca": 44.0, "altura": 15.0}
 		},
 		"capivara": {"raio": 14.0, "raio_caramelo": 11.5, "tempo": 6.5, "espera": 6.0, "invasao_mult": 1.45},
 		"eventos_carta": {"tempestade_intervalo": 7.5, "guerra_intervalo": 12.0, "raio_impacto": 15.0, "guerra_raio": 6.0, "guerra_aviso": 2.2, "guerra_empurrao": [8.0, 3.5], "guerra_sobe": 4.0},

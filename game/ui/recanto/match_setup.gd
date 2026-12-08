@@ -428,9 +428,9 @@ func _build_options() -> void:
 				courses.append(GOLF.COURSE.course_name(i))
 			_choice("campo", "Campo", courses, 0, "", [VISUAL.GOLF, VISUAL.CYAN, VISUAL.YELLOW, VISUAL.CORAL, VISUAL.LAVENDER])
 			var chaos := _choice("modo", "Modo", ["Normal", "Caos"], 0, "", [VISUAL.GOLF, VISUAL.CORAL])
-			chaos.tooltip_text = "Caos: uma carta maluca por buraco, bolas que se empurram e o Terremoto."
-			var race := _choice("formato", "Formato", ["Tacadas", "Corrida"], 0, "", [VISUAL.GOLF, VISUAL.MINT])
-			race.tooltip_text = "Corrida: todos jogam ao mesmo tempo; quem acerta o buraco primeiro ganha mais pontos."
+			chaos.tooltip_text = "Caos: cartas malucas, caixas de poderes, especial Terremoto e opção do modo Corrida."
+			var race := _choice("formato", "Formato do Caos", ["Tacadas", "Corrida"], 0, "", [VISUAL.GOLF, VISUAL.MINT])
+			race.tooltip_text = "Corrida (exclusivo do Caos): suba montanhas separadas por pontes/jumps, ande pelo mapa, pegue armas e atrapalhe os rivais antes do tempo acabar."
 			_choice("buracos", "Buracos", ["3 buracos", "Campo inteiro"], 0, "target")
 		"sinuca":
 			var size := _choice("formato", "Equipes", ["1 × 1", "2 × 2"], 0, "multiplayer")
@@ -628,6 +628,7 @@ func _fit() -> void:
 	if sport == "golfe":
 		var course: Array = GOLF.COURSE.COURSES[_pick("campo")].holes
 		(_choices.buracos as CHOICES.Options).option(1).text = "Campo inteiro (%d)" % course.size()
+		_section("formato").visible = _pick("modo") == 1
 	if guest:
 		_hint.text = "Somente leitura · o líder define as regras e os bots."
 	elif sport == "sinuca" and _pick("jogadores") == 1:
@@ -1153,9 +1154,10 @@ func _start_golf(occupants: Dictionary, hosting: bool, flags: Dictionary) -> voi
 		else:
 			continue
 		seat_of["0:%d" % slot] = rivals.size()
+	var chaos_on := _pick("modo") == 1
 	GameConfig.set_meta("golfe_settings", GOLF.normalize({"rivals": rivals,
 		"holes": GOLF.ROUNDS[_pick("buracos")], "course": _pick("campo"),
-		"chaos": _pick("modo") == 1, "race": _pick("formato") == 1}))
+		"chaos": chaos_on, "race": chaos_on and _pick("formato") == 1}))
 	if hosting:
 		var lan := {"network": "host"}
 		lan.merge(_group_flags(occupants, func(key: String) -> int: return int(seat_of.get(key, 0))))

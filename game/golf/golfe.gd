@@ -289,14 +289,36 @@ var _animal_roam: Array = []
 ## dodging hazards (Shift toggles; WASD off-turn enters automatically).
 var _roaming := false
 var _roam_cam_yaw := 0.0
-## Literal manual-aim weapons (canhao, raio, guerra): equipped weapon aiming
-## with crosshair, vertical pitch, and live 3D projectiles in flight.
-const WEAPON_ITEMS := ["canhao", "raio", "guerra"]
+## Literal manual-aim weapons (exclusive to Caos Corrida): equipped weapon
+## aiming with crosshair, vertical pitch, target assist on rival balls, and live 3D projectiles.
+const WEAPON_ITEMS := ["canhao", "raio", "guerra", "escopeta", "sniper", "bazuca"]
 ## Where the hands hold each weapon (its own space: the barrel along -Z):
 ## the grip (trigger hand) and under the barrel (the other).
 const WEAPON_GRIP := Vector3(0.0, -0.1, -0.04)
-const WEAPON_FORE := {"canhao": Vector3(0.0, -0.09, -0.5), "raio": Vector3(0.0, -0.075, -0.44), "guerra": Vector3(0.0, -0.1, -0.36)}
-const WEAPON_NAMES := {"canhao": "CANHÃO DE MÃO", "raio": "RIFLE DE RAIOS", "guerra": "LANÇA-GRANADAS"}
+const WEAPON_FORE := {
+	"canhao": Vector3(0.0, -0.09, -0.5),
+	"raio": Vector3(0.0, -0.075, -0.44),
+	"guerra": Vector3(0.0, -0.1, -0.36),
+	"escopeta": Vector3(0.0, -0.09, -0.44),
+	"sniper": Vector3(0.0, -0.08, -0.52),
+	"bazuca": Vector3(0.0, -0.1, -0.5),
+}
+const WEAPON_NAMES := {
+	"canhao": "CANHÃO DE MÃO",
+	"raio": "RIFLE DE RAIOS",
+	"guerra": "LANÇA-GRANADAS",
+	"escopeta": "ESCOPETA DE CHOQUE",
+	"sniper": "SNIPER LASER",
+	"bazuca": "BAZUCA",
+}
+const WEAPON_AMMO := {
+	"canhao": 3,
+	"raio": 3,
+	"guerra": 3,
+	"escopeta": 4,
+	"sniper": 3,
+	"bazuca": 2,
+}
 var _aiming_weapon := false
 var _weapon_pitch := -0.05
 ## First person with a weapon out: the arms and the weapon in front of the
@@ -428,11 +450,14 @@ func _ready() -> void:
 	COURSE.clock = 0.0
 	round_holes = mini(int(chosen.get("holes", 3)), COURSE.count())
 	# Golfe Caos (on LAN too: the host draws, the snapshot carries it).
-	chaos = bool(chosen.get("chaos", false))
+	# Corrida is an exclusive sub-mode of Caos.
 	race = bool(chosen.get("race", false))
+	chaos = bool(chosen.get("chaos", false)) or race
 	# The rooftop hole of the city holes, a Caos thing (phase 3).
 	COURSE.roof = chaos
-	require_walk_to_ball = DisplayServer.get_name() != "headless"
+	COURSE.race_mode = race
+	# Walking/roaming the map is exclusive to Caos Corrida.
+	require_walk_to_ball = race and DisplayServer.get_name() != "headless"
 	_build_world()
 	if not preset_settings.is_empty():
 		_build_golfers_lan(preset_settings)
@@ -476,8 +501,10 @@ static func normalize(settings: Dictionary) -> Dictionary:
 		clean.append(RANDOM)
 	var holes := int(settings.get("holes", 3))
 	var course := clampi(int(settings.get("course", 0)), 0, COURSE.course_count() - 1)
-	return {"rivals": clean, "holes": holes if holes in ROUNDS else 3, "course": course, "chaos": bool(settings.get("chaos", false)),
-		"race": bool(settings.get("race", false))}
+	var is_race := bool(settings.get("race", false))
+	var is_chaos := bool(settings.get("chaos", false)) or is_race
+	return {"rivals": clean, "holes": holes if holes in ROUNDS else 3, "course": course, "chaos": is_chaos,
+		"race": is_race}
 
 ## Places of [param totals] (strokes; fewer is better): 1 for the best, ties
 ## share a place.
@@ -1078,6 +1105,108 @@ func _weapon_model() -> Node3D:
 	launcher.add_child(l_tip)
 	root.add_child(launcher)
 
+	# 4. Escopeta de Choque ("escopeta") — wide twin-barrel repulsor shotgun.
+	var shotgun := Node3D.new()
+	shotgun.name = "escopeta"
+	var s_body := MeshInstance3D.new()
+	var sb := BoxMesh.new()
+	sb.size = Vector3(0.14, 0.12, 0.48)
+	s_body.mesh = sb
+	s_body.position = Vector3(0.0, 0.0, -0.18)
+	s_body.material_override = gunmetal
+	shotgun.add_child(s_body)
+	for side_x: float in [-0.042, 0.042]:
+		var s_bar := MeshInstance3D.new()
+		var sbm := CylinderMesh.new()
+		sbm.top_radius = 0.036
+		sbm.bottom_radius = 0.036
+		sbm.height = 0.54
+		s_bar.mesh = sbm
+		s_bar.rotation_degrees.x = 90.0
+		s_bar.position = Vector3(side_x, 0.015, -0.56)
+		s_bar.material_override = gunmetal
+		shotgun.add_child(s_bar)
+	var s_mouth := MeshInstance3D.new()
+	var sm := BoxMesh.new()
+	sm.size = Vector3(0.16, 0.09, 0.08)
+	s_mouth.mesh = sm
+	s_mouth.position = Vector3(0.0, 0.015, -0.84)
+	s_mouth.material_override = volt
+	shotgun.add_child(s_mouth)
+	root.add_child(shotgun)
+
+	# 5. Sniper Laser ("sniper") — long-barrel precision rifle with scope and crimson glow.
+	var crimson := StandardMaterial3D.new()
+	crimson.albedo_color = Color("#ff2e55")
+	crimson.emission_enabled = true
+	crimson.emission = Color("#ff1e4a")
+	crimson.emission_energy_multiplier = 1.8
+	var sniper := Node3D.new()
+	sniper.name = "sniper"
+	var sn_body := MeshInstance3D.new()
+	var snb := BoxMesh.new()
+	snb.size = Vector3(0.075, 0.11, 0.64)
+	sn_body.mesh = snb
+	sn_body.position = Vector3(0.0, 0.0, -0.22)
+	sn_body.material_override = gunmetal
+	sniper.add_child(sn_body)
+	var sn_bar := MeshInstance3D.new()
+	var snbm := CylinderMesh.new()
+	snbm.top_radius = 0.022
+	snbm.bottom_radius = 0.028
+	snbm.height = 0.88
+	sn_bar.mesh = snbm
+	sn_bar.rotation_degrees.x = 90.0
+	sn_bar.position = Vector3(0.0, 0.01, -0.82)
+	sn_bar.material_override = gunmetal
+	sniper.add_child(sn_bar)
+	var sn_scope := MeshInstance3D.new()
+	var sns := CylinderMesh.new()
+	sns.top_radius = 0.032
+	sns.bottom_radius = 0.028
+	sns.height = 0.34
+	sn_scope.mesh = sns
+	sn_scope.rotation_degrees.x = 90.0
+	sn_scope.position = Vector3(0.0, 0.095, -0.28)
+	sn_scope.material_override = crimson
+	sniper.add_child(sn_scope)
+	var sn_tip := MeshInstance3D.new()
+	var snt := CylinderMesh.new()
+	snt.top_radius = 0.032
+	snt.bottom_radius = 0.024
+	snt.height = 0.08
+	sn_tip.mesh = snt
+	sn_tip.rotation_degrees.x = 90.0
+	sn_tip.position = Vector3(0.0, 0.01, -1.26)
+	sn_tip.material_override = crimson
+	sniper.add_child(sn_tip)
+	root.add_child(sniper)
+
+	# 6. Bazuca ("bazuca") — heavy shoulder-fired rocket launcher with warhead tip.
+	var rocket := Node3D.new()
+	rocket.name = "bazuca"
+	var rk_tube := MeshInstance3D.new()
+	var rkt := CylinderMesh.new()
+	rkt.top_radius = 0.105
+	rkt.bottom_radius = 0.105
+	rkt.height = 1.24
+	rk_tube.mesh = rkt
+	rk_tube.rotation_degrees.x = 90.0
+	rk_tube.position.z = -0.30
+	rk_tube.material_override = olive
+	rocket.add_child(rk_tube)
+	var rk_head := MeshInstance3D.new()
+	var rkh := CylinderMesh.new()
+	rkh.top_radius = 0.02
+	rkh.bottom_radius = 0.11
+	rkh.height = 0.26
+	rk_head.mesh = rkh
+	rk_head.rotation_degrees.x = 90.0
+	rk_head.position.z = -1.02
+	rk_head.material_override = ember
+	rocket.add_child(rk_head)
+	root.add_child(rocket)
+
 	return root
 
 ## Glowing vertical beacon + pulsing ring over the player's ball when they must
@@ -1317,9 +1446,10 @@ func _place_golfers() -> void:
 		var yaw := atan2(front.x, front.z)
 		var from := g.node.position
 		var gap := Vector2(spot.x - from.x, spot.z - from.z).length()
-		# Where they stand after a shot they stay: they walk to their spot.
+		# Walking to the ball is exclusive to Caos Corrida (Normal and Caos Normal
+		# position golfers directly at their ball).
 		var mine := g.own and not autoplay and not is_guest()
-		var walks := require_walk_to_ball and not race and state != "inicio" and not g.holed \
+		var walks := race and require_walk_to_ball and state != "inicio" and not g.holed \
 			and gap > (WALK_TO_BALL_DIST if mine else WALK_SNAP)
 		if walks:
 			if mine:
@@ -1379,6 +1509,11 @@ func _walk_golfers(dt: float) -> void:
 		g.node.rotation = Vector3(0.0, lerp_angle(g.node.rotation.y, atan2(way.x, way.y), minf(1.0, dt * 10.0)), 0.0)
 		g.roam_speed = speed
 		g.anim = "sprint" if speed > 9.0 else "jog"
+		if race and not g.body_air:
+			var jp := COURSE.jump_at(hole_data, next.x, next.z)
+			if not jp.is_empty():
+				var jd: Vector2 = jp.dir
+				_launch_athlete(g, Vector3(jd.x * float(jp.speed_h), float(jp.speed_v), jd.y * float(jp.speed_h)))
 
 ## A bot whose turn it is and that is neither at its ball nor on its way
 ## (knocked into the air, back from a fall, pushed off) sets out again; one
@@ -1742,8 +1877,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if presenting:
 		return
-	# Toggle free-run mode (Shift / RT) to explore the map and grab items on foot.
-	if not viewing and not autoplay and state in ["mira", "bot", "voo", "resultado", "corrida"] and KEYS.pressed("golfe", "correr", event):
+	# Toggle free-run mode (Shift / RT) — exclusive to Caos Corrida.
+	if race and not viewing and not autoplay and state in ["mira", "bot", "voo", "resultado", "corrida"] and KEYS.pressed("golfe", "correr", event):
 		if _must_walk_to_ball and _roaming:
 			var you_walk := own_golfer()
 			if you_walk != null:
@@ -1849,14 +1984,14 @@ func local_press(command: String) -> void:
 		lan.call("send_press", command, mark)
 	elif command == "item" and own_golfer() != null:
 		var me := own_golfer()
-		if me.weapon_equipped != "" and me.weapon_ammo > 0:
+		if race and me.weapon_equipped != "" and me.weapon_ammo > 0:
 			if _aiming_weapon:
 				fire_aimed_weapon(me, _weapon_aim_dir())
 			else:
 				_aiming_weapon = true
 				set_roaming(true)
 			return
-		if me.item in WEAPON_ITEMS:
+		if race and me.item in WEAPON_ITEMS:
 			equip_weapon(me)
 			return
 		if CHAOS.is_instant_item(me.item):
@@ -3636,11 +3771,12 @@ func _phase() -> String:
 func _race_bot(g: Golfer) -> bool:
 	return g.bot or (g.own and autoplay)
 
-## The race starts on the hole: everyone gets ready at once; this screen
-## follows its own golfer.
+## The race starts on the hole: everyone gets ready at once with a hole-wide
+## time limit; this screen follows its own golfer.
 func _race_begin() -> void:
 	state = "corrida"
 	state_time = 0.0
+	_race_left = RACE.hole_time_limit(int(hole_data.get("par", 4)))
 	current = golfers.find(own_golfer())
 	for g in golfers:
 		g.race_phase = "espera"
@@ -3652,7 +3788,7 @@ func _race_begin() -> void:
 func _race_frame(dt: float) -> void:
 	_race_plans()
 	for g in golfers:
-		if g.holed:
+		if g.holed or g.dead_left > 0.0:
 			continue
 		g.race_t += dt if g.race_phase != "espera" else -dt
 		match g.race_phase:
@@ -3762,15 +3898,14 @@ func _race_balls(dt: float) -> void:
 				_capybaras(g)
 			_race_rest(g)
 
-## [param g] is in the cup: its place, and the clock starts for the rest.
+## [param g] is in the cup: its place, and the remaining clock tightens to the deadline.
 func _race_arrive(g: Golfer) -> void:
 	if g.race_place > 0:
 		return
 	_race_arrived += 1
 	g.race_place = _race_arrived
 	_show_message("%s CHEGOU EM %dº · +%d" % ["VOCÊ" if g.own else g.name.to_upper(), g.race_place, RACE.points_for(g.race_place)], 1.8, VISUAL.YELLOW)
-	if _race_left == INF:
-		_race_left = RACE.deadline()
+	_race_left = minf(_race_left, RACE.deadline())
 
 ## After a shot (or a knock): a pause, then the next shot.
 func _race_rest(g: Golfer) -> void:
@@ -4032,7 +4167,7 @@ func _build_boxes() -> void:
 	beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	beam_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	for spot in CHAOS.boxes(hole_data):
+	for spot in CHAOS.boxes(hole_data, race):
 		var p: Vector2 = spot
 		var y := float(COURSE.query(hole_data, p.x, p.y).h)
 		var node := MeshInstance3D.new()
@@ -4083,7 +4218,7 @@ func _take_boxes() -> void:
 		if g.holed or g.item != "":
 			continue
 		var ball_ok := String(g.ball.state) in ["voo", "rolando", "parada"]
-		var foot_ok := g.node != null and g.node.visible and g.dead_left <= 0.0
+		var foot_ok := race and g.node != null and g.node.visible and g.dead_left <= 0.0
 		var foot2 := Vector2(g.node.position.x, g.node.position.z) if foot_ok else Vector2.INF
 		var foot_y := g.node.position.y if foot_ok else 9999.0
 		for box in _boxes:
@@ -4095,9 +4230,9 @@ func _take_boxes() -> void:
 				continue
 			box.taken = true
 			box.respawn_at = -1.0
-			box.relocate_at = COURSE.clock + CHAOS.box_respawn()
+			box.relocate_at = COURSE.clock + CHAOS.box_respawn(race)
 			(box.node as Node3D).visible = false
-			g.item = CHAOS.draw_item(_rng)
+			g.item = CHAOS.draw_item(_rng, race)
 			var prefix := "PEGOU NO MAPA" if by_foot and not by_ball else "PEGOU"
 			var hint := " (F equipar mira!)" if g.own and g.item in WEAPON_ITEMS else ""
 			_show_message("%s %s: %s%s" % ["VOCÊ" if g.own else g.name.to_upper(), prefix, CHAOS.ITEM_NAMES[g.item], hint], 1.8, VISUAL.MINT)
@@ -4522,7 +4657,7 @@ func _chaos_tick(dt: float) -> void:
 ## jump over hazards, and grab item boxes on foot.
 func set_roaming(on: bool) -> void:
 	var you := own_golfer()
-	if you == null or you.holed or hole_data.is_empty():
+	if (on and not race) or you == null or you.holed or hole_data.is_empty():
 		_roaming = false
 		return
 	if on == _roaming:
@@ -4554,7 +4689,7 @@ func set_roaming(on: bool) -> void:
 ## before swinging: triggers automatically whenever their character is farther
 ## than WALK_TO_BALL_DIST from the ball.
 func _check_walk_to_ball(g: Golfer) -> void:
-	if not require_walk_to_ball or autoplay or is_guest() or g == null or not g.own or g.holed:
+	if not race or not require_walk_to_ball or autoplay or is_guest() or g == null or not g.own or g.holed:
 		_must_walk_to_ball = false
 		if _roaming and not _aiming_weapon:
 			set_roaming(false)
@@ -4637,7 +4772,7 @@ func _roam_jump() -> void:
 ## Runs & climbs the local player's character freely across the mountainous course
 ## (auto-activates when pressing WASD off-turn, or when walking to the ball!).
 func _tick_roam(dt: float) -> void:
-	if autoplay or is_guest() or hole_data.is_empty():
+	if not race or autoplay or is_guest() or hole_data.is_empty():
 		return
 	var you := own_golfer()
 	if you == null or you.holed or you.dead_left > 0.0:
@@ -4704,6 +4839,12 @@ func _tick_roam(dt: float) -> void:
 	you.free_pos.z = clampf(you.free_pos.z, area.position.y, area.end.y)
 	if not you.body_air:
 		you.free_pos.y = COURSE.walk_height(hole_data, you.free_pos.x, you.free_pos.z, WADE_DEPTH)
+		var jp := COURSE.jump_at(hole_data, you.free_pos.x, you.free_pos.z)
+		if not jp.is_empty():
+			var jd: Vector2 = jp.dir
+			_launch_athlete(you, Vector3(jd.x * float(jp.speed_h), float(jp.speed_v), jd.y * float(jp.speed_h)))
+			_sound(SOUND_BOUNCE, -4.0, 1.5)
+			_show_message("JUMP! VOANDO PARA A PRÓXIMA MONTANHA!", 1.3, VISUAL.MINT)
 	you.node.position = you.free_pos
 	you.node.rotation.y = you.free_yaw
 	if not _slope_anchor.is_finite() or Vector2(you.free_pos.x - _slope_anchor.x, you.free_pos.z - _slope_anchor.z).length() > 6.5:
@@ -4782,10 +4923,10 @@ func _is_holding_weapon_out(g: Golfer) -> bool:
 ## Equips a collected weapon (canhao, raio, guerra) in [param g]'s hands with
 ## manual crosshair aiming and 3 shots of ammo.
 func equip_weapon(g: Golfer) -> void:
-	if g == null or g.item not in WEAPON_ITEMS:
+	if not race or g == null or g.item not in WEAPON_ITEMS:
 		return
 	g.weapon_equipped = g.item
-	g.weapon_ammo = 3
+	g.weapon_ammo = int(WEAPON_AMMO.get(g.item, 3))
 	g.item = ""
 	g.item_armed = false
 	if g.own:
@@ -4793,7 +4934,7 @@ func equip_weapon(g: Golfer) -> void:
 		_weapon_pitch = -0.04
 		if not _roaming:
 			set_roaming(true)
-		_show_message("%s EQUIPADO (3 TIROS) · Mouse mira · Clique atira · Dir. guarda" % WEAPON_NAMES.get(g.weapon_equipped, g.weapon_equipped.to_upper()), 2.2, VISUAL.CORAL)
+		_show_message("%s EQUIPADO (%d TIROS) · Mouse mira · Clique atira · Dir. guarda" % [WEAPON_NAMES.get(g.weapon_equipped, g.weapon_equipped.to_upper()), g.weapon_ammo], 2.2, VISUAL.CORAL)
 	_sound(SOUND_BOUNCE, -6.0, 1.55)
 
 func stow_weapon(g: Golfer) -> void:
@@ -4810,9 +4951,46 @@ func _weapon_aim_dir() -> Vector3:
 	var cos_p := cos(_weapon_pitch)
 	return Vector3(-sin(_roam_cam_yaw) * cos_p, sin(_weapon_pitch), -cos(_roam_cam_yaw) * cos_p).normalized()
 
+## Finds the rival ball (preferred) or rival golfer closest to the center of the
+## manual crosshair within a generous cone (~14°), making it easy in Race mode to
+## target rival balls and blast them far away.
+func _find_aim_assist_target(origin := Vector3.INF, aim_dir := Vector3.ZERO) -> Dictionary:
+	var you := own_golfer()
+	if not race or you == null or hole_data.is_empty():
+		return {}
+	var from := origin if origin.is_finite() else (_eye(you, 0.0) if camera != null else (you.node.position + Vector3.UP * 1.4))
+	var dir := aim_dir.normalized() if aim_dir.length() > 0.01 else _weapon_aim_dir()
+	var best := {}
+	var best_score := -1.0
+	var min_dot := cos(deg_to_rad(14.5))
+	for other in golfers:
+		if other == you or other.holed:
+			continue
+		# Priority 1: rival's golf ball (slight score bonus so aiming near rival balls locks cleanly).
+		var to_ball := other.ball.pos + Vector3.UP * 0.12 - from
+		var d_ball := to_ball.length()
+		if d_ball > 1.5 and d_ball <= 195.0:
+			var dot_b := dir.dot(to_ball / d_ball)
+			if dot_b >= min_dot:
+				var score := dot_b + 0.015
+				if score > best_score:
+					best_score = score
+					best = {"kind": "ball", "golfer": other, "pos": other.ball.pos + Vector3.UP * 0.12, "dist": d_ball}
+		# Priority 2: rival's character body.
+		if other.node != null and other.dead_left <= 0.0:
+			var body_p := other.node.position + Vector3.UP * 1.05
+			var to_body := body_p - from
+			var d_body := to_body.length()
+			if d_body > 1.5 and d_body <= 185.0:
+				var dot_p := dir.dot(to_body / d_body)
+				if dot_p >= min_dot and dot_p > best_score:
+					best_score = dot_p
+					best = {"kind": "body", "golfer": other, "pos": body_p, "dist": d_body}
+	return best
+
 ## Fires a real physical projectile from [param g]'s equipped weapon along [param dir].
 func fire_aimed_weapon(g: Golfer, dir: Vector3) -> void:
-	if g == null or g.weapon_equipped == "" or g.weapon_ammo <= 0:
+	if not race or g == null or g.weapon_equipped == "" or g.weapon_ammo <= 0:
 		return
 	var kind := g.weapon_equipped
 	var aim_d := dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
@@ -4824,48 +5002,89 @@ func fire_aimed_weapon(g: Golfer, dir: Vector3) -> void:
 		_recoil = 1.0
 	var speed := 74.0
 	var grav := 11.0
-	var blast_r := 7.0
+	var blast_r := 7.5
+	var pellets := 1
+	var spread := 0.0
 	match kind:
 		"raio":
-			speed = 145.0
+			speed = 155.0
+			grav = 0.0
+			blast_r = 6.0
+		"guerra":
+			speed = 50.0
+			grav = 19.0
+			blast_r = 12.5
+		"escopeta":
+			speed = 95.0
+			grav = 4.0
+			blast_r = 6.5
+			pellets = 5
+			spread = 0.065
+		"sniper":
+			speed = 230.0
 			grav = 0.0
 			blast_r = 5.5
-		"guerra":
-			speed = 48.0
-			grav = 20.0
-			blast_r = 12.0
+		"bazuca":
+			speed = 86.0
+			grav = 4.5
+			blast_r = 14.5
 		_:
-			speed = 74.0
-			grav = 11.0
-			blast_r = 7.2
-	var proj_node: Node3D = null
-	if DisplayServer.get_name() != "headless":
-		proj_node = MeshInstance3D.new()
-		var sp := SphereMesh.new()
-		sp.radius = 0.28 if kind == "canhao" else (0.18 if kind == "raio" else 0.24)
-		sp.height = sp.radius * 2.0
-		(proj_node as MeshInstance3D).mesh = sp
-		var pmat := StandardMaterial3D.new()
-		var col := Color("#ff6a2b") if kind == "canhao" else (Color("#70f4ff") if kind == "raio" else Color("#ffd447"))
-		pmat.albedo_color = col
-		pmat.emission_enabled = true
-		pmat.emission = col
-		pmat.emission_energy_multiplier = 2.0
-		(proj_node as MeshInstance3D).material_override = pmat
-		proj_node.position = muzzle
-		add_child(proj_node)
-	_projectiles.append({
-		"pos": muzzle,
-		"vel": aim_d * speed + Vector3.UP * (5.5 if kind == "guerra" else 0.0),
-		"gravity": grav,
-		"kind": kind,
-		"owner": g,
-		"life": 4.0,
-		"blast_r": blast_r,
-		"node": proj_node,
-	})
-	_sound(SOUND_BOOM, -3.0, 1.35 if kind == "raio" else 0.92)
-	_shake = maxf(_shake, 0.24)
+			speed = 76.0
+			grav = 10.5
+			blast_r = 7.5
+	# Soft aim-assist toward rival balls (or rivals) inside the crosshair cone.
+	if g.own and _aiming_weapon:
+		var assist := _find_aim_assist_target(muzzle, aim_d)
+		if not assist.is_empty():
+			var tgt: Vector3 = assist.pos
+			var to_t := tgt - muzzle
+			var dist := to_t.length()
+			if dist > 0.5:
+				var flight_t := dist / maxf(speed, 1.0)
+				var lift_comp := 0.5 * grav * flight_t * flight_t - (5.5 * flight_t if kind == "guerra" else 0.0)
+				aim_d = (to_t + Vector3.UP * lift_comp).normalized()
+	for shot_i in pellets:
+		var shot_dir := aim_d
+		if pellets > 1:
+			var yaw_off := (float(shot_i) - float(pellets - 1) * 0.5) * spread
+			var pitch_off := _rng.randf_range(-spread * 0.35, spread * 0.35)
+			shot_dir = aim_d.rotated(Vector3.UP, yaw_off)
+			shot_dir.y += pitch_off
+			shot_dir = shot_dir.normalized()
+		var proj_node: Node3D = null
+		if DisplayServer.get_name() != "headless":
+			proj_node = MeshInstance3D.new()
+			var sp := SphereMesh.new()
+			sp.radius = 0.34 if kind == "bazuca" else (0.28 if kind == "canhao" else (0.16 if kind in ["raio", "sniper"] else (0.15 if kind == "escopeta" else 0.24)))
+			sp.height = sp.radius * 2.0
+			(proj_node as MeshInstance3D).mesh = sp
+			var pmat := StandardMaterial3D.new()
+			var col := Color("#ff6a2b")
+			match kind:
+				"raio": col = Color("#70f4ff")
+				"guerra": col = Color("#ffd447")
+				"escopeta": col = Color("#58f0b8")
+				"sniper": col = Color("#ff2e55")
+				"bazuca": col = Color("#ff4500")
+			pmat.albedo_color = col
+			pmat.emission_enabled = true
+			pmat.emission = col
+			pmat.emission_energy_multiplier = 2.2
+			(proj_node as MeshInstance3D).material_override = pmat
+			proj_node.position = muzzle
+			add_child(proj_node)
+		_projectiles.append({
+			"pos": muzzle,
+			"vel": shot_dir * speed + Vector3.UP * (5.5 if kind == "guerra" else 0.0),
+			"gravity": grav,
+			"kind": kind,
+			"owner": g,
+			"life": 3.8,
+			"blast_r": blast_r,
+			"node": proj_node,
+		})
+	_sound(SOUND_BOOM, -2.5, 1.45 if kind in ["raio", "sniper"] else (0.76 if kind == "bazuca" else 0.96))
+	_shake = maxf(_shake, 0.32 if kind in ["bazuca", "escopeta"] else 0.24)
 	if g.weapon_ammo <= 0:
 		g.weapon_equipped = ""
 		if g.own:
@@ -4890,22 +5109,28 @@ func _tick_projectiles(dt: float) -> void:
 		var vel: Vector3 = p.vel
 		vel.y -= float(p.gravity) * dt
 		p.vel = vel
-		var next: Vector3 = (p.pos as Vector3) + vel * dt
+		var prev: Vector3 = p.pos
+		var next: Vector3 = prev + vel * dt
 		p.pos = next
 		var n: Node3D = p.get("node", null)
 		if n != null and is_instance_valid(n):
 			n.position = next
 		var owner_g: Golfer = p.owner
 		var hit := false
-		# 1. Direct hit against any rival golfer's physical character or ball.
+		# 1. Direct hit along segment prev->next (prevents fast sniper/laser tunneling!).
 		for other in golfers:
 			if other == owner_g or other.holed:
 				continue
 			if other.node != null and other.dead_left <= 0.0:
-				if next.distance_to(other.node.position + Vector3.UP * 0.95) <= 2.1:
+				var body_c := other.node.position + Vector3.UP * 0.95
+				var closest_b := Geometry3D.get_closest_point_to_segment(body_c, prev, next)
+				if closest_b.distance_to(body_c) <= 2.3:
+					p.pos = closest_b
 					hit = true
 					break
-			if next.distance_to(other.ball.pos) <= 2.2:
+			var closest_ball := Geometry3D.get_closest_point_to_segment(other.ball.pos, prev, next)
+			if closest_ball.distance_to(other.ball.pos) <= 3.6:
+				p.pos = closest_ball
 				hit = true
 				break
 		# 2. Direct hit against a roaming capybara or caramelo (scares it off!).
@@ -4950,7 +5175,8 @@ func _detonate_projectile(p: Dictionary) -> void:
 		var body_p := other.node.position if other.node != null else other.ball.pos
 		var d_body := Vector2(body_p.x - at.x, body_p.z - at.z).length()
 		var d_ball := Vector2(other.ball.pos.x - at.x, other.ball.pos.z - at.z).length()
-		if d_body <= blast_r or d_ball <= blast_r:
+		var ball_reach := maxf(blast_r, 4.5)
+		if d_body <= blast_r or d_ball <= ball_reach:
 			if other.shield:
 				other.shield = false
 				_shield_pop_fx(body_p)
@@ -4960,11 +5186,27 @@ func _detonate_projectile(p: Dictionary) -> void:
 			if push_dir.length() < 0.25:
 				push_dir = Vector2((p.vel as Vector3).x, (p.vel as Vector3).z)
 			push_dir = push_dir.normalized() if push_dir.length() > 0.05 else Vector2(1.0, 0.0)
-			var launch_spd := 34.0 if kind == "guerra" else 28.0
-			_launch_athlete(other, Vector3(push_dir.x * launch_spd, 14.0, push_dir.y * launch_spd))
-			if d_ball <= blast_r:
-				_knock(other, Vector3(push_dir.x * 22.0, 10.5, push_dir.y * 22.0), 1)
-			_show_message("ACERTOU %s EM CHEIO!" % ("VOCÊ" if other.own else other.name.to_upper()), 1.7, VISUAL.CORAL)
+			# Lethal direct hits can kill rivals outright; otherwise launch them far (often into deep water!).
+			var direct_kill := other.dead_left <= 0.0 and ((kind == "sniper" and d_body <= 3.2) \
+				or (kind == "bazuca" and d_body <= 5.5) \
+				or (kind in ["canhao", "raio"] and d_body <= 2.2))
+			if direct_kill:
+				_kill_athlete(other, "arma")
+			elif d_body <= blast_r and other.dead_left <= 0.0:
+				var launch_spd := 46.0 if kind == "escopeta" else (42.0 if kind == "bazuca" else (38.0 if kind == "guerra" else 32.0))
+				var launch_up := 16.5 if kind in ["escopeta", "bazuca"] else 14.5
+				_launch_athlete(other, Vector3(push_dir.x * launch_spd, launch_up, push_dir.y * launch_spd))
+				_show_message("ARREMESSOU %s PARA LONGE!" % ("VOCÊ" if other.own else other.name.to_upper()), 1.7, VISUAL.CORAL)
+			if d_ball <= ball_reach:
+				var ball_dir := Vector2(other.ball.pos.x - at.x, other.ball.pos.z - at.z)
+				if ball_dir.length() < 0.4:
+					ball_dir = Vector2((p.vel as Vector3).x, (p.vel as Vector3).z)
+				ball_dir = ball_dir.normalized() if ball_dir.length() > 0.05 else push_dir
+				var ball_spd := 50.0 if kind == "sniper" else (46.0 if kind == "bazuca" else (44.0 if kind == "escopeta" else 36.0))
+				var ball_up := 15.0 if kind in ["bazuca", "escopeta", "sniper"] else 12.5
+				_knock(other, Vector3(ball_dir.x * ball_spd, ball_up, ball_dir.y * ball_spd), 1)
+				if not direct_kill and d_body > blast_r:
+					_show_message("BOLA DE %s ARREMESSADA PARA LONGE!" % ("VOCÊ" if other.own else other.name.to_upper()), 1.7, VISUAL.YELLOW)
 	# Scare nearby roaming capybaras / caramelos away and drop any stolen ball!
 	for a in _animal_roam:
 		var ap: Vector2 = a.pos
@@ -5093,10 +5335,38 @@ func _update_crosshair() -> void:
 	if _crosshair == null:
 		return
 	var you := own_golfer()
-	var show_x := _aiming_weapon and not viewing and you != null and you.weapon_equipped != "" and you.weapon_ammo > 0 and you.dead_left <= 0.0
+	var show_x := race and _aiming_weapon and not viewing and you != null and you.weapon_equipped != "" and you.weapon_ammo > 0 and you.dead_left <= 0.0
 	_crosshair.visible = show_x
 	if show_x:
-		_crosshair.set("weapon_label", "%s · %d/3" % [WEAPON_NAMES.get(you.weapon_equipped, you.weapon_equipped.to_upper()), you.weapon_ammo])
+		var max_ammo := int(WEAPON_AMMO.get(you.weapon_equipped, 3))
+		_crosshair.set("weapon_label", "%s · %d/%d" % [WEAPON_NAMES.get(you.weapon_equipped, you.weapon_equipped.to_upper()), you.weapon_ammo, max_ammo])
+		var assist := _find_aim_assist_target()
+		var locked_g: Golfer = assist.get("golfer", null)
+		var locked_kind := String(assist.get("kind", ""))
+		if locked_g != null:
+			var prefix := "BOLA DE " if locked_kind == "ball" else ""
+			_crosshair.set("locked_label", "ALVO: %s%s (%d m)" % [prefix, locked_g.name.to_upper(), roundi(float(assist.dist))])
+		else:
+			_crosshair.set("locked_label", "")
+		var markers: Array = []
+		if camera != null:
+			for i in golfers.size():
+				var other := golfers[i]
+				if other == you or other.holed:
+					continue
+				var bp := other.ball.pos + Vector3.UP * 0.14
+				if not camera.is_position_behind(bp):
+					var scr := camera.unproject_position(bp)
+					var d := camera.global_position.distance_to(bp)
+					if d <= 200.0:
+						markers.append({
+							"at": scr,
+							"color": COLORS[i % COLORS.size()],
+							"name": other.name.to_upper(),
+							"dist": roundi(d),
+							"locked": other == locked_g and locked_kind == "ball",
+						})
+		_crosshair.set("ball_markers", markers)
 		_crosshair.queue_redraw()
 
 ## Blasts a golfer's physical character flying across the map from an attack or shockwave.
@@ -5163,19 +5433,22 @@ func _tick_athlete_physics(dt: float) -> void:
 						g.anim = "golfe_postura"
 			g.node.position = g.free_pos
 		# Check lethal terrain whenever the character is running or knocked around the map.
-		# Only the Caos kills (lava, chasms); water is waded through.
+		# In Caos: lava and chasms kill. In Race mode: deep rivers/seas (off bridges) also kill!
 		if chaos and g.free_pos.is_finite() and not g.body_air:
 			var lie := COURSE.lie(hole_data, g.free_pos.x, g.free_pos.z)
 			if lie in ["lava", "abismo"]:
 				_kill_athlete(g, lie)
+			elif race and COURSE.is_deep_water(hole_data, g.free_pos.x, g.free_pos.z):
+				_kill_athlete(g, "agua")
 
-## Kills [param g] when falling or getting knocked into lava, sea/water, or an abyss pit:
-## +1 stroke penalty, dramatic VFX/sound, brief respawn back on safe ground.
+## Kills [param g] when falling or getting knocked into lava, deep water/sea, an abyss pit,
+## or eliminated by a lethal weapon: +1 stroke penalty, dramatic VFX/sound, and in Race mode
+## a longer respawn timer that costs valuable race time.
 func _kill_athlete(g: Golfer, hazard: String) -> void:
 	if g.dead_left > 0.0 or g.holed:
 		return
 	var at := g.free_pos if g.free_pos.is_finite() else g.node.position
-	g.dead_left = 1.9
+	g.dead_left = RACE.death_respawn() if race else 1.9
 	g.body_vel = Vector3.ZERO
 	g.body_air = false
 	g.strokes += RULES.penalty()
@@ -5183,22 +5456,27 @@ func _kill_athlete(g: Golfer, hazard: String) -> void:
 		g.node.visible = false
 		g.node.rotation = Vector3.ZERO
 	var who := "VOCÊ" if g.own else g.name.to_upper()
+	var wait_tag := " · RENASCE EM %ds" % ceili(g.dead_left) if race else ""
 	_shake = maxf(_shake, 0.55)
 	match hazard:
 		"lava":
 			_war_shell_fx(at, 8.5)
 			_ground_fx(at, "lava", 1.0)
 			_sound(SOUND_BOOM, -1.0, 0.72)
-			_show_message("%s CAIU NA LAVA E MORREU! (+%d)" % [who, RULES.penalty()], 2.2, VISUAL.CORAL)
+			_show_message("%s CAIU NA LAVA E MORREU! (+%d%s)" % [who, RULES.penalty(), wait_tag], 2.4, VISUAL.CORAL)
 		"agua":
 			_ground_fx(at, "agua", 1.0)
-			_sound(SOUND_BOOM, -4.0, 0.9)
-			_show_message("%s CAIU NO MAR E MORREU! (+%d)" % [who, RULES.penalty()], 2.2, VISUAL.MINT)
+			_sound(SOUND_BOOM, -3.0, 0.85)
+			_show_message("%s CAIU NO MAR FUNDO E MORREU! (+%d%s)" % [who, RULES.penalty(), wait_tag], 2.4, VISUAL.MINT)
+		"arma":
+			_war_shell_fx(at, 6.5)
+			_sound(SOUND_BOOM, -1.0, 0.65)
+			_show_message("%s FOI ELIMINADO! (+%d%s)" % [who, RULES.penalty(), wait_tag], 2.4, VISUAL.CORAL)
 		_:
 			_death_void_fx(at)
 			_ground_fx(at, "abismo", 1.0)
 			_sound(SOUND_BOOM, -1.0, 0.58)
-			_show_message("%s CAIU NO ABISMO E MORREU! (+%d)" % [who, RULES.penalty()], 2.2, VISUAL.LAVENDER)
+			_show_message("%s CAIU NO ABISMO E MORREU! (+%d%s)" % [who, RULES.penalty(), wait_tag], 2.4, VISUAL.LAVENDER)
 
 func _death_void_fx(at: Vector3) -> void:
 	if DisplayServer.get_name() == "headless":
@@ -5279,6 +5557,18 @@ func _use_instant_item(g: Golfer) -> void:
 				var spot: Vector3 = victim.ball.pos + jitter
 				spot.y = float(ground.call(spot.x, spot.z).h)
 				_schedule_shell(spot, g, float(cfg.get("aviso", 1.2)) + float(s) * 0.42, float(cfg.get("raio", 8.0)), false)
+		"escopeta", "sniper", "bazuca":
+			var target := _best_rival_target(g)
+			if target == null:
+				_show_message("%s SEM ALVO!" % CHAOS.ITEM_NAMES.get(kind, kind.to_upper()), 1.2, VISUAL.MUTED)
+				return
+			_show_message("%s ATIROU %s EM %s!" % [who, CHAOS.ITEM_NAMES.get(kind, kind.to_upper()), "VOCÊ" if target.own else target.name.to_upper()], 1.8, VISUAL.CORAL)
+			_cannon_fx(g.ball.pos, target.ball.pos)
+			if kind == "sniper" and not target.shield and target.dead_left <= 0.0:
+				_kill_athlete(target, "arma")
+				_knock(target, CHAOS.attack_velocity("sniper", g.ball.pos, target.ball.pos, _rng), 1)
+			else:
+				_attack_ball(target, g, kind)
 
 func _rival_targets(attacker: Golfer) -> Array[Golfer]:
 	var list: Array[Golfer] = []
@@ -5960,8 +6250,11 @@ func _update_chaos_hud() -> void:
 	# The card itself is on screen (the small card under this panel); only
 	# the bomb's fuse, rooftop hint and roaming status are written here.
 	var parts: Array[String] = []
-	if _aiming_weapon and you.weapon_equipped != "":
-		parts.append("MIRANDO %s (%d/3) · Mouse mira · Clique atira · Dir. guarda" % [WEAPON_NAMES.get(you.weapon_equipped, you.weapon_equipped.to_upper()), you.weapon_ammo])
+	if you != null and you.dead_left > 0.0:
+		parts.append("MORREU · RENASCENDO EM %d s..." % ceili(you.dead_left))
+	elif _aiming_weapon and you.weapon_equipped != "":
+		var max_a := int(WEAPON_AMMO.get(you.weapon_equipped, 3))
+		parts.append("MIRANDO %s (%d/%d) · Mouse mira · Clique atira · Dir. guarda" % [WEAPON_NAMES.get(you.weapon_equipped, you.weapon_equipped.to_upper()), you.weapon_ammo, max_a])
 	elif _must_walk_to_ball and you != null:
 		var d_ball := roundi(Vector2(you.node.position.x - you.ball.pos.x, you.node.position.z - you.ball.pos.z).length())
 		parts.append("ANDE E ESCALE ATÉ A SUA BOLA (%d m) · WASD correr · Espaço pular" % d_ball)
@@ -5978,7 +6271,8 @@ func _update_chaos_hud() -> void:
 	if you.shield:
 		item_text += "ESCUDO ATIVO   "
 	if you.weapon_equipped != "" and you.weapon_ammo > 0:
-		item_text += "%s (%d/3)   " % [WEAPON_NAMES.get(you.weapon_equipped, you.weapon_equipped.to_upper()), you.weapon_ammo]
+		var max_a2 := int(WEAPON_AMMO.get(you.weapon_equipped, 3))
+		item_text += "%s (%d/%d)   " % [WEAPON_NAMES.get(you.weapon_equipped, you.weapon_equipped.to_upper()), you.weapon_ammo, max_a2]
 	if you.item != "":
 		var ready_tag := "EQUIPAR" if you.item in WEAPON_ITEMS else ("USAR" if CHAOS.is_instant_item(you.item) else ("PRONTO" if you.item_armed else "·"))
 		item_text += KEYS.fill("golfe", "%s %s ({item})" % [CHAOS.ITEM_NAMES[you.item], ready_tag]) + "   "
@@ -6064,23 +6358,44 @@ class WindArrow extends Control:
 		var side := Vector2(-dir.y, dir.x)
 		draw_colored_polygon(PackedVector2Array([tip + dir * 6, tip - dir * 6 + side * 7, tip - dir * 6 - side * 7]), GOLF_GREEN)
 
-## Center-screen aiming crosshair shown while holding a manual weapon.
+## Center-screen aiming crosshair shown while holding a manual weapon in Race mode,
+## with target markers over rival balls and lock-on indicator.
 class WeaponCrosshair extends Control:
 	var weapon_label := ""
+	var locked_label := ""
+	var ball_markers: Array = []
 
 	func _draw() -> void:
 		var c := size * 0.5
 		var gap := 8.0
 		var arm := 14.0
 		var shadow := Color(VISUAL.NIGHT, 0.85)
-		var fg := VISUAL.YELLOW
+		var locked := not locked_label.is_empty()
+		var fg := VISUAL.CORAL if locked else VISUAL.YELLOW
+		# Highlight visible rival balls so targeting them to blast them far away is effortless.
+		for m in ball_markers:
+			var at: Vector2 = m.at
+			var col: Color = m.color
+			var is_lock := bool(m.locked)
+			var r := 20.0 if is_lock else 13.0
+			draw_arc(at, r + 2.0, 0.0, TAU, 24, shadow, 3.5, true)
+			draw_arc(at, r, 0.0, TAU, 24, VISUAL.CORAL if is_lock else col, 2.5 if is_lock else 1.8, true)
+			if is_lock:
+				draw_line(at + Vector2(-r - 6, 0), at + Vector2(-r + 3, 0), VISUAL.CORAL, 2.5, true)
+				draw_line(at + Vector2(r - 3, 0), at + Vector2(r + 6, 0), VISUAL.CORAL, 2.5, true)
+				draw_line(at + Vector2(0, -r - 6), at + Vector2(0, -r + 3), VISUAL.CORAL, 2.5, true)
+				draw_line(at + Vector2(0, r - 3), at + Vector2(0, r + 6), VISUAL.CORAL, 2.5, true)
+			var tag := "%s %dm" % [String(m.name), int(m.dist)]
+			draw_string(VISUAL.BODY_BOLD, at + Vector2(-46.0, -r - 6.0), tag, HORIZONTAL_ALIGNMENT_CENTER, 92.0, 13, VISUAL.CREAM)
 		for dir: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 			draw_line(c + dir * gap, c + dir * (gap + arm), shadow, 5.0, true)
 			draw_line(c + dir * gap, c + dir * (gap + arm), fg, 2.5, true)
-		draw_arc(c, 18.0, 0.0, TAU, 32, Color(VISUAL.CREAM, 0.55), 1.5, true)
-		draw_circle(c, 2.8, VISUAL.CORAL)
+		draw_arc(c, 22.0 if locked else 18.0, 0.0, TAU, 32, Color(VISUAL.CORAL if locked else VISUAL.CREAM, 0.72 if locked else 0.55), 2.0 if locked else 1.5, true)
+		draw_circle(c, 3.0, VISUAL.CORAL)
 		if not weapon_label.is_empty():
-			draw_string(VISUAL.DISPLAY, c + Vector2(-130.0, 44.0), weapon_label, HORIZONTAL_ALIGNMENT_CENTER, 260.0, 16, VISUAL.YELLOW)
+			draw_string(VISUAL.DISPLAY, c + Vector2(-140.0, 44.0), weapon_label, HORIZONTAL_ALIGNMENT_CENTER, 280.0, 16, VISUAL.YELLOW)
+		if locked:
+			draw_string(VISUAL.DISPLAY, c + Vector2(-170.0, 68.0), locked_label, HORIZONTAL_ALIGNMENT_CENTER, 340.0, 15, VISUAL.CORAL)
 
 ## The HUD's pointer to this screen's own ball (golfe.gd _update_ball_locator()):
 ## a tag with a tip down over the ball, or an arrow on the screen's edge.
