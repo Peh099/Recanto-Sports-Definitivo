@@ -20,6 +20,10 @@ func _arrange() -> void:
 	court.knock_time.fill(0.0)
 	court.boost_support.fill(0.0)
 	court.owner_index = 0
+	# Bot 1 (team 1) marks the ball handler: the defender close to the play,
+	# which takes the defensive stance (basketball.gd _bot_in_stance).
+	court.bot_roles.clear()
+	court.bot_roles["marca1"] = 1
 	court.ball.position = Vector3(0.25, 0.5, -3)
 	court.opening_tip = false
 	court.finished = false
@@ -67,3 +71,14 @@ func test_defesa_termina_quando_o_bot_pega_a_bola() -> void:
 	court._pose_athlete(1, court.movement_velocity[1], 1.0/120)
 	assert_bool(court.gaits[1].defensive).is_false()
 	assert_bool(court._bot_defending(0)).is_false()
+
+func test_defensor_longe_da_jogada_e_sem_marcar_fica_relaxado() -> void:
+	# Arrange: bot 1 is not the one marking the ball handler.
+	_arrange()
+	court.bot_roles.clear()
+	# Act: it moves off to the side, away from the ball.
+	_move_to(Vector3(5, 0, 0))
+	# Assert: still defending (facing the ball) but no crouch, no arms wide.
+	assert_bool(court._bot_defending(1)).is_true()
+	assert_bool(court._defending(1)).is_false()
+	assert_bool(court.gaits[1].defensive).is_false()
