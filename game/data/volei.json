@@ -41,7 +41,8 @@
 		"estamina": 100.0, "disparada_gasto": 36.0, "recupera": 13.0, "recupera_espera": 1.2, "esgotado": [0.5, 0.6, 35.0],
 		"disparada": [1.25, 1.06, 5.0, 3.0], "corpo_raio": 0.3, "derrubado": 1.2},
 	"bots": {"pensar": 0.18, "mira_erro": 0.9, "agressividade": [8.0, 23.0], "carga_altura": 2.45, "carga_antes": [0.32, 0.55], "carga_limite": [0.2, 0.72],
-		"saque_viagem": 0.7, "saque_flutuante": 0.3, "saque_corrida": 0.8, "lancamento": [7.0, 11.5], "bloqueio_z": 1.1, "bloqueio_pulo": 0.62, "bloqueio_vy": [3.0, 6.0], "defesa_zona": [2.0, 0.8], "humano_margem": 0.9, "humano_espaco": 1.6,
+		"saque_viagem": 0.7, "saque_flutuante": 0.3, "saque_corrida": 0.8, "lancamento": [7.0, 11.5], "bloqueio_z": 1.1, "bloqueio_pulo": 0.62, "bloqueio_vy": [3.0, 6.0], "defesa_zona": [2.0, 0.8],
+		"mergulho_defesa": {"folga": [1.0, 0.65, 0.25], "distancia_min": [1.25, 0.95], "alem": 1.5, "ataque_velocidade": 12.0, "frente": 0.7, "antecipa": 0.1, "altura": 0.35}, "humano_margem": 0.9, "humano_espaco": 1.6,
 		"corrida_atras": [0.6, 2.0], "ataque_mao": 0.35,
 		"levantamento_jogador": {"altura": 4.0, "tempo": 1.75, "profundidade": [1.0, 6.0], "antecipa": 0.35},
 		"dificuldades": {

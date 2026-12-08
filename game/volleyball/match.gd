@@ -1436,11 +1436,21 @@ func _bot_intent(s: Seat) -> void:
 	s.intent.aim = ball.position
 	s.intent.jump_held = false
 	s.intent.dive = false
+	s.intent.dive_to = Vector3.INF
 	s.intent.block_held = false
 	if plan == null:
 		return
-	if plan.dive and s.body.is_free() and not s.body.airborne and to.length() > 1.2:
-		s.intent.dive = true
+	# Dives toward where the ball comes down (not where it is now), timed to
+	# meet it there (volley_bot.dive_now).
+	if plan.dive and s.body.is_free() and not s.body.airborne:
+		var dive_values: Dictionary = TUNING.get_section("bots").mergulho_defesa
+		var dive_to := _dive_target(s)
+		var ball_time: float = ball.time_to_height(float(dive_values.altura))
+		if dive_to != Vector3.INF and ball_time != INF:
+			var dive_gap := Vector2(dive_to.x - s.body.position.x, dive_to.z - s.body.position.z).length()
+			if dive_gap > 1.0 and BOT.dive_now(dive_values, dive_gap, ball_time):
+				s.intent.dive_to = dive_to
+				s.intent.dive = true
 	# A block goes up a beat after the rival hitter (its rise speed down to
 	# plan.block_vy), so the hands are high as the spike crosses; a ball
 	# already crossing is chased late, as before.

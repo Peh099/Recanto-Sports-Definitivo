@@ -188,11 +188,12 @@ func _think(world: Dictionary) -> void:
 			var reach_time: float = ball.time_to_height(0.9)
 			var gap: float = Vector2(landing.x - m.body.position.x, landing.z - m.body.position.z).length()
 			var chase: bool = traits.get("chase", false)
-			var can_run: bool = gap <= m.body.max_speed() * maxf(reach_time, 0.0) + (0.65 if chase else 1.0)
-			var dive_gap := 1.45 if chase else 1.25
-			var skip := float(_diff.pular_mergulho) * 0.5 if chase else float(_diff.pular_mergulho)
-			plan.dive = not can_run and gap >= dive_gap \
-				and gap < 1.15 + dive_length() + 1.5 and m.body.stamina >= 45.0 and rng.randf() >= skip
+			# A rival attack (a fast ball from their side) is dug with a dive
+			# sooner: the back-row receiver does not wait to be beaten by it.
+			var attack: bool = int(world.touch_team) != team and ball.velocity.length() >= float(_bots.mergulho_defesa.ataque_velocidade)
+			var run_reach: float = m.body.max_speed() * maxf(reach_time, 0.0)
+			var skip := float(_diff.pular_mergulho) * 0.5 if (chase or attack) else float(_diff.pular_mergulho)
+			plan.dive = should_dive(_bots.mergulho_defesa, gap, run_reach, attack, chase, m.body.stamina) and rng.randf() >= skip
 			plan.sprint = chase or gap > float(_diff.disparar)
 		elif m.id == attacker:
 			plan.mode = Mode.ATTACK
@@ -448,6 +449,31 @@ func serve_choice(me: Dictionary, world: Dictionary) -> Dictionary:
 	var target := Vector3(rng.randf_range(-(half_w - 0.8), half_w - 0.8), 0, -side() * rng.randf_range(2.5, half_l - 1.2))
 	var toss: Array = _bots.lancamento
 	return {"jump": jump, "floater": floater, "target": target + jitter(float(world.clock)) * 0.5, "power": rng.randf_range(0.7, 1.0), "toss": float(toss[1]) if jump else float(toss[0])}
+
+## Whether a receiver at [param gap] m from where the ball comes down dives
+## for it (bots.mergulho_defesa): when running ([param run_reach] m before the
+## ball gets there) leaves it short by more than the slack (smaller against a
+## rival [param attack] or for a [param chase] trait), and the dive still
+## reaches it, with stamina for it.
+static func should_dive(values: Dictionary, gap: float, run_reach: float, attack: bool, chase: bool, stamina: float) -> bool:
+	var slack: Array = values.folga
+	var margin := float(slack[2]) if attack else (float(slack[1]) if chase else float(slack[0]))
+	var min_gap := float(values.distancia_min[1 if attack or chase else 0])
+	var max_gap := float(TUNING.get_section("mergulho").alcance[0]) + dive_length() + float(values.alem)
+	return gap > run_reach + margin and gap >= min_gap and gap < max_gap \
+		and stamina >= float(TUNING.get_section("mergulho").custo)
+
+## Whether a bot that plans to dive takes off now: when the ball is about to
+## reach the floor (it gets to dive height in [param ball_time] s) and the
+## dive needs about that long to bring its reach to the ball [param gap] m
+## away (bots.mergulho_defesa.antecipa: a beat early). Diving earlier leaves
+## the bot on the floor before the ball arrives.
+static func dive_now(values: Dictionary, gap: float, ball_time: float) -> bool:
+	var d: Dictionary = TUNING.get_section("mergulho")
+	var mean_speed := float(d.velocidade) * (1.0 + float(d.fim)) * 0.5
+	var travel := maxf(0.0, gap - float(d.alcance[0]) * float(values.frente))
+	var need := minf(travel / mean_speed, float(d.duracao))
+	return ball_time <= need + float(values.antecipa)
 
 ## Distance a full-strength dive slides (speed falls linearly to mergulho.fim).
 static func dive_length() -> float:
