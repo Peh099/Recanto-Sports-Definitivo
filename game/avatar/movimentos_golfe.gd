@@ -44,37 +44,40 @@ static func _stance() -> Array:
 	return [_address().merged({"t": 0.0}), _address().merged({"t": 1.0})]
 
 static func _swing() -> Array:
-	# The backswing goes away from the target, to the side the club already
-	# rests on at address (the clip's +X on the imported rig, which stands
-	# half a turn round): at -X it first swung toward the target and then
-	# flipped back over the head.
-	var top := {"spine": _d(0.1, 1, 0.34), "root": Vector3(-0.02, -0.07, 0),
-		"la": [_d(0.9, 0.05, 0.42), _d(0.55, 0.78, 0.2)],
-		"ra": [_d(0.55, 0.15, 0.05), _d(0.25, 0.92, -0.2)],
-		"ll": [_d(0.05, -1, 0.2), _d(-0.05, -1, -0.05), _d(0, -0.5, 0.86)],
-		"rl": [_d(-0.12, -1, 0.08), _d(-0.02, -1, -0.12), _d(0, -0.5, 0.86)]}
-	var impact := _address().merged({"spine": _d(0.05, 1, 0.38), "root": Vector3(0.02, -0.07, 0),
-		"la": [_d(-0.2, -0.9, 0.38), _d(-0.05, -0.97, 0.22)],
-		"ra": [_d(0.32, -0.84, 0.42), _d(0.16, -0.94, 0.3)]})
-	# Past the ball the arms stay long and go on toward the target, low, then
-	# rise in front of the chest to the finish: the hands ahead and up toward
-	# the target. The clip's -X is the target's side on the imported rig (it
-	# stands half a turn round under the athlete): the old finish, at +X,
-	# took the hands and the club back over the head, away from the target.
-	# golfe.gd turns the club on toward the target too (CLUB_FINISH).
-	var through := {"spine": _d(0.1, 1, 0.3), "root": Vector3(0.0, -0.06, 0),
-		"la": [_d(-0.45, -0.7, 0.55), _d(-0.6, -0.45, 0.6)],
-		"ra": [_d(-0.3, -0.75, 0.55), _d(-0.5, -0.5, 0.6)],
-		"ll": [_d(0.08, -1, 0.06), _d(0, -1, -0.08), _d(0, -0.5, 0.86)],
-		"rl": [_d(-0.02, -1, 0.0), _d(0.05, -0.85, -0.45), _d(0.1, -0.9, -0.1)]}
-	var finish := {"spine": _d(-0.12, 1, 0.1), "root": Vector3(0.02, -0.02, 0),
-		# The hands well out in front, at shoulder height, off the face.
-		"la": [_d(-0.6, 0.1, 0.8), _d(-0.55, 0.35, 0.75)],
-		"ra": [_d(-0.4, -0.05, 0.9), _d(-0.55, 0.3, 0.78)],
-		"ll": [_d(0.08, -1, 0.02), _d(0, -1, -0.06), _d(0, -0.5, 0.86)],
-		"rl": [_d(0.05, -1, -0.12), _d(0.1, -0.7, -0.7), _d(0.2, -0.95, -0.2)]}
-	return [_address().merged({"t": 0.0}), top.merged({"t": 0.38}), impact.merged({"t": 0.55}),
-		through.merged({"t": 0.68}), finish.merged({"t": 0.84}), finish.merged({"t": 1.0})]
+	# Axes: +X is the target side (athlete's left), -X is away from the target
+	# (backswing / trail side), +Z is toward the ball.
+	# 1) Top of backswing: hands wind up and back away from the target (-X),
+	# lead arm extended across the chest, trail elbow folded cleanly.
+	var top := {"spine": _d(-0.10, 1.0, 0.36), "root": Vector3(-0.02, -0.07, 0.0),
+		"la": [_d(-0.84, 0.08, 0.50), _d(-0.50, 0.78, 0.24)],
+		"ra": [_d(-0.56, 0.16, 0.10), _d(-0.22, 0.90, -0.16)],
+		"ll": [_d(0.10, -1.0, 0.10), _d(0.02, -1.0, -0.10), _d(0.0, -0.5, 0.86)],
+		"rl": [_d(-0.08, -1.0, 0.16), _d(0.04, -1.0, -0.06), _d(0.0, -0.5, 0.86)]}
+	# 2) Downswing slot: hands drop aggressively into the hitting zone from -X.
+	var slot := {"spine": _d(-0.06, 1.0, 0.40), "root": Vector3(-0.01, -0.08, 0.0),
+		"la": [_d(-0.62, -0.62, 0.46), _d(-0.48, -0.45, 0.48)],
+		"ra": [_d(-0.36, -0.68, 0.38), _d(-0.30, -0.55, 0.46)],
+		"ll": [_d(0.12, -1.0, 0.12), _d(0.02, -1.0, -0.10), _d(0.0, -0.5, 0.86)],
+		"rl": [_d(-0.10, -1.0, 0.12), _d(-0.02, -1.0, -0.12), _d(0.0, -0.5, 0.86)]}
+	# 3) Impact: arms whip square through the ball with slight forward shaft lean (+X).
+	var impact := _address().merged({"spine": _d(-0.04, 1.0, 0.38), "root": Vector3(0.02, -0.07, 0.0),
+		"la": [_d(-0.16, -0.90, 0.38), _d(0.02, -0.96, 0.24)],
+		"ra": [_d(0.36, -0.84, 0.40), _d(0.22, -0.92, 0.30)]})
+	# 4) Follow-through: arms extend long down the target line (+X) past the ball.
+	var through := {"spine": _d(0.04, 1.0, 0.28), "root": Vector3(0.02, -0.06, 0.0),
+		"la": [_d(0.46, -0.66, 0.56), _d(0.62, -0.38, 0.60)],
+		"ra": [_d(0.32, -0.72, 0.56), _d(0.52, -0.44, 0.60)],
+		"ll": [_d(0.06, -1.0, 0.02), _d(0.0, -1.0, -0.06), _d(0.0, -0.5, 0.86)],
+		"rl": [_d(0.02, -1.0, 0.04), _d(-0.05, -0.86, -0.40), _d(-0.08, -0.90, -0.12)]}
+	# 5) Balanced high finish: hands high on the target (+X) side, chest open to the hole,
+	# trail knee driving forward and trail foot pivoted onto its toe.
+	var finish := {"spine": _d(0.10, 1.0, 0.10), "root": Vector3(0.03, -0.02, 0.0),
+		"la": [_d(0.58, 0.14, 0.78), _d(0.52, 0.40, 0.72)],
+		"ra": [_d(0.42, 0.02, 0.88), _d(0.52, 0.36, 0.76)],
+		"ll": [_d(0.06, -1.0, 0.0), _d(0.0, -1.0, -0.05), _d(0.0, -0.5, 0.86)],
+		"rl": [_d(0.04, -1.0, -0.10), _d(-0.08, -0.72, -0.66), _d(-0.16, -0.95, -0.18)]}
+	return [_address().merged({"t": 0.0}), top.merged({"t": 0.38}), slot.merged({"t": 0.48}),
+		impact.merged({"t": 0.55}), through.merged({"t": 0.68}), finish.merged({"t": 0.84}), finish.merged({"t": 1.0})]
 
 static func _putt() -> Array:
 	var back := _address().merged({"la": [_d(-0.42, -0.84, 0.36), _d(-0.25, -0.93, 0.26)],

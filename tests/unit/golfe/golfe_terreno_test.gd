@@ -316,3 +316,52 @@ func test_aim_shows_nominal_range_at_locked_power() -> void:
 	game.ground_still = game.ground
 	game._update_landing_marker()
 	assert_vector(game._landing_point).is_equal(half)
+
+func test_swing_and_putt_wind_back_away_from_target_and_finish_forward() -> void:
+	var game := _game()
+	var golfer = game.golfers[0]
+	game.current = 0
+	game.state = "mira"
+	game.aim = Vector3(0.0, 0.0, -1.0)
+	game._place_golfers()
+	game._animate(0.0)
+	var target_dir: Vector3 = game.aim.normalized()
+	var head_mesh := golfer.club_mesh.get_child(1) as MeshInstance3D
+	var skeleton: Skeleton3D = golfer.motion.experimental_skeleton
+	var chest_idx := skeleton.find_bone("Chest")
+
+	# Full swing: backswing winds up away from the target (-X), finish extends toward the target (+X).
+	golfer.anim = "golfe_swing"
+	golfer.anim_t = 0.38 * 1.15
+	game._animate(0.0)
+	var gpos: Vector3 = golfer.node.global_position
+	var club_node := golfer.club_mesh as Node3D
+	var back_grip := (club_node.global_position - gpos).dot(target_dir)
+	var back_head := (head_mesh.global_position - gpos).dot(target_dir)
+	var back_chest := (skeleton.global_transform * skeleton.get_bone_global_pose(chest_idx)).basis.z.normalized().dot(target_dir)
+	assert_float(back_grip).is_less(-0.20)
+	assert_float(back_head).is_less(-0.60)
+	assert_float(back_chest).is_less(-0.40)
+
+	golfer.anim_t = 0.84 * 1.15
+	game._animate(0.0)
+	var finish_grip := (club_node.global_position - gpos).dot(target_dir)
+	var finish_head := (head_mesh.global_position - gpos).dot(target_dir)
+	var finish_chest := (skeleton.global_transform * skeleton.get_bone_global_pose(chest_idx)).basis.z.normalized().dot(target_dir)
+	assert_float(finish_grip).is_greater(0.20)
+	assert_float(finish_head).is_greater(0.60)
+	assert_float(finish_chest).is_greater(0.40)
+
+	# Putt: pendulum backswing pulls behind impact and follow-through extends forward toward the target.
+	golfer.anim = "golfe_putt"
+	golfer.anim_t = 0.35 * 0.9
+	game._animate(0.0)
+	var putt_back := (head_mesh.global_position - gpos).dot(target_dir)
+	golfer.anim_t = 0.50 * 0.9
+	game._animate(0.0)
+	var putt_impact := (head_mesh.global_position - gpos).dot(target_dir)
+	golfer.anim_t = 0.72 * 0.9
+	game._animate(0.0)
+	var putt_through := (head_mesh.global_position - gpos).dot(target_dir)
+	assert_float(putt_back).is_less(putt_impact - 0.15)
+	assert_float(putt_through).is_greater(putt_impact + 0.15)
