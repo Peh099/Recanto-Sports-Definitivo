@@ -464,9 +464,7 @@ func _build_stage() -> void:
 
 	_build_hoop(stage)
 	_basketball = _ball(stage, 0.23, PROPS.basketball_material())
-	var felt := StandardMaterial3D.new()
-	felt.albedo_color = Color("#eaff5b")
-	felt.roughness = 0.9
+	var felt := PROPS.tennis_ball_material()
 	_tennis_ball = _ball(stage, 0.085, felt)
 	_dribble_ball = _ball(stage, 0.23, _basketball.material_override)
 	_racket_ball = _ball(stage, 0.085, felt)

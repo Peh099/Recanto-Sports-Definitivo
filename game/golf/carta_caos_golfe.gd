@@ -15,6 +15,7 @@ const CARD_SIZE := Vector2(300, 420)
 const TINTS := {
 	"lua": VISUAL.LAVENDER, "furacao": VISUAL.MUTED, "gelo": VISUAL.CREAM,
 	"pulapula": VISUAL.YELLOW, "mare": VISUAL.MINT, "bomba": VISUAL.CORAL,
+	"tempestade": VISUAL.YELLOW, "guerra": VISUAL.CORAL, "invasao": VISUAL.MINT,
 }
 ## The back of the card (night) and its inner panel.
 const BACK := VISUAL.NIGHT
@@ -75,6 +76,9 @@ func _emblem(c: Vector2, tint: Color) -> void:
 		"pulapula": _bounce(c, tint)
 		"mare": _waves(c, tint)
 		"bomba": _bomb(c, tint)
+		"tempestade": _storm(c, tint)
+		"guerra": _war(c, tint)
+		"invasao": _invasion(c, tint)
 
 ## A crescent moon among stars, a ball floating up past it.
 func _moon(c: Vector2, tint: Color) -> void:
@@ -147,6 +151,34 @@ func _bomb(c: Vector2, tint: Color) -> void:
 	draw_polyline(fuse, VISUAL.MUTED, 4.0, true)
 	_star(body + Vector2(60, -70), 14.0, VISUAL.YELLOW)
 	_star(body + Vector2(60, -70), 7.0, tint)
+
+## A jagged lightning bolt flashing beneath a storm cloud.
+func _storm(c: Vector2, tint: Color) -> void:
+	for puff in [Vector2(-28, -32), Vector2(0, -40), Vector2(28, -30), Vector2(-12, -24), Vector2(14, -22)]:
+		draw_circle(c + puff, 22.0, VISUAL.MUTED.darkened(0.25))
+	var bolt := PackedVector2Array([
+		c + Vector2(8, -22), c + Vector2(-22, 12), c + Vector2(2, 12),
+		c + Vector2(-16, 56), c + Vector2(28, 4), c + Vector2(4, 4), c + Vector2(22, -22)
+	])
+	draw_colored_polygon(bolt, tint)
+	draw_polyline(bolt, VISUAL.CREAM, 2.5, true)
+
+## Crosshair and fiery starburst for the War Zone bombardment card.
+func _war(c: Vector2, tint: Color) -> void:
+	_star(c, 50.0, tint)
+	_star(c, 28.0, VISUAL.YELLOW)
+	draw_arc(c, 58.0, 0, TAU, 40, VISUAL.CREAM, 3.0, true)
+	for dir in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+		draw_line(c + dir * 44.0, c + dir * 68.0, VISUAL.CREAM, 4.0, true)
+
+## A bold animal paw emblem for Animal Invasion.
+func _invasion(c: Vector2, tint: Color) -> void:
+	draw_circle(c + Vector2(0, 18), 26.0, tint)
+	draw_circle(c + Vector2(-14, 24), 16.0, tint)
+	draw_circle(c + Vector2(14, 24), 16.0, tint)
+	for toe in [Vector2(-38, -14), Vector2(-14, -34), Vector2(14, -34), Vector2(38, -14)]:
+		draw_circle(c + toe, 13.0, VISUAL.YELLOW)
+		draw_arc(c + toe, 13.0, 0, TAU, 20, tint, 2.5, true)
 
 # ---------------------------------------------------------------- helpers ---
 func _star(at: Vector2, r: float, color: Color) -> void:

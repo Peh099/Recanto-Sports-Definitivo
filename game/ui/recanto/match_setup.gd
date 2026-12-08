@@ -426,7 +426,7 @@ func _build_options() -> void:
 			var courses: Array = []
 			for i in GOLF.COURSE.course_count():
 				courses.append(GOLF.COURSE.course_name(i))
-			_choice("campo", "Campo", courses, 0, "", [VISUAL.GOLF, VISUAL.CYAN, VISUAL.YELLOW])
+			_choice("campo", "Campo", courses, 0, "", [VISUAL.GOLF, VISUAL.CYAN, VISUAL.YELLOW, VISUAL.CORAL, VISUAL.LAVENDER])
 			var chaos := _choice("modo", "Modo", ["Normal", "Caos"], 0, "", [VISUAL.GOLF, VISUAL.CORAL])
 			chaos.tooltip_text = "Caos: uma carta maluca por buraco, bolas que se empurram e o Terremoto."
 			var race := _choice("formato", "Formato", ["Tacadas", "Corrida"], 0, "", [VISUAL.GOLF, VISUAL.MINT])

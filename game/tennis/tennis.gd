@@ -3,6 +3,7 @@ extends Node3D
 ## Tuning is original; equivalence with Aces' internal constants is not asserted.
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+const PROPS := preload("res://game/ui/recanto/sports_props.gd")
 ## Keys of the standard of every sport, changeable in the menu (player 1;
 ## the second keyboard player keeps the arrows and the numeric keypad).
 const KEYS := preload("res://game/core/teclas_esportes.gd")
@@ -403,8 +404,10 @@ func _build_court() -> void:
 	var sphere := SphereMesh.new()
 	sphere.radius = R
 	sphere.height = R * 2
+	sphere.radial_segments = 48
+	sphere.rings = 24
 	ball = _mesh(sphere, Vector3(0, 1, 10), Color("eaff5b"))
-	ball.material_override = _material(Color("eaff5b"), 0.3)
+	ball.material_override = PROPS.tennis_ball_material()
 	for j in range(14):
 		var ghost := SphereMesh.new()
 		ghost.radius = R * (0.8 - j * 0.045)
@@ -1038,6 +1041,7 @@ func _reset_point() -> void:
 	serve_speed = 0
 	for part in trail:
 		part.hide()
+	_set_tennis_ball_shot(0, false)
 	ai_clock.fill(0.7)
 	ai_block_decision.fill(0)
 	release_expire.fill(-1.0)
@@ -1617,7 +1621,7 @@ func _launch(i: int, kind: int, target: Vector3, charge: float, serving: bool = 
 				chance.show()
 	for other in range(player_count):
 		if _team(other) != _team(i): slow_used[other] = false
-	ball.material_override = _material(COLORS[kind], 0.5 if kind < 5 else 2.0)
+	_set_tennis_ball_shot(kind, true)
 	for j in range(trail.size()):
 		trail_positions[j] = ball.position
 		trail[j].material_override = _material(COLORS[kind].darkened(j * 0.035), 0.25)
@@ -1806,6 +1810,12 @@ func _step_ball(dt: float) -> void:
 		velocity.x += _side(last_hit) * 1.8 * dt
 	ball.position += velocity * dt + Vector3.DOWN * G * dt * dt * 0.5
 	velocity.y -= G * dt
+	var flat_vel := Vector3(velocity.x, 0.0, velocity.z)
+	if flat_vel.length_squared() > 0.01:
+		var roll_axis := flat_vel.normalized().cross(Vector3.DOWN).normalized()
+		var spin_dir := -1.0 if incoming_kind in [1, 4] else 1.0
+		var spin_rate := 1.45 if incoming_kind == 0 else (1.15 if incoming_kind in [1, 4] else 0.75)
+		ball.rotate(roll_axis, spin_dir * flat_vel.length() * spin_rate * dt / maxf(R, 0.05))
 	if old.z * ball.position.z <= 0 and not crossed:
 		crossed = true
 		var fraction := absf(old.z) / maxf(absf(ball.position.z - old.z), 0.00001)
@@ -3251,5 +3261,18 @@ func _apply_lan_snapshot(data: Dictionary) -> void:
 	if break_serial > previous_break and break_slot >= 0:
 		_show_racket_break(break_slot)
 	if old_kind != incoming_kind:
-		ball.material_override = _material(COLORS[incoming_kind],0.5)
+		_set_tennis_ball_shot(incoming_kind, state == "rally")
 		for part in trail: part.material_override = _material(COLORS[incoming_kind],0.25)
+
+func _set_tennis_ball_shot(kind: int, active: bool) -> void:
+	var mat := ball.material_override as ShaderMaterial
+	if mat == null:
+		return
+	if not active:
+		mat.set_shader_parameter("shot_tint_strength", 0.0)
+		mat.set_shader_parameter("shot_glow", 0.0)
+		return
+	var color: Color = COLORS[clampi(kind, 0, COLORS.size() - 1)]
+	mat.set_shader_parameter("shot_tint", color)
+	mat.set_shader_parameter("shot_tint_strength", 0.26 if kind < 5 else 0.52)
+	mat.set_shader_parameter("shot_glow", 0.30 if kind < 5 else 1.40)

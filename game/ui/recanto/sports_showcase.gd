@@ -404,6 +404,7 @@ func _build_stage() -> void:
 	_basket = _sphere(stage, BASKET_RADIUS, VISUAL.CORAL)
 	_basket.material_override = PROPS.volleyball_material() if volleyball else PROPS.basketball_material()
 	_tennis_ball = _sphere(stage, 0.085, Color("#eaff5b"))
+	_tennis_ball.material_override = PROPS.tennis_ball_material()
 	_racket = PROPS.tennis_racket(RACKET_HANDLE)
 	_actor.add_child(_racket)
 	if billiards or golf:
@@ -470,9 +471,7 @@ func _set_sport(use_tennis: bool) -> void:
 	_sport_label.add_theme_color_override("font_color", accent)
 	_art.texture = FIGURE.background(sport)
 	if soccer:
-		var white := StandardMaterial3D.new()
-		white.albedo_color = Color("#fbfbf6")
-		_basket.material_override = white
+		_basket.material_override = PROPS.soccer_ball_material()
 		_basket.scale = Vector3.ONE * 0.55
 	(_platform.material_override as StandardMaterial3D).albedo_color = accent.darkened(0.38)
 	_basket.visible = not (tennis or golf or billiards)
@@ -666,6 +665,7 @@ func _build_stick_stage() -> void:
 	shaft.height = 0.90 if billiards else 0.66
 	_mesh(_stick, shaft, Vector3.DOWN * (0.11 if billiards else 0.33), Color("#bd9060") if billiards else Color("#b8c9df"))
 	_object_ball = _sphere(_stick_stage, 0.058 if billiards else 0.045, VISUAL.CREAM)
+	_object_ball.material_override = PROPS.billiards_ball_material(0, Color("#f6f1df"), true) if billiards else PROPS.golf_ball_material()
 	if billiards:
 		var table := BoxMesh.new()
 		table.size = Vector3(1.24, 0.10, 1.66)
@@ -676,6 +676,8 @@ func _build_stick_stage() -> void:
 			for z in [-0.32, 1.20]:
 				_mesh(_stick_stage, leg, Vector3(x, 0.29, z), VISUAL.CORAL.darkened(0.62))
 		_target_ball = _sphere(_stick_stage, 0.058, VISUAL.CORAL)
+		_target_ball.material_override = PROPS.billiards_ball_material(3, Color("#cc2424"), true)
+		_target_ball.rotation_degrees = Vector3(-35.0, 90.0, 0.0)
 		var rail := BoxMesh.new()
 		rail.size = Vector3(1.24, 0.04, 0.055)
 		_mesh(_stick_stage, rail, Vector3(0.40, 0.68, 1.25), VISUAL.CORAL.darkened(0.62))

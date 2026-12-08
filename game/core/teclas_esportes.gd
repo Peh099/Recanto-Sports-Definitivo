@@ -111,8 +111,9 @@ const COMMANDS := {
 		["taco_anterior", "Taco anterior", {"t": "key", "c": KEY_Q}, {"t": "joyb", "c": JOY_BUTTON_LEFT_SHOULDER}],
 		["taco_proximo", "Próximo taco", {"t": "key", "c": KEY_E}, {"t": "joyb", "c": JOY_BUTTON_RIGHT_SHOULDER}],
 		["ver_campo", "Ver o campo", {"t": "key", "c": KEY_SPACE}, {"t": "joyb", "c": JOY_BUTTON_Y}],
+		["correr", "Correr pelo mapa (pegar itens)", {"t": "key", "c": KEY_SHIFT}, {"t": "joya", "c": JOY_AXIS_TRIGGER_RIGHT}],
 		["especial", "Especial (Golfe Caos: Terremoto)", {"t": "key", "c": KEY_R}, {"t": "joyb", "c": JOY_BUTTON_B}],
-		["item", "Item (Golfe Caos: foguete, ímã, fantasma)", {"t": "key", "c": KEY_F}, {"t": "joyb", "c": JOY_BUTTON_A}],
+		["item", "Item (foguete, ímã, fantasma, canhão, escudo, raio, guerra)", {"t": "key", "c": KEY_F}, {"t": "joyb", "c": JOY_BUTTON_A}],
 		["dropar", "Sair da água (volta com +1)", {"t": "key", "c": KEY_G}, {"t": "joyb", "c": JOY_BUTTON_DPAD_DOWN}],
 	],
 }

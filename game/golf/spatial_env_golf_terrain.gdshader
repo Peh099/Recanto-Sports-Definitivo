@@ -65,6 +65,7 @@ const float SAND_GRAIN = 0.16;
 const float MUD_GRAIN = 0.3;
 
 varying vec3 world;
+varying vec3 world_n;
 varying float fine;
 varying float sand;
 varying float mud;
@@ -73,6 +74,7 @@ varying float paving;
 
 void vertex() {
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_n = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	fine = UV.x;
 	sand = UV.y;
 	mud = UV2.x;
@@ -94,29 +96,72 @@ vec3 to_linear(vec3 c) {
 void fragment() {
 	float broad = texture(detail, world.xz * BROAD_SCALE).r;
 	float grain = texture(detail, world.xz * GRASS_SCALE).r;
-	// Grass: a shade around 1.0 from the grain and the broad patches; the
-	// short cut is calmer (the long rough grainier).
-	float strength = mix(grain_strength, grain_strength * FINE_CALM, fine);
-	float shade = 1.0 + (grain - 0.5) * strength + (broad - 0.5) * patch_strength;
-	// The green: a cross mowing along both diagonals.
-	float green = smoothstep(GREEN_FINE.x, GREEN_FINE.y, fine);
-	float cross_a = step(0.5, fract((world.x + world.z) * STRIPE_SCALE)) - 0.5;
-	float cross_b = step(0.5, fract((world.x - world.z) * STRIPE_SCALE)) - 0.5;
-	shade += (cross_a + cross_b * 0.5) * stripe_strength * green;
-	// Forest ground showing through past the rough: browner patches.
-	float patches = wild * smoothstep(0.3, 0.75, texture(detail, world.xz * WILD_SCALE).r) * FOREST_SHARE;
-	vec3 tint = mix(vec3(1.0), FOREST_TINT, patches);
-	// Sand and mud: their own finer grain over everything else.
 	float fine_grain = texture(detail, world.xz * SAND_SCALE + SAND_OFFSET).r;
-	// Sand: its grain and rake lines bending over the bunker.
-	float rake = 0.5 + 0.5 * sin(world.x * RAKE_SCALE + world.z * RAKE_SCALE * 0.3 + broad * RAKE_BEND);
-	shade = mix(shade, (1.0 + (fine_grain - 0.5) * SAND_GRAIN) * (1.0 - rake_strength * rake), sand);
-	shade = mix(shade, 1.0 + (fine_grain - 0.5) * MUD_GRAIN, mud);
-	// Sidewalk slabs: dark joints in a square grid.
+
+	// Grass: velvety turf variation with subtle emerald/golden micro-patch warmth.
+	float strength = mix(grain_strength, grain_strength * FINE_CALM, fine);
+	float shade = 1.0 + (grain - 0.5) * strength + (broad - 0.5) * (patch_strength * 1.15);
+
+	// Fairway mowed bands + green diamond cross-cut mowing stripes.
+	float green = smoothstep(GREEN_FINE.x, GREEN_FINE.y, fine);
+	float fairway = smoothstep(0.25, 0.60, fine) * (1.0 - green);
+	float fw_band = sin((world.z * 0.42 + world.x * 0.14)) * 0.5;
+	shade += fw_band * 0.055 * fairway;
+
+	float cross_a = smoothstep(0.45, 0.55, fract((world.x + world.z) * STRIPE_SCALE)) - 0.5;
+	float cross_b = smoothstep(0.45, 0.55, fract((world.x - world.z) * STRIPE_SCALE)) - 0.5;
+	shade += (cross_a + cross_b * 0.55) * (stripe_strength * 1.15) * green;
+
+	// Subtle lush warm-to-cool grass hue shift across broad terrain patches.
+	vec3 turf_shift = mix(vec3(0.95, 1.02, 0.96), vec3(1.06, 1.01, 0.90), broad);
+	float patches = wild * smoothstep(0.3, 0.75, texture(detail, world.xz * WILD_SCALE).r) * FOREST_SHARE;
+	vec3 tint = mix(turf_shift, FOREST_TINT, patches);
+	tint = mix(tint, vec3(1.0), clamp(sand + mud + paving, 0.0, 1.0));
+
+	// Sand rake ridges (both shading and subtle normal tilt so sunlight catches bunker grooves).
+	float rake_phase = world.x * RAKE_SCALE + world.z * RAKE_SCALE * 0.3 + broad * RAKE_BEND;
+	float rake = 0.5 + 0.5 * sin(rake_phase);
+	float rake_slope = cos(rake_phase);
+	shade = mix(shade, (1.0 + (fine_grain - 0.5) * SAND_GRAIN) * (1.0 - rake_strength * 1.15 * rake), sand);
+	shade = mix(shade, 0.88 + (fine_grain - 0.5) * MUD_GRAIN, mud);
+
+	// Sidewalk slabs: crisp chamfered concrete joints with subtle slab tone variation.
+	vec2 slab_id = floor(world.xz / SLAB);
 	vec2 slab = fract(world.xz / SLAB);
-	float joint = max(step(1.0 - JOINT, slab.x), step(1.0 - JOINT, slab.y));
-	shade *= 1.0 - joint * joint_strength * paving;
-	ALBEDO = clamp(to_linear(COLOR.rgb) * tint * shade * brightness, 0.0, 1.0);
-	ROUGHNESS = mix(mix(0.92, 0.78, fine), 0.4, mud);
-	SPECULAR = 0.3;
+	float slab_var = 0.95 + 0.10 * fract(sin(dot(slab_id, vec2(12.9898, 78.233))) * 43758.5453);
+	float joint_x = smoothstep(1.0 - JOINT, 1.0 - JOINT * 0.35, slab.x) + (1.0 - smoothstep(0.0, JOINT * 0.4, slab.x));
+	float joint_y = smoothstep(1.0 - JOINT, 1.0 - JOINT * 0.35, slab.y) + (1.0 - smoothstep(0.0, JOINT * 0.4, slab.y));
+	float joint = clamp(max(joint_x, joint_y), 0.0, 1.0);
+	shade = mix(shade, shade * slab_var * (1.0 - joint * joint_strength * 1.1), paving);
+
+	// Subtle procedural normal micro-detail (bunker rake ripples + grass grain + concrete joints).
+	vec3 n_world = vec3(
+		rake_slope * 0.14 * sand + (grain - 0.5) * 0.09 * (1.0 - fine * 0.5) * (1.0 - paving),
+		1.0,
+		rake_slope * 0.05 * sand + (fine_grain - 0.5) * 0.09 * (1.0 - fine * 0.5) * (1.0 - paving)
+	);
+	vec3 n_view = normalize((VIEW_MATRIX * vec4(normalize(n_world), 0.0)).xyz);
+	NORMAL = normalize(mix(NORMAL, n_view, clamp(sand * 0.85 + (1.0 - paving) * 0.35, 0.0, 0.85)));
+
+	// Soft velvety sunlit grass sheen at grazing angles on manicured turf.
+	float ndotv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	float turf_sheen = pow(1.0 - ndotv, 3.0) * (1.0 - clamp(sand + mud + paving, 0.0, 1.0)) * (0.35 + 0.65 * fine);
+
+	vec3 base_col = to_linear(COLOR.rgb) * tint * shade * (brightness * 1.04);
+	base_col += vec3(0.06, 0.08, 0.02) * turf_sheen;
+
+	// Steep mountain slopes & cliff walls: expose layered rock striations and
+	// deeper ridge shading so every steep incline around the player stands out clearly.
+	float steep = smoothstep(0.90, 0.70, clamp(world_n.y, 0.0, 1.0)) * (1.0 - green * 0.85) * (1.0 - paving);
+	float strata = 0.76 + 0.24 * sin(world.y * 1.15 + broad * 5.0 + fine_grain * 1.2);
+	vec3 cliff_rock = mix(vec3(0.10, 0.095, 0.088), vec3(0.22, 0.19, 0.155), broad) * strata;
+	base_col = mix(base_col, cliff_rock, steep * 0.74);
+	// Subtle topographic elevation contour band on steeper climbs so inclines read immediately.
+	float contour = smoothstep(0.08, 0.0, abs(fract(world.y * 0.25) - 0.5)) * smoothstep(0.95, 0.82, clamp(world_n.y, 0.0, 1.0)) * (1.0 - green);
+	base_col *= (1.0 - contour * 0.14);
+
+	ALBEDO = clamp(base_col, 0.0, 1.0);
+	float turf_rough = mix(0.92, 0.72, fine);
+	ROUGHNESS = mix(mix(mix(mix(turf_rough, 0.88, sand), 0.76, paving), 0.22, mud), 0.94, steep);
+	SPECULAR = mix(mix(mix(0.30, 0.42, paving), 0.68, mud), 0.18, steep);
 }

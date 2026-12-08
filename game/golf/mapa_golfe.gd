@@ -19,7 +19,8 @@ const PADDING := 8.0
 const TINTS := {
 	"tee": Color("#9fd77a"), "fairway": Color("#79c25a"), "rough": Color("#3f7f39"),
 	"green": Color("#b5ef8e"), "bunker": Color("#ecdca6"), "lama": Color("#7a5a38"),
-	"agua": Color("#3f8fc0"), "fora": Color(0.10, 0.16, 0.12, 0.0),
+	"agua": Color("#3f8fc0"), "lava": Color("#ff5a1f"), "abismo": Color("#140b18"),
+	"fora": Color(0.10, 0.16, 0.12, 0.0),
 }
 
 var hole: Dictionary = {}
@@ -35,6 +36,10 @@ var tide := false
 var boxes: Array = []
 ## Golfe Caos rooftop cup (Vector3.INF: none): a second, blue flag.
 var roof_cup := Vector3.INF
+## Live positions of free-roaming animals (mover index -> Vector2).
+var mover_overrides: Dictionary = {}
+## Local golfer's position while running freely across the map (Vector3.INF when at ball).
+var runner_pos := Vector3.INF
 var _frame: Dictionary = {}
 var _texture: ImageTexture
 var _dots: Array = []
@@ -87,7 +92,21 @@ static func render(h: Dictionary, f: Dictionary, flooded := false) -> Image:
 			var lie := COURSE.lie(h, world.x, world.y)
 			if flooded and lie == "bunker":
 				lie = "agua"
-			image.set_pixel(i, j, TINTS.get(lie, TINTS.rough))
+			var col: Color = TINTS.get(lie, TINTS.rough)
+			if col.a > 0.05 and lie not in ["agua", "lava", "abismo"]:
+				var h_val := COURSE.height(h, world.x, world.y)
+				var sl := COURSE.slope(h, world.x, world.y)
+				var steep := sl.length()
+				# Directional mountain hillshade + rock tint on steep inclines + contour lines.
+				var light := clampf(1.0 + sl.dot(Vector2(-0.7, -0.7)) * 1.65, 0.58, 1.38)
+				col = Color(col.r * light, col.g * light, col.b * light, col.a)
+				if steep > 0.24:
+					var rock_w := clampf((steep - 0.24) * 2.2, 0.0, 0.58)
+					col = col.lerp(Color("#6f675e"), rock_w)
+				var band := absf(fposmod(h_val, 6.0) - 3.0)
+				if steep > 0.09 and band < 0.26:
+					col = col.darkened(0.24)
+			image.set_pixel(i, j, col)
 	return image
 
 ## The part of the segment [param a]-[param b] inside [param rect]
@@ -157,11 +176,12 @@ func _draw() -> void:
 		if not track.is_empty():
 			draw_line(track[0], track[1], Color(1, 1, 1, 0.18), 2.0)
 		var now := COURSE.mover_at(hole, k, COURSE.clock)
-		var p: Vector2 = now.p
+		var p: Vector2 = mover_overrides.get(k, now.p)
 		var radius := maxf(2.5, float(now.r) * scale * 1.4)
 		var spot := to_map(f, Vector3(p.x, 0, p.y))
 		if inner.grow(-radius).has_point(spot):
-			draw_circle(spot, radius, VISUAL.CORAL)
+			var animal: bool = String(mover[2]) in ["capivara", "caramelo", "tatu"]
+			draw_circle(spot, radius, Color("#f5a623") if animal else VISUAL.CORAL)
 	# Item boxes (Golfe Caos): small yellow squares.
 	for box in boxes:
 		var spot := to_map(f, box)
@@ -216,6 +236,12 @@ func _draw() -> void:
 		draw_circle(at, radius, ball.color)
 		if ball.own:
 			draw_arc(at, radius + 2.5, 0, TAU, 14, Color.WHITE, 1.5)
+	if runner_pos.is_finite():
+		var rp := to_map(f, runner_pos)
+		if inner.grow(-5.0).has_point(rp):
+			draw_circle(rp, 5.5, VISUAL.NIGHT)
+			draw_circle(rp, 4.0, VISUAL.MINT)
+			draw_arc(rp, 6.5, 0, TAU, 14, VISUAL.YELLOW, 1.5)
 
 static var _box: StyleBoxFlat
 

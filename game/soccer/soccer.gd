@@ -23,6 +23,7 @@ extends Node3D
 ## golden goal.
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+const PROPS := preload("res://game/ui/recanto/sports_props.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
 const ATHLETE_PHYSICS := preload("res://game/avatar/athlete_physics.gd")
 const BODY_GUARD := preload("res://game/avatar/body_guard.gd")
@@ -588,37 +589,12 @@ func _build_ball() -> void:
 	var sphere := SphereMesh.new()
 	sphere.radius = BALL_R
 	sphere.height = BALL_R * 2.0
+	sphere.radial_segments = 48
+	sphere.rings = 24
 	ball = MeshInstance3D.new()
 	ball.mesh = sphere
-	var paint := StandardMaterial3D.new()
-	paint.albedo_color = Color("#fbfbf6")
-	paint.roughness = 0.45
-	ball.material_override = paint
+	ball.material_override = PROPS.soccer_ball_material()
 	add_child(ball)
-	# Twelve pentagon patches on the icosahedron's corners: a real football.
-	var phi := (1.0 + sqrt(5.0)) * 0.5
-	var corners: Array[Vector3] = []
-	for a in [-1.0, 1.0]:
-		for b in [-1.0, 1.0]:
-			corners.append(Vector3(0, a, b * phi).normalized())
-			corners.append(Vector3(a, b * phi, 0).normalized())
-			corners.append(Vector3(a * phi, 0, b).normalized())
-	var patch := CylinderMesh.new()
-	patch.top_radius = BALL_R * 0.36
-	patch.bottom_radius = BALL_R * 0.36
-	patch.height = 0.012
-	patch.radial_segments = 5
-	patch.rings = 1
-	var ink := _paint(Color("#1d2038"), 0.5)
-	for n in corners:
-		var piece := MeshInstance3D.new()
-		piece.mesh = patch
-		piece.material_override = ink
-		var up := n
-		var helper := Vector3.UP if absf(up.dot(Vector3.UP)) < 0.9 else Vector3.RIGHT
-		var right := helper.cross(up).normalized()
-		piece.transform = Transform3D(Basis(right, up, right.cross(up)), n * BALL_R * 0.985)
-		ball.add_child(piece)
 	var disc := CylinderMesh.new()
 	disc.top_radius = BALL_R * 1.1
 	disc.bottom_radius = BALL_R * 1.1

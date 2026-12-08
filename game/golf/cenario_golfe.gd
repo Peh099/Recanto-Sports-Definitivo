@@ -30,6 +30,7 @@ extends RefCounted
 
 const TERRAIN_SHADER := preload("res://game/golf/spatial_env_golf_terrain.gdshader")
 const WATER_SHADER := preload("res://game/golf/spatial_env_golf_water.gdshader")
+const LAVA_SHADER := preload("res://game/golf/spatial_env_golf_lava.gdshader")
 const SCENERY_SHADER := preload("res://game/golf/spatial_env_golf_scenery.gdshader")
 
 ## How far the land is drawn past the hole (m) and the width of the band
@@ -61,8 +62,9 @@ const CITY_DETAIL := 300.0
 const HOUSE_TINTS := ["#f2d16b", "#e8875f", "#7fb8d6", "#e9e1cf", "#c9a2d6", "#8fcf9a", "#f2a7b0",
 	"#d4643f", "#b9b2a4", "#ffffff", "#6fa8a0", "#f4b860", "#a9c9e8"]
 const FAVELA_TINTS := ["#b5653f", "#c47a52", "#a9a296", "#d9d2c3", "#e3b25a", "#7fb8d6", "#e8875f"]
-const TOWER_TINTS := ["#ece8df", "#d8cfc0", "#c7d3dc", "#e9d9c4", "#b8c2c9", "#f0e6d2", "#9fb3bf", "#e4d2b8"]
-const LEAF_TINTS := ["#4f7f3f", "#5d8c45", "#3f6f3a", "#6b9a4b", "#477a44", "#58834a"]
+const TOWER_TINTS := ["#f0ece3", "#dfd5c5", "#b9cedf", "#ead9c0", "#a6bac9", "#f4ebd7", "#95b2c4", "#e3c5a6", "#d2d9e2", "#e7cfc0"]
+const LEAF_TINTS := ["#47823a", "#589444", "#3b7236", "#6aa24a", "#437d41", "#538a46"]
+const BLOSSOM_TINTS := ["#f2c52c", "#df60a8", "#589444", "#47823a", "#6aa24a"]
 const CANVAS_TINTS := ["#f2765f", "#58b6c9", "#f4d35e", "#f4f1e8", "#7cc26a", "#e86fa0", "#ff9f43"]
 
 # The hole being dressed (set by build()).
@@ -103,9 +105,12 @@ static func build(root: Node3D, info: Dictionary) -> void:
 		_coast(scenery, rng, placed, anim)
 	elif _theme == "centro":
 		_downtown(scenery, rng, placed, info)
-	else:
+	elif _theme not in ["vulcao", "abismo"]:
 		_city(scenery, rng, placed, anim)
-	_forest(rng, placed, info)
+	if _theme != "vulcao":
+		_forest(rng, placed, info)
+	else:
+		wild_spots.clear()
 	_clouds(scenery, rng)
 	_birds(scenery, rng, anim)
 	for name in placed:
@@ -213,6 +218,17 @@ static func ground(p: Vector2) -> float:
 static func _land(p: Vector2, off: float) -> float:
 	var big := _big.get_noise_2d(p.x, p.y)
 	var bumps := _small.get_noise_2d(p.x, p.y) * (1.2 + off * 0.01)
+	if _theme == "vulcao":
+		# Volcanic caldera: drops to a glowing magma basin, then rises into jagged jagged crater rims.
+		var basin := lerpf(_y0 + 1.0, _valley - 12.0 + big * 8.0, smoothstep(35.0, 190.0, off))
+		var rim := smoothstep(340.0, 920.0, off)
+		return basin + rim * (220.0 + 140.0 * big + 180.0 * _ridge.get_noise_2d(p.x, p.y)) + bumps
+	if _theme == "abismo":
+		# Cliff island surrounded by deep ocean drops and far rocky sea stacks.
+		var drop := lerpf(_y0, -28.0, smoothstep(25.0, 145.0, off))
+		var lump := _zone.get_noise_2d(p.x * 0.5, p.y * 0.5)
+		var stack := smoothstep(0.18, 0.52, lump) * 95.0 * smoothstep(260.0, 520.0, off)
+		return maxf(drop, -28.0 + stack) + bumps * 0.5
 	if _theme == "centro":
 		# Flat downtown, then the mountains around it.
 		var start := CITY_REACH + 80.0 + 150.0 * _zone.get_noise_2d(p.x * 0.3, p.y * 0.3)
@@ -437,20 +453,33 @@ static func _terrain(info: Dictionary) -> MeshInstance3D:
 	material.set_shader_parameter("detail", info.noise)
 	node.material_override = material
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	if _theme == "orla":
+	if _theme in ["orla", "abismo"]:
 		var sea := MeshInstance3D.new()
 		sea.name = "Mar"
 		var plane := PlaneMesh.new()
 		plane.size = Vector2(4400, 4400)
 		sea.mesh = plane
-		sea.position = Vector3(_centre.x, SEA, _centre.y)
+		sea.position = Vector3(_centre.x, SEA if _theme == "orla" else -10.0, _centre.y)
 		var water := ShaderMaterial.new()
 		water.shader = WATER_SHADER
 		water.set_shader_parameter("detail", info.noise)
-		water.set_shader_parameter("deep", Color("#1c6a8c"))
+		water.set_shader_parameter("deep", Color("#144c6e") if _theme == "abismo" else Color("#1c6a8c"))
 		sea.material_override = water
 		sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(sea)
+	elif _theme == "vulcao":
+		var magma := MeshInstance3D.new()
+		magma.name = "CaldeiraLava"
+		var plane := PlaneMesh.new()
+		plane.size = Vector2(4400, 4400)
+		magma.mesh = plane
+		magma.position = Vector3(_centre.x, _valley - 8.0, _centre.y)
+		var lava_mat := ShaderMaterial.new()
+		lava_mat.shader = LAVA_SHADER
+		lava_mat.set_shader_parameter("detail", info.noise)
+		magma.material_override = lava_mat
+		magma.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(magma)
 	return node
 
 ## Triangles between two rings (each closed, its points in order of g).
@@ -502,6 +531,16 @@ static func _paint(p: Vector2, y: float, off: float) -> Array:
 		grass = grass.lerp(Color("#55704a"), smoothstep(60.0, 200.0, y))
 		var sand := Color("#dccb9c").lerp(Color("#a9a868"), smoothstep(0.0, 0.45, zone))
 		return [Color(grass.lerp(sand, dune), 1.0), Vector2(0.0, dune * 0.85), 0.0]
+	if _theme == "vulcao":
+		var rock := Color("#2a2220").lerp(Color("#473530"), smoothstep(-0.2, 0.5, zone))
+		var ember := Color("#6b2a14")
+		var glow_edge := 1.0 - smoothstep(_valley - 8.0, _valley + 12.0, y)
+		return [Color(rock.lerp(ember, glow_edge * 0.65), 1.0), Vector2.ZERO, 0.0]
+	if _theme == "abismo":
+		var cliff := Color("#4f524c").lerp(Color("#364538"), smoothstep(-0.2, 0.45, zone))
+		var top_grass := Color("#4d8242")
+		var lush := smoothstep(_y0 - 6.0, _y0 + 1.0, y)
+		return [Color(cliff.lerp(top_grass, lush), 1.0), Vector2.ZERO, 0.0]
 	if built:
 		return [Color("#a49a86") if _theme != "centro" else Color("#aaa69d"), Vector2(0.0, 0.5 if _theme != "centro" else 0.2), 0.0]
 	var green := Color("#5f8a48").lerp(Color("#3f6b38"), smoothstep(-0.25, 0.45, zone))
@@ -694,13 +733,14 @@ static func _downtown(scenery: Node3D, rng: RandomNumberGenerator, placed: Dicti
 				top = Vector3(p.x, y, p.y)
 		_put(placed, "antena", Transform3D(Basis().scaled(Vector3.ONE * rng.randf_range(1.0, 1.4)), top - Vector3.UP * 1.0), Color("#ffffff"))
 
-## A park on the block at [param c]: trees in clumps around a lawn.
+## A park on the block at [param c]: lush trees and flowering Ipês around a lawn.
 static func _park(c: Vector2, rng: RandomNumberGenerator, placed: Dictionary) -> void:
-	for n in rng.randi_range(10, 18):
+	for n in rng.randi_range(12, 20):
 		var p := c + Vector2(rng.randf_range(-34.0, 34.0), rng.randf_range(-36.0, 36.0))
 		if _off(p) < 8.0 or not _free(p, 3.0):
 			continue
-		_put(placed, "arvore%d" % rng.randi_range(0, 1), Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3.ONE * rng.randf_range(0.9, 1.4)), Vector3(p.x, ground(p) - 0.2, p.y)), _pick(LEAF_TINTS, rng))
+		var tint := _pick(BLOSSOM_TINTS, rng) if rng.randf() < 0.35 else _pick(LEAF_TINTS, rng)
+		_put(placed, "arvore%d" % rng.randi_range(0, 1), Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3.ONE * rng.randf_range(0.95, 1.45)), Vector3(p.x, ground(p) - 0.2, p.y)), tint)
 
 ## A street: from [param start] it wanders on, mostly away from the hole,
 ## turning gently (points every 10 m).
@@ -931,7 +971,8 @@ static func _forest(rng: RandomNumberGenerator, placed: Dictionary, info: Dictio
 		if orla and y < 2.5:
 			continue
 		var size := rng.randf_range(0.9, 1.4) * (1.0 + off / 700.0)
-		_put(placed, _tree_kind(rng, orla, y), Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3.ONE * size), Vector3(p.x, y - 0.2, p.y)), _pick(LEAF_TINTS, rng))
+		var tree_tint := _pick(BLOSSOM_TINTS, rng) if (not orla and rng.randf() < 0.08) else _pick(LEAF_TINTS, rng)
+		_put(placed, _tree_kind(rng, orla, y), Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3.ONE * size), Vector3(p.x, y - 0.2, p.y)), tree_tint)
 		count += 1
 	# Inside the hole's ground, past the rough (not solid: out of play).
 	var wild: Callable = info.wild

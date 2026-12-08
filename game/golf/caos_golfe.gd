@@ -7,7 +7,7 @@ extends RefCounted
 const BALL := preload("res://game/golf/bola_golfe.gd")
 
 ## The cards, in draw order.
-const CARDS := ["lua", "furacao", "gelo", "pulapula", "mare", "bomba"]
+const CARDS := ["lua", "furacao", "gelo", "pulapula", "mare", "bomba", "tempestade", "guerra", "invasao"]
 ## Each card's name and a short line for the HUD.
 const LABELS := {
 	"lua": ["LUA", "gravidade baixa"],
@@ -16,6 +16,9 @@ const LABELS := {
 	"pulapula": ["PULA-PULA", "a bola quica alto"],
 	"mare": ["MARÉ ALTA", "bunker virou água"],
 	"bomba": ["BOLA-BOMBA", "acerte até o par ou a bola explode"],
+	"tempestade": ["TEMPESTADE", "raios caem do céu sobre o campo"],
+	"guerra": ["ZONA DE GUERRA", "bombardeios explodem pelo campo"],
+	"invasao": ["INVASÃO ANIMAL", "capivaras e caramelos pegam de ainda mais longe"],
 }
 
 static func tuning() -> Dictionary:
@@ -123,15 +126,34 @@ static func quake_velocity(centre: Vector3, at: Vector3) -> Vector3:
 # ------------------------------------------------------- phase 2: boxes ---
 const COURSE := preload("res://game/golf/campo_golfe.gd")
 ## The items a box gives, and their names.
-const ITEMS := ["foguete", "ima", "fantasma"]
-const ITEM_NAMES := {"foguete": "FOGUETE", "ima": "ÍMÃ", "fantasma": "FANTASMA"}
+const ITEMS := ["foguete", "ima", "fantasma", "canhao", "escudo", "raio", "guerra"]
+## Instant-use tactical items (fire immediately on {item} press instead of arming the next swing).
+const INSTANT_ITEMS := ["canhao", "escudo", "raio", "guerra"]
+const ITEM_NAMES := {
+	"foguete": "FOGUETE",
+	"ima": "ÍMÃ",
+	"fantasma": "FANTASMA",
+	"canhao": "CANHÃO",
+	"escudo": "ESCUDO",
+	"raio": "RAIO",
+	"guerra": "GUERRA",
+}
+## Animals capable of snatching and carrying away a ball.
+const THIEF_ANIMALS := ["capivara", "caramelo"]
 ## Tries per box to find a dry spot of fairway (or rough) beside the path.
-const BOX_TRIES := 12
+const BOX_TRIES := 14
+
+static func is_instant_item(item: String) -> bool:
+	return item in INSTANT_ITEMS
+
+## Respawn delay (s) for a collected item box.
+static func box_respawn() -> float:
+	return float(tuning().get("caixas", {}).get("respawn", 16.0))
 
 ## Where the item boxes of hole [param h] stand (x, z): along its path at
-## the tuned fractions, pushed to a side of the fairway, never on water,
-## sand or the green nor near the tee or the cup. The same every time (and
-## on every LAN screen): drawn from the hole's name.
+## the tuned fractions, right across the playable fairway so players almost
+## always pass through them, never on water, sand or the green nor near the
+## tee or the cup. Deterministic per hole name (safe on LAN).
 static func boxes(h: Dictionary) -> Array:
 	var box: Dictionary = tuning().get("caixas", {})
 	var rng := RandomNumberGenerator.new()
@@ -139,19 +161,39 @@ static func boxes(h: Dictionary) -> Array:
 	var path: Array = h.path
 	var tee: Vector2 = path[0]
 	var pin: Vector2 = path[path.size() - 1]
-	var margin := float(box.get("margem", 20.0))
-	var side := float(box.get("lado", 0.55)) * float(h.get("fairway_half", 12.0))
+	var margin := float(box.get("margem", 18.0))
+	var fw := float(h.get("fairway_half", 12.0))
+	var corr := float(h.get("corridor_half", 36.0))
+	var side := float(box.get("lado", 0.28)) * fw
+	var default_fracs := [0.12, 0.20, 0.28, 0.36, 0.44, 0.52, 0.60, 0.68, 0.76, 0.85]
 	var spots: Array = []
-	for fraction in (box.get("fracoes", [0.22, 0.38, 0.54, 0.70, 0.84]) as Array).slice(0, int(box.get("por_buraco", 5))):
+	for fraction in (box.get("fracoes", default_fracs) as Array).slice(0, int(box.get("por_buraco", 10))):
 		var at := _along_path(path, float(fraction))
 		var ahead := _path_dir(path, float(fraction))
 		var across := Vector2(-ahead.y, ahead.x)
 		for attempt in BOX_TRIES:
-			var p := at + across * rng.randf_range(-side, side) * (1.0 if attempt < BOX_TRIES / 2 else 0.4)
+			var spread := 0.0 if attempt == 0 else (1.0 if attempt < BOX_TRIES / 2 else 0.45)
+			var p := at + across * rng.randf_range(-side, side) * spread
 			var lie := COURSE.lie(h, p.x, p.y)
 			if lie in ["fairway", "rough"] and p.distance_to(tee) > margin and p.distance_to(pin) > margin:
 				spots.append(p)
 				break
+	# Abundant off-fairway exploration boxes along the wider flanks for running athletes.
+	var extras := int(box.get("extras_laterais", 8))
+	var side_sign := 1.0
+	for k in extras:
+		var frac := lerpf(0.16, 0.84, float(k) / maxf(1.0, float(extras - 1)))
+		var at := _along_path(path, frac)
+		var ahead := _path_dir(path, frac)
+		var across := Vector2(-ahead.y, ahead.x)
+		for attempt in BOX_TRIES:
+			var reach := rng.randf_range(fw * 0.85, maxf(fw * 1.15, corr * 0.82))
+			var p := at + across * side_sign * reach
+			var lie := COURSE.lie(h, p.x, p.y)
+			if lie in ["fairway", "rough"] and p.distance_to(tee) > margin and p.distance_to(pin) > margin:
+				spots.append(p)
+				break
+		side_sign *= -1.0
 	return spots
 
 ## The point [param t] (0..1) of the way along [param path].
@@ -202,19 +244,46 @@ static func traffic_mods() -> Dictionary:
 	return {"transito": (tuning().get("transito", {"multiplica": 2.2, "sobe": 6.0}) as Dictionary).duplicate()}
 
 # ---------------------------------------------------- phase 2: capybara ---
-## The capybara of [param h] within reach of a ball at [param at] at
-## [param time] (its mover index), or -1.
-static func capybara_near(h: Dictionary, at: Vector3, time: float) -> int:
-	var reach := float(tuning().get("capivara", {}).get("raio", 4.0))
+## The ball-stealing animal (capivara or caramelo) of [param h] closest within
+## reach of a ball at [param at] at [param time] (its mover index), or -1.
+## Under the "invasao" card, animal grab range grows further.
+static func capybara_near(h: Dictionary, at: Vector3, time: float, card := "") -> int:
+	var cfg: Dictionary = tuning().get("capivara", {})
+	var mult := float(cfg.get("invasao_mult", 1.45)) if card == "invasao" else 1.0
+	var cap_reach := float(cfg.get("raio", 14.0)) * mult
+	var dog_reach := float(cfg.get("raio_caramelo", 11.5)) * mult
 	var movers: Array = h.get("movers", [])
+	var best := -1
+	var best_d := INF
+	var ball2 := Vector2(at.x, at.z)
 	for k in movers.size():
-		if String(movers[k][2]) != "capivara":
+		var kind := String(movers[k][2])
+		if kind not in THIEF_ANIMALS:
 			continue
+		var reach := cap_reach if kind == "capivara" else dog_reach
 		var now := COURSE.mover_at(h, k, time)
-		if (now.p as Vector2).distance_to(Vector2(at.x, at.z)) < reach:
-			return k
-	return -1
+		var d := (now.p as Vector2).distance_to(ball2)
+		if d < reach and d < best_d:
+			best_d = d
+			best = k
+	return best
 
-## How long (s) a capybara carries a ball.
+## How long (s) a capybara or caramelo carries a ball.
 static func ride_time() -> float:
-	return float(tuning().get("capivara", {}).get("tempo", 5.0))
+	return float(tuning().get("capivara", {}).get("tempo", 6.5))
+
+## Cooldown (s) after a ball is dropped by an animal before it can be snatched again.
+static func ride_cooldown() -> float:
+	return float(tuning().get("capivara", {}).get("espera", 6.0))
+
+## Knockback velocity for an offensive chaos item (canhao, raio, guerra) hitting a rival ball.
+static func attack_velocity(kind: String, from: Vector3, target: Vector3, rng: RandomNumberGenerator) -> Vector3:
+	var cfg: Dictionary = tuning().get("itens", {}).get(kind, {})
+	var speed := float(cfg.get("forca", 20.0))
+	var lift := float(cfg.get("altura", 10.5))
+	var dir2 := Vector2(target.x - from.x, target.z - from.z)
+	if kind == "canhao" and dir2.length() > 0.1:
+		dir2 = dir2.normalized().rotated(rng.randf_range(-0.35, 0.35))
+	else:
+		dir2 = Vector2.from_angle(rng.randf_range(0.0, TAU))
+	return Vector3(dir2.x * speed, lift, dir2.y * speed)

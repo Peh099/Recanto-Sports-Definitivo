@@ -1,6 +1,12 @@
 extends RefCounted
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+const BASKETBALL_SHADER := preload("res://game/ui/recanto/balls/basketball.gdshader")
+const VOLLEYBALL_SHADER := preload("res://game/ui/recanto/balls/volleyball.gdshader")
+const SOCCER_BALL_SHADER := preload("res://game/ui/recanto/balls/soccer_ball.gdshader")
+const TENNIS_BALL_SHADER := preload("res://game/ui/recanto/balls/tennis_ball.gdshader")
+const GOLF_BALL_SHADER := preload("res://game/ui/recanto/balls/golf_ball.gdshader")
+const BILLIARDS_BALL_SHADER := preload("res://game/ui/recanto/balls/billiards_ball.gdshader")
 
 ## A stylized racket: head (rim and strings) along +Y, handle at the origin.
 ## [param handle_width] 0 keeps the classic square handle; above 0 the handle
@@ -48,52 +54,43 @@ static func _mesh(parent: Node3D, mesh: Mesh, at: Vector3, tint: Color) -> MeshI
 
 
 static func basketball_material() -> ShaderMaterial:
-	var shader := Shader.new()
-	shader.code = """
-shader_type spatial;
-varying vec3 ball_point;
-void vertex() {
-	ball_point = VERTEX;
-}
-void fragment() {
-	vec3 p = normalize(ball_point);
-	float arc = 0.46 * (1.0 - p.y * p.y);
-	float seam = min(min(abs(p.y), abs(p.x)), min(abs(p.z - arc), abs(p.z + arc)));
-	float edge = max(fwidth(seam), 0.004);
-	float stripe = 1.0 - smoothstep(0.024 - edge, 0.024 + edge, seam);
-	vec3 grain = sin(p * 128.0);
-	float pebble = abs(grain.x * grain.y * grain.z);
-	float detail = 1.0 - smoothstep(0.006, 0.016, length(fwidth(p)));
-	vec3 leather = vec3(0.91, 0.34, 0.085) * (1.0 - pebble * 0.12 * detail);
-	ALBEDO = mix(leather, vec3(0.038, 0.022, 0.016), stripe);
-	ROUGHNESS = 0.82;
-}
-"""
 	var material := ShaderMaterial.new()
-	material.shader = shader
+	material.shader = BASKETBALL_SHADER
 	return material
 
 
 static func volleyball_material() -> ShaderMaterial:
-	var shader := Shader.new()
-	shader.code = """
-shader_type spatial;
-varying vec3 ball_direction;
-void vertex() {
-	ball_direction = normalize(VERTEX);
-}
-void fragment() {
-	float phase = atan(ball_direction.z, ball_direction.x) + ball_direction.y * 1.8;
-	float panel = sin(phase * 3.0);
-	float edge = max(fwidth(panel), 0.025);
-	vec3 color = mix(vec3(0.96, 0.88, 0.67), vec3(0.10, 0.40, 0.64), smoothstep(-edge, edge, panel));
-	float seam = 1.0 - smoothstep(0.025, 0.025 + edge, abs(panel));
-	ALBEDO = color * (1.0 - seam * 0.28);
-	ROUGHNESS = 0.72;
-}
-"""
 	var material := ShaderMaterial.new()
-	material.shader = shader
+	material.shader = VOLLEYBALL_SHADER
+	return material
+
+
+static func soccer_ball_material() -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = SOCCER_BALL_SHADER
+	return material
+
+
+static func tennis_ball_material() -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = TENNIS_BALL_SHADER
+	return material
+
+
+static func golf_ball_material(base_color := Color("#eeeee9"), stripe_color := Color("#17387a")) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = GOLF_BALL_SHADER
+	material.set_shader_parameter("base_color", base_color)
+	material.set_shader_parameter("stripe_color", stripe_color)
+	return material
+
+
+static func billiards_ball_material(id: int, color: Color, pool := true) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = BILLIARDS_BALL_SHADER
+	material.set_shader_parameter("ball_id", id)
+	material.set_shader_parameter("is_pool", pool)
+	material.set_shader_parameter("ball_color", color)
 	return material
 
 

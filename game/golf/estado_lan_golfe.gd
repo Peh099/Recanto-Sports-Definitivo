@@ -40,7 +40,7 @@ static func pack(court: Node) -> Dictionary:
 	if court.chaos:
 		var rows: Array = []
 		for g in court.golfers:
-			rows.append([g.energy, g.armed, g.item, g.item_armed, g.fuse, g.bombed, g.shot_item])
+			rows.append([g.energy, g.armed, g.item, g.item_armed, g.fuse, g.bombed, g.shot_item, g.shield])
 		data["chaos"] = {"card": court.chaos_card, "boxes": court.boxes_taken(), "golfers": rows}
 	return data
 
@@ -122,6 +122,7 @@ static func apply(court: Node, data: Dictionary) -> void:
 			g.fuse = int(row[4])
 			g.bombed = bool(row[5])
 			g.shot_item = String(row[6]) if String(row[6]) in CHAOS.ITEMS else ""
+			g.shield = bool(row[7]) if row.size() > 7 else false
 		court.show_boxes_taken(chaos.boxes)
 	court.guest_changed(previous_state, previous_current, previous_hole, previous_aim, previous_club, previous_phase)
 
@@ -171,7 +172,7 @@ static func _chaos(data: Dictionary, court: Node) -> Dictionary:
 	if not (chaos.get("boxes") is Array and chaos.get("golfers") is Array and (chaos.golfers as Array).size() == court.golfers.size()):
 		return {}
 	for row in chaos.golfers:
-		if not (row is Array and (row as Array).size() == 7 and row[2] is String and row[6] is String):
+		if not (row is Array and (row as Array).size() >= 7 and row[2] is String and row[6] is String):
 			return {}
 	return chaos
 

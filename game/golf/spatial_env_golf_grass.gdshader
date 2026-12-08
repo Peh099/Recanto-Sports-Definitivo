@@ -32,7 +32,7 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = tint * mix(ROOT_SHADE, 1.0, tip);
-	ROUGHNESS = 0.9;
-	BACKLIGHT = vec3(0.15, 0.22, 0.05);
+	ALBEDO = tint * mix(ROOT_SHADE, 1.12, tip);
+	ROUGHNESS = 0.86;
+	BACKLIGHT = vec3(0.24, 0.34, 0.08);
 }

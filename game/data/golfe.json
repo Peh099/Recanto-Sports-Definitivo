@@ -19,14 +19,16 @@
 		"mato": {"forca": 0.65, "erro": 1.9, "quique": 0.12, "atrito": 7.0, "retencao": 0.4},
 		"calcada": {"forca": 0.9, "erro": 1.3, "quique": 0.45, "atrito": 2.4, "retencao": 0.9},
 		"duna": {"forca": 0.7, "erro": 1.6, "quique": 0.05, "atrito": 8.0, "retencao": 0.2},
-		"agua": {"forca": 0.45, "erro": 3.0, "quique": 0.0, "atrito": 99.0, "retencao": 0.0}
+		"agua": {"forca": 0.45, "erro": 3.0, "quique": 0.0, "atrito": 99.0, "retencao": 0.0},
+		"lava": {"forca": 0.0, "erro": 3.0, "quique": 0.0, "atrito": 99.0, "retencao": 0.0},
+		"abismo": {"forca": 0.0, "erro": 3.0, "quique": 0.0, "atrito": 99.0, "retencao": 0.0}
 	},
 	"obstaculos": {"impulso": 8.5, "arco": 75.0, "solido_quique": 0.35},
 	"areia_wedge": 0.85,
 	"medidor": {"velocidade": 0.85, "zona_perfeita": 0.02, "erro_max": 0.13, "curva_por_erro": 42.0, "errou_forca": 0.35},
 	"vento": {"max": 6.0, "efeito": 0.11},
 	"efeito": {"topspin_rolagem": 0.5, "backspin_rolagem": 0.6, "curva_graus": 9.0},
-	"fisica": {"gravidade": 9.8, "arrasto": 0.0016, "sustentacao": 0.045, "curva": 0.8, "buraco": 0.13, "captura": 1.9, "parada": 0.07, "inclinacao_green": 0.6},
+	"fisica": {"gravidade": 9.8, "arrasto": 0.0016, "sustentacao": 0.045, "curva": 0.8, "buraco": 0.13, "buraco_suave": 0.26, "funil_raio": 0.72, "funil_forca": 3.0, "captura": 1.9, "captura_green": 2.65, "parada": 0.07, "inclinacao_green": 0.6},
 	"bandeira": {"_comentario": "O mastro da bandeira tem física (bola_golfe.gd _pin): um cilindro no centro do buraco. raio e altura em m (os do mastro que aparece); bola_raio: raio da bola em m; quique: parte da velocidade contra o mastro que volta; atrito: parte da velocidade de raspão que segue. Depois da batida vale a captura de sempre (fisica.captura): de frente, a bola cai se chegar abaixo de captura / quique (~5,4 m/s) e volta para fora acima disso; de raspão, segue se tiver mais que captura / atrito. cai_voo: m/s (ao longo do chão) abaixo dos quais uma bola no ar que bate no mastro morre nele e desce para dentro do buraco; acima, volta como no chão.", "raio": 0.045, "altura": 3.6, "bola_raio": 0.021, "quique": 0.35, "atrito": 0.8, "cai_voo": 6.0},
 	"regras": {"max_tacadas": 8, "penalidade": 1, "sem_putter_do_tee": true},
 	"agua": {"_comentario": "Bater de dentro da água (a bola fica onde caiu; voltar custa +1): desvio em graus para cada lado, forca: parte da tacada que sai (mín., máx.), sobe: m/s mínimos para cima, bot_perto: até quantos m do buraco um bot bate da água (mais longe, volta com +1).", "desvio": 25.0, "forca": [0.55, 1.0], "sobe": 6.0, "bot_perto": 45.0},
@@ -47,12 +49,19 @@
 		},
 		"bomba_pavio_extra": 0,
 		"colisao": {"raio": 0.55, "altura": 0.65, "transfere": 1.05, "cadeia": 4},
-		"energia": {"perfeita": 0.28, "bom_lugar": 0.20, "consolo": 0.30, "virada_por_tacada": 0.15, "virada_max": 0.75},
-		"terremoto": {"raio": 18.0, "forca_perto": 26.0, "forca_longe": 10.0, "altura": 9.5},
+		"energia": {"perfeita": 0.36, "bom_lugar": 0.28, "consolo": 0.38, "virada_por_tacada": 0.15, "virada_max": 0.75},
+		"terremoto": {"raio": 20.0, "forca_perto": 26.0, "forca_longe": 10.0, "altura": 9.5},
 		"bot_terremoto": true,
-		"caixas": {"por_buraco": 5, "fracoes": [0.22, 0.38, 0.54, 0.70, 0.84], "raio": 7.5, "altura": 6.0, "margem": 20.0, "lado": 0.55},
-		"itens": {"foguete": 1.35, "ima": {"raio": 12.0, "puxao": 0.8, "guia": 3.0, "captura": 1.6}},
-		"capivara": {"raio": 7.5, "tempo": 6.5},
+		"caixas": {"por_buraco": 10, "extras_laterais": 8, "fracoes": [0.12, 0.20, 0.28, 0.36, 0.44, 0.52, 0.60, 0.68, 0.76, 0.85], "raio": 11.5, "raio_pe": 3.8, "altura": 18.0, "margem": 18.0, "lado": 0.28, "respawn": 10.0},
+		"itens": {
+			"foguete": 1.38,
+			"ima": {"raio": 14.0, "puxao": 0.85, "guia": 3.2, "captura": 1.65},
+			"canhao": {"forca": 24.0, "altura": 10.5},
+			"raio": {"forca": 18.0, "altura": 11.0},
+			"guerra": {"forca": 21.0, "altura": 12.0, "salvas": 4, "raio": 16.0}
+		},
+		"capivara": {"raio": 14.0, "raio_caramelo": 11.5, "tempo": 6.5, "espera": 6.0, "invasao_mult": 1.45},
+		"eventos_carta": {"tempestade_intervalo": 7.5, "guerra_intervalo": 6.5, "raio_impacto": 15.0},
 		"telhado": {"bot": 0.42},
 		"transito": {"multiplica": 3.2, "sobe": 9.5}
 	}

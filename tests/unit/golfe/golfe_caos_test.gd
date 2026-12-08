@@ -511,3 +511,347 @@ func test_chaos_courses_have_aerial_rings_dense_hazards_and_longer_holes() -> vo
 			assert_float(COURSE.length(h)).override_failure_message("%s %d" % [COURSE.course_name(c), i + 1]).is_greater(240.0)
 			assert_int((h.get("rings", []) as Array).size()).override_failure_message("%s %d rings" % [COURSE.course_name(c), i + 1]).is_greater_equal(2)
 			assert_int((h.get("movers", []) as Array).size()).override_failure_message("%s %d movers" % [COURSE.course_name(c), i + 1]).is_greater_equal(3)
+
+func test_boost_strips_stay_above_ground_everywhere() -> void:
+	COURSE.roof = true
+	COURSE.use(0)
+	var h := COURSE.hole(1) # Ladeira: hilly fairway with boost strips
+	assert_bool((h.get("pads", []) as Array).is_empty()).is_false()
+	var holder := Node3D.new()
+	add_child(holder)
+	COURSE._pads(holder, h)
+	var checked := 0
+	for child in holder.get_children():
+		var mi := child as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var verts := mi.mesh.get_faces()
+		for v in verts:
+			var ground_y := maxf(COURSE.height(h, v.x, v.z), COURSE.visible_height(h, v.x, v.z))
+			assert_float(v.y).is_greater_equal(ground_y + 0.04)
+			checked += 1
+	assert_int(checked).is_greater(100)
+	holder.queue_free()
+
+func test_capybara_grabs_resting_off_turn_ball_from_farther_away() -> void:
+	var game := _game()
+	var you = game.golfers[0]
+	var luis = game.golfers[1]
+	# Luis is currently taking his turn, while your ball sits resting 11 m from the capybara.
+	game.current = 1
+	game.state = "bot"
+	var now := COURSE.mover_at(game.hole_data, 0, COURSE.clock)
+	var spot := Vector3(now.p.x + 11.0, 0.0, now.p.y)
+	spot.y = float(game.ground.call(spot.x, spot.z).h)
+	you.ball.pos = spot
+	you.ball.state = "parada"
+	luis.ball.pos = COURSE.tee(game.hole_data)
+	game._chaos_tick(0.016)
+	assert_bool(game._rides.any(func(r: Dictionary) -> bool: return r.g == you)).is_true()
+
+func test_shield_blocks_capybara_theft_and_rival_attacks() -> void:
+	var game := _game()
+	var you = game.golfers[0]
+	var luis = game.golfers[1]
+	# Shield repels capybara theft.
+	var now := COURSE.mover_at(game.hole_data, 0, COURSE.clock)
+	you.ball.pos = Vector3(now.p.x + 2.0, 0.0, now.p.y)
+	you.ball.state = "parada"
+	you.item = "escudo"
+	game._use_instant_item(you)
+	assert_bool(you.shield).is_true()
+	game._capybaras()
+	assert_bool(game._rides.is_empty()).is_true()
+	assert_bool(you.shield).is_false()
+	# Shield also blocks a rival cannon attack.
+	you.shield = true
+	luis.item = "canhao"
+	game._use_instant_item(luis)
+	assert_bool(you.ball.moving()).is_false()
+	assert_bool(you.shield).is_false()
+
+func test_offensive_chaos_items_launch_rival_balls() -> void:
+	var game := _game()
+	var you = game.golfers[0]
+	var luis = game.golfers[1]
+	var spot := _spot(game, 70.0)
+	luis.ball.pos = spot
+	luis.ball.state = "parada"
+	you.ball.pos = _spot(game, 30.0)
+	# Cannon launches rival ball.
+	you.item = "canhao"
+	game._use_instant_item(you)
+	assert_bool(luis.ball.moving()).is_true()
+	# Lightning launches rival ball.
+	luis.ball.pos = spot
+	luis.ball.vel = Vector3.ZERO
+	luis.ball.state = "parada"
+	you.item = "raio"
+	game._use_instant_item(you)
+	assert_bool(luis.ball.moving()).is_true()
+	# War barrage schedules shells and launches rival ball upon detonation.
+	luis.ball.pos = spot
+	luis.ball.vel = Vector3.ZERO
+	luis.ball.state = "parada"
+	you.item = "guerra"
+	game._use_instant_item(you)
+	assert_bool(game._barrage.is_empty()).is_false()
+	game._chaos_tick(2.0)
+	assert_bool(luis.ball.moving()).is_true()
+
+func test_chaos_courses_have_more_animals_boxes_and_boost_pads() -> void:
+	COURSE.roof = true
+	COURSE.use(0)
+	var h := COURSE.hole(1) # Ladeira
+	assert_int(CHAOS.boxes(h).size()).is_greater_equal(7)
+	assert_int((h.get("props", []) as Array).size()).is_greater_equal(7)
+	assert_int((h.get("pads", []) as Array).size()).is_greater_equal(2)
+	var animals := 0
+	for m in h.get("movers", []):
+		if String(m[2]) in ["capivara", "caramelo", "tatu"]:
+			animals += 1
+	assert_int(animals).is_greater_equal(3)
+
+func test_centro_course_has_six_distinct_city_holes_with_rooftops() -> void:
+	COURSE.roof = true
+	COURSE.use(CENTRO)
+	assert_int(COURSE.count()).is_equal(6)
+	var seen := {}
+	for i in COURSE.count():
+		var h := COURSE.hole(i)
+		assert_bool(bool(h.get("city", false))).is_true()
+		assert_bool(seen.has(String(h.name))).is_false()
+		seen[String(h.name)] = true
+		assert_bool(COURSE.roof_block(h).is_empty()).override_failure_message(String(h.name)).is_false()
+
+func test_volcano_and_abyss_courses_exist_with_lava_pits_and_abundant_boxes() -> void:
+	assert_int(COURSE.course_count()).is_equal(5)
+	COURSE.roof = true
+	# Course 3: Vulcão do Recanto — lava pools + deadly abyss pits + abundant item boxes.
+	COURSE.use(3)
+	assert_str(COURSE.theme()).is_equal("vulcao")
+	assert_int(COURSE.count()).is_equal(6)
+	var v0 := COURSE.hole(0)
+	var lava_c: Vector2 = v0.lava[0][0]
+	var pit_c: Vector2 = v0.pits[0][0]
+	assert_str(COURSE.lie(v0, lava_c.x, lava_c.y)).is_equal("lava")
+	assert_str(COURSE.lie(v0, pit_c.x, pit_c.y)).is_equal("abismo")
+	assert_int(CHAOS.boxes(v0).size()).is_greater_equal(12)
+	# Course 4: Ilha do Abismo — deep chasm pits + ocean surrounds.
+	COURSE.use(4)
+	assert_str(COURSE.theme()).is_equal("abismo")
+	assert_int(COURSE.count()).is_equal(6)
+	var a0 := COURSE.hole(0)
+	var apit: Vector2 = a0.pits[0][0]
+	assert_str(COURSE.lie(a0, apit.x, apit.y)).is_equal("abismo")
+	assert_int(CHAOS.boxes(a0).size()).is_greater_equal(12)
+
+func test_roaming_capybara_actively_chases_and_steals_resting_off_turn_ball() -> void:
+	# Works even in NORMAL Golf (chaos = false) while the player is stopped off-turn!
+	GameConfig.set_meta("golfe_settings", {"rivals": ["Luis"], "holes": 3, "course": 0, "chaos": false})
+	var game = auto_free(load("res://game/golf/golfe.gd").new())
+	add_child(game)
+	var you = game.golfers[0]
+	assert_bool(game._animal_roam.is_empty()).is_false()
+	var cap: Dictionary = game._animal_roam[0]
+	var start_pos: Vector2 = cap.pos
+	# Place the player's resting ball 12 m away from the capybara during the rival's turn.
+	var ball_xy := start_pos + Vector2(12.0, 0.0)
+	var by := float(game.ground.call(ball_xy.x, ball_xy.y).h)
+	you.ball.pos = Vector3(ball_xy.x, by, ball_xy.y)
+	you.ball.vel = Vector3.ZERO
+	you.ball.state = "parada"
+	game.current = 1
+	game.state = "bot"
+	# Tick animals for ~3.5 seconds: the capybara walks over, grabs the ball, and carries it away.
+	for _i in 35:
+		COURSE.clock += 0.1
+		game._tick_animals(0.1)
+		game._ride()
+	assert_bool(game._rides.any(func(r: Dictionary) -> bool: return r.g == you)).is_true()
+	assert_float(Vector2(you.ball.pos.x, you.ball.pos.z).distance_to(ball_xy)).is_greater(2.5)
+
+func test_running_golfer_picks_up_item_box_on_foot() -> void:
+	var game := _game()
+	var you = game.golfers[0]
+	assert_bool(game._boxes.is_empty()).is_false()
+	var box: Dictionary = game._boxes[0]
+	game.set_roaming(true)
+	assert_bool(game._roaming).is_true()
+	# Keep the ball far away at the tee, move only the running golfer beside the box.
+	you.free_pos = Vector3(box.p.x, float(box.y), box.p.y)
+	you.node.position = you.free_pos
+	you.item = ""
+	game._tick_boxes(0.016)
+	assert_bool(box.taken).is_true()
+	assert_bool(you.item in CHAOS.ITEMS).is_true()
+
+func test_attack_launches_rival_character_and_lethal_terrain_kills_with_penalty() -> void:
+	GameConfig.set_meta("golfe_settings", {"rivals": ["Luis"], "holes": 3, "course": 3, "chaos": true})
+	var game = auto_free(load("res://game/golf/golfe.gd").new())
+	add_child(game)
+	var you = game.golfers[0]
+	var luis = game.golfers[1]
+	# Firing a cannon launches the rival's physical character flying into the air.
+	luis.ball.pos = _spot(game, 60.0)
+	luis.node.position = luis.ball.pos + Vector3(1.0, 0.0, 0.0)
+	you.item = "canhao"
+	game._use_instant_item(you)
+	assert_bool(luis.body_air).is_true()
+	assert_float(Vector2(luis.body_vel.x, luis.body_vel.z).length()).is_greater(18.0)
+	# Landing in lava kills the rival with +1 stroke penalty and hides them until respawn.
+	var strokes_before: int = luis.strokes
+	var lava_c: Vector2 = game.hole_data.lava[0][0]
+	var lava_h := COURSE.height(game.hole_data, lava_c.x, lava_c.y)
+	luis.free_pos = Vector3(lava_c.x, lava_h, lava_c.y)
+	luis.body_air = false
+	luis.body_vel = Vector3.ZERO
+	game._tick_athlete_physics(0.05)
+	assert_int(luis.strokes).is_equal(strokes_before + RULES.penalty())
+	assert_float(luis.dead_left).is_greater(0.0)
+	assert_bool(luis.node.visible).is_false()
+	# After respawn timer finishes, the golfer returns visibly on safe ground.
+	game._tick_athlete_physics(2.2)
+	assert_float(luis.dead_left).is_equal(0.0)
+	assert_bool(luis.node.visible).is_true()
+
+func test_manual_weapon_equip_and_aimed_projectile_launches_rival() -> void:
+	var game := _game()
+	var you = game.golfers[0]
+	var luis = game.golfers[1]
+	you.item = "canhao"
+	game.equip_weapon(you)
+	assert_str(you.weapon_equipped).is_equal("canhao")
+	assert_int(you.weapon_ammo).is_equal(3)
+	assert_bool(game._aiming_weapon).is_true()
+	# Aim directly away from Luis: manual shot must NOT auto-hit Luis!
+	var p_you := _spot(game, 30.0)
+	var p_luis := p_you + Vector3(18.0, 0.0, 0.0)
+	p_luis.y = COURSE.height(game.hole_data, p_luis.x, p_luis.z)
+	you.free_pos = p_you
+	you.node.position = p_you
+	luis.ball.pos = p_luis
+	luis.node.position = p_luis
+	game.fire_aimed_weapon(you, Vector3(-1.0, 0.0, 0.0))
+	for _i in 30:
+		game._tick_projectiles(0.05)
+	assert_bool(luis.body_air).is_false()
+	assert_int(you.weapon_ammo).is_equal(2)
+	# Now aim directly AT Luis: projectile flies and blasts Luis airborne!
+	var dir_to_luis: Vector3 = (((luis.node.position as Vector3) + Vector3.UP * 1.0) - ((you.node.position as Vector3) + Vector3.UP * 1.38)).normalized()
+	game.fire_aimed_weapon(you, dir_to_luis)
+	for _i in 20:
+		game._tick_projectiles(0.03)
+	assert_bool(luis.body_air).is_true()
+	assert_int(you.weapon_ammo).is_equal(1)
+
+func test_ball_never_stops_in_unplayable_spot() -> void:
+	var game := _game()
+	var you = game.golfers[0]
+	# Place ball directly inside a solid rock obstacle.
+	var rock: Vector2 = game.hole_data.rocks[0][0]
+	you.ball.pos = Vector3(rock.x, COURSE.height(game.hole_data, rock.x, rock.y), rock.y)
+	you.ball.state = "parada"
+	you.ball.lie = "rough"
+	var moved: bool = game._ensure_playable_lie(you)
+	assert_bool(moved).is_true()
+	assert_bool(COURSE.query(game.hole_data, you.ball.pos.x, you.ball.pos.z, true).has("solid")).is_false()
+	assert_float(COURSE.slope(game.hole_data, you.ball.pos.x, you.ball.pos.z).length()).is_less_equal(0.50)
+
+func test_item_box_vanishes_and_relocates_to_new_random_spot() -> void:
+	var game := _game()
+	var you = game.golfers[0]
+	var box: Dictionary = game._boxes[0]
+	var old_p: Vector2 = box.p
+	you.free_pos = Vector3(old_p.x, float(box.y), old_p.y)
+	you.node.position = you.free_pos
+	you.item = ""
+	game._tick_boxes(0.016)
+	assert_bool(box.taken).is_true()
+	# After 0.3 s the box reappears at a different random position across the map.
+	COURSE.clock += 0.35
+	game._tick_boxes(0.016)
+	assert_bool(box.taken).is_false()
+	assert_float((box.p as Vector2).distance_to(old_p)).is_greater(20.0)
+
+func test_player_must_walk_to_ball_before_swinging() -> void:
+	var game := _game()
+	game.require_walk_to_ball = true
+	var you = game.golfers[0]
+	var luis = game.golfers[1]
+	you.strokes = 1
+	luis.strokes = 1
+	# Place your ball far ahead of where your character is standing.
+	you.free_pos = COURSE.tee(game.hole_data)
+	you.node.position = you.free_pos
+	you.ball.pos = _spot(game, 90.0)
+	you.ball.state = "parada"
+	luis.ball.pos = _spot(game, 140.0)
+	game._next_turn()
+	assert_int(game.current).is_equal(0)
+	assert_bool(game._must_walk_to_ball).is_true()
+	assert_bool(game._roaming).is_true()
+	# Cannot swing while far away from the ball.
+	game._press("tacada")
+	assert_str(game.state).is_equal("mira")
+	# Walk within reach of the ball: automatically unlocks aiming & swinging!
+	you.free_pos = you.ball.pos + Vector3(1.5, 0.0, 0.0)
+	you.node.position = you.free_pos
+	game._tick_roam(0.016)
+	assert_bool(game._must_walk_to_ball).is_false()
+	assert_bool(game._roaming).is_false()
+	game._press("tacada")
+	assert_str(game.state).is_equal("forca")
+
+func test_all_courses_have_steep_mountain_climbs_and_distinct_club_models() -> void:
+	for c in COURSE.course_count():
+		COURSE.use(c)
+		var h := COURSE.hole(0)
+		var hs: Array = h.heights
+		var lo := INF
+		var hi := -INF
+		for v in hs:
+			lo = minf(lo, float(v))
+			hi = maxf(hi, float(v))
+		assert_float(hi - lo).override_failure_message(COURSE.course_name(c)).is_greater_equal(10.0)
+	var game := _game()
+	var you = game.golfers[0]
+	var seen_heads := {}
+	for idx in RULES.clubs().size():
+		you.club = idx
+		game._sync_club_visual(you)
+		seen_heads[you.club_visual_kind] = true
+	assert_bool(seen_heads.has("HeadWood")).is_true()
+	assert_bool(seen_heads.has("HeadIron")).is_true()
+	assert_bool(seen_heads.has("HeadWedge")).is_true()
+	assert_bool(seen_heads.has("HeadPutter")).is_true()
+
+func test_close_putt_over_or_near_cup_funnels_in_and_drops() -> void:
+	var green := func(_x: float, _z: float) -> Dictionary: return {"h": 0.0, "n": Vector3.UP, "lie": "green"}
+	var cup := Vector3(0.0, 0.0, -3.0)
+	# Slightly off-center close putt (0.20 m lateral offset) funnels into the cup instead of passing straight by!
+	var close_edge := BALL.simulate(Vector3(0.20, 0.0, 0.0), Vector3(0.0, 0.0, -2.5), 0.0, 0.0, 1.0, Vector3.ZERO, green, cup)
+	assert_str(close_edge.state).is_equal("buraco")
+	# Medium putt rolling squarely over the hole (2.3 m/s at cup) drops cleanly into the cup.
+	var medium_putt := BALL.simulate(Vector3(0.0, 0.0, -1.0), Vector3(0.0, 0.0, -2.5), 0.0, 0.0, 1.0, Vector3.ZERO, green, cup)
+	assert_str(medium_putt.state).is_equal("buraco")
+
+func test_roam_camera_mouse_look_and_club_stays_visible_with_equipped_weapon() -> void:
+	var game := _game()
+	var you = game.golfers[0]
+	# Equip weapon while roaming: mouse motion turns camera yaw & pitch freely.
+	you.item = "canhao"
+	game.equip_weapon(you)
+	var yaw0: float = game._roam_cam_yaw
+	var pitch0: float = game._weapon_pitch
+	game._apply_roam_mouse_look(Vector2(120.0, -40.0))
+	assert_float(absf(game._roam_cam_yaw - yaw0)).is_greater(0.1)
+	assert_float(absf(game._weapon_pitch - pitch0)).is_greater(0.02)
+	# When returning to the ball to swing, weapon ammo is kept holstered AND the golf club is visible!
+	game.set_roaming(false)
+	you.anim = "golfe_postura"
+	game._pose_club(you)
+	game._pose_weapon(you)
+	assert_int(you.weapon_ammo).is_equal(3)
+	assert_bool(you.weapon_mesh.visible).is_false()
+	assert_bool(you.club_mesh.visible).is_true()

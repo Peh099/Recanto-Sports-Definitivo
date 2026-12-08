@@ -40,6 +40,7 @@ extends RefCounted
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const TERRAIN_SHADER := preload("res://game/golf/spatial_env_golf_terrain.gdshader")
 const WATER_SHADER := preload("res://game/golf/spatial_env_golf_water.gdshader")
+const LAVA_SHADER := preload("res://game/golf/spatial_env_golf_lava.gdshader")
 const GRASS_SHADER := preload("res://game/golf/spatial_env_golf_grass.gdshader")
 ## The land around each hole (city, coast, mountains, sky).
 const SCENERY := preload("res://game/golf/cenario_golfe.gd")
@@ -74,7 +75,9 @@ const MOVERS := {
 	"cortador": {"r": 1.35, "top": 1.35, "speed": 2.8, "track": false},
 	"varredeira": {"r": 1.25, "top": 1.65, "speed": 3.6, "track": false},
 	"carrinho": {"r": 1.5, "top": 1.9, "speed": 4.5, "track": true},
-	"capivara": {"r": 0.8, "top": 0.9, "speed": 1.3, "track": false},
+	"capivara": {"r": 0.85, "top": 0.95, "speed": 1.55, "track": false},
+	"caramelo": {"r": 0.75, "top": 0.85, "speed": 1.95, "track": false},
+	"tatu": {"r": 0.72, "top": 0.65, "speed": 2.0, "track": false},
 	"bicicleta": {"r": 0.9, "top": 1.7, "speed": 6.0, "track": true},
 	"carro": {"r": 2.3, "top": 1.6, "speed": 9.0, "track": false, "loop": true},
 }
@@ -314,6 +317,304 @@ const CENTRO := [
 			[Vector2(-480, -168.5), Vector2(540, -168.5), "carro", 920.0],
 		],
 	},
+	{
+		# Urban park corridor curving gracefully past glass towers, crossing a
+		# busy avenue and passing a reflecting pool to a bunker-guarded plaza green.
+		"name": "Praça Central", "par": 4, "city": true,
+		"path": [Vector2(0, 0), Vector2(-34, -145), Vector2(14, -295)], "heights": [2.5, 0.5, 1.5],
+		"fairway_half": 13.0, "fairway_from": 0.14, "corridor_half": 26.0,
+		"green_radius": 13.5, "green_slope": Vector2(0.025, -0.02),
+		"bunkers": [[Vector2(-4, -282), 5.0], [Vector2(30, -302), 4.5]],
+		"lakes": [[Vector2(18, -210), Vector2(13, 22)]],
+		"trees": [[Vector2(-26, -72), 2.0], [Vector2(2, -168), 2.2], [Vector2(-18, -236), 2.1]],
+		"road": [Vector2(-480, -110), Vector2(480, -110), 8.5],
+		"buildings": [[Vector2(-82, -195), Vector2(22, 26), 68.0], [Vector2(56, -165), Vector2(24, 24), 56.0]],
+		"mounds": [[Vector2(-22, -56), 8.0, 1.1], [Vector2(-8, -182), 7.5, 1.0]],
+		"movers": [
+			[Vector2(480, -106.5), Vector2(-480, -106.5), "carro", 30.0],
+			[Vector2(480, -106.5), Vector2(-480, -106.5), "carro", 270.0],
+			[Vector2(480, -106.5), Vector2(-480, -106.5), "carro", 520.0],
+			[Vector2(480, -106.5), Vector2(-480, -106.5), "carro", 760.0],
+			[Vector2(-480, -113.5), Vector2(480, -113.5), "carro", 120.0],
+			[Vector2(-480, -113.5), Vector2(480, -113.5), "carro", 380.0],
+			[Vector2(-480, -113.5), Vector2(480, -113.5), "carro", 640.0],
+			[Vector2(-480, -113.5), Vector2(480, -113.5), "carro", 880.0],
+		],
+	},
+	{
+		# Iconic downtown boulevard: boost down the promenade, dogleg left along
+		# the two-way avenue, then turn into a quiet courtyard green.
+		"name": "Avenida Paulista", "par": 4, "city": true,
+		"path": [Vector2(0, 0), Vector2(0, -165), Vector2(-135, -165), Vector2(-135, -310)], "heights": [1.5, 0.5, 0.5, 1.5],
+		"fairway_half": 12.5, "fairway_from": 0.1, "corridor_half": 24.0,
+		"green_radius": 13.0, "green_slope": Vector2(-0.025, 0.025),
+		"bunkers": [[Vector2(-150, -298), 4.8], [Vector2(-120, -320), 4.5], [Vector2(14, -142), 5.0]],
+		"lakes": [],
+		"trees": [[Vector2(-120, -210), 2.2], [Vector2(14, -102), 1.9]],
+		"pads": [[Vector2(0, -64), Vector2(0, -1), 18.0, 6.5]],
+		"road": [Vector2(-520, -165), Vector2(460, -165), 8.5],
+		"buildings": [[Vector2(62, -230), Vector2(24, 28), 78.0], [Vector2(-78, -96), Vector2(22, 24), 48.0]],
+		"mounds": [[Vector2(-10, -44), 8.0, 1.2], [Vector2(-148, -252), 7.5, 1.1]],
+		"movers": [
+			[Vector2(460, -161.5), Vector2(-520, -161.5), "carro", 45.0],
+			[Vector2(460, -161.5), Vector2(-520, -161.5), "carro", 240.0],
+			[Vector2(460, -161.5), Vector2(-520, -161.5), "carro", 455.0],
+			[Vector2(460, -161.5), Vector2(-520, -161.5), "carro", 690.0],
+			[Vector2(-520, -168.5), Vector2(460, -168.5), "carro", 110.0],
+			[Vector2(-520, -168.5), Vector2(460, -168.5), "carro", 340.0],
+			[Vector2(-520, -168.5), Vector2(460, -168.5), "carro", 580.0],
+			[Vector2(-520, -168.5), Vector2(460, -168.5), "carro", 810.0],
+		],
+	},
+	{
+		# Elevated urban ramp curving in an S over a bustling avenue with a wind arch.
+		"name": "Viaduto", "par": 4, "city": true,
+		"path": [Vector2(0, 0), Vector2(18, -110), Vector2(-24, -230), Vector2(12, -372)], "heights": [6.0, 1.0, 2.0, 1.5],
+		"fairway_half": 13.0, "fairway_from": 0.12, "corridor_half": 25.0,
+		"green_radius": 13.5, "green_slope": Vector2(0.03, -0.02),
+		"bunkers": [[Vector2(-6, -360), 5.0], [Vector2(28, -380), 4.5], [Vector2(-38, -232), 5.5]],
+		"lakes": [[Vector2(-30, -300), Vector2(14, 22)]],
+		"rings": [[Vector2(6, -145), 8.5, Vector2(-0.24, -0.97), 7.0]],
+		"trees": [[Vector2(-12, -80), 2.0], [Vector2(24, -278), 2.2]],
+		"road": [Vector2(-480, -145), Vector2(480, -145), 8.5],
+		"buildings": [[Vector2(66, -210), Vector2(24, 28), 72.0], [Vector2(-78, -195), Vector2(22, 24), 62.0]],
+		"mounds": [[Vector2(10, -56), 9.0, 1.3], [Vector2(-14, -195), 8.5, 1.2], [Vector2(22, -322), 8.0, 1.1]],
+		"movers": [
+			[Vector2(480, -141.5), Vector2(-480, -141.5), "carro", 20.0],
+			[Vector2(480, -141.5), Vector2(-480, -141.5), "carro", 250.0],
+			[Vector2(480, -141.5), Vector2(-480, -141.5), "carro", 490.0],
+			[Vector2(480, -141.5), Vector2(-480, -141.5), "carro", 730.0],
+			[Vector2(-480, -148.5), Vector2(480, -148.5), "carro", 130.0],
+			[Vector2(-480, -148.5), Vector2(480, -148.5), "carro", 370.0],
+			[Vector2(-480, -148.5), Vector2(480, -148.5), "carro", 610.0],
+			[Vector2(-480, -148.5), Vector2(480, -148.5), "carro", 850.0],
+		],
+	},
+	{
+		# Long downtown pedestrian promenade zigzagging across the avenue into a boost canyon.
+		"name": "Calçadão", "par": 5, "city": true,
+		"path": [Vector2(0, 0), Vector2(-8, -140), Vector2(165, -140), Vector2(165, -315)], "heights": [1.0, 0.0, 1.0, 2.0],
+		"fairway_half": 13.0, "fairway_from": 0.1, "corridor_half": 24.0,
+		"green_radius": 14.0, "green_slope": Vector2(-0.02, -0.03),
+		"bunkers": [[Vector2(182, -302), 5.0], [Vector2(148, -326), 4.5], [Vector2(82, -122), 5.0]],
+		"lakes": [[Vector2(138, -264), Vector2(12, 20)]],
+		"pads": [[Vector2(165, -220), Vector2(0, -1), 22.0, 6.5]],
+		"trees": [[Vector2(14, -76), 2.1], [Vector2(180, -196), 2.3]],
+		"road": [Vector2(-460, -140), Vector2(540, -140), 8.5],
+		"buildings": [[Vector2(82, -210), Vector2(26, 26), 80.0], [Vector2(-68, -215), Vector2(22, 28), 64.0]],
+		"mounds": [[Vector2(-14, -64), 8.5, 1.2], [Vector2(174, -268), 8.0, 1.2]],
+		"movers": [
+			[Vector2(540, -136.5), Vector2(-460, -136.5), "carro", 10.0],
+			[Vector2(540, -136.5), Vector2(-460, -136.5), "carro", 230.0],
+			[Vector2(540, -136.5), Vector2(-460, -136.5), "carro", 470.0],
+			[Vector2(540, -136.5), Vector2(-460, -136.5), "carro", 710.0],
+			[Vector2(-460, -143.5), Vector2(540, -143.5), "carro", 105.0],
+			[Vector2(-460, -143.5), Vector2(540, -143.5), "carro", 345.0],
+			[Vector2(-460, -143.5), Vector2(540, -143.5), "carro", 590.0],
+			[Vector2(-460, -143.5), Vector2(540, -143.5), "carro", 830.0],
+		],
+	},
+	{
+		# Grand skyline finale: elevated terrace tee down a skyscraper canyon,
+		# across traffic, through a wind arch and boost strip past twin reflecting pools.
+		"name": "Arranha-Céus", "par": 5, "city": true,
+		"path": [Vector2(0, 0), Vector2(0, -155), Vector2(-115, -230), Vector2(-115, -438)], "heights": [8.0, 2.0, 0.5, 2.0],
+		"fairway_half": 13.5, "fairway_from": 0.1, "corridor_half": 25.0,
+		"green_radius": 14.5, "green_slope": Vector2(0.025, 0.03),
+		"bunkers": [[Vector2(-132, -424), 5.0], [Vector2(-98, -448), 4.5], [Vector2(-16, -130), 5.0]],
+		"lakes": [[Vector2(-144, -366), Vector2(13, 24)], [Vector2(-86, -366), Vector2(13, 24)]],
+		"rings": [[Vector2(-56, -192), 8.0, Vector2(-0.84, -0.54), 7.5]],
+		"pads": [[Vector2(-115, -318), Vector2(0, -1), 24.0, 7.0]],
+		"trees": [[Vector2(14, -84), 2.1], [Vector2(-130, -274), 2.2], [Vector2(-98, -280), 2.0]],
+		"road": [Vector2(-520, -155), Vector2(460, -155), 8.5],
+		"buildings": [[Vector2(-56, -86), Vector2(24, 28), 86.0], [Vector2(56, -236), Vector2(26, 26), 82.0]],
+		"mounds": [[Vector2(-10, -68), 9.0, 1.3], [Vector2(-124, -270), 8.5, 1.2]],
+		"movers": [
+			[Vector2(460, -151.5), Vector2(-520, -151.5), "carro", 15.0],
+			[Vector2(460, -151.5), Vector2(-520, -151.5), "carro", 235.0],
+			[Vector2(460, -151.5), Vector2(-520, -151.5), "carro", 460.0],
+			[Vector2(460, -151.5), Vector2(-520, -151.5), "carro", 695.0],
+			[Vector2(-520, -158.5), Vector2(460, -158.5), "carro", 125.0],
+			[Vector2(-520, -158.5), Vector2(460, -158.5), "carro", 360.0],
+			[Vector2(-520, -158.5), Vector2(460, -158.5), "carro", 600.0],
+			[Vector2(-520, -158.5), Vector2(460, -158.5), "carro", 845.0],
+		],
+	},
+]
+
+## Vulcão do Recanto: 6 dramatic volcanic caldera holes with glowing molten lava pools,
+## obsidian cliffs, volcanic sinkhole pits, boost strips and roaming animals.
+const VULCAO := [
+	{
+		"name": "Cratera", "par": 4,
+		"path": [Vector2(0, 0), Vector2(-24, -108), Vector2(18, -222)], "heights": [7.0, 2.5, 4.0],
+		"fairway_half": 15.0, "fairway_from": 0.14, "corridor_half": 46.0,
+		"green_radius": 14.0, "green_slope": Vector2(0.03, -0.02),
+		"bunkers": [[Vector2(2, -210), 5.0], [Vector2(34, -228), 4.5]],
+		"lakes": [],
+		"lava": [[Vector2(22, -110), Vector2(16, 28)], [Vector2(-48, -162), Vector2(18, 26)]],
+		"pits": [[Vector2(-24, -155), 5.5]],
+		"rocks": [[Vector2(-4, -84), 2.2, 2.5], [Vector2(10, -168), 2.0, 2.2]],
+		"pads": [[Vector2(-18, -72), Vector2(-0.18, -0.98), 20.0, 6.5]],
+		"mounds": [[Vector2(-32, -60), 11.0, 2.0], [Vector2(26, -172), 10.0, 1.8]],
+		"movers": [[Vector2(-50, -134), Vector2(46, -142), "capivara"]],
+	},
+	{
+		"name": "Rio de Magma", "par": 4,
+		"path": [Vector2(0, 0), Vector2(28, -112), Vector2(-18, -240)], "heights": [5.0, 1.5, 3.0],
+		"fairway_half": 15.0, "fairway_from": 0.12, "corridor_half": 46.0,
+		"green_radius": 14.0, "green_slope": Vector2(-0.025, 0.03),
+		"bunkers": [[Vector2(-34, -230), 5.0], [Vector2(-4, -250), 4.5]],
+		"lakes": [],
+		"lava": [[Vector2(-12, -124), Vector2(18, 32)], [Vector2(38, -190), Vector2(20, 32)]],
+		"pits": [[Vector2(18, -165), 6.0], [Vector2(-32, -78), 5.0]],
+		"rings": [[Vector2(12, -138), 7.5, Vector2(-0.32, -0.95), 7.0]],
+		"rocks": [[Vector2(-6, -180), 2.4, 2.6], [Vector2(32, -74), 2.0, 2.4]],
+		"mounds": [[Vector2(-22, -52), 10.0, 1.8], [Vector2(16, -210), 10.0, 1.6]],
+		"movers": [[Vector2(-46, -86), Vector2(54, -92), "caramelo"]],
+	},
+	{
+		"name": "Obsidiana", "par": 5,
+		"path": [Vector2(0, 0), Vector2(-18, -104), Vector2(36, -214), Vector2(8, -342)], "heights": [9.0, 4.0, 2.0, 4.5],
+		"fairway_half": 15.5, "fairway_from": 0.1, "corridor_half": 48.0,
+		"green_radius": 15.0, "green_slope": Vector2(0.025, 0.025),
+		"bunkers": [[Vector2(-10, -330), 5.5], [Vector2(26, -352), 5.0]],
+		"lakes": [],
+		"lava": [[Vector2(28, -102), Vector2(22, 34)], [Vector2(-24, -242), Vector2(22, 36)]],
+		"pits": [[Vector2(-14, -174), 6.0], [Vector2(42, -278), 6.0]],
+		"pads": [[Vector2(28, -254), Vector2(-0.22, -0.97), 22.0, 7.0]],
+		"rocks": [[Vector2(-14, -148), 2.6, 3.0], [Vector2(28, -172), 2.2, 2.6]],
+		"mounds": [[Vector2(-28, -58), 11.0, 2.0], [Vector2(48, -188), 11.0, 2.2]],
+		"movers": [[Vector2(-48, -296), Vector2(52, -304), "capivara"]],
+	},
+	{
+		"name": "Ponte de Basalto", "par": 4,
+		"path": [Vector2(0, 0), Vector2(24, -96), Vector2(24, -196), Vector2(-22, -272)], "heights": [4.0, 2.0, 2.5, 5.0],
+		"fairway_half": 14.0, "fairway_from": 0.14, "corridor_half": 44.0,
+		"green_radius": 13.5, "green_slope": Vector2(-0.03, -0.02),
+		"bunkers": [[Vector2(-38, -264), 5.0], [Vector2(-8, -284), 4.5]],
+		"lakes": [],
+		"lava": [[Vector2(-24, -148), Vector2(24, 42)], [Vector2(70, -148), Vector2(24, 42)]],
+		"pits": [[Vector2(-18, -214), 5.5]],
+		"pads": [[Vector2(24, -144), Vector2(0, -1), 22.0, 6.5]],
+		"rocks": [[Vector2(-6, -78), 2.0, 2.2], [Vector2(40, -214), 2.4, 2.8]],
+		"mounds": [[Vector2(-16, -42), 9.0, 1.6]],
+		"movers": [[Vector2(-44, -66), Vector2(52, -74), "tatu"]],
+	},
+	{
+		"name": "Caldeira", "par": 5,
+		"path": [Vector2(0, 0), Vector2(-30, -110), Vector2(-26, -236), Vector2(28, -356)], "heights": [10.0, 5.0, 1.5, 3.0],
+		"fairway_half": 15.5, "fairway_from": 0.1, "corridor_half": 48.0,
+		"green_radius": 15.0, "green_slope": Vector2(0.02, -0.035),
+		"bunkers": [[Vector2(10, -346), 5.5], [Vector2(46, -366), 5.0]],
+		"lakes": [],
+		"lava": [[Vector2(24, -172), Vector2(24, 44)], [Vector2(-74, -210), Vector2(22, 42)]],
+		"pits": [[Vector2(-52, -142), 6.0], [Vector2(-34, -296), 6.0]],
+		"rings": [[Vector2(-2, -288), 7.5, Vector2(0.42, -0.91), 7.5]],
+		"rocks": [[Vector2(-42, -162), 2.5, 2.8], [Vector2(14, -310), 2.2, 2.4]],
+		"mounds": [[Vector2(16, -64), 10.0, 1.8], [Vector2(-44, -278), 11.0, 2.0]],
+		"movers": [[Vector2(-64, -196), Vector2(26, -204), "capivara"]],
+	},
+	{
+		"name": "Pico do Vulcão", "par": 5,
+		"path": [Vector2(0, 0), Vector2(22, -118), Vector2(-28, -248), Vector2(12, -372)], "heights": [12.0, 6.0, 2.5, 6.5],
+		"fairway_half": 15.5, "fairway_from": 0.1, "corridor_half": 48.0,
+		"green_radius": 15.0, "green_slope": Vector2(-0.025, 0.03),
+		"bunkers": [[Vector2(-6, -360), 5.5], [Vector2(30, -382), 5.0]],
+		"lakes": [],
+		"lava": [[Vector2(-28, -124), Vector2(22, 34)], [Vector2(26, -242), Vector2(22, 38)], [Vector2(-30, -330), Vector2(18, 28)]],
+		"pits": [[Vector2(26, -184), 6.5], [Vector2(-34, -304), 6.0]],
+		"pads": [[Vector2(-18, -286), Vector2(0.32, -0.95), 22.0, 7.0]],
+		"rings": [[Vector2(10, -166), 8.0, Vector2(-0.36, -0.93), 7.5]],
+		"rocks": [[Vector2(36, -152), 2.6, 3.0], [Vector2(-44, -220), 2.4, 2.8]],
+		"mounds": [[Vector2(-18, -58), 11.0, 2.0]],
+		"movers": [[Vector2(-52, -82), Vector2(54, -90), "caramelo"]],
+	},
+]
+
+## Ilha do Abismo: 6 dramatic sea-cliff & sinkhole canyon holes surrounded by lethal ocean drops
+## and deep chasms, with wind arches, narrow ridges, boost strips and abundant Chaos items.
+const ABISMO := [
+	{
+		"name": "Precipício", "par": 4,
+		"path": [Vector2(0, 0), Vector2(24, -108), Vector2(-16, -226)], "heights": [9.0, 5.0, 3.0],
+		"fairway_half": 14.5, "fairway_from": 0.14, "corridor_half": 44.0,
+		"green_radius": 14.0, "green_slope": Vector2(0.03, 0.02),
+		"bunkers": [[Vector2(-32, -216), 5.0], [Vector2(0, -236), 4.5]],
+		"lakes": [[Vector2(-48, -118), Vector2(22, 32)], [Vector2(48, -172), Vector2(22, 34)]],
+		"pits": [[Vector2(-10, -138), 7.0], [Vector2(28, -184), 6.5]],
+		"rings": [[Vector2(8, -142), 7.5, Vector2(-0.30, -0.95), 7.0]],
+		"rocks": [[Vector2(-24, -84), 2.2, 2.4], [Vector2(22, -158), 2.0, 2.2]],
+		"mounds": [[Vector2(28, -56), 10.0, 1.8]],
+		"movers": [[Vector2(-42, -74), Vector2(48, -80), "capivara"]],
+	},
+	{
+		"name": "Ponte Estreita", "par": 4,
+		"path": [Vector2(0, 0), Vector2(-18, -110), Vector2(22, -242)], "heights": [7.0, 3.5, 5.5],
+		"fairway_half": 13.5, "fairway_from": 0.12, "corridor_half": 42.0,
+		"green_radius": 13.5, "green_slope": Vector2(-0.025, -0.025),
+		"bunkers": [[Vector2(6, -232), 5.0], [Vector2(38, -250), 4.5]],
+		"lakes": [[Vector2(-56, -150), Vector2(22, 34)], [Vector2(54, -120), Vector2(22, 34)]],
+		"pits": [[Vector2(18, -112), 7.0], [Vector2(-22, -188), 7.0]],
+		"pads": [[Vector2(-8, -146), Vector2(0.28, -0.96), 22.0, 6.5]],
+		"rocks": [[Vector2(-28, -68), 2.0, 2.2], [Vector2(32, -186), 2.4, 2.6]],
+		"mounds": [[Vector2(16, -54), 9.5, 1.6]],
+		"movers": [[Vector2(-40, -172), Vector2(46, -180), "caramelo"]],
+	},
+	{
+		"name": "Fenda", "par": 5,
+		"path": [Vector2(0, 0), Vector2(30, -118), Vector2(-24, -234), Vector2(18, -352)], "heights": [11.0, 6.0, 3.0, 5.0],
+		"fairway_half": 15.0, "fairway_from": 0.1, "corridor_half": 46.0,
+		"green_radius": 15.0, "green_slope": Vector2(0.02, -0.03),
+		"bunkers": [[Vector2(0, -342), 5.5], [Vector2(36, -362), 5.0]],
+		"lakes": [[Vector2(-56, -152), Vector2(24, 34)], [Vector2(54, -280), Vector2(24, 36)]],
+		"pits": [[Vector2(-10, -146), 7.5], [Vector2(24, -242), 7.5], [Vector2(-22, -304), 6.5]],
+		"rings": [[Vector2(4, -176), 8.0, Vector2(-0.42, -0.91), 7.5]],
+		"pads": [[Vector2(-8, -278), Vector2(0.32, -0.95), 22.0, 7.0]],
+		"rocks": [[Vector2(42, -148), 2.4, 2.8], [Vector2(-38, -260), 2.2, 2.4]],
+		"mounds": [[Vector2(-20, -56), 10.0, 1.8]],
+		"movers": [[Vector2(-48, -86), Vector2(54, -94), "capivara"]],
+	},
+	{
+		"name": "Ilhéus", "par": 4,
+		"path": [Vector2(0, 0), Vector2(-28, -112), Vector2(-10, -252)], "heights": [8.0, 4.0, 2.0],
+		"fairway_half": 14.5, "fairway_from": 0.14, "corridor_half": 44.0,
+		"green_radius": 14.0, "green_slope": Vector2(-0.03, 0.02),
+		"bunkers": [[Vector2(-26, -242), 5.0], [Vector2(6, -262), 4.5]],
+		"lakes": [[Vector2(34, -146), Vector2(22, 34)], [Vector2(-66, -156), Vector2(22, 34)]],
+		"pits": [[Vector2(10, -104), 6.5], [Vector2(-46, -206), 6.5]],
+		"rings": [[Vector2(-22, -162), 7.5, Vector2(0.14, -0.99), 7.0]],
+		"rocks": [[Vector2(-40, -80), 2.2, 2.4], [Vector2(10, -196), 2.2, 2.4]],
+		"mounds": [[Vector2(12, -52), 9.0, 1.5]],
+		"movers": [[Vector2(-52, -184), Vector2(36, -192), "tatu"]],
+	},
+	{
+		"name": "Cânion", "par": 5,
+		"path": [Vector2(0, 0), Vector2(-24, -116), Vector2(32, -238), Vector2(-12, -362)], "heights": [10.0, 4.5, 2.0, 4.0],
+		"fairway_half": 15.0, "fairway_from": 0.1, "corridor_half": 46.0,
+		"green_radius": 15.0, "green_slope": Vector2(0.025, 0.025),
+		"bunkers": [[Vector2(-30, -352), 5.5], [Vector2(6, -372), 5.0]],
+		"lakes": [[Vector2(56, -156), Vector2(24, 36)], [Vector2(-54, -278), Vector2(24, 36)]],
+		"pits": [[Vector2(14, -126), 7.5], [Vector2(-18, -228), 7.5], [Vector2(24, -304), 7.0]],
+		"pads": [[Vector2(14, -284), Vector2(-0.34, -0.94), 22.0, 7.0]],
+		"rocks": [[Vector2(-38, -158), 2.4, 2.8], [Vector2(44, -206), 2.4, 2.6]],
+		"mounds": [[Vector2(20, -64), 10.0, 1.8]],
+		"movers": [[Vector2(-48, -172), Vector2(52, -180), "capivara"]],
+	},
+	{
+		"name": "Farol do Abismo", "par": 5,
+		"path": [Vector2(0, 0), Vector2(26, -116), Vector2(-22, -244), Vector2(20, -376)], "heights": [12.0, 7.0, 3.0, 6.0],
+		"fairway_half": 15.5, "fairway_from": 0.1, "corridor_half": 48.0,
+		"green_radius": 15.0, "green_slope": Vector2(-0.025, -0.03),
+		"bunkers": [[Vector2(2, -366), 5.5], [Vector2(38, -386), 5.0]],
+		"lakes": [[Vector2(-56, -148), Vector2(24, 36)], [Vector2(58, -264), Vector2(24, 36)]],
+		"pits": [[Vector2(-14, -138), 7.5], [Vector2(22, -242), 7.5], [Vector2(-20, -312), 7.0]],
+		"rings": [[Vector2(2, -180), 8.0, Vector2(-0.36, -0.93), 7.5]],
+		"pads": [[Vector2(-2, -304), Vector2(0.30, -0.95), 24.0, 7.0]],
+		"rocks": [[Vector2(38, -148), 2.4, 2.8], [Vector2(-36, -264), 2.4, 2.8]],
+		"mounds": [[Vector2(-18, -56), 11.0, 2.0]],
+		"movers": [[Vector2(-48, -86), Vector2(54, -92), "caramelo"]],
+	},
 ]
 
 ## The courses: {id, name, theme, holes}.
@@ -321,6 +622,8 @@ const COURSES := [
 	{"id": "morro", "name": "Morro do Recanto", "theme": "morro", "holes": MORRO},
 	{"id": "orla", "name": "Orla do Recanto", "theme": "orla", "holes": ORLA},
 	{"id": "centro", "name": "Centro do Recanto", "theme": "centro", "holes": CENTRO},
+	{"id": "vulcao", "name": "Vulcão do Recanto", "theme": "vulcao", "holes": VULCAO},
+	{"id": "abismo", "name": "Ilha do Abismo", "theme": "abismo", "holes": ABISMO},
 ]
 
 ## The course being played (use()); the functions below read its holes.
@@ -367,13 +670,17 @@ static func hole(index: int) -> Dictionary:
 ## goes through the same warp, so it keeps its place beside the path; bends
 ## go away from the big waters by the sea. Holes not listed (the Centro) are
 ## played as laid out. The par grows with the length when it must.
-const SHAPE_SCALE := 1.50
+const SHAPE_SCALE := 1.78
 const CURVES := {
-	"Mirante": [38.0, 2, 1.78], "Ladeira": [55.0, 1, 1.45], "Terraços": [62.0, 2, 1.28], "Varanda": [-58.0, 1, 1.45],
-	"Caixa d'Água": [-56.0, 1, 1.65], "Beco": [58.0, 1, 1.42], "Laje": [-66.0, 2, 1.20], "Ribanceira": [48.0, 1, 1.95],
-	"Volta pra Casa": [-58.0, 1, 1.35],
-	"Quiosque": [-58.0, 1, 1.45], "Duna": [56.0, 1, 1.65], "Píer": [55.0, 1, 1.45], "Esquina": [0.0, 0, 1.12],
-	"Coqueiral": [-62.0, 2, 1.40], "Pôr do Sol": [62.0, 1, 1.24],
+	"Mirante": [36.0, 2, 1.72], "Ladeira": [62.0, 1, 1.72], "Terraços": [68.0, 2, 1.45], "Varanda": [-64.0, 1, 1.72],
+	"Caixa d'Água": [-62.0, 1, 1.92], "Beco": [64.0, 1, 1.65], "Laje": [-72.0, 2, 1.38], "Ribanceira": [54.0, 1, 2.20],
+	"Volta pra Casa": [-64.0, 1, 1.62],
+	"Quiosque": [-64.0, 1, 1.72], "Duna": [62.0, 1, 1.92], "Píer": [62.0, 1, 1.72], "Esquina": [0.0, 0, 1.15],
+	"Coqueiral": [-68.0, 2, 1.52], "Pôr do Sol": [68.0, 1, 1.30],
+	"Cratera": [64.0, 1, 1.54], "Rio de Magma": [-58.0, 1, 1.56], "Obsidiana": [62.0, 2, 1.50],
+	"Ponte de Basalto": [-52.0, 1, 1.52], "Caldeira": [60.0, 1, 1.48], "Pico do Vulcão": [-62.0, 2, 1.48],
+	"Precipício": [56.0, 1, 1.58], "Ponte Estreita": [-54.0, 1, 1.56], "Fenda": [62.0, 2, 1.50],
+	"Ilhéus": [-52.0, 1, 1.56], "Cânion": [60.0, 2, 1.48], "Farol do Abismo": [-62.0, 2, 1.48],
 }
 ## A lake this long (m, as played) is the sea or a bay beside the hole: it
 ## only stretches, it does not shift across (an ellipse cannot bend with the
@@ -402,60 +709,136 @@ static func _course_holes() -> Array:
 ## mud traps and mid-air wind arches so full-power drives cannot skip events.
 static func _with_course_props(h: Dictionary, index: int, course_id: String, chaos_on := false) -> Dictionary:
 	var out := h.duplicate(true)
+	# Bigger, wider playable corridors + dramatic mountainous climbs on EVERY course!
+	if not bool(out.get("city", false)):
+		out["corridor_half"] = float(out.get("corridor_half", 36.0)) * 1.22
+		out["fairway_half"] = float(out.get("fairway_half", 13.0)) * 1.12
+	var total_len := length(out)
+	var base_h0 := float((out.get("heights", [0.0]) as Array)[0])
+	# Build steep mountainous elevation profiles (climbing 16-38 m across ridges)
+	# while keeping centerline slope smooth enough for playable drives & putts.
+	var max_climb := clampf(total_len * 0.072, 14.0, 38.0)
+	if bool(out.get("city", false)):
+		max_climb = clampf(total_len * 0.052, 12.0, 22.0)
+	match index % 3:
+		0:
+			out["heights"] = [base_h0, base_h0 + max_climb * 0.55, base_h0 + max_climb * 0.96, base_h0 + max_climb * 0.90]
+		1:
+			out["heights"] = [base_h0 + max_climb * 0.08, base_h0 + max_climb * 0.48, base_h0 + max_climb * 0.72, base_h0 + max_climb]
+		_:
+			out["heights"] = [base_h0 + max_climb * 0.68, base_h0 + max_climb * 0.32, base_h0 + max_climb * 0.86, base_h0 + max_climb * 0.58]
 	out["props"] = []
 	out["movers"] = (out.get("movers", []) as Array).duplicate(true)
+	out["pits"] = (out.get("pits", []) as Array).duplicate(true)
+	var tee_pt: Vector2 = out.path[0]
+	var pin_pt: Vector2 = out.path[out.path.size() - 1]
+	var green_clear := float(out.green_radius) + 5.0
+	if chaos_on:
+		# Add deadly sinkhole pits beside the fairway in Chaos mode (away from tee, green, road & pads).
+		var pit_side := -1.0 if index % 2 == 0 else 1.0
+		for frac in [0.34, 0.66]:
+			var section := _path_section(out.path, float(frac))
+			var pspot: Vector2 = section[0] + section[1] * pit_side * (float(out.fairway_half) + 5.5)
+			var pit_ok := pspot.distance_to(tee_pt) > 28.0 and pspot.distance_to(pin_pt) > green_clear + 14.0
+			if pit_ok and out.has("road") and road_distance(out, pspot.x, pspot.y) < float((out.road as Array)[2]) + 8.0:
+				pit_ok = false
+			if pit_ok and lie(out, pspot.x, pspot.y) in ["fairway", "rough"]:
+				out.pits.append([pspot, 5.2])
+			pit_side *= -1.0
 	var side_sign := 1.0 if index % 2 == 0 else -1.0
-	var prop_fracs: Array = [0.18, 0.30, 0.44, 0.58, 0.72, 0.84] if chaos_on else [0.24, 0.48, 0.75]
+	var prop_fracs: Array = [0.14, 0.23, 0.32, 0.41, 0.50, 0.59, 0.68, 0.77, 0.86] if chaos_on else [0.22, 0.42, 0.62, 0.80]
 	var kinds := ["rebatedor", "barris", "fardos"] if chaos_on else ["fardos", "barris", "rebatedor"]
 	for i in prop_fracs.size():
 		var section := _path_section(out.path, float(prop_fracs[i]))
-		var offset := (2.8 + float(i % 3) * 1.9) if chaos_on else (8.0 + float(i) * 2.0)
+		var offset := (2.0 + float(i % 3) * 1.6) if chaos_on else (6.5 + float(i % 3) * 2.0)
 		for side in [side_sign, -side_sign]:
 			var spot: Vector2 = section[0] + section[1] * side * offset
 			if _prop_spot_open(out, spot):
 				out.props.append([spot, kinds[(i + index) % kinds.size()]])
 				break
 		side_sign *= -1.0
-	var mover_fracs: Array = [0.22, 0.40, 0.58, 0.76] if chaos_on else [0.35, 0.63]
-	var mover_span := 14.5 if chaos_on else 12.0
+	var mover_fracs: Array = [0.18, 0.30, 0.44, 0.56, 0.70, 0.82] if chaos_on else [0.28, 0.52, 0.72]
+	var mover_span := 15.5 if chaos_on else 12.0
+	var chaos_roster := ["capivara", "caramelo", "tatu", "capivara", "caramelo", "varredeira"]
+	var city_chaos_roster := ["capivara", "caramelo", "varredeira", "bicicleta", "capivara", "varredeira"]
 	for i in mover_fracs.size():
-		for shift in [0.0, -0.05, 0.05, -0.10, 0.10]:
-			var section := _path_section(out.path, float(mover_fracs[i]) + shift)
-			var a: Vector2 = section[0] - section[1] * mover_span
-			var b: Vector2 = section[0] + section[1] * mover_span
-			var clear := true
-			for step in 9:
-				if not _prop_spot_open(out, a.lerp(b, step / 8.0)):
-					clear = false
-					break
-			if clear:
-				var kind := "varredeira" if (i == 1 or course_id == "centro") else "cortador"
-				if chaos_on:
-					if course_id == "centro":
-						kind = "varredeira" if i % 2 == 0 else "bicicleta"
-					elif i == 2:
-						kind = "capivara"
-					elif i == 3:
-						kind = "bicicleta" if course_id == "orla" else "carrinho"
-				out.movers.append([a, b, kind, float((index * 7 + i * 13) % 24)])
+		var placed_mover := false
+		for try_span: float in [mover_span, 8.5]:
+			if placed_mover:
 				break
+			for shift: float in [0.0, -0.04, 0.04, -0.08, 0.08, -0.14, 0.14]:
+				var frac := clampf(float(mover_fracs[i]) + shift, 0.12, 0.88)
+				var section := _path_section(out.path, frac)
+				var a: Vector2 = section[0] - section[1] * try_span
+				var b: Vector2 = section[0] + section[1] * try_span
+				var clear := true
+				for step in 9:
+					var sample := a.lerp(b, step / 8.0)
+					if not _prop_spot_open(out, sample) or sample.distance_to(tee_pt) <= 13.0 or sample.distance_to(pin_pt) <= green_clear:
+						clear = false
+						break
+				if clear:
+					var kind := "varredeira"
+					if chaos_on:
+						var pool: Array = city_chaos_roster if course_id == "centro" else chaos_roster
+						kind = String(pool[i % pool.size()])
+					else:
+						if i == 0:
+							kind = "capivara" if index % 2 == 0 else "caramelo"
+						elif i == 1:
+							kind = "varredeira" if course_id == "centro" else "cortador"
+						else:
+							kind = "varredeira"
+					out.movers.append([a, b, kind, float((index * 7 + i * 11) % 24)])
+					placed_mover = true
+					break
 	if chaos_on:
+		# Extra boost strips along the fairway so players constantly ride acceleration pads!
+		out["pads"] = (out.get("pads", []) as Array).duplicate(true)
+		for frac in [0.24, 0.54, 0.76]:
+			var section := _path_section(out.path, float(frac))
+			var center: Vector2 = section[0]
+			var across: Vector2 = section[1]
+			var forward := Vector2(across.y, -across.x).normalized()
+			var near_pad := false
+			for existing in out.pads:
+				if center.distance_to(existing[0]) < 26.0:
+					near_pad = true
+					break
+			var dry := not near_pad and center.distance_to(tee_pt) > 26.0 and center.distance_to(pin_pt) > green_clear + 16.0
+			if dry:
+				for s: float in [-1.0, -0.5, 0.0, 0.5, 1.0]:
+					var q: Vector2 = center + forward * (s * 9.5)
+					if lie(out, q.x, q.y) not in ["fairway", "rough", "calcada"]:
+						dry = false
+						break
+					if out.has("road") and road_distance(out, q.x, q.y) < float((out.road as Array)[2]) + 2.5:
+						dry = false
+						break
+			if dry:
+				for prop in out.props:
+					var rel: Vector2 = (prop[0] as Vector2) - center
+					if absf(rel.dot(forward)) < 12.5 and absf(rel.dot(across)) < 6.0:
+						dry = false
+						break
+			if dry:
+				out.pads.append([center, forward, 20.0, 7.0])
 		out["rings"] = (out.get("rings", []) as Array).duplicate(true)
 		var ring_side := 1.0 if index % 2 == 0 else -1.0
-		for frac in [0.32, 0.64]:
+		for frac in [0.24, 0.50, 0.74]:
 			var section := _path_section(out.path, float(frac))
 			var center: Vector2 = section[0]
 			var across: Vector2 = section[1]
 			var forward := Vector2(across.y, -across.x).normalized()
 			var near_existing := false
 			for existing in out.rings:
-				if center.distance_to(existing[0]) < 24.0:
+				if center.distance_to(existing[0]) < 22.0:
 					near_existing = true
 					break
-			if not near_existing and center.distance_to(out.path[0]) > 28.0 and center.distance_to(out.path[out.path.size() - 1]) > 28.0:
-				# Crosswind aerial ring: bends even high full-power drives!
+			if not near_existing and center.distance_to(tee_pt) > 24.0 and center.distance_to(pin_pt) > 24.0:
+				# Wide crosswind aerial ring: bends even high full-power drives!
 				var gust := (across * ring_side * 0.85 - forward * 0.45).normalized()
-				out.rings.append([center, 7.5, gust, 9.5])
+				out.rings.append([center, 7.5, gust, 10.5])
 				ring_side *= -1.0
 		# City holes: elevated aerial guide rings over the buildings toward the rooftop!
 		if bool(out.get("city", false)):
@@ -512,6 +895,13 @@ static func _prop_spot_open(h: Dictionary, spot: Vector2) -> bool:
 	for mover in h.movers:
 		if spot.distance_to(Geometry2D.get_closest_point_to_segment(spot, mover[0], mover[1])) < 4.0:
 			return false
+	for pad in h.get("pads", []):
+		var pc: Vector2 = pad[0]
+		var pdir: Vector2 = (pad[1] as Vector2).normalized()
+		var pside := Vector2(-pdir.y, pdir.x)
+		var rel := spot - pc
+		if absf(rel.dot(pdir)) < float(pad[2]) * 0.5 + 2.5 and absf(rel.dot(pside)) < float(pad[3]) * 0.5 + 2.5:
+			return false
 	if h.has("road"):
 		var road: Array = h.road
 		if spot.distance_to(Geometry2D.get_closest_point_to_segment(spot, road[0], road[1])) < float(road[2]) + 2.0:
@@ -555,7 +945,7 @@ static func shaped(h: Dictionary) -> Dictionary:
 				dense.append(warp.call(a.lerp(b, float(k) / n)))
 		dense.append(warp.call(h.path[i]))
 	out.path = dense
-	for key in ["bunkers", "trees", "rocks", "mounds", "mud"]:
+	for key in ["bunkers", "trees", "rocks", "mounds", "mud", "pits"]:
 		for item in out.get(key, []):
 			item[0] = warp.call(item[0])
 	for lake in out.get("lakes", []):
@@ -563,6 +953,11 @@ static func shaped(h: Dictionary) -> Dictionary:
 		var c: Vector2 = lake[0]
 		lake[0] = Vector2(c.x, c.y * stretch) if r.y * stretch > SEA_LAKE else warp.call(c)
 		lake[1] = Vector2(r.x, r.y * stretch)
+	for lava in out.get("lava", []):
+		var r: Vector2 = lava[1]
+		var c: Vector2 = lava[0]
+		lava[0] = warp.call(c)
+		lava[1] = Vector2(r.x, r.y * stretch)
 	for pad in out.get("pads", []):
 		pad[1] = turn.call(pad[0], pad[1])
 		pad[0] = warp.call(pad[0])
@@ -630,6 +1025,10 @@ class Shape:
 	var pin := Vector2.ZERO
 	var lake_c := PackedVector2Array()
 	var lake_r := PackedVector2Array()
+	var lava_c := PackedVector2Array()
+	var lava_r := PackedVector2Array()
+	var pit_c := PackedVector2Array()
+	var pit_r := PackedFloat32Array()
 	var mound_c := PackedVector2Array()
 	var mound_r := PackedFloat32Array()
 	var mound_h := PackedFloat32Array()
@@ -660,6 +1059,12 @@ class Shape:
 		for lake in h.get("lakes", []):
 			lake_c.append(lake[0])
 			lake_r.append(lake[1])
+		for lava in h.get("lava", []):
+			lava_c.append(lava[0])
+			lava_r.append(lava[1])
+		for pit in h.get("pits", []):
+			pit_c.append(pit[0])
+			pit_r.append(float(pit[1]))
 		for m in h.get("mounds", []):
 			mound_c.append(m[0])
 			mound_r.append(float(m[1]))
@@ -764,6 +1169,25 @@ static func _lake_in(s: Shape, x: float, z: float) -> float:
 		best = minf(best, u * u + v * v)
 	return best
 
+static func _lava_in(s: Shape, x: float, z: float) -> float:
+	var best := INF
+	for k in s.lava_c.size():
+		var c := s.lava_c[k]
+		var r := s.lava_r[k]
+		var u := (x - c.x) / r.x
+		var v := (z - c.y) / r.y
+		best = minf(best, u * u + v * v)
+	return best
+
+static func _pit_in(s: Shape, x: float, z: float) -> float:
+	var best := INF
+	var p := Vector2(x, z)
+	for k in s.pit_c.size():
+		var r := s.pit_r[k]
+		if r > 0.01:
+			best = minf(best, p.distance_to(s.pit_c[k]) / r)
+	return best
+
 ## Where a ball resting in the water at (x, z) floats: the surface of the
 ## lake it is in (the ground, a flooded bunker, when none).
 static func water_surface(h: Dictionary, x: float, z: float) -> float:
@@ -828,8 +1252,19 @@ static func _height(s: Shape, x: float, z: float, w: Vector2) -> float:
 		var d := p.distance_to(s.mound_c[k])
 		if d < s.mound_r[k]:
 			y += s.mound_h[k] * (0.5 + 0.5 * cos(PI * d / s.mound_r[k]))
+	# Steep mountainous flanks on EVERY course: gentle inside the playable rough,
+	# then soaring into dramatic climbable mountain walls right past the corridor!
 	if not s.city:
 		y += maxf(0.0, w.x - s.corridor * 0.7) * 0.16
+	var road_clear := 1.0 if (not s.city or not s.has_road) else smoothstep(s.road_half + 4.0, s.road_half + 16.0, _road_from(s, p))
+	var green_clear := smoothstep(s.green_radius + 6.0, s.green_radius + 22.0, p.distance_to(s.pin))
+	var tee_clear := smoothstep(TEE_RADIUS + 8.0, TEE_RADIUS + 24.0, p.distance_to(s.tee))
+	var flank_start := s.corridor + 2.5
+	if w.x > flank_start:
+		var edge := w.x - flank_start
+		var ridge_wave := 1.0 + 0.34 * sin(w.y * 14.0 + x * 0.03)
+		var climb := (edge * (0.34 if s.city else 0.52) + pow(minf(edge, 42.0) / 20.0, 1.55) * (6.0 if s.city else 12.5)) * ridge_wave
+		y += climb * smoothstep(1.2, 2.4, lake) * road_clear * green_clear * tee_clear
 	# The tee box is flat.
 	var tee_w := 1.0 - smoothstep(TEE_RADIUS, TEE_RADIUS + GREEN_BLEND, p.distance_to(s.tee))
 	y = lerpf(y, s.heights[0], tee_w)
@@ -849,9 +1284,15 @@ static func _height(s: Shape, x: float, z: float, w: Vector2) -> float:
 	for k in s.mud_c.size():
 		var d := p.distance_to(s.mud_c[k])
 		y -= 0.15 * (1.0 - smoothstep(s.mud_r[k] - 1.0, s.mud_r[k] + 0.5, d))
-	# Lakes are bowls.
+	# Lakes and lava pools are bowls; deadly pits drop steeply into dark chasms.
 	if lake < 1.6:
 		y -= 1.4 * (1.0 - smoothstep(0.6, 1.6, lake))
+	var lava := _lava_in(s, x, z)
+	if lava < 1.6:
+		y -= 1.5 * (1.0 - smoothstep(0.6, 1.6, lava))
+	var pit := _pit_in(s, x, z)
+	if pit < 1.35:
+		y -= 7.5 * (1.0 - smoothstep(0.55, 1.25, pit))
 	return y
 
 ## Distance (m) from (x, z) to the middle of a city hole's street (INF
@@ -876,6 +1317,51 @@ static func relief(x: float, z: float) -> float:
 ## across).
 static func hummocks(x: float, z: float) -> float:
 	return HUMMOCK * (0.6 * sin(x * 0.21 + z * 0.07) * cos(z * 0.19 - 0.8) + 0.4 * sin(x * 0.13 - z * 0.23 + 1.9))
+
+## Returns a guaranteed playable/hittable spot near [param at]: if the ball landed
+## trapped inside/against a solid obstacle, on an unclimbably steep cliff face, or
+## in an unplayable hazard, moves it smoothly to the closest open, hittable terrain
+## with room for the golfer to stand and swing.
+static func playable_spot(h: Dictionary, at: Vector3) -> Dictionary:
+	if _is_hittable_spot(h, at.x, at.z):
+		return {"pos": Vector3(at.x, height(h, at.x, at.z), at.z), "lie": lie(h, at.x, at.z), "moved": false}
+	for radius: float in [2.2, 3.8, 5.8, 8.5, 12.0, 16.5, 22.0]:
+		for k in 12:
+			var ang := float(k) * (TAU / 12.0)
+			var cx := at.x + cos(ang) * radius
+			var cz := at.z + sin(ang) * radius
+			if _is_hittable_spot(h, cx, cz):
+				return {"pos": Vector3(cx, height(h, cx, cz), cz), "lie": lie(h, cx, cz), "moved": true}
+	# Last-resort fallback: nearest clear point along the hole's fairway centerline.
+	var best_p: Vector2 = h.path[0]
+	var best_d := INF
+	var p2 := Vector2(at.x, at.z)
+	for i in range(1, (h.path as Array).size()):
+		var a: Vector2 = h.path[i - 1]
+		var b: Vector2 = h.path[i]
+		var q := Geometry2D.get_closest_point_to_segment(p2, a, b)
+		var d := p2.distance_to(q)
+		if d < best_d and lie(h, q.x, q.y) not in ["agua", "lava", "abismo", "fora"]:
+			best_d = d
+			best_p = q
+	return {"pos": Vector3(best_p.x, height(h, best_p.x, best_p.y), best_p.y), "lie": lie(h, best_p.x, best_p.y), "moved": true}
+
+static func _is_hittable_spot(h: Dictionary, x: float, z: float) -> bool:
+	var surface := lie(h, x, z)
+	if surface in ["lava", "abismo", "fora", "agua"]:
+		return false
+	if query(h, x, z, true).has("solid"):
+		return false
+	if slope(h, x, z).length() > 0.48:
+		return false
+	# Ensure clearance around the ball so the golfer and club swing aren't blocked by a tree/rock/wall.
+	for k in 8:
+		var ang := float(k) * (TAU / 8.0)
+		var sx := x + cos(ang) * 1.45
+		var sz := z + sin(ang) * 1.45
+		if query(h, sx, sz, true).has("solid"):
+			return false
+	return true
 
 ## Ground normal at (x, z) (from the height's slope).
 static func normal(h: Dictionary, x: float, z: float) -> Vector3:
@@ -913,6 +1399,12 @@ static func _lie(s: Shape, x: float, z: float, w: Vector2) -> String:
 	var p := Vector2(x, z)
 	if p.distance_to(s.pin) <= s.green_radius:
 		return "green"
+	if p.distance_to(s.tee) <= TEE_RADIUS:
+		return "tee"
+	if _pit_in(s, x, z) < 0.92:
+		return "abismo"
+	if _lava_in(s, x, z) < 1.0:
+		return "lava"
 	for k in s.bunker_c.size():
 		if p.distance_to(s.bunker_c[k]) <= s.bunker_r[k]:
 			return "bunker"
@@ -921,8 +1413,6 @@ static func _lie(s: Shape, x: float, z: float, w: Vector2) -> String:
 			return "lama"
 	if _lake_in(s, x, z) < 1.0:
 		return "agua"
-	if p.distance_to(s.tee) <= TEE_RADIUS:
-		return "tee"
 	if w.x <= s.fairway and w.y >= s.fairway_from:
 		return "fairway"
 	if w.x <= s.corridor:
@@ -1332,7 +1822,17 @@ const COLORS := {
 	"tee": Color("#6fb24e"), "fairway": Color("#6ab64a"), "fairway_b": Color("#559c3a"),
 	"rough": Color("#36692d"), "fora": Color("#4b5d2f"), "bunker": Color("#ecd9a4"),
 	"green": Color("#8fd468"), "franja": Color("#74b850"), "lama": Color("#6b5236"), "agua": Color("#3d6f5c"),
+	"lava": Color("#5c1c0c"), "abismo": Color("#140d16"),
 	"asfalto": Color("#4b4d53"), "calcada": Color("#b3ada0"),
+}
+## Volcanic course palette: charcoal basalt rough/ash with bright emerald oasis fairways.
+const VULCAO_COLORS := {
+	"rough": Color("#3e3836"), "fora": Color("#2a2423"), "bunker": Color("#5c524b"),
+	"fairway": Color("#659c44"), "fairway_b": Color("#518236"),
+}
+## Abyss cliff island palette: coastal slate cliffs with vivid sunlit grass.
+const ABISMO_COLORS := {
+	"rough": Color("#3e7040"), "fora": Color("#4a514c"), "bunker": Color("#dfd0a6"),
 }
 ## What the terrain shader blends per kind: [fine cut, sand, mud, wild,
 ## paving] (spatial_env_golf_terrain.gdshader).
@@ -1340,6 +1840,7 @@ const SURFACES := {
 	"tee": [0.55, 0.0, 0.0, 0.0], "fairway": [0.45, 0.0, 0.0, 0.0], "fairway_b": [0.45, 0.0, 0.0, 0.0],
 	"rough": [0.0, 0.0, 0.0, 0.0], "fora": [0.0, 0.0, 0.0, 1.0], "bunker": [0.0, 1.0, 0.0, 0.0],
 	"green": [1.0, 0.0, 0.0, 0.0], "franja": [0.7, 0.0, 0.0, 0.0], "lama": [0.0, 0.0, 1.0, 0.0], "agua": [0.0, 0.0, 0.7, 0.0],
+	"lava": [0.0, 0.0, 0.9, 0.0], "abismo": [0.0, 0.0, 0.0, 0.8],
 	"asfalto": [0.0, 0.0, 0.0, 0.0], "calcada": [0.0, 0.0, 0.0, 0.0, 1.0],
 }
 ## The orla: past the rough the ground is dune sand (out of play, looks
@@ -1351,8 +1852,13 @@ const ORLA_SURFACES := {"fora": [0.0, 0.85, 0.0, 0.5]}
 const DUNE_GRASS := Color("#a3a95f")
 
 static func _color(kind: String) -> Color:
-	if theme() == "orla" and ORLA_COLORS.has(kind):
+	var t := theme()
+	if t == "orla" and ORLA_COLORS.has(kind):
 		return ORLA_COLORS[kind]
+	if t == "vulcao" and VULCAO_COLORS.has(kind):
+		return VULCAO_COLORS[kind]
+	if t == "abismo" and ABISMO_COLORS.has(kind):
+		return ABISMO_COLORS[kind]
 	return COLORS.get(kind, COLORS.rough)
 
 ## What the terrain shader blends for [param kind] (SURFACES, per theme).
@@ -1374,6 +1880,8 @@ static func build(parent: Node3D, index: int) -> Node3D:
 	# worker only reads it), from the heights the mesh just took.
 	_grid(h)
 	_water(root, h)
+	_lava(root, h)
+	_pits(root, h)
 	_trees(root, h)
 	_rocks(root, h)
 	_course_props(root, h)
@@ -1592,20 +2100,102 @@ static func _water(root: Node3D, h: Dictionary) -> void:
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mesh)
 
+## Molten glowing lava pools (Vulcão do Recanto): lethal to balls and athletes.
+static func _lava(root: Node3D, h: Dictionary) -> void:
+	var pools: Array = h.get("lava", [])
+	for k in pools.size():
+		var c: Vector2 = pools[k][0]
+		var r: Vector2 = pools[k][1]
+		var disc := CylinderMesh.new()
+		disc.top_radius = 1.0
+		disc.bottom_radius = 1.0
+		disc.height = 0.08
+		disc.radial_segments = 48
+		var mesh := MeshInstance3D.new()
+		mesh.name = "Lava%d" % k
+		mesh.mesh = disc
+		mesh.scale = Vector3(r.x, 1.0, r.y)
+		var y := _path_height(h, along(h, c.x, c.y).t) - 0.45
+		mesh.position = Vector3(c.x, y, c.y)
+		var material := ShaderMaterial.new()
+		material.shader = LAVA_SHADER
+		material.set_shader_parameter("detail", _noise_texture())
+		mesh.material_override = material
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mesh)
+
+## Deep lethal sinkhole pits / chasms with warning basalt rims.
+static func _pits(root: Node3D, h: Dictionary) -> void:
+	var pits: Array = h.get("pits", [])
+	if pits.is_empty():
+		return
+	var void_mat := StandardMaterial3D.new()
+	void_mat.albedo_color = Color("#08050b")
+	void_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var rim_mat := StandardMaterial3D.new()
+	rim_mat.albedo_color = Color("#3a2c2b")
+	rim_mat.roughness = 0.92
+	var warn_mat := StandardMaterial3D.new()
+	warn_mat.albedo_color = Color("#ff5a36")
+	warn_mat.emission_enabled = true
+	warn_mat.emission = Color("#ff3b1f")
+	warn_mat.emission_energy_multiplier = 0.75
+	for k in pits.size():
+		var c: Vector2 = pits[k][0]
+		var r := float(pits[k][1])
+		var y_rim := 0.25 * (height(h, c.x + r * 1.35, c.y) + height(h, c.x - r * 1.35, c.y) + height(h, c.x, c.y + r * 1.35) + height(h, c.x, c.y - r * 1.35))
+		var rim := MeshInstance3D.new()
+		var torus := TorusMesh.new()
+		torus.inner_radius = r * 0.86
+		torus.outer_radius = r * 1.15
+		torus.rings = 32
+		torus.ring_segments = 10
+		rim.mesh = torus
+		rim.scale = Vector3(1.0, 0.55, 1.0)
+		rim.position = Vector3(c.x, y_rim + 0.18, c.y)
+		rim.material_override = rim_mat
+		root.add_child(rim)
+		var glow_ring := MeshInstance3D.new()
+		var gt := TorusMesh.new()
+		gt.inner_radius = r * 0.82
+		gt.outer_radius = r * 0.92
+		gt.rings = 32
+		gt.ring_segments = 6
+		glow_ring.mesh = gt
+		glow_ring.scale = Vector3(1.0, 0.25, 1.0)
+		glow_ring.position = Vector3(c.x, y_rim + 0.28, c.y)
+		glow_ring.material_override = warn_mat
+		glow_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(glow_ring)
+		var abyss := MeshInstance3D.new()
+		var disc := CylinderMesh.new()
+		disc.top_radius = r * 0.90
+		disc.bottom_radius = r * 0.90
+		disc.height = 0.15
+		disc.radial_segments = 32
+		abyss.mesh = disc
+		abyss.position = Vector3(c.x, y_rim - 1.35, c.y)
+		abyss.material_override = void_mat
+		abyss.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(abyss)
+
 static func _flat(tone: String, rough := 0.9) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color(tone)
 	m.roughness = rough
 	return m
 
-## Trees: round ones, pines and (by the sea) palms; solid for the ball.
+## Trees: lush multi-cluster canopies, Brazilian Ipê blossoms (yellow & pink),
+## pines, and coconut palms by the sea; solid for the ball.
 static func _trees(root: Node3D, h: Dictionary) -> void:
-	var trunk := _textured("casca", 0.9)
-	# Leafy crowns, tinted per tree.
-	var leaves := [_textured("grama", 0.35, Color("#7fae6a")), _textured("grama", 0.35, Color("#8fbf6f")), _textured("grama", 0.35, Color("#6a9a5c"))]
-	var pine := _textured("grama", 0.5, Color("#557a5c"))
-	var palm := _textured("grama", 0.6, Color("#a3c77a"))
-	var palm_trunk := _textured("casca", 1.2, Color("#d6c2a0"))
+	var trunk := _textured("casca", 0.9, Color("#7c5e44"))
+	# Rich layered foliage canopies (shaded lower + vibrant sunlit upper).
+	var leaves := [_textured("grama", 0.35, Color("#5f9a4b")), _textured("grama", 0.35, Color("#76b458")), _textured("grama", 0.35, Color("#497e3e"))]
+	var ipe_yellow := [_textured("grama", 0.35, Color("#f2c229")), _textured("grama", 0.35, Color("#ffd84d")), _textured("grama", 0.35, Color("#d9a11b"))]
+	var ipe_pink := [_textured("grama", 0.35, Color("#d95ca6")), _textured("grama", 0.35, Color("#f082c0")), _textured("grama", 0.35, Color("#b84388"))]
+	var pine := _textured("grama", 0.5, Color("#3f6f4c"))
+	var palm := _textured("grama", 0.6, Color("#7eb856"))
+	var palm_trunk := _textured("casca", 1.2, Color("#cfa982"))
 	var orla := theme() == "orla"
 	for tree in all_trees(h):
 		var p: Vector2 = tree.p
@@ -1614,33 +2204,47 @@ static func _trees(root: Node3D, h: Dictionary) -> void:
 		node.scale = Vector3.ONE * float(tree.size)
 		node.rotation.y = fmod(p.x * 1.7 + p.y, TAU)
 		var kind := int(tree.kind)
+		var seed_i := absi(int(round(p.x * 13.0 + p.y * 7.0)))
 		if orla:
 			# By the sea: coconut palms only (no pines).
 			_palm(node, palm_trunk, palm)
 		elif kind == 1:
-			_cylinder(node, trunk, 0.2, 0.28, 1.6, 0.8)
-			for k in 3:
+			_cylinder(node, trunk, 0.18, 0.34, 1.8, 0.9)
+			for k in 4:
 				var cone := MeshInstance3D.new()
 				var shape := CylinderMesh.new()
 				shape.top_radius = 0.0
-				shape.bottom_radius = 2.0 - k * 0.5
-				shape.height = 2.4
+				shape.bottom_radius = 2.15 - k * 0.42
+				shape.height = 2.3
 				cone.mesh = shape
-				cone.position.y = 2.6 + k * 1.3
+				cone.position.y = 2.5 + k * 1.15
 				cone.material_override = pine
 				node.add_child(cone)
 		else:
-			_cylinder(node, trunk, 0.22, 0.3, 2.4, 1.2)
-			for k in 3:
+			_cylinder(node, trunk, 0.20, 0.36, 2.5, 1.25)
+			var palette: Array = leaves
+			if seed_i % 11 == 0:
+				palette = ipe_yellow
+			elif seed_i % 17 == 0:
+				palette = ipe_pink
+			var offsets := [
+				[Vector3(0.0, 3.7, 0.0), 1.65],
+				[Vector3(0.85, 3.1, 0.35), 1.25],
+				[Vector3(-0.8, 3.2, -0.4), 1.25],
+				[Vector3(0.15, 3.25, -0.85), 1.15],
+				[Vector3(-0.25, 4.45, 0.2), 1.10],
+			]
+			for k in offsets.size():
 				var crown := MeshInstance3D.new()
 				var sphere := SphereMesh.new()
-				sphere.radius = 1.6 - k * 0.3
-				sphere.height = sphere.radius * 1.7
+				var r := float(offsets[k][1])
+				sphere.radius = r
+				sphere.height = r * 1.6
 				sphere.radial_segments = 16
 				sphere.rings = 8
 				crown.mesh = sphere
-				crown.position = Vector3(0.5 * cos(k * 2.1), 3.0 + k * 1.1, 0.5 * sin(k * 2.1))
-				crown.material_override = leaves[(k + int(p.x)) % leaves.size()]
+				crown.position = offsets[k][0]
+				crown.material_override = palette[(k + seed_i) % palette.size()]
 				node.add_child(crown)
 		root.add_child(node)
 
@@ -1841,42 +2445,108 @@ static func _boundary(root: Node3D, h: Dictionary) -> void:
 	hedge_node.material_override = _flat("#6f7d45" if theme() == "orla" else "#2c5a2e")
 	root.add_child(hedge_node)
 
-## Boost strips: yellow chevrons on the ground pointing along the push.
+## Ground height guaranteed above the rendered terrain triangle at ([param x], [param z]).
+static func _pad_y(h: Dictionary, x: float, z: float, lift: float) -> float:
+	return maxf(height(h, x, z), visible_height(h, x, z)) + lift
+
+## Terrain-hugging quad strip helper for boost pads and chevrons.
+static func _add_ground_quad(st: SurfaceTool, h: Dictionary, a0: Vector2, a1: Vector2, b0: Vector2, b1: Vector2, lift: float) -> void:
+	var v0 := Vector3(a0.x, _pad_y(h, a0.x, a0.y, lift), a0.y)
+	var v1 := Vector3(a1.x, _pad_y(h, a1.x, a1.y, lift), a1.y)
+	var v2 := Vector3(b0.x, _pad_y(h, b0.x, b0.y, lift), b0.y)
+	var v3 := Vector3(b1.x, _pad_y(h, b1.x, b1.y, lift), b1.y)
+	var n := (v2 - v0).cross(v1 - v0)
+	if n.y < 0.0:
+		n = -n
+	n = n.normalized() if n.length_squared() > 0.00001 else Vector3.UP
+	# Ensure CCW upward facing winding in Godot (v0 -> v1 -> v2 or swapped).
+	var tri := (v1 - v0).cross(v2 - v0)
+	if tri.y >= 0.0:
+		for v in [v0, v1, v2, v2, v1, v3]:
+			st.set_normal(n)
+			st.add_vertex(v)
+	else:
+		for v in [v0, v2, v1, v1, v2, v3]:
+			st.set_normal(n)
+			st.add_vertex(v)
+
+## Boost strips: terrain-conforming dark track with glowing yellow chevrons and side rails
+## that hug every hill and slope without ever sinking into the ground.
 static func _pads(root: Node3D, h: Dictionary) -> void:
 	var glow := StandardMaterial3D.new()
-	glow.albedo_color = Color("#ffd23f")
+	glow.albedo_color = Color("#ffd94a")
 	glow.emission_enabled = true
 	glow.emission = Color("#ffb21f")
-	glow.emission_energy_multiplier = 0.6
-	var base := _flat("#3b4152", 0.8)
+	glow.emission_energy_multiplier = 0.85
+	glow.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var base := _flat("#2c3342", 0.65)
+	base.cull_mode = BaseMaterial3D.CULL_DISABLED
 	for pad in h.get("pads", []):
 		var c: Vector2 = pad[0]
 		var dir: Vector2 = (pad[1] as Vector2).normalized()
+		var side := Vector2(-dir.y, dir.x)
 		var long := float(pad[2])
 		var wide := float(pad[3])
-		var node := Node3D.new()
-		node.position = Vector3(c.x, height(h, c.x, c.y) + 0.03, c.y)
-		node.rotation.y = atan2(-dir.x, -dir.y)
+		var half_w := wide * 0.5
+		var half_l := long * 0.5
+
+		# 1. Terrain-conforming dark deck mesh (sampled every ~0.9m x 4 lanes).
+		var deck_st := SurfaceTool.new()
+		deck_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var segs_l := maxi(8, int(ceil(long / 0.9)))
+		var segs_w := 4
+		for i in segs_l:
+			var l0 := lerpf(-half_l, half_l, float(i) / segs_l)
+			var l1 := lerpf(-half_l, half_l, float(i + 1) / segs_l)
+			for j in segs_w:
+				var w0 := lerpf(-half_w, half_w, float(j) / segs_w)
+				var w1 := lerpf(-half_w, half_w, float(j + 1) / segs_w)
+				_add_ground_quad(deck_st, h,
+					c + dir * l0 + side * w0, c + dir * l0 + side * w1,
+					c + dir * l1 + side * w0, c + dir * l1 + side * w1, 0.08)
 		var plate := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.size = Vector3(wide, 0.04, long)
-		plate.mesh = box
+		plate.name = "PistaAceleracao"
+		plate.mesh = deck_st.commit()
 		plate.material_override = base
-		node.add_child(plate)
-		var arrows := int(long / 3.0)
+		plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(plate)
+
+		# 2. Glowing yellow side rails + chevrons pointing along dir, hugging the terrain.
+		var glow_st := SurfaceTool.new()
+		glow_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var rail_w := maxf(0.22, wide * 0.055)
+		for edge_sign: float in [-1.0, 1.0]:
+			var inner_x: float = edge_sign * (half_w - rail_w)
+			var outer_x: float = edge_sign * half_w
+			for i in segs_l:
+				var l0 := lerpf(-half_l, half_l, float(i) / segs_l)
+				var l1 := lerpf(-half_l, half_l, float(i + 1) / segs_l)
+				_add_ground_quad(glow_st, h,
+					c + dir * l0 + side * inner_x, c + dir * l0 + side * outer_x,
+					c + dir * l1 + side * inner_x, c + dir * l1 + side * outer_x, 0.13)
+
+		var arrows := maxi(3, int(long / 2.6))
+		var wing_w := wide * 0.36
+		var sweep := minf(1.35, wide * 0.24)
+		var bar_thick := 0.52
 		for k in arrows:
-			for sign in [-1.0, 1.0]:
-				var bar := MeshInstance3D.new()
-				var piece := BoxMesh.new()
-				piece.size = Vector3(wide * 0.42, 0.05, 0.45)
-				bar.mesh = piece
-				bar.material_override = glow
-				bar.position = Vector3(sign * wide * 0.18, 0.03, long * 0.5 - 1.5 - k * 3.0 + wide * 0.12)
-				bar.rotation.y = -sign * 0.55
-				node.add_child(bar)
-		# Each strip follows the ground's height along it.
-		node.position.y = height(h, c.x, c.y) + 0.03
-		root.add_child(node)
+			var tip_l := lerpf(-half_l + 1.8, half_l - 1.2, float(k) / maxf(1.0, float(arrows - 1)))
+			for wing_sign: float in [-1.0, 1.0]:
+				# Subdivide each chevron wing in 2 steps so it bends over curved crests cleanly.
+				for s in 2:
+					var t0 := float(s) * 0.5
+					var t1 := float(s + 1) * 0.5
+					var p_front0: Vector2 = c + dir * (tip_l - sweep * t0) + side * (wing_sign * wing_w * t0)
+					var p_front1: Vector2 = c + dir * (tip_l - sweep * t1) + side * (wing_sign * wing_w * t1)
+					var p_back0: Vector2 = p_front0 - dir * bar_thick
+					var p_back1: Vector2 = p_front1 - dir * bar_thick
+					_add_ground_quad(glow_st, h, p_back0, p_back1, p_front0, p_front1, 0.14)
+		var chevrons := MeshInstance3D.new()
+		chevrons.name = "SetasAceleracao"
+		chevrons.mesh = glow_st.commit()
+		chevrons.material_override = glow
+		chevrons.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(chevrons)
 
 ## Wind arches: two posts and a hoop, with a soft glow inside it.
 static func _rings(root: Node3D, h: Dictionary) -> void:
@@ -1924,15 +2594,24 @@ static func _tee_markers(root: Node3D, h: Dictionary) -> void:
 	var t := tee(h)
 	var forward := Vector3((h.path[1] as Vector2).x - t.x, 0, (h.path[1] as Vector2).y - t.z).normalized()
 	var right := forward.cross(Vector3.UP)
-	var m := _flat("#ffd23f", 0.5)
-	for sign in [-1.0, 1.0]:
-		var marker := MeshInstance3D.new()
-		var block := BoxMesh.new()
-		block.size = Vector3(0.35, 0.3, 0.35)
-		marker.mesh = block
-		marker.position = t + right * sign * 2.8 + Vector3.UP * 0.15
-		marker.material_override = m
-		root.add_child(marker)
+	var brass := StandardMaterial3D.new()
+	brass.albedo_color = Color("#f4c430")
+	brass.metallic = 0.72
+	brass.roughness = 0.28
+	var plinth := _flat("#2b3240", 0.55)
+	for sign: float in [-1.0, 1.0]:
+		var holder := Node3D.new()
+		holder.position = t + right * sign * 2.8
+		_cylinder(holder, plinth, 0.16, 0.22, 0.18, 0.09)
+		var orb := MeshInstance3D.new()
+		var sp := SphereMesh.new()
+		sp.radius = 0.17
+		sp.height = 0.34
+		orb.mesh = sp
+		orb.position.y = 0.28
+		orb.material_override = brass
+		holder.add_child(orb)
+		root.add_child(holder)
 
 ## The flag: a tall pole and cloth, a light column above the cup and a
 ## "BURACO" sign that shows through everything, so it reads from the tee.
@@ -2101,6 +2780,10 @@ static func _movers(root: Node3D, h: Dictionary) -> void:
 		match kind:
 			"capivara":
 				_capybara(node)
+			"caramelo":
+				_caramelo(node)
+			"tatu":
+				_tatu(node)
 			"bicicleta":
 				_bike(node)
 			"carro":
@@ -2263,6 +2946,82 @@ static func _capybara(node: Node3D) -> void:
 		for z in [-0.3, 0.35]:
 			_box(node, Vector3(0.1, 0.25, 0.1), Vector3(x * 1.6, 0.12, z), darker)
 
+## Vira-lata caramelo: golden-tan Brazilian street dog with floppy ears, red collar and wagging tail.
+static func _caramelo(node: Node3D) -> void:
+	var body := Node3D.new()
+	body.name = "Corpo"
+	node.add_child(body)
+	var fur := _flat("#d48c3b", 0.92)
+	var belly := _flat("#ecd0a1", 0.95)
+	var dark := _flat("#4a2d18", 0.95)
+	var collar := _flat("#e2483d", 0.5)
+	var torso := MeshInstance3D.new()
+	var capsule := CapsuleMesh.new()
+	capsule.radius = 0.22
+	capsule.height = 0.92
+	torso.mesh = capsule
+	torso.rotation.x = PI / 2.0
+	torso.position = Vector3(0, 0.48, 0.04)
+	torso.material_override = fur
+	body.add_child(torso)
+	_box(body, Vector3(0.24, 0.14, 0.52), Vector3(0, 0.35, 0.04), belly)
+	# Neck + collar + head + snout
+	_box(body, Vector3(0.22, 0.24, 0.22), Vector3(0, 0.64, -0.34), fur)
+	_box(body, Vector3(0.25, 0.07, 0.25), Vector3(0, 0.58, -0.34), collar)
+	_box(body, Vector3(0.28, 0.26, 0.32), Vector3(0, 0.78, -0.44), fur)
+	_box(body, Vector3(0.18, 0.14, 0.20), Vector3(0, 0.72, -0.66), fur)
+	_box(body, Vector3(0.08, 0.06, 0.06), Vector3(0, 0.75, -0.76), _flat("#151518"))
+	# Floppy ears & eyes
+	for x in [-0.14, 0.14]:
+		var ear := _box(body, Vector3(0.07, 0.18, 0.12), Vector3(x, 0.80, -0.38), dark)
+		ear.rotation.z = x * 2.2
+		_box(body, Vector3(0.05, 0.05, 0.02), Vector3(x * 0.65, 0.82, -0.61), _flat("#111111"))
+	# Curled happy tail
+	var tail := _box(body, Vector3(0.08, 0.34, 0.08), Vector3(0, 0.66, 0.48), fur)
+	tail.rotation.x = 0.55
+	for x in [-0.13, 0.13]:
+		for z in [-0.26, 0.28]:
+			_box(node, Vector3(0.09, 0.34, 0.09), Vector3(x, 0.17, z), fur)
+
+## Tatu-bola: armored banded armadillo that trots across fairways and bounces balls off its shell.
+static func _tatu(node: Node3D) -> void:
+	var body := Node3D.new()
+	body.name = "Corpo"
+	node.add_child(body)
+	var shell := _flat("#6f6050", 0.78)
+	var band := _flat("#4a3f34", 0.85)
+	var skin := _flat("#a88b6e", 0.92)
+	var dome := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.36
+	sphere.height = 0.60
+	dome.mesh = sphere
+	dome.scale = Vector3(1.0, 0.85, 1.35)
+	dome.position = Vector3(0, 0.36, 0.04)
+	dome.material_override = shell
+	body.add_child(dome)
+	for z: float in [-0.16, 0.02, 0.20]:
+		var ring := MeshInstance3D.new()
+		var torus := TorusMesh.new()
+		torus.inner_radius = 0.27
+		torus.outer_radius = 0.34
+		torus.rings = 16
+		torus.ring_segments = 8
+		ring.mesh = torus
+		ring.rotation.x = PI * 0.5
+		ring.scale = Vector3(1.06, 0.28, 0.88)
+		ring.position = Vector3(0, 0.36, z)
+		ring.material_override = band
+		body.add_child(ring)
+	# Pointed snout + ears + armored tail
+	_box(body, Vector3(0.20, 0.18, 0.30), Vector3(0, 0.28, -0.48), skin)
+	for x in [-0.10, 0.10]:
+		_box(body, Vector3(0.06, 0.14, 0.06), Vector3(x, 0.42, -0.38), skin)
+		for z in [-0.20, 0.24]:
+			_box(node, Vector3(0.09, 0.18, 0.09), Vector3(x * 1.6, 0.09, z), band)
+	var tail := _box(body, Vector3(0.10, 0.10, 0.42), Vector3(0, 0.18, 0.56), band)
+	tail.rotation.x = -0.22
+
 ## A bicycle and its rider in a bright shirt.
 static func _bike(node: Node3D) -> void:
 	var body := Node3D.new()
@@ -2399,17 +3158,36 @@ static func _downtown(root: Node3D, h: Dictionary) -> void:
 				var face := Vector3(dir.x, 0, dir.y) * float(sign)
 				for l in 3:
 					kit.panel(head + Vector3.UP * (0.38 - l * 0.38), face, 0.26, 0.26, [Color("#e0443a"), Color("#f2c230"), Color("#4ccf6a")][l], 1.0, 0.21)
-	# Street lights along both sides, out of play.
+	# Street lights, flowering stone planters, and urban benches along both sides, out of play.
+	var planter_stone := Color("#c4bdb0")
+	var bench_wood := Color("#9d6b3b")
+	var blossom_tones := [Color("#f5c82e"), Color("#df62ab"), Color("#5ea04a")]
 	s = 0.0
+	var idx_lamp := 0
 	while s < a.distance_to(b):
-		for side in [-1.0, 1.0]:
-			var p: Vector2 = a + dir * (s + (15.0 if side > 0.0 else 0.0)) + across * float(side) * (half + 2.2)
+		for side: float in [-1.0, 1.0]:
+			var p: Vector2 = a + dir * (s + (15.0 if side > 0.0 else 0.0)) + across * side * (half + 2.2)
 			if not rect.has_point(p) or float(along(h, p.x, p.y).d) < half_play + 3.0:
 				continue
 			var base := Vector3(p.x, height(h, p.x, p.y), p.y)
-			var inward := Vector3(-across.x, 0, -across.y) * float(side)
+			var inward := Vector3(-across.x, 0, -across.y) * side
 			kit.cylinder(base, 0.12, 8.0, 6, dark)
 			kit.box(base + Vector3.UP * 8.0 + inward * 1.1, Vector3(0.18, 0.12, 0.18) + Vector3(absf(inward.x), 0, absf(inward.z)) * 2.0, dark)
-			kit.box(base + Vector3.UP * 7.85 + inward * 2.0, Vector3(0.5, 0.12, 0.5), Color("#fff4d6"), 1.0)
+			kit.box(base + Vector3.UP * 7.85 + inward * 2.0, Vector3(0.55, 0.14, 0.55), Color("#fff2cc"), 1.0)
+			# Decorative planter with blooming urban shrub/tree beside alternate streetlights.
+			var planter_p := p + dir * 7.0
+			if rect.has_point(planter_p) and float(along(h, planter_p.x, planter_p.y).d) >= half_play + 3.5:
+				var pb := Vector3(planter_p.x, height(h, planter_p.x, planter_p.y), planter_p.y)
+				kit.box(pb + Vector3.UP * 0.35, Vector3(1.5, 0.7, 1.5), planter_stone)
+				var bloom: Color = blossom_tones[(idx_lamp + (1 if side > 0.0 else 0)) % blossom_tones.size()]
+				kit.cylinder(pb + Vector3.UP * 0.6, 0.14, 2.2, 6, Color("#6b5039"))
+				kit.box(pb + Vector3.UP * 2.7, Vector3(2.2, 1.8, 2.2), bloom)
+			# Park bench tucked along the sidewalk edge.
+			var bench_p := p - dir * 6.5
+			if idx_lamp % 2 == 0 and rect.has_point(bench_p) and float(along(h, bench_p.x, bench_p.y).d) >= half_play + 3.5:
+				var bb := Vector3(bench_p.x, height(h, bench_p.x, bench_p.y), bench_p.y)
+				kit.box(bb + Vector3.UP * 0.45, Vector3(2.0, 0.12, 0.65), bench_wood)
+				kit.box(bb + Vector3.UP * 0.82 - inward * 0.28, Vector3(2.0, 0.42, 0.10), bench_wood)
 		s += 30.0
+		idx_lamp += 1
 	root.add_child(kit.node("Rua"))

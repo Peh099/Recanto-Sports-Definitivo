@@ -166,16 +166,17 @@ func _touch(below: Dictionary, cup: Vector3) -> void:
 	lie = String(below.lie)
 	if landed_at == Vector3.INF:
 		landed_at = pos
-	if lie in ["agua", "fora"]:
-		state = lie
+	if lie in ["agua", "fora", "lava", "abismo"]:
+		state = "agua" if lie == "agua" else "fora"
 		vel = Vector3.ZERO
 		return
 	# Straight into the cup (a slam dunk; a Terremoto ball drops at any speed).
-	var at_cup := Vector2(pos.x - cup.x, pos.z - cup.z).length() < _phys("buraco")
-	if at_cup and (vel.length() < 9.0 or sticky):
+	var cup_r_air := maxf(_phys("buraco"), float(tuning().get("fisica", {}).get("buraco_suave", 0.26)))
+	var at_cup := Vector2(pos.x - cup.x, pos.z - cup.z).length() < cup_r_air
+	if at_cup and (vel.length() < 10.5 or sticky):
 		_holed(cup)
 		return
-	var other := _other_cup(INF if sticky else 9.0)
+	var other := _other_cup(INF if sticky else 10.5)
 	if other.is_finite():
 		_holed(other)
 		return
@@ -205,8 +206,8 @@ func _roll(dt: float, ground: Callable, cup: Vector3) -> void:
 	# The ground where the last step left the ball was asked for already.
 	var here: Dictionary = _here if pos == _here_at else _surface(ground.call(pos.x, pos.z))
 	lie = String(here.lie)
-	if lie in ["agua", "fora"]:
-		state = lie
+	if lie in ["agua", "fora", "lava", "abismo"]:
+		state = "agua" if lie == "agua" else "fora"
 		vel = Vector3.ZERO
 		return
 	var n: Vector3 = here.n
@@ -237,6 +238,19 @@ func _roll(dt: float, ground: Callable, cup: Vector3) -> void:
 		vel += toward * float(magnet.get("puxao", 0.8)) * dt
 	if here.has("push"):
 		vel += (here.push as Vector3) * dt
+	# Cup-rim funnel physics: when a rolling ball nears the hole at putting speed,
+	# the recessed lip gently pulls it toward the center and slows it over the rim
+	# so close putts drop in instead of gliding straight past.
+	var base_cap := float(tuning().get("fisica", {}).get("captura_green", 2.65)) if lie == "green" else _phys("captura")
+	var cup_capture := base_cap * float(magnet.get("captura", 1.0))
+	var funnel_r := float(tuning().get("fisica", {}).get("funil_raio", 0.72))
+	var funnel_f := float(tuning().get("fisica", {}).get("funil_forca", 3.0))
+	var dist_to_hole := to_hole.length()
+	if lie == "green" and dist_to_hole > 0.005 and dist_to_hole < funnel_r and vel.length() < cup_capture * 0.98:
+		var rim_w := 1.0 - dist_to_hole / funnel_r
+		vel += to_hole.normalized() * funnel_f * rim_w * dt
+		if dist_to_hole < float(tuning().get("fisica", {}).get("buraco_suave", 0.26)):
+			vel *= maxf(0.0, 1.0 - 2.6 * dt)
 	var speed := vel.length()
 	if speed > 0.0001:
 		var slowed := maxf(0.0, speed - friction * dt)
@@ -257,15 +271,20 @@ func _roll(dt: float, ground: Callable, cup: Vector3) -> void:
 	pos.y = float(_here.h)
 	_here_at = pos
 	lie = String(_here.lie)
-	if lie in ["agua", "fora"]:
-		state = lie
+	if lie in ["agua", "fora", "lava", "abismo"]:
+		state = "agua" if lie == "agua" else "fora"
 		vel = Vector3.ZERO
 		return
-	var to_cup := Vector2(pos.x - cup.x, pos.z - cup.z).length()
-	if to_cup < _phys("buraco") and vel.length() < _phys("captura") * float(magnet.get("captura", 1.0)):
+	# Sweep segment from -> pos against the cup so rolling balls never skip over it.
+	var seg_closest := Geometry2D.get_closest_point_to_segment(Vector2(cup.x, cup.z), Vector2(from.x, from.z), Vector2(pos.x, pos.z))
+	var to_cup := seg_closest.distance_to(Vector2(cup.x, cup.z))
+	var soft_r := float(tuning().get("fisica", {}).get("buraco_suave", 0.26))
+	var cap_r := soft_r if lie == "green" else _phys("buraco")
+	var speed_now := vel.length()
+	if to_cup < cap_r and speed_now < cup_capture:
 		_holed(cup)
 		return
-	var other := _other_cup(_phys("captura") * float(magnet.get("captura", 1.0)))
+	var other := _other_cup(cup_capture)
 	if other.is_finite():
 		_holed(other)
 		return

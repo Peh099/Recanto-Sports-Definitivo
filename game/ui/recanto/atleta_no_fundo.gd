@@ -211,10 +211,7 @@ func _build(info: Dictionary) -> void:
 	if _prop != null:
 		_actor.add_child(_prop)
 	if String(info.get("objeto", "")) == "raquete":
-		var felt := StandardMaterial3D.new()
-		felt.albedo_color = Color("#eaff5b")
-		felt.roughness = 0.8
-		_tennis_ball = _sphere(TENNIS_BALL_RADIUS, felt)
+		_tennis_ball = _sphere(TENNIS_BALL_RADIUS, PROPS.tennis_ball_material())
 		_actor.add_child(_tennis_ball)
 	# Pose immediately so the very first rendered frame of the new sport is clean.
 	_process(0.0)
@@ -286,10 +283,7 @@ func _build_prop(kind: String) -> Node3D:
 		"bola_volei":
 			return _sphere(BALL_RADIUS, PROPS.volleyball_material())
 		"bola_futebol":
-			var white := StandardMaterial3D.new()
-			white.albedo_color = Color("#fbfbf6")
-			white.roughness = 0.45
-			return _sphere(FOOTBALL_RADIUS, white)
+			return _sphere(FOOTBALL_RADIUS, PROPS.soccer_ball_material())
 		"raquete":
 			return PROPS.tennis_racket(RACKET_HANDLE)
 		"taco_golfe":
