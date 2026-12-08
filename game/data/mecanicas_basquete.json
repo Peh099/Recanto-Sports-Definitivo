@@ -28,10 +28,12 @@
 	},
 	"bola": {
 		"gravidade": 11.0,
-		"quique_chao": 0.6,
-		"atrito_impacto": 0.16,
-		"rolagem": 1.2,
-		"quique_aro": 0.85
+		"quique_chao": 0.78,
+		"atrito_impacto": 0.12,
+		"rolagem": 0.4,
+		"quique_aro": 0.5,
+		"quique_tabela": 0.62,
+		"quique_suporte": 0.3
 	},
 	"passe": {
 		"velocidade": [11.0, 16.0],

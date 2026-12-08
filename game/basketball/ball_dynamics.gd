@@ -1,12 +1,13 @@
 extends RefCounted
 ## Court contact dissipates energy at impact; rolling friction acts per second.
-## A heavy ball: a low, dull bounce and a short roll. Numbers:
+## A real basketball on hardwood: a lively bounce (FIBA: from 1.8 m back to
+## 1.2-1.4 m) and a long roll. Numbers:
 ## game/data/mecanicas_basquete.json "bola" (quique_chao, atrito_impacto,
 ## rolagem); the defaults below are used when a key is missing.
 const MEC := preload("res://game/basketball/mecanicas_1p.gd")
-const RESTITUTION := 0.6
-const IMPACT_FRICTION := 0.16
-const ROLL_DECELERATION := 1.2
+const RESTITUTION := 0.78
+const IMPACT_FRICTION := 0.12
+const ROLL_DECELERATION := 0.4
 const REST_SPEED := 0.32
 
 ## Share of the downward speed a floor bounce keeps.

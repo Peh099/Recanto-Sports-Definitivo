@@ -212,9 +212,12 @@ static func shot_lift(power: float) -> float:
 static func ball_gravity() -> float:
 	return _num("bola", "gravidade", 11.0)
 
-## How much of a rim or backboard rebound is kept (a heavy ball thuds).
-static func rim_bounce_scale() -> float:
-	return _num("bola", "quique_aro", 0.85)
+## Share of the speed into a hoop part that a bounce off it keeps
+## (mecanicas_basquete.json "bola" quique_<part>): [param part] is "aro" (the
+## steel rim), "tabela" (the glass board) or "suporte" (post and arm).
+static func hoop_bounce(part: String) -> float:
+	var fallback: float = {"aro": 0.5, "tabela": 0.62, "suporte": 0.3}.get(part, 0.3)
+	return _num("bola", "quique_" + part, fallback)
 
 ## Angular velocity (rad/s, world axis) of a ball moving at [param velocity]:
 ## [param kind] "shot" or "pass" spins it backward (the backspin of a shot

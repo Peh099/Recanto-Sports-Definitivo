@@ -4336,16 +4336,16 @@ func _collide_hoops(previous: Vector3) -> void:
 		var radial := Vector3(ball.position.x - rim.x, 0, ball.position.z - rim.z)
 		if radial.length_squared() > 0.0001:
 			var metal := rim + radial.normalized() * (_rim_radius() + RIM_TUBE)
-			_bounce_off(metal, BALL_RADIUS + RIM_TUBE, 0.23 * (chaos.rim_bounce_scale() if chaos != null else 1.0), 0.73, "No aro!", previous)
+			_bounce_off(metal, BALL_RADIUS + RIM_TUBE, MEC.hoop_bounce("aro") * (chaos.rim_bounce_scale() if chaos != null else 1.0), 0.73, "No aro!", previous)
 		var side := signf(rim.z)
 		_collide_hoop_box(Vector3(0, 3.44, side * BOARD_Z), BOARD_SIZE * 0.5,
-			0.31, 0.82, "Na tabela!", previous)
+			MEC.hoop_bounce("tabela"), 0.82, "Na tabela!", previous)
 		# A slow ball on top of the backboard rolls off toward the court.
 		_roll_off_top(Vector3(0, 3.44, side * BOARD_Z), BOARD_SIZE * 0.5, Vector3(0, 0, -side))
 		for piece in HOOP_SUPPORT:
 			var center: Vector3 = piece[0]
 			center.z *= side
-			_collide_hoop_box(center, piece[1] * 0.5, 0.17, 0.68, "No suporte!", previous)
+			_collide_hoop_box(center, piece[1] * 0.5, MEC.hoop_bounce("suporte"), 0.68, "No suporte!", previous)
 			# On top of the post or its arm (above the fence line, out of reach)
 			# it rolls off a side, down behind the backboard to the floor.
 			_roll_off_top(center, piece[1] * 0.5, Vector3(-1.0 if ball.position.x < 0.0 else 1.0, 0, 0))
@@ -4399,7 +4399,7 @@ func _bounce_off(contact: Vector3, radius: float, bounce: float, friction: float
 	if normal_speed >= 0.0:
 		return
 	var tangent := ball_velocity - normal * normal_speed
-	var rebound := -normal_speed * bounce * MEC.rim_bounce_scale() if normal_speed < -0.32 else 0.0
+	var rebound := -normal_speed * bounce if normal_speed < -0.32 else 0.0
 	ball_velocity = tangent * friction + normal * rebound
 	if normal_speed < -1.0 and hoop_sound_cooldown <= 0.0:
 		hoop_sound_cooldown = 0.12
