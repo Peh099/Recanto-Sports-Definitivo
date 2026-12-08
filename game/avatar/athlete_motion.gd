@@ -927,11 +927,15 @@ func _limit_elbow(upper: Vector3, lower: Vector3) -> Vector3:
 
 # Arms drive against the same-side leg, elbows bent, so running reads as a human stride.
 func _pump_arm(sign_side: float, thigh: Vector3) -> Array[Vector3]:
-	var swing := clampf(-atan2(thigh.z, -thigh.y) / 0.6, -1.0, 1.0)
+	# Drive left/right arms cleanly 180° out of phase with the stride cycle
+	# (opposite the same-side leg) whenever contact_gait is active; fall back to
+	# the thigh direction when invoked standalone without a stride phase.
+	var swing := -cos(stride.x * TAU + (0.0 if sign_side > 0.0 else PI)) if stride.x >= 0.0 \
+		else clampf(-atan2(thigh.z, -thigh.y) / 0.6, -1.0, 1.0)
 	var run := clampf(_gait_run, 0.0, 1.0)
-	var angle := swing * lerpf(0.55, 0.85, run) * arm_swing_scale + 0.05
-	var flex := lerpf(1.25, 1.6, run) + maxf(swing, 0.0) * 0.2
-	var spread := deg_to_rad(lerpf(8.0, 12.0, run))
+	var angle := swing * lerpf(0.48, 0.72, run) * arm_swing_scale + 0.04
+	var flex := lerpf(1.12, 1.48, run) + maxf(swing, 0.0) * 0.22
+	var spread := deg_to_rad(lerpf(7.0, 11.0, run))
 	# Walking: the arms hang and swing from the shoulder, the elbows soft,
 	# bending a little more as the hand comes forward.
 	var walk := clampf(walk_blend, 0.0, 1.0) * (1.0 - run)

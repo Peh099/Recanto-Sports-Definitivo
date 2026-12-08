@@ -165,6 +165,17 @@ const VINE_GRIP := Vector3(0.30, 1.42, -0.48)
 const VINE_CARRY := Vector3(-0.30, 0.70, -0.26)
 const ATHLETE_MOTION := preload("res://game/avatar/athlete_motion.gd")
 const ATHLETE_HAND := preload("res://game/avatar/athlete_hand.gd")
+const FP_VIEW_ARM := preload("res://game/avatar/fp_view_arm.gd")
+## Natural hip and torso stride articulation for basketball walking/running:
+## pelvis yaw & drop, lateral weight shift, counter-rotating shoulders, torso sway & bob.
+const GAIT_TRUNK_TWIST := 2.45
+const GAIT_PELVIS_SWING := 0.24
+const GAIT_PELVIS_ROLL := 0.11
+const GAIT_HIP_SHIFT := 0.052
+const GAIT_TRUNK_ROLL := 0.10
+const GAIT_TRUNK_BOB := 0.055
+const GAIT_RUN_LEAN := 0.02
+const GAIT_ARM_SWING := 1.15
 var last_vine: Dictionary = {}
 var aerial_finish := -1
 var vine_swing_signs: Array[int] = []
@@ -1197,6 +1208,7 @@ var view_arm_weight := 0.0
 const VIEW_RELEASE_TIME := 0.36
 var view_release_start := PackedVector3Array()
 var view_arms: Array[ATHLETE_ARM] = []
+var view_fp_arms: Array[FP_VIEW_ARM] = []
 var release_motion: float = 0.0
 var release_style: String = ""
 const CHARGE_BOLT := preload("res://game/ui/recanto/charge_bolt.gd")
@@ -1262,22 +1274,37 @@ func _add_view_model_part(parent: Node3D, mesh: Mesh, local_offset := Vector3.ZE
 
 func _build_view_hands() -> void:
 	var appearance: Dictionary = lan_looks[local_slot].avatar
-	var tint: Color = AVATAR_LOOK.clean(appearance).skin
+	var cleaned_look: Dictionary = AVATAR_LOOK.clean(appearance)
+	var tint: Color = cleaned_look.skin
+	var wrist_item: String = cleaned_look.equipped.get("pulsos", "")
+	var wrist_part := ""
+	var wrist_colors: Array = []
+	if not wrist_item.is_empty():
+		var item_def: Dictionary = AVATAR_LOOK.CATALOG.get(wrist_item, {})
+		wrist_part = String(item_def.get("part", wrist_item))
+		wrist_colors = item_def.get("colors", [Color("#30354b")])
 	var animator := ATHLETE_MOTION.from_rig(rigs[local_slot])
 	var use_new_model: bool = animator != null and animator.experimental_skeleton != null
 	for i in range(2):
-		var mesh := _new_hand(camera, -1.0 if i == 0 else 1.0, tint, 0.11, true)
-		if use_new_model:
-			for part in mesh.find_children("*", "MeshInstance3D", true, false):
-				part.hide()
-			var palm := _add_view_model_part(mesh, MODEL_HANDS[i], MODEL_HAND_WRIST_OFFSET[i], mesh.material_override)
-			palm.name = "ImportedPalm"
-		AVATAR_LOOK.add_wristwear(mesh, appearance)
-		view_hands.append(mesh)
-		view_arms.append(ATHLETE_ARM.new(camera, mesh, AVATAR_LOOK.shirt_color(arm_looks[local_slot]), true))
 		var side := -1.0 if i == 0 else 1.0
-		view_arms[i].pose(mesh, Vector3(side * 0.29, -0.75, 0.13),
+		var mesh := _new_hand(camera, side, tint, 0.11, true)
+		for part in mesh.find_children("*", "MeshInstance3D", true, false):
+			part.hide()
+		view_hands.append(mesh)
+		var arm := ATHLETE_ARM.new(camera, mesh, AVATAR_LOOK.shirt_color(arm_looks[local_slot]), true)
+		# Hide rigid arm pieces; the seamless 3-bone skinned FP_VIEW_ARM renders the full arm+hand.
+		for part in [arm.upper, arm.forearm, arm.sleeve, arm.elbow_joint, arm.wrist_joint]:
+			part.hide()
+		view_arms.append(arm)
+		var fp_arm := FP_VIEW_ARM.new()
+		fp_arm.name = "FPViewArm_%d" % i
+		camera.add_child(fp_arm)
+		fp_arm.setup(side, arm.wrist_offset, mesh.material_override, mesh, wrist_part, wrist_colors)
+		view_fp_arms.append(fp_arm)
+		arm.pose(mesh, Vector3(side * 0.29, -0.75, 0.13),
 			Vector3(side * 0.35, -0.58, -0.65), Vector3(side * 0.36, -0.86, 0.25), 2.02)
+		var wrist := mesh.position - mesh.basis.y * arm.wrist_offset
+		fp_arm.update_pose(arm.shoulder_position, arm.elbow_joint.position, wrist, mesh.basis, true, 0.0, 0.0)
 		var foot := Node3D.new()
 		camera.add_child(foot)
 		var shoe := Node3D.new()
@@ -1358,12 +1385,12 @@ func _new_hand(parent: Node3D, side: float, tint: Color, radius: float, first_pe
 	parent.add_child(hand)
 	hand.setup(side, radius, skin)
 	if first_person:
-		# The player's own hands, seen up close: softer skin with a light rim
-		# around the edges, so they read as rounded hands, not flat cut-outs.
-		skin.roughness = 0.6
+		# The player's own hands, seen up close: natural matte skin with a subtle rim
+		# so fingers and knuckles read crisply while keeping the exact body skin tone.
+		skin.roughness = 0.62
 		skin.rim_enabled = true
-		skin.rim = 0.35
-		skin.rim_tint = 0.45
+		skin.rim = 0.14
+		skin.rim_tint = 0.25
 		for part in hand.find_children("*", "MeshInstance3D", true, false):
 			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return hand
@@ -1639,26 +1666,41 @@ func _animate_hands(dt: float) -> void:
 				fingers = Vector2(0.44, 0.65)
 			elif (i == 1) == (_dribble_side() > 0.0):
 				var bounce := _dribble()
-				target = camera.to_local(_dribble_palm(local_slot, ball.position, side))
-				target += camera.global_basis.inverse() * (ball_visual.global_position - ball.global_position)
+				var push := smoothstep(0.95, 0.45, bounce)
+				var ball_cam := camera.to_local(ball_visual.global_position)
 				var view_from_body := camera.global_basis.inverse() * roster[local_slot].global_basis
-				bend = view_from_body * _dribble_elbow(side, bounce)
-				var push := 1.0 - smoothstep(0.20, 0.88, bounce)
-				shoulder_glide = view_from_body * Vector3(side * (0.045 + bounce * 0.06), -push * 0.07, -push * 0.19)
-				bend_strength = 1.58
-				palm_normal = camera.global_basis.inverse() * Vector3.DOWN
-				var forward := camera.global_basis.inverse() * (-roster[local_slot].global_basis.z)
-				var finger_hint := forward + view_from_body * Vector3.DOWN * push * 0.40
-				grip_axis = finger_hint.slide(palm_normal.normalized()).normalized()
-				fingers = Vector2(lerpf(0.24, 0.08, bounce), 0.74)
+				# Smooth C1 monotonic curve: rides the ball 1-to-1 near the top (0.68..1.0),
+				# actively pushes it downward, and smoothly poises around 0.56 while the
+				# ball bounces off the floor — fluid rhythm with zero stalls or clipping.
+				var wait_floor := 0.56 + 0.14 * bounce
+				var h_smax := clampf(0.5 + 0.5 * (wait_floor - bounce) / 0.12, 0.0, 1.0)
+				var follow_bounce := lerpf(bounce, wait_floor, h_smax) + 0.12 * h_smax * (1.0 - h_smax)
+				var body_surface := (view_from_body * Vector3(side * 0.08, 1.0, 0.24)).normalized()
+				var view_surface := Vector3(side * 0.10, 0.96, 0.24).normalized()
+				var surface := body_surface.slerp(view_surface, view_dribble_weight).normalized()
+				# Tilt the wrist smoothly forward-down as the hand pushes the ball.
+				var wrist_flick := Vector3(0.0, -0.22 * push * view_dribble_weight, 0.0)
+				palm_normal = (-surface + wrist_flick).normalized()
+				var body_fwd := camera.global_basis.inverse() * (-roster[local_slot].global_basis.z)
+				var view_fwd := Vector3(-side * 0.08, -0.28 * push, -1.0).normalized()
+				var finger_hint := body_fwd.lerp(view_fwd, view_dribble_weight)
+				grip_axis = finger_hint.slide(palm_normal).normalized()
+				# Blend cleanly between the world-space dribble height (when looking down)
+				# and the camera-space dribble arc (when looking ahead).
+				var hand_side := clampf(visible_hand / DRIBBLE_WIDTH, -1.0, 1.0)
+				var view_ball_follow := MEC.view_dribble(follow_bounce, hand_side)
+				var world_ball_follow := ball_cam + (view_from_body * Vector3.UP) * maxf(0.0, (follow_bounce - bounce) * (DRIBBLE_APEX - BALL_RADIUS))
+				var follow_center := world_ball_follow.lerp(view_ball_follow, view_dribble_weight)
+				target = follow_center + surface * (BALL_RADIUS + 0.042)
+				bend = view_from_body * _dribble_elbow(side, follow_bounce)
+				shoulder_glide = view_from_body * Vector3(side * (0.045 + bounce * 0.05), -push * 0.06, -push * 0.14)
 				if view_dribble_weight > 0.001:
-					# Drawn in front of the eyes: the palm on top of the ball, the
-					# fingers reaching forward over it, as the player sees their hand.
-					var over := Vector3(0.0, -1.0, 0.18).normalized()
-					palm_normal = palm_normal.lerp(over, view_dribble_weight).normalized()
-					var reach := Vector3(-side * 0.12, -0.25 * push, -1.0).slide(palm_normal).normalized()
-					grip_axis = grip_axis.lerp(reach, view_dribble_weight).normalized()
-					shoulder_glide = shoulder_glide.lerp(Vector3(side * 0.03, 0.10, -0.20), view_dribble_weight)
+					# Generous smooth shoulder advance keeps the entire dribble arc inside
+					# natural arm reach without sudden reach-clamping pops.
+					var view_glide := Vector3(side * 0.04, 0.14 - push * 0.04, -0.26)
+					shoulder_glide = shoulder_glide.lerp(view_glide, view_dribble_weight)
+				bend_strength = 1.45
+				fingers = Vector2(lerpf(0.14, 0.30, smoothstep(0.56, 0.96, bounce)), 0.72)
 			else:
 				var actor := roster[local_slot]
 				var view_from_body := camera.global_basis.inverse() * actor.global_basis
@@ -1710,34 +1752,49 @@ func _animate_hands(dt: float) -> void:
 			fingers = Vector2(0.12, 0.82)
 		elif release_motion > 0.0 and release_style in ["shot", "pass"] and i < view_release_start.size():
 			var phase := 1.0 - release_motion / VIEW_RELEASE_TIME
-			var push := smoothstep(0.0, 0.26, phase)
-			var recover := smoothstep(0.46, 1.0, phase)
+			var push := smoothstep(0.0, 0.28, phase)
+			var recover := smoothstep(0.48, 1.0, phase)
 			var is_shot := release_style == "shot"
-			var follow := Vector3(side * 0.24, -0.24, -1.01)
+			var follow := Vector3(side * 0.26, -0.26, -0.96)
 			if is_shot and side == preferred_hand:
-				follow = Vector3(side * 0.29, 0.08, -0.86)
+				follow = Vector3(side * 0.28, 0.06, -0.84)
 			elif is_shot:
 				# The guide hand opens away from the ball as the shooting arm extends.
-				follow = view_release_start[i] + Vector3(side * 0.16, -0.12, 0.14)
-				recover = smoothstep(0.25, 0.78, phase)
+				follow = view_release_start[i] + Vector3(side * 0.15, -0.10, 0.12)
+				recover = smoothstep(0.28, 0.80, phase)
 			target = view_release_start[i].lerp(follow, push).lerp(target, recover)
-			var elbow_drive := Vector3(side * lerpf(0.74, 0.30, push), lerpf(-0.34, -0.72, push), lerpf(0.27, -0.16, push))
+			var elbow_drive := Vector3(side * lerpf(0.68, 0.28, push), lerpf(-0.38, -0.74, push), lerpf(0.24, -0.14, push))
 			bend = bend.lerp(elbow_drive, 1.0 - recover)
-			shoulder_glide = Vector3(side * 0.025, (0.06 if is_shot else 0.035), -0.085) * push * (1.0 - recover)
-			wrist = Vector3(0, -0.21, -0.07) * push * (1.0 - recover) if is_shot and side == preferred_hand else Vector3.ZERO
-			palm_normal = Vector3.FORWARD.lerp(Vector3.DOWN, push if is_shot and side == preferred_hand else 0.0)
-			fingers = Vector2(lerpf(0.12, 0.24, recover), 0.70)
+			shoulder_glide = Vector3(side * 0.03, (0.07 if is_shot else 0.04), -0.11) * push * (1.0 - recover)
+			if is_shot and side == preferred_hand:
+				# Classic gooseneck shot follow-through: wrist flicks forward and down smoothly.
+				palm_normal = Vector3(0.0, 0.45, -0.89).normalized().slerp(Vector3(0.0, -0.86, -0.51).normalized(), push)
+				grip_axis = Vector3(0.0, 0.88, -0.46).normalized().slerp(Vector3(0.0, -0.58, -0.81).normalized(), push).slide(palm_normal).normalized()
+				fingers = Vector2(lerpf(0.26, 0.18, push), lerpf(0.72, 0.52, push))
+			elif is_shot:
+				# Guide hand stays calm and vertical, fingers softly open.
+				palm_normal = Vector3(-side * 0.92, 0.05, -0.38).normalized()
+				grip_axis = Vector3.UP.slide(palm_normal).normalized()
+				fingers = Vector2(lerpf(0.20, 0.14, push), 0.62)
+			else:
+				# Chest pass follow-through: arms extend forward and wrists pronate outward.
+				palm_normal = Vector3(-side * 0.55, 0.0, -0.83).normalized().slerp(Vector3(side * 0.72, -0.32, -0.61).normalized(), push)
+				grip_axis = Vector3.UP.slerp(Vector3(side * 0.18, 0.16, -0.97).normalized(), push).slide(palm_normal).normalized()
+				fingers = Vector2(lerpf(0.34, 0.10, push), lerpf(0.70, 0.62, push))
 		var swiping := steal_attempts.has(local_slot) and side == _steal_side(local_slot)
 		if view_defense_weight > 0.001 and resting_arms and not swiping:
 			# Both arms forward and wide, open palms toward the ball carrier.
 			target = target.lerp(MEC.view_defense(side), view_defense_weight)
-			bend = bend.lerp(Vector3(side * 0.85, -0.40, 0.10), view_defense_weight)
-			grip_axis = grip_axis.lerp(Vector3(side * 0.25, 1.0, -0.25).normalized(), view_defense_weight).normalized()
-			palm_normal = palm_normal.lerp(Vector3(side * 0.20, 0.10, -1.0).normalized(), view_defense_weight).normalized()
-			fingers = fingers.lerp(Vector2(0.06, 0.90), view_defense_weight)
-			shoulder_glide = shoulder_glide.lerp(Vector3(side * 0.04, 0.16, -0.22), view_defense_weight)
+			bend = bend.lerp(Vector3(side * 0.56, -0.62, 0.12), view_defense_weight)
+			grip_axis = grip_axis.lerp(Vector3(side * 0.18, 1.0, -0.24).normalized(), view_defense_weight).normalized()
+			palm_normal = palm_normal.lerp(Vector3(side * 0.18, 0.10, -1.0).normalized(), view_defense_weight).normalized()
+			fingers = fingers.lerp(Vector2(0.16, 0.66), view_defense_weight)
+			shoulder_glide = shoulder_glide.lerp(Vector3(side * 0.04, 0.15, -0.20), view_defense_weight)
 		var hand := view_hands[i] as ATHLETE_HAND
-		hand.pose_fingers(fingers.x, fingers.y)
+		if i < view_fp_arms.size():
+			view_fp_arms[i].pose_fingers(fingers.x, fingers.y, dt)
+		else:
+			hand.pose_fingers(fingers.x, fingers.y)
 		var response := 42.0 if steal_attempts.has(local_slot) and side == _steal_side(local_slot) else 26.0
 		var shoulder := Vector3(side * lerpf(0.29, 0.35, view_arm_weight),
 			lerpf(-0.75, -0.61, view_arm_weight), lerpf(0.13, -0.12, view_arm_weight))
@@ -1749,15 +1806,26 @@ func _animate_hands(dt: float) -> void:
 			shoulder = Vector3(side * 0.25, -0.42, 0.02)
 			grip_axis = Vector3(-side * 0.11, -0.72 + swing * 0.18, -0.69).normalized()
 			bend = Vector3(side * 0.28, -0.72, 0.16)
-		var tracking := 32.0 if relaxed or receiving > 0.0 else (response if grip_axis == Vector3.ZERO else 1000.0)
+		var tracking := 32.0 if relaxed or receiving > 0.0 else (response if grip_axis == Vector3.ZERO else (36.0 if release_motion > 0.0 else 48.0))
 		var goal := view_arms[i].track(target, dt, tracking)
+		var arm_size := 1.20 + float(arm_looks[local_slot].height) * 0.13
+		if dribbling and not developer_third_person:
+			var ball_cam := camera.to_local(ball_visual.global_position)
+			var eff_axis := grip_axis if grip_axis != Vector3.ZERO else hand.basis.y
+			goal = MEC.keep_hand_outside_ball(goal, eff_axis, palm_normal, ball_cam, BALL_RADIUS, 0.038, view_arms[i].wrist_offset)
+			if grip_axis != Vector3.ZERO:
+				var wrist_goal := goal - grip_axis * view_arms[i].wrist_offset
+				var max_reach := (ATHLETE_ARM.UPPER + ATHLETE_ARM.LOWER) * arm_size * 0.94
+				var reach_offset := wrist_goal - shoulder - shoulder_glide
+				if reach_offset.length() > max_reach:
+					shoulder_glide += reach_offset - reach_offset.limit_length(max_reach)
 		if i == 0 and dunk_actor == local_slot and grip_axis != Vector3.ZERO and (dunk_left > 0.0 or court_release_kind == "dunk" and court_release_left > 0.0):
 			# Keep the wrist in reach during the push by advancing the viewmodel shoulder.
 			var wrist_goal := goal - grip_axis * view_arms[i].wrist_offset
 			var reach_offset := wrist_goal - shoulder - shoulder_glide
 			shoulder_glide += reach_offset - reach_offset.limit_length(0.82)
 		var arm := view_arms[i]
-		arm.pose(hand, shoulder, goal, bend, 1.20 + float(arm_looks[local_slot].height) * 0.13, dt, wrist, Vector3.FORWARD, shoulder_glide, grip_axis, palm_normal, bend_strength)
+		arm.pose(hand, shoulder, goal, bend, arm_size, dt, wrist, Vector3.FORWARD, shoulder_glide, grip_axis, palm_normal, bend_strength)
 		var active_dribble_hand := (i == 1) == (_dribble_side() > 0.0)
 		var holding_vine := _riding_vine(local_slot) and i == 1
 		var show_relaxed := downward_look > 0.10 or running > 0.05
@@ -1767,24 +1835,33 @@ func _animate_hands(dt: float) -> void:
 		# stays out of sight.
 		var holding_forearm := not developer_third_person and holding and not holding_vine and not relaxed \
 			and (not dribbling or active_dribble_hand or view_dribble_weight > 0.4)
-		arm.upper.visible = show_arm and not relaxed
-		arm.sleeve.visible = show_arm and not relaxed and not hand.has_node("ImportedPalm")
-		arm.elbow_joint.visible = (show_arm and not relaxed) or holding_forearm
-		arm.forearm.visible = (show_arm and not relaxed) or holding_forearm
-		if show_arm and relaxed:
-			arm.show_wrist_segment(hand, lerpf(0.12, 0.20, running))
-		if not developer_third_person and dribbling and downward_look > 0.03:
-			# A short stub tucked under the wrist, so its cut end stays hidden.
-			arm.show_wrist_segment(hand, downward_look * 0.045)
 		hand.visible = not developer_third_person and (not relaxed or show_relaxed) \
 			and (not dribbling or active_dribble_hand or downward_look > 0.03 or view_dribble_weight > 0.4)
-		# The wrist joint sphere exists purely to bridge the hand to whatever
-		# forearm geometry is on screen (even just a short peeking stub), so it
-		# should always track the hand's own visibility instead of the
-		# forearm/upper-arm toggles above.
-		arm.wrist_joint.visible = hand.visible and (arm.forearm.visible or not hand.has_node("ImportedPalm"))
-		if hand.has_node("ImportedPalm"):
-			arm.wrist_joint.scale = Vector3(0.76, 0.78, 0.76)
+		if i < view_fp_arms.size():
+			for part in [arm.upper, arm.sleeve, arm.elbow_joint, arm.forearm, arm.wrist_joint]:
+				part.hide()
+			var short_forearm := 0.0
+			if show_arm and relaxed:
+				short_forearm = lerpf(0.16, 0.24, running)
+			elif not developer_third_person and dribbling and downward_look > 0.03 and not holding_forearm:
+				short_forearm = 0.06 + downward_look * 0.06
+			var show_fp_forearm := (show_arm and not relaxed) or holding_forearm or short_forearm > 0.0
+			var fp_arm := view_fp_arms[i]
+			fp_arm.set_visible_parts(hand.visible, show_fp_forearm)
+			var wrist_pos := hand.position - hand.basis.y * arm.wrist_offset
+			fp_arm.update_pose(arm.shoulder_position, arm.elbow_joint.position, wrist_pos, hand.basis, show_fp_forearm, short_forearm, dt)
+		else:
+			arm.upper.visible = show_arm and not relaxed
+			arm.sleeve.visible = show_arm and not relaxed and not hand.has_node("ImportedPalm")
+			arm.elbow_joint.visible = (show_arm and not relaxed) or holding_forearm
+			arm.forearm.visible = (show_arm and not relaxed) or holding_forearm
+			if show_arm and relaxed:
+				arm.show_wrist_segment(hand, lerpf(0.12, 0.20, running))
+			if not developer_third_person and dribbling and downward_look > 0.03:
+				arm.show_wrist_segment(hand, downward_look * 0.045)
+			arm.wrist_joint.visible = hand.visible and (arm.forearm.visible or not hand.has_node("ImportedPalm"))
+			if hand.has_node("ImportedPalm"):
+				arm.wrist_joint.scale = Vector3(0.76, 0.78, 0.76)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F3 and developer_camera_enabled:
@@ -1882,8 +1959,16 @@ func _update_view(dt := 1.0 / 60.0) -> void:
 		camera.fov = 74.0
 	else:
 		var look_down := (0.11 if hanging or finishing else 0.05) * view_action_weight
-		camera.rotation = Vector3(clampf(camera_pitch - look_down, -LOOK_LIMIT, LOOK_LIMIT), camera_yaw, fall * 0.32)
-		camera.position = roster[local_slot].position + Vector3.UP * (_eye_height(local_slot) - fall * 0.40)
+		var move_vel: Vector3 = movement_velocity[local_slot]
+		if session != null and not session.hosting and local_slot < net_motion.size():
+			move_vel = net_motion[local_slot]
+		var flat_speed := Vector2(move_vel.x, move_vel.z).length()
+		var walk_sway := smoothstep(0.35, 2.4, flat_speed) * (0.0 if airborne or hanging or finishing or shot_charge >= 0.0 or pass_charge >= 0.0 else 1.0)
+		var step_angle := gait_phase[local_slot] * TAU
+		var sway_roll := sin(step_angle) * 0.011 * walk_sway
+		var sway_side := Vector3.RIGHT.rotated(Vector3.UP, camera_yaw) * (sin(step_angle) * 0.022 * walk_sway)
+		camera.rotation = Vector3(clampf(camera_pitch - look_down, -LOOK_LIMIT, LOOK_LIMIT), camera_yaw, fall * 0.32 + sway_roll)
+		camera.position = roster[local_slot].position + sway_side + Vector3.UP * (_eye_height(local_slot) - fall * 0.40)
 		camera.fov = 88.0 + maxf(8.0 * view_action_weight, 5.0 * view_arm_weight)
 		var framing := 1.0 if finishing else (smoothstep(0.36, 0.64, court_release_left) if recovering else 0.0)
 		view_dunk_weight = lerpf(view_dunk_weight, framing, 1.0 - exp(-24.0 * dt))
@@ -1910,12 +1995,14 @@ func _set_developer_third_person(enabled: bool) -> void:
 		roster[local_slot].visible = enabled
 	for hand in view_hands:
 		hand.visible = not enabled
+	for fp_arm in view_fp_arms:
+		fp_arm.visible = not enabled
 	for arm in view_arms:
-		for part in [arm.upper, arm.forearm, arm.sleeve, arm.elbow_joint]:
+		for part in [arm.upper, arm.forearm, arm.sleeve, arm.elbow_joint, arm.wrist_joint]:
 			if is_instance_valid(part):
-				part.visible = not enabled
+				part.visible = not enabled and view_fp_arms.is_empty()
 		if is_instance_valid(arm.shoulder_cover):
-			arm.shoulder_cover.visible = not enabled
+			arm.shoulder_cover.visible = not enabled and view_fp_arms.is_empty()
 	if developer_camera_label != null:
 		developer_camera_label.visible = enabled
 	_update_view()
@@ -2906,6 +2993,20 @@ func _pose_athlete(index: int, velocity: Vector3, dt: float) -> void:
 	if basket_display_left > 0.0 and grounded and not moving:
 		clip = "nice1" if _team(index) == shot_team else "idle"
 		phase = -1.0
+	# Natural human stride: pelvis turns, drops and shifts laterally over each
+	# supporting foot while the shoulders counter-rotate and the torso leans into the run.
+	animator.trunk_twist_scale = GAIT_TRUNK_TWIST
+	animator.pelvis_swing = GAIT_PELVIS_SWING
+	animator.pelvis_roll = GAIT_PELVIS_ROLL
+	animator.hip_shift = GAIT_HIP_SHIFT
+	animator.trunk_roll = GAIT_TRUNK_ROLL
+	animator.trunk_bob = GAIT_TRUNK_BOB
+	animator.run_lean_extra = GAIT_RUN_LEAN
+	animator.arm_swing_scale = GAIT_ARM_SWING
+	animator.walk_blend = 1.0 - smoothstep(1.2, 2.5, speed) if moving else 0.0
+	animator.ease_wrists = true
+	animator.continuous_forearm_twist = true
+	animator.forearm_twist_step = deg_to_rad(540.0) * maxf(dt, 0.001)
 	animator.animate(clip, dt, animation_pace, basket_display_left > 0.0, phase, grounded and hop < 0.0, stride, moving, stride_direction)
 	var shooting := _charging_shot(index) or hop >= 0.0
 	if grounded and not moving and not shooting:
@@ -3591,7 +3692,8 @@ func _update_court_hands(dt: float) -> void:
 				var surface := Vector3(side * 0.10, 1.0, 0.30).normalized().slerp(_chest_pass_surface(side), carry)
 				palm_normal = -surface
 				grip_axis = Vector3.FORWARD.lerp(Vector3.UP, carry).slide(surface).normalized()
-				var on_ball := center + surface * (BALL_RADIUS + PALM_GAP)
+				var dribble_gap := PALM_GAP + 0.008
+				var on_ball := center + surface * (BALL_RADIUS + dribble_gap)
 				var touch := smoothstep(0.30, 0.42, center.y)
 				var above := body_frames[i].to_local(_dribble_palm(i, ball.position, side))
 				if dribble_actor == i and not dribble_cycle.is_empty():
@@ -3603,10 +3705,14 @@ func _update_court_hands(dt: float) -> void:
 					touch = 1.0 if DRIBBLE_PATH.in_hand(dribble_cycle, dribble_time) \
 						else maxf(1.0 - smoothstep(0.0, 0.05, dribble_time), smoothstep(flight - 0.05, flight, dribble_time))
 					var u := DRIBBLE_PATH.flight_progress(dribble_cycle, dribble_time)
-					var wait := lerpf(release - 0.07, catch, smoothstep(0.25, 1.0, u))
+					var wait := maxf(lerpf(release - 0.07, catch, smoothstep(0.25, 1.0, u)), center.y)
 					var anchor := _dribble_anchor(i)
-					above = Vector3(anchor.x, wait, anchor.z) + surface * (BALL_RADIUS + PALM_GAP)
+					above = Vector3(anchor.x, wait, anchor.z) + surface * (BALL_RADIUS + dribble_gap)
 				var palm_at := above.lerp(on_ball, touch)
+				var to_palm_center := palm_at - center
+				var min_dribble_r := BALL_RADIUS + dribble_gap
+				if to_palm_center.length() < min_dribble_r:
+					palm_at = center + (to_palm_center.normalized() if to_palm_center.length_squared() > 0.0001 else surface) * min_dribble_r
 				var mover := MOTION.from_rig(rigs[i]) as MOTION
 				var to_palm := mover.palm_offset(_rig_hand_side(side), grip_axis, palm_normal) if mover != null else Vector3.ZERO
 				# arm.pose aims the wrist at target - grip_axis * 0.04.
@@ -3714,6 +3820,15 @@ func _update_court_hands(dt: float) -> void:
 			var animator := MOTION.from_rig(rigs[i]) as MOTION
 			var arm: ATHLETE_ARM = court_arms[i][j]
 			if animator != null and (animator.stride.x >= 0.0 or animator.experimental_skeleton != null) and target.is_equal_approx(Vector3(side * 0.29, 0.51, -0.045)):
+				if animator.experimental_skeleton != null and animator.stride.x >= 0.0:
+					# Let AthleteMotion._pump_arm drive the full, fluid opposite-leg arm swing
+					# (with clavicle rhythm, walk/run elbow blend, and smooth easing).
+					var rig_side := arm._rig_side(hand.get_parent_node_3d(), shoulder)
+					arm._follow_real_palm(hand, rig_side)
+					for piece in [hand, arm.upper, arm.forearm, arm.sleeve, arm.elbow_joint, arm.wrist_joint, arm.shoulder_cover]:
+						if piece != null:
+							piece.hide()
+					continue
 				var ready := 1.0 if animator.stride.x < 0.0 and roster[i].position.y < 0.04 else 0.0
 				arm.walk(hand, shoulder, side, animator.stride, Vector3.FORWARD, look.height, palm_normal, ready, 1.0)
 				continue

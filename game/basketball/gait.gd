@@ -271,9 +271,9 @@ func _stride_feet(tuning: Dictionary, body: Vector3, right: Vector3, velocity: V
 				landing = state.aim
 			else:
 				state.aim = landing
-			# Across the floor the foot gets there a little before it comes down,
-			# so it does not brush the floor on the way.
-			var u := minf(s / 0.85, 1.0)
+			# Across the floor the foot arrives just before touchdown, avoiding
+			# premature over-reaching in front of the hips with a locked knee.
+			var u := minf(s / 0.93, 1.0)
 			var along := u * u * (3.0 - 2.0 * u)
 			ankle = (state.lift as Vector3).lerp(landing, along)
 			# The swing arcs up; running, the heel also kicks up toward the seat

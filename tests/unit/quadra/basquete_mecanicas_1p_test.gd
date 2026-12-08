@@ -208,3 +208,28 @@ func test_lower_tecnica_has_more_dispersion_and_narrower_green_band() -> void:
 	assert_float(float(low_disp.angle)).is_greater(float(high_disp.angle) * 5.0)
 	assert_float(float(low_disp.speed)).is_greater(float(high_disp.speed) * 5.0)
 	assert_float(float(high_zone.hi) - float(high_zone.lo)).is_greater(float(low_zone.hi) - float(low_zone.lo))
+
+func test_dribble_hand_clearance_pushes_palm_wrist_and_fingertips_outside_ball() -> void:
+	# Arrange: hand accidentally placed too close to the ball so fingertips penetrate.
+	var ball := Vector3(0.26, -0.33, -0.66)
+	var radius := 0.23
+	var clearance := 0.036
+	var surface := Vector3(0.12, 0.96, 0.25).normalized()
+	var palm_normal := -surface
+	var grip_axis := Vector3(-0.10, 0.0, -1.0).slide(surface).normalized()
+	var clipped_palm := ball + Vector3(0.0, 0.19, 0.14)
+	# Act
+	var safe_palm := MEC.keep_hand_outside_ball(clipped_palm, grip_axis, palm_normal, ball, radius, clearance)
+	# Assert: palm, wrist, and fingertips are all strictly outside ball_radius + clearance.
+	var min_r := radius + clearance - 0.001
+	assert_float(safe_palm.distance_to(ball)).is_greater_equal(min_r)
+	assert_float((safe_palm - grip_axis * 0.070).distance_to(ball)).is_greater_equal(min_r)
+	assert_float((safe_palm + grip_axis * 0.094 + palm_normal * 0.016).distance_to(ball)).is_greater_equal(min_r)
+
+func test_dribble_hand_clearance_leaves_already_clear_hand_untouched() -> void:
+	var ball := Vector3(0.26, -0.60, -0.68)
+	var surface := Vector3(0.10, 0.96, 0.25).normalized()
+	var grip_axis := Vector3(0.0, 0.0, -1.0).slide(surface).normalized()
+	var far_palm := ball + surface * 0.45
+	var result := MEC.keep_hand_outside_ball(far_palm, grip_axis, -surface, ball, 0.23, 0.036)
+	assert_vector(result).is_equal_approx(far_palm, Vector3(0.0001, 0.0001, 0.0001))

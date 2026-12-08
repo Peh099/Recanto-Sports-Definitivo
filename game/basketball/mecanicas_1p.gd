@@ -48,6 +48,40 @@ static func view_guard(side: float) -> Vector3:
 static func view_ease() -> float:
 	return _num("drible_tela", "suavizar", 12.0)
 
+## Keeps a hand's palm, wrist and fingertips strictly outside a ball of radius
+## [param ball_radius] centered at [param ball] (plus [param clearance]), so the
+## hand rides the outside of the ball during a dribble without ever penetrating.
+static func keep_hand_outside_ball(palm: Vector3, grip_axis: Vector3, palm_normal: Vector3,
+		ball: Vector3, ball_radius: float, clearance := 0.034, wrist_offset := 0.070, finger_reach := 0.094) -> Vector3:
+	var safe_r := ball_radius + maxf(clearance, 0.0)
+	var normal := -palm_normal.normalized() if palm_normal.length_squared() > 0.0001 else (palm - ball).normalized()
+	if normal.length_squared() < 0.0001:
+		normal = Vector3.UP
+	var axis := grip_axis.normalized() if grip_axis.length_squared() > 0.0001 else Vector3.FORWARD
+	var inward := palm_normal.normalized() if palm_normal.length_squared() > 0.0001 else -normal
+	var out := palm
+	var samples: Array[Vector3] = [
+		Vector3.ZERO,
+		-axis * wrist_offset,
+		axis * (finger_reach * 0.55) + inward * 0.008,
+		axis * finger_reach + inward * 0.016,
+	]
+	for offset in samples:
+		var rel := (out + offset) - ball
+		var dist := rel.length()
+		if dist < safe_r:
+			var push_dir := rel / dist if dist > 0.001 else normal
+			var dir := (push_dir + normal).normalized()
+			if dir.length_squared() < 0.001:
+				dir = normal
+			var b_dot := rel.dot(dir)
+			var c_val := rel.length_squared() - safe_r * safe_r
+			var disc := maxf(b_dot * b_dot - c_val, 0.0)
+			var k := -b_dot + sqrt(disc)
+			if k > 0.0:
+				out += dir * k
+	return out
+
 ## Where the ball is held in the view while charging a shot, by [param lift]
 ## (0 chest, 1 set point over the forehead), on the shooting [param side]:
 ## both hands on it, near the middle of the screen.
