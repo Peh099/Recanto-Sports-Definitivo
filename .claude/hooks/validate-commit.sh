@@ -810,8 +810,20 @@ CODE_FILES=""
     | code_root_filter "$CODE_ROOT" \
     | grep -iE '\.(gd|cs|cpp|cc|hpp|h|c|py|js|ts|rs|java|kt|lua)$')
 if [ -n "$CODE_FILES" ]; then
+    # Only the lines this commit ADDS are scanned, not the whole file: a large
+    # file with an old `speed = 5` somewhere warned on every commit that
+    # touched it, whatever the change was -- and a warning that fires every
+    # time is read as noise. One `git diff` for all files (no per-file spawn,
+    # see the xargs note above); awk tracks the file from each `+++ b/` header
+    # and prints the name once when an added line matches.
     HARDCODED=$(printf '%s\n' "$CODE_FILES" | tr '\n' '\0' \
-        | xargs -0 grep -lE '(damage|health|speed|rate|chance|cost|duration)[[:space:]]*[:=][[:space:]]*[0-9]+' 2>/dev/null || true)
+        | xargs -0 git diff --cached -U0 --no-color --src-prefix=a/ --dst-prefix=b/ -- 2>/dev/null \
+        | awk '
+            /^\+\+\+ / { file = substr($0, 7); next }
+            /^\+/ && file != "" && !(file in seen) \
+                && $0 ~ /(damage|health|speed|rate|chance|cost|duration)[[:space:]]*[:=][[:space:]]*[0-9]+/ {
+                seen[file] = 1; print file
+            }' || true)
     if [ -n "$HARDCODED" ]; then
         while IFS= read -r file; do
             [ -n "$file" ] && WARNINGS="$WARNINGS\nCODE: $file may contain hardcoded gameplay values. Use data files."
