@@ -251,6 +251,9 @@ func _ready() -> void :
 	var settings_panel: = $SettingsPopup / SettingsBox / Panel as SettingsPanel
 
 	settings_panel.recanto_settings = sports_style
+	# O painel se reconstrói ao aplicar, resetar e reabrir; com recanto_style ele
+	# reaplica o visual escuro a cada reconstrução em vez de voltar ao estilo claro.
+	settings_panel.recanto_style = sports_style
 	settings_panel.set_scope(SettingsPanel.Scope.ALL)
 	settings_panel.retheme_requested.connect( func(_dark: bool):
 		UiStyle.wash(self)
