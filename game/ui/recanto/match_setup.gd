@@ -70,6 +70,9 @@ var _preview_group := false
 var _assign := {}
 ## The leader's setup as last read (guest) or published (leader).
 var _setup_text := ""
+## Leader: the last seat request seen from each member (Steam id -> request),
+## so each request moves the member once (Net.sports_group_request_seat).
+var _seat_requests := {}
 
 ## A group member left the leader's setup (it was closed by the leader).
 signal guest_closed
@@ -226,6 +229,10 @@ func open(id: String) -> void:
 				_bots_by_mode[mode] = (by_mode[mode] as Dictionary).duplicate()
 	_members = _group_members()
 	_members_key = _members_hash(_members)
+	_assign = {}
+	_seat_requests = {}
+	for member in _members:
+		_seat_requests[str(member.id)] = String(member.get("seat", ""))
 	_fit()
 
 ## A group member enters the leader's [param setup] (Net.group_setup()):
@@ -337,7 +344,7 @@ func _process(delta: float) -> void:
 
 ## Who is in the group and who is ready, as one number.
 func _members_hash(members: Array) -> int:
-	return hash(members.map(func(m): return [m.id, m.ready, m.owner]))
+	return hash(members.map(func(m): return [m.id, m.ready, m.owner, m.get("seat", "")]))
 
 ## Guest: shows the leader's [param setup]. A new setup (another sport or a
 ## changed choice) asks everyone for "Pronto" again.
@@ -346,6 +353,8 @@ func _follow_setup(setup: Dictionary) -> void:
 	if text == _setup_text:
 		return
 	var first := _setup_text.is_empty()
+	# Seats moving (setup "assign") keep everyone's Pronto; new rules clear it.
+	var rules_changed := first or _rules_text(setup) != _rules_text(JSON.parse_string(_setup_text) if _setup_text.begins_with("{") else {})
 	_setup_text = text
 	if String(setup.get("sport", "")) != sport or first:
 		_open_sport(String(setup.get("sport", "")))
@@ -354,9 +363,17 @@ func _follow_setup(setup: Dictionary) -> void:
 			(_choices[key] as CHOICES.Options).select(int(setup.choices[key]))
 	_bots_by_mode = {"local": {}, "online": (setup.get("bots", {}) as Dictionary).duplicate()}
 	_assign = (setup.get("assign", {}) as Dictionary).duplicate()
-	if not first:
+	if not first and rules_changed:
 		Net.sports_group_ready(false)
 	_fit()
+
+## The setup without its seats: what a member said Pronto to.
+static func _rules_text(setup: Variant) -> String:
+	if not setup is Dictionary:
+		return ""
+	var rules := (setup as Dictionary).duplicate()
+	rules.erase("assign")
+	return JSON.stringify(rules)
 
 ## Guest: marks or clears "Pronto" on the group.
 func _toggle_ready() -> void:
@@ -411,6 +428,8 @@ func _build_options() -> void:
 			_choice("quadra", "Quadra", CATALOG.VENUES.map(func(venue: Array): return venue[0]), 0, "", [VISUAL.MINT, VISUAL.CORAL, VISUAL.CYAN, VISUAL.YELLOW])
 			_choice("formato", "Equipes", ["2 × 2", "3 × 3"], 1, "multiplayer")
 			_choice("pontos", "Pontos", ["7", "15", "25"], 1, "target")
+			# Online only: a local match always puts you at home (match.gd).
+			_choice("lado", "Seu lado", ["Casa", "Visitante"], 0, "singleplayer", side)
 			# Modo Caos (design/gdd/volei-caos.md) on any venue.
 			var chaos := _choice("modo", "Modo", ["Normal", "Caos"], 0, "", [VISUAL.LAVENDER, VISUAL.CORAL])
 			chaos.tooltip_text = "Caos: eventos na quadra (avião, buraco, gelo, onda, tornado…) e os especiais Superataque e Superdefesa, que enchem com toques limpos."
@@ -435,6 +454,8 @@ func _build_options() -> void:
 		"sinuca":
 			var size := _choice("formato", "Equipes", ["1 × 1", "2 × 2"], 0, "multiplayer")
 			size.tooltip_text = "Em duplas, os parceiros alternam a cada tacada."
+			# Online only: a local match always puts you on the first team (billiards.gd).
+			_choice("lado", "Seu lado", ["Casa", "Visitante"], 0, "singleplayer", side)
 			var seats := _choice("jogadores", "Neste computador", ["Contra bots", "Revezar"], 0, "gamepad", [VISUAL.MINT, VISUAL.YELLOW])
 			seats.tooltip_text = "Revezar: pessoas no mesmo aparelho passam o controle a cada vez."
 
@@ -470,7 +491,7 @@ func _layout() -> Array:
 				"you": slot == 0, "p2": false, "accent": GOLF_COLORS[slot]})
 		return [{"title": "NO CAMPO", "accent": VISUAL.GOLF, "seats": seats}]
 	var size := _team_size()
-	var mine := _pick("lado") if _choices.has("lado") else 0
+	var mine := _pick("lado") if _side_choice() else 0
 	var own_slot := SOCCER.own_slot(size) if sport == "futebol" else 0
 	var second := sport == "tenis" and _local() and _pick("jogadores") == 1
 	for team in 2:
@@ -487,6 +508,11 @@ func _layout() -> Array:
 				"p2": second and team != mine and slot == 0, "accent": accent})
 		teams.append({"title": "CASA" if team == 0 else "VISITANTE", "accent": accent, "seats": seats})
 	return teams
+
+## True when "Seu lado" counts: always where the sport has it, online only
+## in vôlei and sinuca (their local matches put you on the first team).
+func _side_choice() -> bool:
+	return _choices.has("lado") and (sport not in ["volei", "sinuca"] or not _local())
 
 func _team_size() -> int:
 	match sport:
@@ -537,13 +563,13 @@ func _occupants() -> Dictionary:
 		var sa: int = rank.call(a)
 		var sb: int = rank.call(b)
 		return sa < sb if sa != sb else a.get_slice(":", 0) > b.get_slice(":", 0))
-	var others := _members.filter(func(m): return int(m.id) != Net.my_steam_id())
-	_assign = {}
+	_assign = _place_members(order) if network == "group" else {}
+	var by_id := {}
+	for member in _members:
+		by_id[str(member.id)] = member
 	for key in order:
-		if network == "group" and not others.is_empty():
-			var member: Dictionary = others.pop_front()
-			_assign[key] = str(member.id)
-			result[key] = {"kind": "member", "member": member}
+		if _assign.has(key):
+			result[key] = {"kind": "member", "member": by_id[_assign[key]]}
 		else:
 			free.append(key)
 	var used: Array = []
@@ -563,6 +589,52 @@ func _occupants() -> Dictionary:
 			used.append(bot)
 			result[key] = {"kind": "bot", "name": bot}
 	return result
+
+## Leader: the seat of each member ("team:slot" -> Steam id as text) among
+## [param order] (the seats people may take, in fill order). A member keeps
+## its seat; a seat request (a member clicked an empty seat) moves it there
+## when nobody and no bot is in it; a newcomer takes the first empty seat
+## (or, with none, the first seat of a bot, which then leaves).
+func _place_members(order: Array) -> Dictionary:
+	var others := _members.filter(func(m): return int(m.id) != Net.my_steam_id())
+	var placed := {}
+	for key in _assign:
+		var id := String(_assign[key])
+		if key in order and not placed.has(key) and id not in placed.values() \
+				and others.any(func(m): return str(m.id) == id):
+			placed[key] = id
+	var has_bot := func(key: String) -> bool:
+		return FRIENDS.is_friend(String(_bots.get(key, "")))
+	for member in others:
+		var id := str(member.id)
+		var request := String(member.get("seat", ""))
+		if request.is_empty() or request == String(_seat_requests.get(id, "")):
+			continue
+		_seat_requests[id] = request
+		var target := request.get_slice("|", 0)
+		if target in order and not placed.has(target) and not has_bot.call(target):
+			var current: Variant = placed.find_key(id)
+			if current != null:
+				placed.erase(current)
+			placed[target] = id
+	for member in others:
+		var id := str(member.id)
+		if id in placed.values():
+			continue
+		var seat := ""
+		for key in order:
+			if not placed.has(key) and not has_bot.call(key):
+				seat = key
+				break
+		if seat.is_empty():
+			for key in order:
+				if not placed.has(key):
+					seat = key
+					break
+		if seat.is_empty():
+			break
+		placed[seat] = id
+	return placed
 
 func _free_bot(used: Array, blocked_lower: Array = []) -> String:
 	var names: Array = FRIENDS.STYLES.keys().filter(func(n):
@@ -619,6 +691,8 @@ func _fit() -> void:
 		_lan_ip_hint.text = "Seu IP na rede local: %s  (compartilhe com quem for entrar)" % _local_lan_ip()
 	if _choices.has("jogadores"):
 		_section("jogadores").visible = _local()
+	if _choices.has("lado"):
+		_section("lado").visible = _side_choice()
 	if sport == "futebol":
 		_section("tempo").visible = _pick("fim") == 0
 		_section("gols").visible = _pick("fim") == 1
@@ -630,7 +704,7 @@ func _fit() -> void:
 		(_choices.buracos as CHOICES.Options).option(1).text = "Campo inteiro (%d)" % course.size()
 		_section("formato").visible = _pick("modo") == 1
 	if guest:
-		_hint.text = "Somente leitura · o líder define as regras e os bots."
+		_hint.text = "O líder define as regras e os bots · clique numa vaga livre para trocar de lugar."
 	elif sport == "sinuca" and _pick("jogadores") == 1:
 		_hint.text = "Revezar: cada vaga é uma pessoa neste aparelho."
 	elif network == "local":
@@ -773,14 +847,25 @@ func _seat_card(seat: Dictionary, who: Dictionary) -> Button:
 				"" if guest else "\nClique para trocar."]
 		"empty":
 			shown = "Vaga livre" if guest else "+ Bot"
-			role = "Bot na partida" if guest else ("Vaga livre" if role.is_empty() else role + " · livre")
-			interactive = not guest
-			tip = "Um bot ocupa esta vaga se ficar livre." if guest else "Vaga livre. Clique para chamar um bot%s." % ("" if _local() else "; sem bot, um amigo pode ocupá-la")
-	var card := seat_card(shown, role, look, accent, who.kind == "empty", role_color, interactive, ready_highlight, guest)
+			role = "Clique para ir" if guest else ("Vaga livre" if role.is_empty() else role + " · livre")
+			interactive = true
+			tip = "Vaga livre: clique para trocar para esta vaga (um bot a ocupa se ficar livre)." if guest \
+				else "Vaga livre. Clique para chamar um bot%s." % ("" if _local() else "; sem bot, um amigo pode ocupá-la")
+	var card := seat_card(shown, role, look, accent, who.kind == "empty", role_color, interactive, ready_highlight,
+		guest and who.kind != "empty")
 	card.tooltip_text = tip
-	if interactive:
+	if interactive and guest:
+		card.pressed.connect(_request_seat.bind(String(seat.key)))
+	elif interactive:
 		card.pressed.connect(_choose_bot.bind(card, String(seat.key), accent, who.kind == "bot"))
 	return card
+
+## Guest: asks the leader to move this player to the empty seat [param key].
+func _request_seat(key: String) -> void:
+	Net.sports_group_request_seat(key)
+	_notice.text = "Trocando de vaga…"
+	_notice.add_theme_color_override("font_color", VISUAL.MINT)
+	_refresh_clock = 0.0
 
 ## A seat card: a round portrait of [param look] (a big "+" when
 ## [param empty] and editable), the name and a short role line. Shared with the Olympiad.
@@ -1112,7 +1197,8 @@ func _start_volleyball(occupants: Dictionary, hosting: bool, flags: Dictionary) 
 			allies.append(_seat_name(occupants, "0:%d" % slot, CATALOG.RANDOM))
 		rivals.append(_seat_name(occupants, "1:%d" % slot, CATALOG.RANDOM))
 	GameConfig.set_meta("recanto_volleyball", {"map": _pick("quadra"), "team_size": size,
-		"points": [7, 15, 25][_pick("pontos")], "chaos": _pick("modo") == 1, "allies": allies, "rivals": rivals})
+		"points": [7, 15, 25][_pick("pontos")], "chaos": _pick("modo") == 1, "allies": allies, "rivals": rivals,
+		"first": _seat_name(occupants, "0:0", CATALOG.RANDOM) if hosting else CATALOG.RANDOM})
 	if hosting:
 		var lan := {"network": "host"}
 		lan.merge(_group_flags(occupants, _team_major(size)))
@@ -1176,13 +1262,16 @@ func _start_billiards(occupants: Dictionary, hosting: bool, flags: Dictionary) -
 			used.append(who.name)
 	flags = _group_flags(occupants, _side_major)
 	var names := _group_names() if flags.has("olimpiada") else {}
-	if flags.has("olimpiada"):
-		roster[0] = String(flags.olimpiada.name)
-	for k in range(1, size * 2):
+	# Seat k is on team k % 2; online the leader may sit on either team.
+	roster.clear()
+	for k in size * 2:
 		var key := "%d:%d" % [k % 2, k / 2]
+		var who: Dictionary = occupants[key]
 		var bot := _seat_name(occupants, key, "")
-		if occupants[key].kind == "member":
-			bot = String(names.get(str(occupants[key].member.id), ""))
+		if who.kind == "you":
+			bot = String(flags.olimpiada.name) if flags.has("olimpiada") else "Você"
+		elif who.kind == "member":
+			bot = String(names.get(str(who.member.id), ""))
 		if bot.is_empty():
 			bot = _free_bot(used)
 			used.append(bot)

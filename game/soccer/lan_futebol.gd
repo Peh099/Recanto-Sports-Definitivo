@@ -8,6 +8,7 @@ extends Node
 ## the host's rules come from "futebol_settings" (regras_futebol.gd).
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+const GROUP_LOADING := preload("res://game/net/group_loading.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
 const RULES := preload("res://game/soccer/regras_futebol.gd")
 const STATE := preload("res://game/soccer/estado_lan_futebol.gd")
@@ -72,6 +73,8 @@ func _ready() -> void:
 	olimp = options.get("olimpiada", {})
 	steam_room = bool(options.get("steam", false))
 	_build_ui()
+	if not olimp.is_empty():
+		_open_group_loading()
 	var port := clampi(int(options.get("port", PORT)), 1024, 65535)
 	var transport := preload("res://game/net/sport_transport.gd").open(self, options, hosting, port, RULES.open_seats(int(settings.size)).size() - 1, 3, 3)
 	peer = transport.peer
@@ -571,3 +574,17 @@ func _failed(reason: String) -> void:
 func _exit_tree() -> void:
 	started = false
 	if peer != null: peer.close()
+
+## Group / olympiad: no room screen, a loading screen until the match is on.
+func _open_group_loading() -> void:
+	lobby_screen.hide()
+	GROUP_LOADING.attach(self, "futebol", func(): return started, _loading_text)
+
+## The loading screen's line: who is in, or what went wrong.
+func _loading_text() -> String:
+	var text := String(status.text)
+	if not (text.begins_with("Grupo online") or text.begins_with("Olimpíada") or text.begins_with("Conectando")):
+		return text
+	if hosting:
+		return "%d de %d jogadores conectados" % [players.size(), maxi(1, (olimp.get("seats", {}) as Dictionary).size())]
+	return "Conectando à partida do líder…"

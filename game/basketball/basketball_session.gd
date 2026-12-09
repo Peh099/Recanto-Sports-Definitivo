@@ -1,6 +1,7 @@
 extends Node
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+const GROUP_LOADING := preload("res://game/net/group_loading.gd")
 const PORT := 7826
 var peer: MultiplayerPeer
 var seats: Dictionary = {}
@@ -129,6 +130,8 @@ func _ready() -> void:
 	if result != OK:
 		lobby.start_btn.hide()
 		status.text = "Falha na conexão (%d). Esc para voltar." % result
+		if not olimp.is_empty():
+			_open_group_loading()
 		return
 	if hosting:
 		player_names[0] = String(olimp.get("name", Net.local_display_name()))
@@ -140,6 +143,22 @@ func _ready() -> void:
 				_olimp_opened.call_deferred()
 	else:
 		peer.peer_connected.connect(_announce_identity)
+	if not olimp.is_empty():
+		_open_group_loading()
+
+## Group / olympiad: no room screen, a loading screen until the match is on.
+func _open_group_loading() -> void:
+	lobby_screen.hide()
+	GROUP_LOADING.attach(self, "basquete", func(): return started, _loading_text)
+
+## The loading screen's line: who is in, or what went wrong.
+func _loading_text() -> String:
+	var text := status.text
+	if not (text.begins_with("Sala LAN") or text.begins_with("Conectando")):
+		return text
+	if hosting:
+		return "%d de %d jogadores conectados" % [player_names.size(), maxi(1, (olimp.get("seats", {}) as Dictionary).size())]
+	return "Conectando à partida do líder…"
 
 ## Olympiad host: the room is open, so the olympiad sends the others
 ## here; with nobody to wait for, the match starts now.

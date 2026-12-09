@@ -1,6 +1,7 @@
 extends Node
 
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+const GROUP_LOADING := preload("res://game/net/group_loading.gd")
 ## Host-authoritative ENet LAN. Only input intentions travel from clients.
 const AVATAR_LOOK := preload("res://game/avatar/avatar_look.gd")
 
@@ -246,6 +247,9 @@ func enter_from_menu(options: Dictionary) -> void:
 	olimp = options.get("olimpiada", {})
 	if not olimp.is_empty():
 		player_name.text = String(olimp.name)
+		# Group / olympiad: no room screen, a loading screen until the match is on.
+		panel.hide()
+		GROUP_LOADING.attach(self, "tenis", func(): return started, _loading_text)
 	if options.kind == "host":
 		format_choice.select(1 if int(options.count) == 4 else 0)
 		length.select(int(options.length))
@@ -1047,3 +1051,14 @@ func _save_test_report() -> void:
 	var file := FileAccess.open(test_report_path,FileAccess.WRITE)
 	file.store_string(JSON.stringify({"dash_sent":test_dash_sent,"dash_actors":test_dash_actors.keys(),"host":hosting,"slot":local_slot,"count":court.player_count,"peers":seats.size(),"snapshots":snapshots_received,"commands":commands_received,"dropped":dropped_clients,"bots":range(court.player_count).filter(func(slot): return is_bot(slot)),"state":core,"errors":last_error}))
 	print("TENNIS_LAN_TEST ",JSON.stringify(core))
+
+## The group loading screen's line: who is in, or what went wrong.
+func _loading_text() -> String:
+	if not last_error.is_empty():
+		return last_error
+	for word in GROUP_LOADING.FAILURE_WORDS:
+		if word in status.text.to_lower():
+			return status.text
+	if hosting:
+		return "%d de %d jogadores conectados" % [names.size(), maxi(1, (olimp.get("seats", {}) as Dictionary).size())]
+	return "Conectando à partida do líder…"

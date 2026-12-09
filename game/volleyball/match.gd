@@ -392,7 +392,9 @@ func _build_seats(allies: Array, rivals: Array) -> void:
 				look.shirt = COLORS[team]
 			elif lan != null:
 				if team == 0 and slot == 0:
-					seat.name = String(names[0])
+					# The home team's first seat, when the leader sat elsewhere.
+					var first := String(match_settings.get("first", ""))
+					seat.name = first if CATALOG.BOTS.has(first) and first not in lineup[0] + lineup[1] else String(names[0])
 					seat.traits = CATALOG.BOTS[seat.name]
 					look = CATALOG.bot_look(seat.name, COLORS[team])
 				seat.controller = "bot"

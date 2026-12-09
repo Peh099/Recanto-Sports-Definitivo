@@ -1658,6 +1658,7 @@ func sports_group_members() -> Array:
 			shown = String(_steam.getFriendPersonaName(id)) if id != my_steam_id() else local_display_name()
 		members.append({"id": id, "look": decoded if decoded is Dictionary else {}, "name": shown,
 			"ready": String(_steam.getLobbyMemberData(sports_group_id, id, "ready")) == "1",
+			"seat": String(_steam.getLobbyMemberData(sports_group_id, id, "seat")),
 			"owner": id == int(_steam.getLobbyOwner(sports_group_id))})
 	return members
 
@@ -1673,6 +1674,13 @@ func publish_sports_group_look() -> void:
 func sports_group_ready(value: bool) -> void:
 	if sports_group_id != 0:
 		_steam.setLobbyMemberData(sports_group_id, "ready", "1" if value else "0")
+
+## Member: asks the leader for seat [param key] ("team:slot") on the
+## "Nova partida" page; the leader moves this member there if it is empty.
+## Each ask is new (a stamp), so asking again for the same seat works.
+func sports_group_request_seat(key: String) -> void:
+	if sports_group_id != 0:
+		_steam.setLobbyMemberData(sports_group_id, "seat", "%s|%d" % [key, Time.get_ticks_msec()])
 
 func remove_sports_group_member(id: int) -> void:
 	if owns_sports_group() and id != my_steam_id() and id > 0:

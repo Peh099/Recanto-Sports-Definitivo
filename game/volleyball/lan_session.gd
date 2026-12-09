@@ -1,6 +1,7 @@
 extends Node
 ## Separate multiplayer root, like tennis: never takes over the legacy Net singleton.
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+const GROUP_LOADING := preload("res://game/net/group_loading.gd")
 const MATCH := preload("res://game/volleyball/match.gd")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
 const STATE := preload("res://game/volleyball/lan_state.gd")
@@ -88,6 +89,8 @@ func _ready() -> void:
 	olimp = options.get("olimpiada", {})
 	steam_room = bool(options.get("steam", false))
 	_build_ui()
+	if not olimp.is_empty():
+		_open_group_loading()
 	var port := clampi(int(options.get("port", PORT)), 1024, 65535)
 	var transport := preload("res://game/net/sport_transport.gd").open(self, options, hosting, port, int(settings.team_size) * 2 - 1, 3, 2)
 	peer = transport.peer
@@ -788,3 +791,17 @@ func _exit_tree() -> void:
 ## The venue's title, with " · Caos" when the room plays the Modo Caos.
 func _venue_title() -> String:
 	return String(MATCH.TABLE.venue(int(settings.get("map", 0))).title) + (" · Caos" if MATCH.TABLE.chaos(settings) else "")
+
+## Group / olympiad: no room screen, a loading screen until the match is on.
+func _open_group_loading() -> void:
+	lobby_screen.hide()
+	GROUP_LOADING.attach(self, "volei", func(): return started, _loading_text)
+
+## The loading screen's line: who is in, or what went wrong.
+func _loading_text() -> String:
+	var text := String(status.text)
+	if not (text.begins_with("Grupo online") or text.begins_with("Olimpíada") or text.begins_with("Conectando")):
+		return text
+	if hosting:
+		return "%d de %d jogadores conectados" % [players.size(), maxi(1, (olimp.get("seats", {}) as Dictionary).size())]
+	return "Conectando à partida do líder…"

@@ -9,6 +9,7 @@ const FRIEND_BOTS := preload("res://game/core/bots_amigos.gd")
 const ATTR := preload("res://game/core/atributos_atleta.gd")
 const BOT_STYLES := ["equilibrado", "velocista", "potencia", "tecnico", "saltador", "defensor"]
 const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
+const GROUP_LOADING := preload("res://game/net/group_loading.gd")
 const ATHLETE_PHYSICS := preload("res://game/avatar/athlete_physics.gd")
 const COLLIDER := preload("res://game/avatar/body_collider.gd")
 const KEYS := preload("res://game/core/teclas_esportes.gd")
@@ -125,12 +126,16 @@ func _ready() -> void:
 	olimp = settings.get("olimpiada",{})
 	network = String(settings.get("network",""))
 	host = network != "join"
-	local_slot = 0 if host else -1
+	# A group / olympiad host sits where the setup put it (either team).
+	local_slot = (int(olimp.get("seats", {}).get(String(olimp.get("name", "")), 0)) if not olimp.is_empty() else 0) if host else -1
+	peers = {1: maxi(local_slot, 0)}
 	rules.setup(int(settings.get("size",1)))
 	_build_room()
 	_build_actors(rules.team_size*2)
 	_build_ui()
 	_build_network()
+	if not network.is_empty() and not olimp.is_empty():
+		GROUP_LOADING.attach(self, "sinuca", func(): return started, _loading_text)
 	_prepare_turn()
 	if DisplayServer.get_name() != "headless": MusicManager.play("sinuca",0.6)
 	# The presentation every sport opens with; on LAN the seats fill as
@@ -201,7 +206,7 @@ func _build_actors(count: int) -> void:
 	looks.clear()
 	var roster: Array = settings.get("roster",["Você","Luis","Hian","Edinho"])
 	for i in count:
-		var own := i == 0
+		var own := i == maxi(local_slot, 0)
 		var title := String(roster[i]) if i < roster.size() else "Luis"
 		var tint := VISUAL.CORAL if i%2 == 0 else VISUAL.MINT
 		var look := LOOK.local_look() if own else (FRIENDS.bot_look(title,tint) if FRIENDS.BOTS.has(title) else LOOK.bot_look(i,tint))
@@ -224,7 +229,7 @@ func _build_actors(count: int) -> void:
 		tag.set_meta("base_tint", tint)
 		actor.root.add_child(tag)
 	if view_cue != null: view_cue.queue_free()
-	view_cue = actors[0].cue.duplicate() as Node3D
+	view_cue = actors[maxi(local_slot, 0)].cue.duplicate() as Node3D
 	add_child(view_cue)
 	if view_chalk != null: view_chalk.queue_free()
 	view_chalk = TABLE.box(self,Vector3.ZERO,Vector3(0.022,0.022,0.022),Color("#4da2c2"))
@@ -975,7 +980,7 @@ func _present_match() -> void:
 	var hotseat := bool(settings.get("hotseat",false))
 	var sides := [{"label":"EQUIPE 1","color":VISUAL.CORAL,"athletes":[]},{"label":"EQUIPE 2","color":VISUAL.MINT,"athletes":[]}]
 	for i in actors.size():
-		var own := i == 0 and not hotseat
+		var own := i == maxi(local_slot, 0) and not hotseat
 		var tag := "VOCÊ" if own else ("P%d" % (i+1) if hotseat else "CPU")
 		var live: ATTR.Live = actor_attrs[i] if i < actor_attrs.size() else null
 		sides[i%2].athletes.append({"look":looks[i],"name":preload("res://game/ui/recanto/versus_intro.gd").player_name() if own else names[i],
@@ -1111,7 +1116,7 @@ func _join(look: Dictionary, wanted := "") -> void:
 	if not olimp.is_empty():
 		# Olympiad: the slot the draw gave this person (also mid-match).
 		var fixed := int(olimp.seats.get(wanted,-1))
-		if fixed <= 0 or fixed >= actors.size() or fixed in peers.values(): return
+		if fixed < 0 or fixed >= actors.size() or fixed in peers.values(): return
 		peers[sender] = fixed
 		looks[fixed] = LOOK.clean(look)
 		names[fixed] = wanted
@@ -1200,3 +1205,12 @@ func _client_render(dt: float) -> void:
 		physics.balls[id].q = (physics.balls[id].q as Quaternion).slerp(source.q,blend)
 	state_time += dt
 	if stroke_time >= 0: stroke_time += dt
+
+## Group / olympiad loading screen's line: who is in, or what went wrong.
+func _loading_text() -> String:
+	var text := String(rules.message)
+	if host and (text.begins_with("Grupo online") or text.begins_with("Olimpíada")):
+		return "%d de %d jogadores conectados" % [peers.size(), maxi(1, (olimp.get("seats", {}) as Dictionary).size())]
+	if not host and (text.is_empty() or local_slot < 0) and not ("falhou" in text or "desconectou" in text):
+		return "Conectando à partida do líder…"
+	return text
