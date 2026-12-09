@@ -12,6 +12,10 @@ var position := Vector3.ZERO
 var velocity := Vector3.ZERO
 ## Lateral acceleration from in-air stick curve; decays over time.
 var curve := 0.0
+## Serve spin (match.gd _serve_spin): x = sideways acceleration (m/s², world
+## x), y = extra fall (m/s²; > 0 topspin dips, < 0 backspin floats). Unlike
+## curve it does not fade: it lasts until the next touch, bounce or net.
+var spin := Vector2.ZERO
 ## Extra gravity for driven serves and tips (1 = normal).
 var gravity_scale := 1.0
 ## Float serve wobble amplitude (0 = none) and its phase.
@@ -65,6 +69,7 @@ func hold(at: Vector3) -> void:
 	curve = 0.0
 	gravity_scale = 1.0
 	float_amount = 0.0
+	spin = Vector2.ZERO
 	spike_lock = 0.0
 	frozen = true
 	grounded = false
@@ -94,6 +99,8 @@ func step(dt: float) -> void:
 		var horizontal := Vector2(velocity.x, velocity.z).length()
 		velocity.x += curve * (horizontal / float(_ball.curva_ref)) * dt
 		curve *= exp(-dt / float(_ball.curva_tempo))
+		velocity.x += spin.x * dt
+		velocity.y -= spin.y * dt
 		if float_amount > 0.0:
 			_float_phase += dt * 7.0
 			velocity.x += sin(_float_phase) * float_amount * 6.0 * dt
@@ -131,6 +138,7 @@ func _floor(dt: float) -> void:
 			velocity.y = bounce
 		curve = 0.0
 		float_amount = 0.0
+		spin = Vector2.ZERO
 		gravity_scale = 1.0
 
 ## Bounces off the arena box (base game ball._bounce_walls).
@@ -193,6 +201,7 @@ func _net_and_antennas(previous: Vector3) -> void:
 		position = Vector3(cross.x, cross.y, signf(previous.z) * (r + 0.03))
 	curve = 0.0
 	float_amount = 0.0
+	spin = Vector2.ZERO
 
 func _mark_net(kind: String, at: Vector3, speed: float) -> void:
 	net_event = kind
@@ -244,6 +253,7 @@ func launch(kind: int, from: Vector3, target: Vector3, power: float, options := 
 	grounded = false
 	rolling = false
 	float_amount = 0.0
+	spin = Vector2.ZERO
 	gravity_scale = 1.0
 	touched_once = true
 	last_power = power
@@ -394,6 +404,7 @@ func block_deflect(center: Vector3, aim: Vector3, late: float, incoming_kind: in
 		velocity = stuff
 	curve = 0.0
 	float_amount = 0.0
+	spin = Vector2.ZERO
 	gravity_scale = 1.0
 	return style
 
@@ -437,6 +448,7 @@ func shank(rng: RandomNumberGenerator) -> void:
 	velocity = Vector3(cos(angle) * flat, rng.randf_range(2.0, 4.5), sin(angle) * flat)
 	curve = 0.0
 	float_amount = 0.0
+	spin = Vector2.ZERO
 	touched_once = true
 
 ## Where the ball reaches [param height] on its way down (no net/floor), or

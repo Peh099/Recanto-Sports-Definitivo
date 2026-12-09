@@ -110,6 +110,13 @@ static func apply(court: Node3D, data: Dictionary) -> void:
 			court.view.replay_started()
 		else:
 			court.view.replay_ended()
+		# The Caos event pauses for the replay and goes on where it was,
+		# as on the host (match.gd): nothing needs resending after it.
+		if court.chaos != null:
+			if court.replay.playing:
+				court.chaos.begin_replay()
+			else:
+				court.chaos.end_replay()
 	if court.phase == court.Phase.FINISHED and not court.view.get_meta("lan_finished", false):
 		court.view.set_meta("lan_finished", true)
 		var winner := 0 if int(court.referee.sets[0]) >= court.referee.sets_to_win else 1

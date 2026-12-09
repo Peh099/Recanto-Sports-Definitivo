@@ -105,6 +105,9 @@ var rng := RandomNumberGenerator.new()
 var _accum := 0.0
 var _hitstop := 0.0
 var _landed := false
+## Serve spin window (_serve_spin): the server's seat id and seconds left.
+var _spin_seat := -1
+var _spin_left := 0.0
 var _server_ready := 0.0
 var _bot_serve: Dictionary = {}
 var _block_follow_until := 0.0
@@ -649,6 +652,7 @@ func _toss(server: Seat, up: float, drift: Vector3) -> void:
 func _rally(dt: float) -> void:
 	_bot_brains(dt)
 	_move_bodies(dt)
+	_serve_spin(dt)
 	var before := ball.position
 	ball.step(dt)
 	_ball_events(before)
@@ -1194,6 +1198,8 @@ func _do_touch(s: Seat, kind: int, charge: float, target: Vector3, options := {}
 	if fault != "":
 		referee.fault(s.team, fault)
 		return true
+	# Any touch ends the serve's spin window (a serve opens a new one below).
+	_spin_left = 0.0
 	var t: Dictionary = TUNING.get_section("toque")
 	var touch_number := (referee.touches + 1) if referee.touch_team == s.team else 1
 	var from := ball.position
@@ -1351,6 +1357,9 @@ func _serve_touch(s: Seat, charge: float, target: Vector3, stick: Vector2) -> vo
 		ball.launch(KIND.BUMP, from, target, clampf(charge * serve_forca, 0.3, 1.0), {"serve": true})
 		s.action = "serve"
 	ball.touched_once = true
+	# W/A/S/D right after the hit give the serve its spin (_serve_spin).
+	_spin_seat = s.id
+	_spin_left = float(sv.get("efeito", {}).get("janela", 0.0))
 	s.contact = {"at": from, "kind": KIND.SPIKE, "clock": referee.clock,
 		"serve": true, "serve_airborne": s.body.airborne}
 	referee.on_serve(s.id)
@@ -1358,6 +1367,28 @@ func _serve_touch(s: Seat, charge: float, target: Vector3, stick: Vector2) -> vo
 	s.action_time = 0.0
 	view.contact_sound(KIND.SPIKE if s.body.airborne else KIND.BUMP, charge)
 	phase = Phase.LIVE
+
+## Serve spin (saque.efeito): for efeito.janela s after a person's serve,
+## until someone else touches it or it comes back (a block), W/A/S/D spin it: A/D
+## bend it sideways (as seen on screen), W dips it (topspin), S floats it
+## (backspin). The spin builds up at efeito.ganho while keys are held and
+## then stays for the whole flight (flight.gd spin). Bots serve as before.
+func _serve_spin(dt: float) -> void:
+	if _spin_left <= 0.0:
+		return
+	_spin_left -= dt
+	var s := seat_by_id(_spin_seat)
+	if s == null or s.controller == "bot" or phase != Phase.LIVE or ball.frozen or ball.grounded \
+			or side(s.team) * ball.velocity.z > 0.0:
+		_spin_left = 0.0
+		return
+	var move: Vector2 = s.intent.move
+	if move.length() < 0.1:
+		return
+	var e: Dictionary = TUNING.get_section("saque").efeito
+	var ahead := move.y * -side(s.team)
+	var target := Vector2(move.x * float(e.lado), ahead * (float(e.topspin) if ahead > 0.0 else float(e.backspin)))
+	ball.spin = ball.spin.move_toward(target, float(e.ganho) * dt)
 
 ## Server reaching the tossed ball: humans hit with their pending touch;
 ## bots strike at the right moment.

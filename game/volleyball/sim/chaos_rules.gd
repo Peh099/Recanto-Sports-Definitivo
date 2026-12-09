@@ -614,6 +614,8 @@ var _live: Array = []
 ## Replay starts: the live event pauses (its timers and tweens) and its
 ## state is kept to come back to.
 func begin_replay() -> void:
+	if hazards.process_mode == Node.PROCESS_MODE_DISABLED:
+		return  # already in a replay
 	_live = snapshot()
 	hazards.process_mode = Node.PROCESS_MODE_DISABLED
 
@@ -634,6 +636,8 @@ func show_snapshot(pieces: Array) -> void:
 
 ## Replay over: the live event comes back where it was and goes on.
 func end_replay() -> void:
+	if hazards.process_mode != Node.PROCESS_MODE_DISABLED:
+		return  # no replay to end (an empty _live would hide every piece)
 	show_snapshot(_live)
 	_live.clear()
 	hazards.process_mode = Node.PROCESS_MODE_INHERIT
@@ -680,7 +684,11 @@ func network_pieces() -> Array:
 		pieces.append([indices, (node as Node3D).transform, (node as Node3D).visible])
 	return pieces
 
-## Guest: applies the pieces that changed (network_pieces()).
+## Guest: checks its pieces against the host's (network_pieces()). The
+## guest animates every event itself from its start, a little later than the
+## host, so a piece is put where the host has it only when it is clearly off
+## (NET_FAR metres, or shown / hidden the other way) in two checks in a row:
+## a check that is merely older than the local animation never pulls it back.
 func show_network_pieces(pieces: Array) -> void:
 	for piece in pieces:
 		var node: Node = hazards
@@ -689,9 +697,26 @@ func show_network_pieces(pieces: Array) -> void:
 				node = null
 				break
 			node = node.get_child(int(index))
-		if node is Node3D:
-			node.transform = piece[1]
-			node.visible = piece[2]
+		if not node is Node3D:
+			continue
+		var body := node as Node3D
+		var key := str(piece[0])
+		var want: Transform3D = piece[1]
+		var off := body.visible != bool(piece[2]) or body.transform.origin.distance_to(want.origin) > NET_FAR
+		if not off:
+			_net_off.erase(key)
+			continue
+		var count := int(_net_off.get(key, 0)) + 1
+		if count >= 2:
+			body.transform = want
+			body.visible = bool(piece[2])
+			_net_off.erase(key)
+		else:
+			_net_off[key] = count
+
+## Guest: pieces found off in the last check (show_network_pieces).
+var _net_off := {}
+const NET_FAR := 1.0
 
 func show_network_event(args: Array) -> void:
 	var event := String(args[0])

@@ -317,6 +317,7 @@ func _take_off() -> void:
 
 func _air_step(dt: float, intent: Intent) -> void:
 	_face_attack(dt, intent)
+	_air_control(dt, intent)
 	var b: Dictionary = TUNING.get_section("bloqueio")
 	# Block (base game, held): the arms go up while the button is held in the
 	# air and come down when it is let go; it can start any time in the jump
@@ -341,6 +342,21 @@ func _air_step(dt: float, intent: Intent) -> void:
 				block_lane = wanted
 				_lane_shifted = true
 				_shift_progress = 0.0
+
+## A person keeps steering in the air (atleta.ar: [acceleration m/s², top
+## speed as a share of the run]): W/A/S/D bend the flight without braking a
+## faster run-up; with no keys the jump keeps its momentum. Bots jump as
+## before (their timing is planned for a fixed flight).
+func _air_control(dt: float, intent: Intent) -> void:
+	if is_bot or intent.move.length() < 0.1:
+		return
+	var air: Array = _a.get("ar", [9.0, 0.7])
+	var flat := Vector3(velocity.x, 0.0, velocity.z)
+	var wish := Vector3(intent.move.x, 0.0, intent.move.y) * max_speed() * float(air[1]) * slow_speed
+	var target := wish.normalized() * maxf(wish.length(), flat.length())
+	flat = flat.move_toward(target, float(air[0]) * slow_accel * dt)
+	velocity.x = flat.x
+	velocity.z = flat.z
 
 ## In the air the athlete turns to face the attack: toward the net, or for a
 ## human toward the aim when it is across the net (atleta.giro_ar rad/s).

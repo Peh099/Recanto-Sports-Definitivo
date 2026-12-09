@@ -35,7 +35,8 @@ func test_spike_still_travels_downward_and_faster_than_10_m_s() -> void:
 	assert_float(ball.velocity.y).is_less(0.0)
 	assert_float(ball.velocity.length()).is_greater(10.0)
 
-func test_dive_slides_under_2_5_m_and_stops_dead() -> void:
+## 2026-12-09: the dive goes a little farther (was under 2.5 m, ~2.1 m).
+func test_dive_slides_2_3_to_2_8_m_and_stops_dead() -> void:
 	# Arrange: a full-strength dive toward the aim (no ball target).
 	var body := BODY.new()
 	body.endless_stamina = true
@@ -52,7 +53,7 @@ func test_dive_slides_under_2_5_m_and_stops_dead() -> void:
 	for i in 60:
 		body.step(DT, intent, 22.0)
 	# Assert
-	assert_float(end_x).is_less(2.5)
+	assert_float(end_x).is_between(2.3, 2.8)
 	assert_float(body.position.x - end_x).is_less(0.02)
 
 func test_bot_set_lands_where_the_human_attacker_stands() -> void:

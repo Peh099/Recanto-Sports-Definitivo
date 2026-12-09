@@ -44,6 +44,11 @@ var ball_target := Vector3.ZERO
 ## Host: Caos hazard pieces as last sent (path -> [transform, visible]); only
 ## the changed ones go out, on a reliable channel, 15 times a second.
 var _chaos_sent := {}
+## Pieces that moved lately -> checks they are still sent in (_send_chaos).
+var _chaos_recent := {}
+## Seconds between two Caos checks, and how many checks carry a moved piece.
+const CHAOS_CHECK := 0.5
+const CHAOS_REPEAT := 3
 var _chaos_left := 0.0
 var _chaos_replay := false
 ## Host: the replayed hazard pieces as last sent (path -> [global transform,
@@ -410,6 +415,7 @@ func _clear_court() -> void:
 	snapshots_received = 0
 	snapshot_age = 0.0
 	_chaos_sent.clear()
+	_chaos_recent.clear()
 	_replay_sent.clear()
 	_chaos_replay = false
 	_shadow = null
@@ -510,9 +516,15 @@ func _process(delta: float) -> void:
 			var own: RefCounted = court.seats[local_slot].body
 			own.position = Vector3(_shadow.position.x, own.position.y, _shadow.position.z)
 
-## Host: the Caos hazard pieces that changed since the last send, reliable,
-## 15 times a second. After a replay (which moves pieces on the guests)
-## everything is sent again.
+## Host: the Caos hazards play on every guest from their start event
+## (broadcast_event "hazard") and animate there the same way from that
+## moment, so their pieces are not streamed: a stream ~a few hundred ms old
+## kept pulling the guests' smooth animation back (the Caos "lag"). Twice a
+## second the pieces that moved lately go out as a check; a guest corrects
+## only a piece that is clearly off twice in a row (chaos_rules.gd
+## show_network_pieces). The first check only records how things are (both
+## ends built the same court); a replay is paused and restored by the
+## guests too (lan_state.gd), so nothing is resent after it.
 func _send_chaos(delta: float) -> void:
 	if court.chaos == null:
 		return
@@ -522,19 +534,25 @@ func _send_chaos(delta: float) -> void:
 		return
 	if _chaos_replay:
 		_chaos_replay = false
-		_chaos_sent.clear()
 		_replay_sent.clear()
 	_chaos_left -= delta
 	if _chaos_left > 0.0:
 		return
-	_chaos_left = 1.0 / 15.0
+	_chaos_left = CHAOS_CHECK
+	var baseline := _chaos_sent.is_empty()
 	var changed: Array = []
 	for piece in court.chaos.network_pieces():
 		var key := str(piece[0])
 		var value := [piece[1], piece[2]]
 		if _chaos_sent.get(key) != value:
 			_chaos_sent[key] = value
+			if not baseline:
+				_chaos_recent[key] = CHAOS_REPEAT
+		if _chaos_recent.has(key):
 			changed.append(piece)
+			_chaos_recent[key] = int(_chaos_recent[key]) - 1
+			if int(_chaos_recent[key]) <= 0:
+				_chaos_recent.erase(key)
 	if not changed.is_empty():
 		_chaos_pieces.rpc(generation, var_to_bytes(changed).compress(FileAccess.COMPRESSION_GZIP))
 
