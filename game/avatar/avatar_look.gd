@@ -319,6 +319,8 @@ static func clean(source: Variant) -> Dictionary:
 			if items.get(slot) == id:
 				equipped[slot] = id
 	look["equipped"] = equipped
+	# Bots (dress_bot()): shirts and uniforms take the team colour as their main colour.
+	look["team_items"] = raw.get("team_items") == true
 	# Athlete card (style and specialties, game/core/atributos_atleta.gd).
 	look["ficha"] = preload("res://game/core/atributos_atleta.gd").clean_ficha(raw.get("ficha", {}))
 	return look
@@ -336,9 +338,57 @@ static func clean_number(value: Variant) -> int:
 
 static func bot_look(index: int, color: Color) -> Dictionary:
 	var skin := [Color("#a86846"), Color("#e9ac83"), Color("#85563e"), Color("#d08a60")]
-	return {"skin": skin[index % skin.size()], "shirt": color, "hair_style": index % 3,
+	var look := {"skin": skin[index % skin.size()], "shirt": color, "hair_style": index % 3,
 		"number": BOT_NUMBERS[posmod(index, BOT_NUMBERS.size())],
 		"height": float(index % 3 - 1) * 0.28, "weight": float(index % 4 - 1) * 0.20}
+	return dress_bot(look, "bot_%d" % index)
+
+## Chance of a bot wearing a random shop item in each slot (dress_bot()), in
+## draw order. A uniform ("roupa") replaces the shirt and shorts draws, so it
+## shows. Shirts and uniforms take the team colour (team_items). "rosto" is left
+## out so the friends' faces stay recognisable, "asas" to keep bots sporty.
+const BOT_OUTFIT_CHANCE := {"roupa": 0.15, "camisa": 0.85, "calça": 0.8, "meias": 0.5,
+	"calçados": 0.85, "cabeça": 0.4, "orelhas": 0.2, "pescoço": 0.3, "braços": 0.3,
+	"pernas": 0.2, "pulsos": 0.5, "joelhos": 0.3, "costas": 0.25}
+
+## Returns [param look] wearing random shop items in its empty slots: items
+## already equipped (a friend's glasses or chain) and the body, face and hair
+## are kept. Items only sold to bots or for one sport are never picked. Shirts
+## and uniforms keep the team colour as their main colour. The draw depends
+## only on [param key] and [param day] (default: today's local date), so every
+## machine of an online match sees the same outfit, and it changes daily.
+static func dress_bot(look: Dictionary, key: String, day := "") -> Dictionary:
+	var dressed := look.duplicate(true)
+	var equipped: Dictionary = (dressed.get("equipped", {}) as Dictionary).duplicate() if dressed.get("equipped") is Dictionary else {}
+	if day.is_empty():
+		day = Time.get_date_string_from_system()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = ("%s|%s" % [key, day]).hash()
+	for slot in BOT_OUTFIT_CHANCE:
+		# Drawn for every slot, even a filled one, so one friend's fixed item
+		# does not shift the rest of their outfit.
+		var roll := rng.randf()
+		var pick := rng.randi()
+		if equipped.has(slot) or roll >= float(BOT_OUTFIT_CHANCE[slot]):
+			continue
+		if slot in ["camisa", "calça"] and equipped.has("roupa"):
+			continue
+		var choices := bot_outfit_items(slot)
+		if not choices.is_empty():
+			equipped[slot] = choices[pick % choices.size()]
+	dressed["equipped"] = equipped
+	dressed["team_items"] = true
+	return dressed
+
+## Shop items of [param slot] a bot may wear: sold to players and not tied to
+## one sport, in catalog order.
+static func bot_outfit_items(slot: String) -> Array[String]:
+	var items: Array[String] = []
+	for id in CATALOG:
+		var item: Dictionary = CATALOG[id]
+		if item.slot == slot and not item.get("bots_only", false) and not item.has("sport"):
+			items.append(String(id))
+	return items
 
 static func preload_body_async() -> void:
 	if experimental_model != null:
@@ -433,6 +483,8 @@ static func _build_catalog() -> Dictionary:
 static func shirt_color(look: Dictionary) -> Color:
 	var equipped: Dictionary = look.equipped
 	var kit: Dictionary = CATALOG.get(equipped.get("roupa", ""), {})
+	if look.get("team_items", false):
+		return look.shirt
 	return kit.get("base", look.shirt)
 
 static func apply(avatar: Node3D, source: Dictionary) -> void:
@@ -680,7 +732,7 @@ static func _apply_experimental(avatar: Node3D, rig: Skeleton3D, look: Dictionar
 					var kit: Dictionary = SPORTS_UNIFORMS.get(look.equipped.get("roupa", ""), {})
 					if not kit.is_empty():
 						fabric.set_shader_parameter("kit_pattern", kit.pattern)
-						fabric.set_shader_parameter("kit_base", kit.base)
+						fabric.set_shader_parameter("kit_base", shirt_color(look))
 						fabric.set_shader_parameter("kit_accent", kit.accent)
 					fabric.set_shader_parameter("inspect_body", false)
 					if clothing.indices.has(surface):
@@ -1004,7 +1056,11 @@ static func _item_colors(look: Dictionary) -> Dictionary:
 	for slot in look.equipped:
 		var item: Dictionary = CATALOG.get(look.equipped[slot], {})
 		if item.has("part") and item.has("colors"):
-			out[item.part] = item.colors
+			var colors: Array = item.colors
+			if slot == "camisa" and look.get("team_items", false):
+				colors = colors.duplicate()
+				colors[0] = look.shirt
+			out[item.part] = colors
 	return out
 
 ## Pieces rebuilt or added outside the base body, each a list of

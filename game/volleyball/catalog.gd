@@ -56,7 +56,8 @@ const LOOKS := {
 }
 
 ## The look of friend [param name] in [param shirt]'s team colour: their
-## face and hair (LOOKS), their body (BOTS) and the shirt.
+## face and hair (LOOKS), their body (BOTS) and the shirt, plus random shop
+## items in the slots they leave empty (avatar_look.gd dress_bot()).
 static func bot_look(name: String, shirt: Color) -> Dictionary:
 	var traits: Dictionary = BOTS[name]
 	var look: Dictionary = (LOOKS.get(name, {}) as Dictionary).duplicate(true)
@@ -70,7 +71,7 @@ static func bot_look(name: String, shirt: Color) -> Dictionary:
 		look.hair_style = traits.hair_style
 	if not look.has("brow_color") and look.has("hair"):
 		look.brow_color = look.hair
-	return look
+	return preload("res://game/avatar/avatar_look.gd").dress_bot(look, name)
 
 ## Shown for a bot that may be any of them (the setup screen's first option).
 const RANDOM := "Aleatório"
