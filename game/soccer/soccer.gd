@@ -18,7 +18,7 @@ extends Node3D
 ## EM CHAMAS, VIRADA and DECISIVO switch on during the match.
 ##
 ## Match settings: GameConfig meta "futebol_settings", chosen on the menu's
-## setup page (team size, side, by time or by goals, the bots of each team;
+## setup page (pitch, team size, side, by time or by goals, the bots of each team;
 ## game/soccer/regras_futebol.gd). A tie when the clock runs out goes to
 ## golden goal.
 
@@ -37,6 +37,12 @@ const PAUSE_SCENE := preload("res://game/ui/pause_menu.tscn")
 const RULES := preload("res://game/soccer/regras_futebol.gd")
 const NET_STATE := preload("res://game/soccer/estado_lan_futebol.gd")
 const TUNING := preload("res://game/soccer/ajustes_futebol.gd")
+## Plays as pure rules: Q's pick, the shot's spin, turning runs, lofted
+## passes, the keeper's distribution, team play, strikes in the air, pitches.
+const PLAYS := preload("res://game/soccer/jogadas_futebol.gd")
+const CINEMA := preload("res://game/soccer/cinema_futebol.gd")
+const REPLAY := preload("res://game/soccer/replay_futebol.gd")
+const POSES := preload("res://game/ui/recanto/poses_menu.gd")
 ## Futebol Caos: its rules and its look.
 const CHAOS := preload("res://game/soccer/caos_futebol.gd")
 const CHAOS_FX := preload("res://game/soccer/efeitos_caos_futebol.gd")
@@ -141,11 +147,29 @@ class Athlete:
 	var ginga := 0.0
 	var fire_armed := 0.0
 	var power_think := 0.0
+	## Drible (Shift with the ball): seconds left of the cut, and until the next.
+	var cut_t := 0.0
+	var cut_cool := 0.0
+	## Seconds carrying the ball since getting it (a solo run, coletivo).
+	var solo := 0.0
+	## Seconds since getting the ball (posse.protecao_s shields it).
+	var held_t := 0.0
+	## Dribble combos (fintas): seconds left to chain one after a cut, the
+	## cut's direction, and seconds until the next combo.
+	var combo_t := 0.0
+	var combo_dir := Vector3.ZERO
+	var feint_cool := 0.0
 
 var athletes: Array[Athlete] = []
 var ball: MeshInstance3D
 var ball_shadow: MeshInstance3D
 var ball_velocity := Vector3.ZERO
+## The shot's spin (jogadas_futebol.gd spin_target): x/z sideways m/s², y
+## extra fall (> 0 dips). Cleared by any touch, a board or the frame.
+var ball_spin := Vector3.ZERO
+## The person who may still bend their shot, and for how long (s).
+var _spin_seat := -1
+var _spin_left := 0.0
 var owner_index := -1
 var last_touch_team := -1
 var last_kicker := -1
@@ -162,6 +186,9 @@ var state := "kickoff"           ## kickoff | play | goal | over
 var state_time := 0.0
 var kickoff_team := 0
 var human_index := 2
+## Treino (settings.training): only the home team is built, the clock never
+## runs and every goal restarts with the ball at the own feet.
+var training := false
 ## LAN session (game/soccer/lan_futebol.gd) when playing on the network.
 var lan: Node = null
 ## Settings handed over by the LAN session (otherwise GameConfig's).
@@ -185,7 +212,46 @@ var presenting := false
 var autoplay := false
 ## QA counters: passes, shots, tackles that won the ball, keeper saves.
 var stats := {"passes": 0, "chutes": 0, "carrinhos": 0, "defesas": 0, "posse_trocas": 0, "bolas_destravadas": 0,
-	"caixas": 0, "poderes": 0, "queimados": 0, "especiais": 0}
+	"caixas": 0, "poderes": 0, "queimados": 0, "especiais": 0, "reposicoes": 0,
+	"passes_altos": 0, "aereos": 0, "dribles": 0, "cinematicos": 0, "bicicletas": 0, "fintas": 0, "fintas_certas": 0, "replays": 0}
+## The cinematic play running (cinema_futebol.gd; {} when none): {kind,
+## actor, t (real s in), freeze, slow, scale, title, color, released, and
+## per kind aim / ball_at / velocity / header / struck}.
+var cinema: Dictionary = {}
+var _cinema_cool := 0.0
+var _cinema_overlay: CanvasLayer
+## Seconds each seat has held a full shot charge (the superchute).
+var _full_hold: Dictionary = {}
+## The ball in flight came from a cinematic strike (saving it is epic).
+var _cinema_shot := false
+var _cam_look := Vector3.ZERO
+## The camera cuts (no glide) into and out of a cinematic.
+var _cam_cut := false
+var _hud_layer: CanvasLayer
+## Goal replays (replay_futebol.gd): the frames kept, the overlay, whether
+## one plays, its start on the recorder's clock, real s into it, the camera
+## style, and real s since the goal (the recording stops depois_s after it).
+## [member replays] false turns them off (measurement tools).
+var replays := true
+var _recorder := REPLAY.Recorder.new()
+var _replay_overlay: CanvasLayer
+var _replay_on := false
+var _replay_from := 0.0
+var _replay_t := 0.0
+var _replay_style := 0
+var _since_goal := 0.0
+## The ball of a chapéu or caneta: its owner picking it up keeps the move going.
+var _feint_ball := false
+## Seats whose shoot button started a chapéu: ignored until let go.
+var _shoot_lock: Dictionary = {}
+## Name next to REPLAY (the scorer, on the host).
+var _replay_title := ""
+## QA: the mate the keeper's last distribution went to.
+var throw_target := -1
+## Who the ball in flight was passed to (-1: nobody): he comes to meet it.
+var pass_target := -1
+## QA: what the last shot was (chute, voleio, cabeceio) when it goes in.
+var last_shot_kind := ""
 var match_reward := {}
 var camera: Camera3D
 var pause_menu: PauseMenu
@@ -210,11 +276,18 @@ var _message: Label
 var _message_left := 0.0
 var _stamina_bar: ProgressBar
 var _charge_bar: ProgressBar
+var _charge_fill: StyleBoxFlat
+## Over the bar: CHUTE while charging a shot, PASSE / PASSE ALTO while the
+## pass is held.
+var _charge_label: Label
 ## Command card of the bottom-left corner and its F1 sheet (painel_comandos.gd).
 var painel: PainelComandos
 var _result: PanelContainer
 # Futebol Caos (settings.chaos; caos_futebol.gd has the rules).
 var chaos := false
+## The pitch played on (futebol.json mapas): colors, ball roll and bounce,
+## the athletes' pace and grip.
+var pitch: Dictionary = {}
 ## Boxes on the pitch: id -> [power, position].
 var boxes: Dictionary = {}
 var _box_id := 0
@@ -227,8 +300,25 @@ var fire_ball := 0
 var fire_kicker := -1
 ## Seconds left of each team's keeper's giant hands.
 var giant_hands := [0.0, 0.0]
+## Trave Maluca: width of the goal each team defends (1 normal), the
+## seconds it lasts, and the width the frames are drawn at now (eases in).
+var goal_size := [1.0, 1.0]
+var _goal_left := 0.0
+var _goal_drawn := [1.0, 1.0]
+## Each team's goal frame (scaled on z) and the end boards beside it.
+var _goal_frames: Array = [null, null]
+var _end_boards: Array = [[], []]
 ## Whoever passed to the current carrier's team (an assist if it ends in a goal).
 var assist_from := -1
+## Completed passes in a row by each team (team play, jogadas_futebol.gd).
+var pass_chain := [0, 0]
+## The shot in flight: passes before it and the shooter's solo run (s); the
+## keeper's reach against it (jogadas_futebol.gd keeper_reach).
+var _shot_chain := 0
+var _shot_solo := 0.0
+## Seconds each seat has held pass (-1: not held); the HUD fills its bar to
+## the lofted pass with it (a guest gets it in the snapshot).
+var pass_holds: Dictionary = {}
 var _last_kick_pass := false
 var _fx: Node3D
 var _power_labels: Array[Label] = []
@@ -254,6 +344,8 @@ func _ready() -> void:
 		lineup = RULES.resolve_names(settings.roster, _rng)
 	settings.lineup = lineup
 	chaos = bool(settings.chaos)
+	training = bool(settings.get("training", false))
+	pitch = PLAYS.map(int(settings.get("map", 0)))
 	_build_pitch()
 	_build_stadium()
 	_build_athletes()
@@ -269,6 +361,10 @@ func _ready() -> void:
 	add_child(camera)
 	camera.make_current()
 	_build_hud()
+	_cinema_overlay = CINEMA.Overlay.new()
+	add_child(_cinema_overlay)
+	_replay_overlay = REPLAY.Overlay.new()
+	add_child(_replay_overlay)
 	_build_pause_menu()
 	_crowd_voice = AudioStreamPlayer.new()
 	_crowd_voice.stream = SOUND_CROWD
@@ -301,7 +397,7 @@ func _box(at: Vector3, size: Vector3, color: Color, parent: Node3D = self) -> Me
 	parent.add_child(node)
 	return node
 
-func _cylinder(at: Vector3, radius: float, height: float, color: Color, sides := 16) -> MeshInstance3D:
+func _cylinder(at: Vector3, radius: float, height: float, color: Color, sides := 16, parent: Node3D = self) -> MeshInstance3D:
 	var mesh := CylinderMesh.new()
 	mesh.top_radius = radius
 	mesh.bottom_radius = radius
@@ -311,7 +407,7 @@ func _cylinder(at: Vector3, radius: float, height: float, color: Color, sides :=
 	node.mesh = mesh
 	node.material_override = _paint(color, 0.4)
 	node.position = at
-	add_child(node)
+	parent.add_child(node)
 	return node
 
 func _build_pitch() -> void:
@@ -319,9 +415,10 @@ func _build_pitch() -> void:
 	world.environment = Environment.new()
 	var sky := Sky.new()
 	var sky_paint := ProceduralSkyMaterial.new()
-	sky_paint.sky_top_color = Color("#2b2f63")
-	sky_paint.sky_horizon_color = Color("#e98f73")
-	sky_paint.ground_horizon_color = Color("#e98f73")
+	var sky_colors: Array = pitch.get("ceu", ["#2b2f63", "#e98f73"])
+	sky_paint.sky_top_color = Color(String(sky_colors[0]))
+	sky_paint.sky_horizon_color = Color(String(sky_colors[1]))
+	sky_paint.ground_horizon_color = Color(String(sky_colors[1]))
 	sky_paint.ground_bottom_color = Color("#1f2036")
 	sky.sky_material = sky_paint
 	world.environment.background_mode = Environment.BG_SKY
@@ -337,7 +434,7 @@ func _build_pitch() -> void:
 	add_child(world)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-55, -30, 0)
-	sun.light_energy = 1.05
+	sun.light_energy = float(pitch.get("luz", 1.05))
 	sun.light_color = Color("#ffe8d0")
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 60.0
@@ -361,7 +458,7 @@ func _build_pitch() -> void:
 	tones.set_color(1, Color(1.0, 1.0, 1.0))
 	grain.color_ramp = tones
 	_box(Vector3(0, -0.09, 0), Vector3(90, 0.1, 70), Color("#2c2a42"))
-	var runoff := _box(Vector3(0, -0.045, 0), Vector3(HALF_LENGTH * 2.0 + 4.0, 0.05, HALF_WIDTH * 2.0 + 1.4), Color("#3f8a4a"))
+	var runoff := _box(Vector3(0, -0.045, 0), Vector3(HALF_LENGTH * 2.0 + 4.0, 0.05, HALF_WIDTH * 2.0 + 1.4), Color(String(pitch.get("borda", "#3f8a4a"))))
 	var turf := runoff.material_override as StandardMaterial3D
 	turf.albedo_texture = grain
 	turf.uv1_triplanar = true
@@ -370,13 +467,13 @@ func _build_pitch() -> void:
 	for i in stripes:
 		var width := HALF_LENGTH * 2.0 / stripes
 		var stripe := _box(Vector3(-HALF_LENGTH + width * (i + 0.5), -0.02, 0), Vector3(width, 0.04, HALF_WIDTH * 2.0),
-			Color("#58a85c") if i % 2 == 0 else Color("#63b567"))
+			Color(String(pitch.get("grama", ["#58a85c", "#63b567"])[i % 2])))
 		var grass := stripe.material_override as StandardMaterial3D
 		grass.albedo_texture = grain
 		grass.uv1_triplanar = true
 		grass.uv1_scale = Vector3(0.35, 0.35, 0.35)
 		grass.roughness = 0.95
-	var line := Color("#f6f3e8")
+	var line := Color(String(pitch.get("linha", "#f6f3e8")))
 	_box(Vector3(0, 0.005, 0), Vector3(0.12, 0.012, HALF_WIDTH * 2.0), line)
 	for side in [-1.0, 1.0]:
 		_box(Vector3(0, 0.005, side * HALF_WIDTH), Vector3(HALF_LENGTH * 2.0 + 0.12, 0.012, 0.12), line)
@@ -423,7 +520,7 @@ func _net_material() -> StandardMaterial3D:
 	paint.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	return paint
 
-func _net_panel(center: Vector3, size: Vector2, rotation: Vector3, paint: StandardMaterial3D) -> void:
+func _net_panel(center: Vector3, size: Vector2, rotation: Vector3, paint: StandardMaterial3D, parent: Node3D = self) -> void:
 	var quad := QuadMesh.new()
 	quad.size = size
 	var panel := MeshInstance3D.new()
@@ -433,34 +530,42 @@ func _net_panel(center: Vector3, size: Vector2, rotation: Vector3, paint: Standa
 	panel.material_override = own
 	panel.position = center
 	panel.rotation = rotation
-	add_child(panel)
+	parent.add_child(panel)
 
 func _build_goal(side: float) -> void:
 	var white := Color("#f7f7f7")
 	var x: float = side * HALF_LENGTH
+	# One frame per goal, scaled on z when the Trave Maluca widens or narrows it.
+	var frame := Node3D.new()
+	frame.name = "Gol%d" % _defender_of(side)
+	add_child(frame)
+	_goal_frames[_defender_of(side)] = frame
 	for edge in [-1.0, 1.0]:
-		_cylinder(Vector3(x + side * 0.06, GOAL_HEIGHT * 0.5, edge * GOAL_HALF), 0.07, GOAL_HEIGHT, white)
+		_cylinder(Vector3(x + side * 0.06, GOAL_HEIGHT * 0.5, edge * GOAL_HALF), 0.07, GOAL_HEIGHT, white, 16, frame)
 		# Back stanchions of the frame.
-		_cylinder(Vector3(x + side * GOAL_DEPTH, GOAL_HEIGHT * 0.5, edge * GOAL_HALF), 0.03, GOAL_HEIGHT, Color("#c9ccd6"))
-	var bar := _cylinder(Vector3(x + side * 0.06, GOAL_HEIGHT, 0), 0.07, GOAL_HALF * 2.0 + 0.14, white)
+		_cylinder(Vector3(x + side * GOAL_DEPTH, GOAL_HEIGHT * 0.5, edge * GOAL_HALF), 0.03, GOAL_HEIGHT, Color("#c9ccd6"), 16, frame)
+	var bar := _cylinder(Vector3(x + side * 0.06, GOAL_HEIGHT, 0), 0.07, GOAL_HALF * 2.0 + 0.14, white, 16, frame)
 	bar.rotation.x = PI * 0.5
 	var net := _net_material()
-	_net_panel(Vector3(x + side * GOAL_DEPTH, GOAL_HEIGHT * 0.5, 0), Vector2(GOAL_HALF * 2.0, GOAL_HEIGHT), Vector3(0, PI * 0.5, 0), net)
-	_net_panel(Vector3(x + side * GOAL_DEPTH * 0.5, GOAL_HEIGHT, 0), Vector2(GOAL_DEPTH, GOAL_HALF * 2.0), Vector3(-PI * 0.5, 0, 0), net)
+	_net_panel(Vector3(x + side * GOAL_DEPTH, GOAL_HEIGHT * 0.5, 0), Vector2(GOAL_HALF * 2.0, GOAL_HEIGHT), Vector3(0, PI * 0.5, 0), net, frame)
+	_net_panel(Vector3(x + side * GOAL_DEPTH * 0.5, GOAL_HEIGHT, 0), Vector2(GOAL_DEPTH, GOAL_HALF * 2.0), Vector3(-PI * 0.5, 0, 0), net, frame)
 	for edge in [-1.0, 1.0]:
-		_net_panel(Vector3(x + side * GOAL_DEPTH * 0.5, GOAL_HEIGHT * 0.5, edge * GOAL_HALF), Vector2(GOAL_DEPTH, GOAL_HEIGHT), Vector3.ZERO, net)
+		_net_panel(Vector3(x + side * GOAL_DEPTH * 0.5, GOAL_HEIGHT * 0.5, edge * GOAL_HALF), Vector2(GOAL_DEPTH, GOAL_HEIGHT), Vector3.ZERO, net, frame)
 
 
 # ----------------------------------------------------------------- stadium ---
 func _build_stadium() -> void:
-	var board := Color("#262a4d")
+	var board := Color(String(pitch.get("placa", "#262a4d")))
 	# Boards: low on the camera side, LED strips on top, and the end walls.
 	for side in [-1.0, 1.0]:
 		_box(Vector3(0, 0.45, side * (HALF_WIDTH + 0.45)), Vector3(HALF_LENGTH * 2.0 + 1.0, 0.9, 0.2), board)
 		_led(Vector3(0, 0.62, side * (HALF_WIDTH + 0.33)), Vector3(HALF_LENGTH * 2.0, 0.36, 0.04), side)
 		for edge in [-1.0, 1.0]:
 			var length := HALF_WIDTH - GOAL_HALF + 0.5
-			_box(Vector3(side * (HALF_LENGTH + 0.45), 0.45, edge * (GOAL_HALF + 0.2 + length * 0.5)), Vector3(0.2, 0.9, length), board)
+			var end := _box(Vector3(side * (HALF_LENGTH + 0.45), 0.45, edge * (GOAL_HALF + 0.2 + length * 0.5)), Vector3(0.2, 0.9, length), board)
+			end.set_meta("edge", edge)
+			end.set_meta("length", length)
+			_end_boards[_defender_of(side)].append(end)
 		# Tall net fence behind each goal: the ball never leaves the cage.
 		var fence := _net_material()
 		_net_panel(Vector3(side * (HALF_LENGTH + 0.5), 2.7, 0), Vector2(HALF_WIDTH * 2.0, 3.6), Vector3(0, PI * 0.5, 0), fence)
@@ -620,7 +725,7 @@ func _seat_in(roster: Array, pick: String) -> int:
 
 func _build_athletes() -> void:
 	var names: Array = settings.lineup
-	for team in 2:
+	for team in (1 if training else 2):
 		for slot in team_size:
 			var a := Athlete.new()
 			a.index = athletes.size()
@@ -692,8 +797,14 @@ func _reset_kickoff(team: int) -> void:
 	_in_net = 0.0
 	_dead_ball = 0.0
 	ball_velocity = Vector3.ZERO
+	ball_spin = Vector3.ZERO
+	_spin_left = 0.0
+	pass_chain = [0, 0]
 	ball.position = Vector3(0, BALL_R, 0)
 	charges.clear()
+	if not cinema.is_empty():
+		_cinema_end()
+	_cinema_shot = false
 	# Caos: the kick-off starts clean; powers kept and meters stay.
 	ball_frozen = 0.0
 	fire_ball = CHAOS.FIRE_NONE
@@ -745,6 +856,7 @@ func _physics_process(dt: float) -> void:
 		a.attr.set_stamina(a.stamina)
 		a.attr.set_decisive(golden_goal or (match_seconds <= 60.0 and state == "play"))
 		a.tag.modulate = VISUAL.YELLOW if a.attr.on_fire() else (VISUAL.MINT if a.attr.comeback() else (TEAM_COLORS[a.team] as Color).lightened(0.35))
+	var step := dt
 	match state:
 		"kickoff":
 			if state_time >= 1.0:
@@ -752,19 +864,36 @@ func _physics_process(dt: float) -> void:
 				_sound(SOUND_WHISTLE, -6.0)
 				_show_message("VALENDO!", 0.8, VISUAL.YELLOW)
 		"goal":
+			if not cinema.is_empty():
+				_cinema_time(dt)
 			for a in athletes:
 				a.celebration_left = maxf(0.0, a.celebration_left - dt)
 				a.intent = Vector3.ZERO
 			_step_athletes(dt, false)
 			_step_ball(dt)
 			if state_time >= restart_time:
-				if RULES.verdict(settings, score, match_seconds, golden_goal) == "finish":
-					_finish()
+				if replays and not autoplay and REPLAY.wanted(training, _recorder.span()):
+					_replay_begin()
 				else:
-					_reset_kickoff(kickoff_team)
+					_after_goal()
+		"replay":
+			_replay_t += dt
+			if _replay_skip() or _replay_t >= REPLAY.duration(_replay_from, _recorder.last()):
+				_replay_end()
+				_after_goal()
+			else:
+				_replay_show(_replay_from + _replay_t * float(REPLAY.section().get("ritmo", 0.65)))
+				_update_camera(dt)
+				_update_hud()
+				return
 		"play":
-			if not golden_goal:
-				match_seconds = maxf(0.0, match_seconds - dt)
+			# A cinematic play stops the world for its wind-up, then slows it.
+			step = _cinema_time(dt)
+			if step < 0.0:
+				_cinema_freeze_frame(dt)
+				return
+			if not golden_goal and not training:
+				match_seconds = maxf(0.0, match_seconds - step)
 				match RULES.verdict(settings, score, match_seconds, golden_goal):
 					"golden":
 						golden_goal = true
@@ -773,16 +902,18 @@ func _physics_process(dt: float) -> void:
 					"finish":
 						_finish()
 			if not autoplay:
-				_control_people(dt)
+				_control_people(step)
+				_shot_spin(step)
 			for a in athletes:
 				if not a.human or autoplay:
-					_think(a, dt)
+					_think(a, step)
 			if chaos:
-				_chaos_step(dt)
-			_step_athletes(dt, true)
-			_step_ball(dt)
+				_chaos_step(step)
+			_step_athletes(step, true)
+			_step_ball(step)
 			_check_goal()
-	_animate_all(dt)
+	_animate_all(step)
+	_replay_record(dt)
 	_chaos_visuals()
 	_update_camera(dt)
 	_update_hud()
@@ -860,13 +991,23 @@ func _control(seat: int, input: Dictionary, dt: float) -> void:
 	var me := athletes[int(controllers[seat])]
 	var before: Dictionary = _held_before.get(seat, {})
 	_held_before[seat] = input
+	# Shoot pressed for a chapéu counts as nothing until it is let go.
+	if _shoot_lock.has(seat):
+		if bool(input.get("shoot", false)):
+			input = input.duplicate()
+			input.shoot = false
+		else:
+			_shoot_lock.erase(seat)
 	var pressed := func(button: String) -> bool:
 		return bool(input.get(button, false)) and not bool(before.get(button, false))
-	me.intent = Vector3(float(input.get("x", 0.0)), 0, float(input.get("z", 0.0))).limit_length(1.0)
+	var keys := Vector3(float(input.get("x", 0.0)), 0, float(input.get("z", 0.0))).limit_length(1.0)
+	# The run turns toward the keys instead of snapping to 8 directions.
+	me.intent = PLAYS.steer(_flat(me.velocity), keys, _flat(me.velocity).length() / sprint_pace, dt)
 	me.sprinting = bool(input.get("sprint", false))
 	var charge := float(charges.get(seat, -1.0))
-	if pressed.call("switch") and owner_index != me.index:
-		_switch_to_nearest(seat)
+	if pressed.call("switch"):
+		_switch_player(seat)
+		me = athletes[int(controllers[seat])]
 	if chaos:
 		if pressed.call("power1"):
 			_use_power(me, 0)
@@ -874,17 +1015,76 @@ func _control(seat: int, input: Dictionary, dt: float) -> void:
 			_use_power(me, 1)
 		if pressed.call("special"):
 			_special(me)
-	if owner_index == me.index and me.pending.is_empty():
-		if pressed.call("pass"):
-			charge = -1.0
-			_pass(me, me.intent if me.intent.length() > 0.2 else me.facing)
-		elif charge >= 0.0 and pressed.call("tackle"):
-			# Cancel shot charge without shooting on release.
+	# Pass on release: a tap goes on the ground, a hold (passe.alto_segurar_s) lofted.
+	var hold := float(pass_holds.get(seat, -1.0))
+	if pressed.call("pass"):
+		hold = 0.0
+	elif bool(input.get("pass", false)) and hold >= 0.0:
+		hold += dt
+	var pass_released := hold >= 0.0 and not bool(input.get("pass", false))
+	pass_holds[seat] = -1.0 if pass_released else hold
+	# A ball in the air within reach: shoot strikes it first time; Shift (or
+	# shoot with Shift held) at a high one is the bicycle kick.
+	var bike_key: bool = owner_index < 0 and pressed.call("tackle") and PLAYS.bicycle(ball.position.y, me.facing, Vector3.ZERO, true)
+	if owner_index < 0 and (pressed.call("shoot") or bike_key) and me.kick_cool <= 0.0 and me.stun <= 0.0 and ball_frozen <= 0.0 \
+			and fire_ball == CHAOS.FIRE_NONE and PLAYS.air_strike(me.node.position, ball.position):
+		_air_strike(me, false, -1.0, bike_key or bool(input.get("tackle", false)))
+		charges[seat] = -1.0
+		return
+	# A teammate's pass on its way to me: shoot held charges the first-time
+	# finish; a ball in the air within reach is struck at once with it, one on
+	# the ground is shot as it arrives (or on release, if still held).
+	var incoming := owner_index < 0 and _last_kick_pass and last_touch_team == me.team and last_kicker >= 0 \
+		and last_kicker != me.index
+	if incoming:
+		if pressed.call("tackle"):
 			charge = -1.0
 		elif bool(input.get("shoot", false)):
 			charge = minf(1.0, maxf(charge, 0.0) + dt / charge_time)
+		if charge >= 0.0 and me.kick_cool <= 0.0 and me.stun <= 0.0 and ball_frozen <= 0.0 and fire_ball == CHAOS.FIRE_NONE \
+				and PLAYS.air_strike(me.node.position, ball.position):
+			_air_strike(me, false, charge, bool(input.get("tackle", false)))
+			charge = -1.0
+		charges[seat] = charge
+		return
+	# Dribble combos: right after a Shift cut, Shift again (sainha, or the
+	# elástico back against the cut), shoot (chapéu) or pass (caneta).
+	if owner_index == me.index and me.pending.is_empty() and me.combo_t > 0.0:
+		var combo := ""
+		if pressed.call("tackle"):
+			combo = PLAYS.feint_combo("tackle", keys, me.combo_dir)
+		elif pressed.call("shoot"):
+			combo = PLAYS.feint_combo("shoot", keys, me.combo_dir)
+		elif pressed.call("pass"):
+			combo = PLAYS.feint_combo("pass", keys, me.combo_dir)
+		if combo != "" and _feint(me, combo, keys):
+			pass_holds[seat] = -1.0
+			charges[seat] = -1.0
+			if combo == "chapeu":
+				_shoot_lock[seat] = true
+			return
+	if owner_index == me.index and me.pending.is_empty():
+		if pass_released:
+			charge = -1.0
+			_pass(me, me.intent if me.intent.length() > 0.2 else me.facing, hold >= float(PLAYS.section("passe").get("alto_segurar_s", 0.22)))
+		elif charge >= 0.0 and pressed.call("tackle"):
+			# Cancel shot charge without shooting on release.
+			charge = -1.0
+		elif pressed.call("tackle"):
+			_dribble(me)
+		elif bool(input.get("shoot", false)):
+			charge = minf(1.0, maxf(charge, 0.0) + dt / charge_time)
+			# Full and still held: the superchute (cinema_futebol.gd).
+			_full_hold[seat] = float(_full_hold.get(seat, 0.0)) + dt if charge >= 1.0 else 0.0
+			var rival := _nearest_opponent(me)
+			var room: float = _flat(rival.node.position).distance_to(_flat(me.node.position)) if rival != null else INF
+			if CINEMA.superchute_ready(float(_full_hold[seat]), room) \
+					and _cinema_superchute(me, me.intent if me.intent.length() > 0.2 else me.facing):
+				charge = -1.0
+				_full_hold[seat] = 0.0
 		elif charge >= 0.0:
-			_shoot(me, charge, me.intent.z)
+			_full_hold[seat] = 0.0
+			_shoot(me, charge, me.intent.z, me.intent if me.intent.length() > 0.2 else me.facing)
 			charge = -1.0
 	else:
 		charge = -1.0
@@ -892,19 +1092,45 @@ func _control(seat: int, input: Dictionary, dt: float) -> void:
 			_tackle(me)
 	charges[seat] = charge
 
-## Q: [param seat] takes the teammate closest to the ball nobody plays.
-func _switch_to_nearest(seat: int) -> void:
-	var team: int = athletes[int(controllers[seat])].team
-	var best := int(controllers[seat])
-	var best_d := INF
+## Q: [param seat] always moves to another teammate nobody plays. A
+## teammate on the ball is taken; with the ball at the own feet, the open
+## mate ahead; otherwise the one goal-side of the ball, nearest to it
+## (jogadas_futebol.gd switch_pick), the one facing the rival attack.
+func _switch_player(seat: int) -> void:
+	var me := athletes[int(controllers[seat])]
+	var mates: Array = []
 	for a in athletes:
-		if a.team != team or a.keeper or (a.human and a.index != int(controllers[seat])):
+		if a.team != me.team or a.keeper or a == me or a.human:
 			continue
-		var d := _flat(a.node.position).distance_to(_flat(ball.position))
-		if d < best_d:
-			best_d = d
-			best = a.index
-	_give_control(seat, best)
+		mates.append({"index": a.index, "position": a.node.position})
+	if mates.is_empty():
+		return
+	var pick := -1
+	if owner_index >= 0 and owner_index != me.index and athletes[owner_index].team == me.team and not athletes[owner_index].keeper \
+			and not athletes[owner_index].human:
+		pick = owner_index
+	elif owner_index == me.index:
+		var ahead := _open_mate(me)
+		pick = ahead.index if ahead != null and not ahead.human and not ahead.keeper else -1
+	if pick < 0:
+		pick = PLAYS.switch_pick(mates, ball.position, -HALF_LENGTH * _side(me.team))
+	if pick >= 0:
+		charges[seat] = -1.0
+		_give_control(seat, pick)
+
+## The shot's spin: for chute_efeito.janela s after a person's shot, the
+## keys they hold (W/A/S/D) bend it toward jogadas_futebol.gd spin_target.
+func _shot_spin(dt: float) -> void:
+	if _spin_left <= 0.0:
+		return
+	_spin_left -= dt
+	if owner_index >= 0 or not controllers.has(_spin_seat) or ball_frozen > 0.0 or fire_ball != CHAOS.FIRE_NONE:
+		_spin_left = 0.0
+		return
+	var keys: Dictionary = _held_before.get(_spin_seat, {})
+	var move := Vector3(float(keys.get("x", 0.0)), 0.0, float(keys.get("z", 0.0)))
+	var gain := float(PLAYS.section("chute_efeito").get("ganho", 34.0))
+	ball_spin = ball_spin.move_toward(PLAYS.spin_target(move, ball_velocity), gain * dt)
 
 ## A person left a LAN match: their athlete goes back to the computer.
 func drop_person(seat: int) -> void:
@@ -928,20 +1154,51 @@ func _think(a: Athlete, dt: float) -> void:
 	var goal := Vector3(HALF_LENGTH * _side(a.team), 0, 0)
 	var own_goal := -goal
 	a.think -= dt
+	# A ball in the air within reach: a cross near the rival goal is struck
+	# first time; one near the own goal is headed away.
+	if owner_index < 0 and a.kick_cool <= 0.0 and a.stun <= 0.0 and ball_frozen <= 0.0 and fire_ball == CHAOS.FIRE_NONE \
+			and ball_velocity.y < 2.0 and PLAYS.air_strike(pos, ball.position):
+		var third := float(PLAYS.section("aereo").get("terco", 0.4)) * HALF_LENGTH * 2.0
+		if last_touch_team == a.team and _flat(goal).distance_to(ball_flat) < third:
+			_air_strike(a, false, -1.0, _rng.randf() < float(PLAYS.section("aereo").get("bicicleta_bot_chance", 0.35)))
+			return
+		if last_touch_team != a.team and _flat(own_goal).distance_to(ball_flat) < third:
+			_air_strike(a, true)
+			return
 	if owner_index == a.index:
 		var to_goal := goal - pos
 		var nearest := _nearest_opponent(a)
 		var pressure: float = _flat(nearest.node.position).distance_to(_flat(pos)) if nearest != null else INF
 		if a.think <= 0.0:
-			a.think = 0.3
-			if to_goal.length() < 12.5 and _rng.randf() < 0.45:
+			a.think = 0.25
+			var chain := int(pass_chain[a.team])
+			# Room near the goal: now and then the superchute.
+			if to_goal.length() < 17.0 and pressure > 2.5 and _rng.randf() < float(CINEMA.of("superchute").get("bot_chance", 0.08)):
+				var corner := Vector3(goal.x, 0, _rng.randf_range(-0.7, 0.7) * _goal_half(1 - a.team)) - pos
+				if _cinema_superchute(a, corner):
+					return
+			if to_goal.length() < 12.5 and _rng.randf() < 0.3 + 0.12 * mini(chain, 3):
 				_shoot(a, _rng.randf_range(0.45, 1.0), _rng.randf_range(-1.0, 1.0))
 				return
-			if pressure < 2.0 and _rng.randf() < 0.55:
-				var mate := _open_mate(a)
-				if mate != null:
-					_pass(a, mate.node.position - pos)
+			var mate := _open_mate(a)
+			if mate != null:
+				var ahead: float = (mate.node.position.x - pos.x) * _side(a.team)
+				var lane := PLAYS.lane_gap(pos, mate.node.position, _rival_spots(a.team))
+				var room := PLAYS.marked_by(mate.node.position, _rival_spots(a.team))
+				# Pass more: under pressure, after carrying a while, or to a
+				# mate clearly better placed; lofted over a closed lane.
+				var want := (pressure < 2.4 and _rng.randf() < 0.6) or (a.solo > 1.6 and _rng.randf() < 0.55) \
+					or (ahead > 3.0 and room > 3.0 and _rng.randf() < 0.4)
+				if want:
+					_pass(a, mate.node.position - pos, lane < 0.9 and room > 2.0 and ahead > 2.0)
 					return
+			if pressure < 2.4 and a.feint_cool <= 0.0 and _rng.randf() < float(PLAYS.section("fintas").get("bot_chance", 0.35)):
+				var moves := ["sainha", "elastico", "chapeu", "caneta"]
+				if _feint(a, moves[_rng.randi() % moves.size()], Vector3.ZERO):
+					return
+			if pressure < 1.7 and a.cut_cool <= 0.0 and _rng.randf() < 0.3:
+				_dribble(a)
+				return
 		var dodge := Vector3.ZERO
 		if nearest != null and pressure < 3.0:
 			var away := _flat(pos) - _flat(nearest.node.position)
@@ -955,21 +1212,57 @@ func _think(a: Athlete, dt: float) -> void:
 	if _rival_keeper_holds(a.team):
 		a.intent = _toward(pos, a.home)
 		return
+	# The ball was passed to him: meet it on its path (ground) or where it
+	# comes down (lofted).
+	if owner_index < 0 and pass_target == a.index and last_touch_team == a.team:
+		var meet := _air_landing(0.6) if ball.position.y > 1.2 else \
+			Geometry3D.get_closest_point_to_segment(_flat(pos), ball_flat, ball_flat + _flat(ball_velocity) * 2.0)
+		a.intent = _toward(pos, meet)
+		a.sprinting = a.stamina > 0.2
+		return
+	# A teammate's pass still travelling to someone else (or just played by
+	# him): he does not chase it, he runs into space ahead of the ball.
+	if owner_index < 0 and _last_kick_pass and last_touch_team == a.team and _flat(ball_velocity).length() > 2.5 \
+			and ((pass_target >= 0 and pass_target != a.index) or last_kicker == a.index):
+		var lane := clampf(a.home.z * 0.8, -HALF_WIDTH + 1.5, HALF_WIDTH - 1.5)
+		var spot := Vector3(clampf(ball_flat.x + (3.5 + 2.0 * float(a.slot % 3)) * _side(a.team), -HALF_LENGTH + 2, HALF_LENGTH - 2), 0, lane)
+		a.intent = _toward(pos, _box_detour(a, spot))
+		return
+	# A teammate's lofted ball: the nearest attacker runs to where it comes down.
+	if owner_index < 0 and last_touch_team == a.team and ball.position.y > 1.2 and _closest_to(_air_landing(1.3), a.team) == a:
+		a.intent = _toward(pos, _air_landing(1.3))
+		a.sprinting = a.stamina > 0.25
+		return
 	if owner_index < 0 or not mine:
-		# The closest of the team goes to the ball; the rest hold a zone.
-		if _closest_to_ball(a.team) == a:
+		# The closest of the team goes to the ball; the rest hold a zone. A
+		# carrier alone too long (coletivo.solo_s) gets a second marker.
+		var double: bool = owner_index >= 0 and athletes[owner_index].solo > float(PLAYS.section("coletivo").get("solo_s", 2.5)) \
+			and _second_closest_to_ball(a.team) == a
+		if _closest_to_ball(a.team) == a or double:
 			var target := ball_flat + Vector3(ball_velocity.x, 0, ball_velocity.z) * 0.25
 			a.intent = (target - pos).limit_length(1.0)
 			a.sprinting = a.stamina > 0.3
-			if owner_index >= 0 and _flat(pos).distance_to(ball_flat) < 2.0 and a.tackle_cool <= 0.0 and _rng.randf() < dt * 1.6:
+			# Bots seldom slide in from behind (it rarely works and drops them).
+			var carrier: Athlete = athletes[owner_index] if owner_index >= 0 else null
+			var rear := PLAYS.tackle_factor(carrier.node.position, carrier.facing, pos) if carrier != null else 1.0
+			var rate := float(PLAYS.section("posse").get("bot_carrinho", 0.9)) * (PLAYS.control_shield(carrier.held_t) if carrier != null else 1.0)
+			if owner_index >= 0 and _flat(pos).distance_to(ball_flat) < 2.0 and a.tackle_cool <= 0.0 and _rng.randf() < dt * rate * rear:
 				_tackle(a)
 			return
 		var zone := own_goal.lerp(ball_flat, 0.55) + Vector3(0, 0, a.home.z * 0.6)
 		a.intent = _toward(pos, _box_detour(a, zone))
 		return
-	# Teammate has the ball: run into space ahead of it.
-	var support := Vector3(clampf(ball_flat.x + 5.0 * _side(a.team), -HALF_LENGTH + 2, HALF_LENGTH - 2), 0, a.home.z * 1.1)
+	# Teammate has the ball: run into space ahead of it, each at its own
+	# depth and width, drifting so the lanes keep opening.
+	var carrier := athletes[owner_index]
+	var depth := (3.5 + 2.5 * float(a.slot % 3)) * _side(a.team)
+	if carrier.keeper:
+		depth = 6.0 * _side(a.team) + (a.home.x - carrier.node.position.x) * 0.3
+	var wobble := sin(_clock * 0.9 + float(a.index) * 1.7) * 2.2
+	var support := Vector3(clampf(ball_flat.x + depth, -HALF_LENGTH + 2, HALF_LENGTH - 2), 0,
+		clampf(a.home.z * 1.25 + wobble, -HALF_WIDTH + 1.0, HALF_WIDTH - 1.0))
 	a.intent = _toward(pos, _box_detour(a, support))
+	a.sprinting = a.stamina > 0.5 and _flat(pos).distance_to(support) > 4.0
 
 func _toward(from: Vector3, to: Vector3) -> Vector3:
 	var gap := _flat(to) - _flat(from)
@@ -983,12 +1276,13 @@ func _keeper(a: Athlete, dt: float) -> void:
 	var goal_side := -_side(a.team)
 	var line_x := (HALF_LENGTH - 0.8) * goal_side
 	var pos := a.node.position
-	var target := Vector3(line_x, 0, clampf(ball.position.z * 0.6, -GOAL_HALF + 0.4, GOAL_HALF - 0.4))
+	var goal_half := _goal_half(a.team)
+	var target := Vector3(line_x, 0, clampf(ball.position.z * 0.6, -goal_half + 0.4, goal_half - 0.4))
 	var incoming: bool = signf(ball_velocity.x) == goal_side and absf(ball_velocity.x) > 4.0 and owner_index < 0
 	if incoming:
 		var t := (line_x - ball.position.x) / ball_velocity.x
 		if t > 0.0 and t < 1.6:
-			target.z = clampf(ball.position.z + ball_velocity.z * t, -GOAL_HALF, GOAL_HALF)
+			target.z = clampf(ball.position.z + ball_velocity.z * t, -goal_half, goal_half)
 	# A slow loose ball in the own area is the keeper's: go and pick it up.
 	var in_area := _in_area(ball.position, a.team)
 	var loose_mine: bool = owner_index < 0 and in_area and _flat(ball_velocity).length() < 6.0 and _closest_any(ball.position) == a
@@ -1000,10 +1294,8 @@ func _keeper(a: Athlete, dt: float) -> void:
 	if owner_index == a.index:
 		a.hold += dt
 		a.intent = Vector3.ZERO
-		if a.hold > 1.0 and a.pending.is_empty():
-			var mate := _open_mate(a)
-			if mate != null:
-				_pass(a, mate.node.position - pos)
+		if a.hold > 0.8 and a.pending.is_empty():
+			_keeper_distribute(a)
 		return
 	a.hold = 0.0
 	# Caos: a frozen ball is nobody's; a burning one meets the keeper in
@@ -1018,6 +1310,9 @@ func _keeper(a: Athlete, dt: float) -> void:
 	# with the hands only inside the area.
 	var chest := pos + Vector3.UP * 0.9
 	var reach: float = 1.15 * a.attr.mult("alcance", "bloqueio") * (CHAOS.hands_reach() if hands else 1.0)
+	# A ball moved around by passes finds him out of place; a solo shot does not.
+	if last_touch_team != a.team:
+		reach *= PLAYS.keeper_reach(_shot_chain, _shot_solo)
 	# A teammate's ball (a back pass) reaching him: he always holds it, at
 	# any pace, so a pass back is never an own goal.
 	if owner_index < 0 and in_area and last_touch_team == a.team and last_kicker != a.index and a.stun <= 0.0 \
@@ -1026,6 +1321,7 @@ func _keeper(a: Athlete, dt: float) -> void:
 		return
 	if owner_index < 0 and in_area and ball.position.distance_to(chest) < reach and ball.position.y < GOAL_HEIGHT + 0.2 and a.stun <= 0.0 and last_touch_team != a.team:
 		var speed := ball_velocity.length()
+		var epic := CINEMA.epic_save(speed, _cinema_shot, _rng.randf())
 		if hands or speed < 13.0 or _rng.randf() < 0.45 * a.attr.mult("tecnica", "recepcao"):
 			_keeper_catch(a)
 			stats.defesas += 1
@@ -1035,8 +1331,47 @@ func _keeper(a: Athlete, dt: float) -> void:
 			stats.defesas += 1
 			_sound(SOUND_BOUNCE, -4.0, 0.8)
 			_show_message("ESPALMOU!", 0.8, VISUAL.MINT)
+		if epic:
+			_cinema_start("defesa", a)
+
+## The keeper's distribution (futebol.json reposicao): to the mate with a
+## free lane on the ground, lofted to an open mate behind a closed lane;
+## with nobody safe he waits up to espera_max_s, then plays the least bad.
+func _keeper_distribute(a: Athlete) -> void:
+	var r := PLAYS.section("reposicao")
+	var options: Array = []
+	for m in athletes:
+		if m.team == a.team and not m.keeper and m.stun <= 0.0:
+			options.append({"index": m.index, "target": _flat(m.node.position) + _flat(m.velocity) * 0.4})
+	if options.is_empty():
+		return
+	var timed_out := a.hold >= float(r.get("espera_max_s", 3.0))
+	var choice := PLAYS.keeper_choice(ball.position, options, _rival_spots(a.team), timed_out)
+	if choice.index < 0 or not choice.safe:
+		return
+	var mate := athletes[int(choice.index)]
+	var target := _flat(mate.node.position) + _flat(mate.velocity) * 0.4
+	var error := _rng.randf_range(-1.0, 1.0) * float(r.get("erro", 0.015))
+	var velocity: Vector3
+	if choice.lofted:
+		var apex := 3.6
+		target = _flat(mate.node.position) + _flat(mate.velocity) * PLAYS.lofted_time(ball.position, apex, GRAVITY) * 0.8
+		var gap := (target - _flat(ball.position)).rotated(Vector3.UP, error)
+		velocity = PLAYS.lofted_velocity(ball.position, _flat(ball.position) + gap, apex, GRAVITY)
+	else:
+		var gap := (target - _flat(ball.position)).rotated(Vector3.UP, error)
+		var pace: Array = PLAYS.section("passe").get("velocidade", [10.0, 16.5])
+		velocity = gap.normalized() * clampf(gap.length() * 1.1 + 5.0, float(pace[0]) + 1.0, float(pace[1])) + Vector3.UP * 0.8
+	stats.passes += 1
+	stats.reposicoes += 1
+	throw_target = mate.index
+	pass_target = mate.index
+	_hand_over(mate)
+	_kick(a, velocity, false)
 
 func _keeper_parry(a: Athlete) -> void:
+	ball_spin = Vector3.ZERO
+	_spin_left = 0.0
 	ball_velocity = Vector3(-ball_velocity.x * 0.4, 2.5, ball_velocity.z * 0.6 + _rng.randf_range(-3, 3))
 	last_touch_team = a.team
 	a.kick_cool = 0.4
@@ -1067,7 +1402,7 @@ func _away_from_own_goal(team: int, from: Vector3, velocity: Vector3) -> Vector3
 	if flat.length() < 0.1 or flat.x * signf(goal_x - from.x) <= 0.01:
 		return velocity
 	var cross_z := from.z + flat.z * (goal_x - from.x) / flat.x
-	var wide := GOAL_HALF + OWN_GOAL_MARGIN
+	var wide := _goal_half(team) + OWN_GOAL_MARGIN
 	if absf(cross_z) >= wide:
 		return velocity
 	var keeper := athletes[team * team_size]
@@ -1081,6 +1416,14 @@ func _away_from_own_goal(team: int, from: Vector3, velocity: Vector3) -> Vector3
 	var aim := Vector3(goal_x, 0, side * (wide + 0.6))
 	var turned := (aim - _flat(from)).normalized() * flat.length()
 	return Vector3(turned.x, velocity.y, turned.z)
+
+## Half width of the goal [param team] defends now (Trave Maluca).
+func _goal_half(team: int) -> float:
+	return GOAL_HALF * float(goal_size[team])
+
+## The team defending the goal at x sign [param side].
+func _defender_of(side: float) -> int:
+	return 0 if side < 0.0 else 1
 
 ## Whether [param p] is inside the penalty area [param team] defends.
 func _in_area(p: Vector3, team: int) -> bool:
@@ -1102,7 +1445,17 @@ func _keeper_catch(a: Athlete) -> void:
 	_grab(a)
 	_play(a, clip, 0.5)
 
-func _grab(a: Athlete) -> void:
+func _grab(a: Athlete, passed := false) -> void:
+	_cinema_shot = false
+	ball_spin = Vector3.ZERO
+	_spin_left = 0.0
+	_shot_chain = 0
+	_shot_solo = 0.0
+	pass_chain[1 - a.team] = 0
+	pass_chain[a.team] = int(pass_chain[a.team]) + 1 if passed else 0
+	a.solo = 0.0
+	a.held_t = 0.0
+	pass_target = -1
 	owner_index = a.index
 	last_touch_team = a.team
 	ball_velocity = Vector3.ZERO
@@ -1131,6 +1484,41 @@ func _closest_to_ball(team: int) -> Athlete:
 			best_d = d
 			best = o
 	return best
+
+## The outfield athlete of [param team] nearest [param point].
+func _closest_to(point: Vector3, team: int) -> Athlete:
+	var best: Athlete = null
+	var best_d := INF
+	for o in athletes:
+		if o.team != team or o.keeper or o.stun > 0.0:
+			continue
+		var d := _flat(o.node.position).distance_to(_flat(point))
+		if d < best_d:
+			best_d = d
+			best = o
+	return best
+
+## The second outfield athlete of [param team] nearest the ball.
+func _second_closest_to_ball(team: int) -> Athlete:
+	var first := _closest_to_ball(team)
+	var best: Athlete = null
+	var best_d := INF
+	for o in athletes:
+		if o.team != team or o.keeper or o.stun > 0.0 or o == first:
+			continue
+		var d := _flat(o.node.position).distance_to(_flat(ball.position))
+		if d < best_d:
+			best_d = d
+			best = o
+	return best
+
+## Where the rivals of [param team] stand (flat).
+func _rival_spots(team: int) -> Array:
+	var spots: Array = []
+	for o in athletes:
+		if o.team != team:
+			spots.append(_flat(o.node.position))
+	return spots
 
 func _closest_any(point: Vector3) -> Athlete:
 	var best: Athlete = null
@@ -1187,6 +1575,14 @@ func _release(a: Athlete) -> void:
 	last_touch_team = a.team
 	last_kicker = a.index
 	_last_kick_pass = not shot and not a.keeper
+	ball_spin = Vector3.ZERO
+	# A person's shot: W/A/S/D bend it for chute_efeito.janela s (_shot_spin).
+	_spin_left = float(PLAYS.section("chute_efeito").get("janela", 0.0)) if shot and _seat_of(a) >= 0 else 0.0
+	_spin_seat = _seat_of(a)
+	_feint_ball = false
+	if shot:
+		_replay_mark()
+		_keep_strike(a)
 	if fire != CHAOS.FIRE_NONE:
 		# A burning ball flies straight at the goal: no own-goal turn.
 		fire_ball = fire
@@ -1201,40 +1597,56 @@ func _release(a: Athlete) -> void:
 	if shot and velocity.length() > 24.0:
 		_shake = 0.25
 
-## Pass toward [param direction]: the teammate best lined up gets it, led a little.
-func _pass(a: Athlete, direction: Vector3) -> void:
+## Pass toward [param direction]: the teammate best lined up gets it, led a
+## little; [param lofted] flies it over the defense (passe.alto_apice) to
+## land a step ahead of him.
+func _pass(a: Athlete, direction: Vector3, lofted := false) -> void:
 	stats.passes += 1
 	var dir := _flat(direction).normalized()
-	var best: Athlete = null
-	var best_score := -INF
+	# The aim decides (being in line counts far more than being near); with
+	# nobody in line it still goes to the best placed teammate.
+	var mates: Array = []
 	for m in athletes:
-		if m.team != a.team or m == a:
-			continue
-		var gap := _flat(m.node.position) - _flat(a.node.position)
-		var line := gap.normalized().dot(dir)
-		if line < 0.2:
-			continue
-		var value := line * 2.0 - gap.length() / 18.0
-		if value > best_score:
-			best_score = value
-			best = m
+		if m.team == a.team and m != a:
+			mates.append({"index": m.index, "position": m.node.position})
+	var pick := PLAYS.pass_pick(a.node.position, dir, mates)
+	var best: Athlete = athletes[pick] if pick >= 0 else null
 	var velocity: Vector3
-	if best != null:
+	var p := PLAYS.section("passe")
+	if best != null and lofted:
+		var apex := float(p.get("alto_apice", 3.4))
+		var flight := PLAYS.lofted_time(ball.position, apex, GRAVITY)
+		var target := _flat(best.node.position) + _flat(best.velocity) * flight * 0.8 + Vector3(_side(a.team) * 0.6, 0, 0)
+		var gap := (target - _flat(ball.position)).rotated(Vector3.UP, _rng.randf_range(-1.0, 1.0) * float(p.get("alto_erro", 0.07)) * a.attr.spread())
+		velocity = PLAYS.lofted_velocity(ball.position, _flat(ball.position) + gap, apex, GRAVITY)
+		pass_target = best.index
+		_hand_over(best, _seat_of(a))
+	elif best != null:
 		var target := _flat(best.node.position) + best.velocity * 0.35
 		var gap := target - _flat(ball.position)
 		# Technique keeps the pass on line; força zips it faster.
-		gap = gap.rotated(Vector3.UP, _rng.randf_range(-0.085, 0.085) * a.attr.spread())
-		var speed: float = clampf(gap.length() * 1.5 + 5.0, 9.0, 19.0) * float(a.attr.mult("forca"))
-		velocity = gap.normalized() * speed + Vector3.UP * 1.2
+		gap = gap.rotated(Vector3.UP, _rng.randf_range(-1.0, 1.0) * float(p.get("erro", 0.05)) * a.attr.spread())
+		var pace: Array = p.get("velocidade", [11.0, 22.0])
+		var speed: float = clampf(gap.length() * 1.6 + 6.0, float(pace[0]), float(pace[1])) * float(a.attr.mult("forca"))
+		velocity = gap.normalized() * speed + Vector3.UP * 0.9
+		pass_target = best.index
 		_hand_over(best, _seat_of(a))
+	elif lofted:
+		pass_target = -1
+		velocity = PLAYS.lofted_velocity(ball.position, _flat(ball.position) + dir * 14.0, float(p.get("alto_apice", 3.4)), GRAVITY)
 	else:
-		velocity = dir * 12.0 * a.attr.mult("forca") + Vector3.UP * 1.2
+		velocity = dir * 12.0 * a.attr.mult("forca") + Vector3.UP * 0.9
+	if lofted:
+		stats.passes_altos += 1
+		_show_message("PASSE ALTO!", 0.5, VISUAL.CYAN, false)
 	_kick(a, velocity, false)
 
 ## Shot at the goal: [param power] 0..1 sets the pace and lift, [param aim]
 ## -1..1 picks the side of the goal (screen up/down). Força (Canhão from
 ## outside the area) adds pace, técnica keeps the aim.
-func _shoot(a: Athlete, power: float, aim: float) -> void:
+## [param direction] (a person's aim: keys, else facing) sends it that way,
+## goal or not; only the técnica spread (a few degrees) moves it.
+func _shoot(a: Athlete, power: float, aim: float, direction := Vector3.ZERO) -> void:
 	if chaos and a.fire_armed > 0.0:
 		_fire_shot(a, CHAOS.FIRE_SHOT, aim)
 		return
@@ -1243,11 +1655,18 @@ func _shoot(a: Athlete, power: float, aim: float) -> void:
 		_merit(a, "chute")
 	var goal_x := HALF_LENGTH * _side(a.team)
 	var long_shot: bool = absf(goal_x - a.node.position.x) > 10.0
-	var spread: float = 0.22 * a.attr.spread()
-	var target := Vector3(goal_x, 0, clampf(aim + _rng.randf_range(-spread, spread), -1.15, 1.15) * GOAL_HALF * 0.8)
+	# Team play pays (passes in a row narrow the aim); a long solo run widens it.
+	var spread: float = 0.22 * a.attr.spread() * PLAYS.shot_spread(int(pass_chain[a.team]), a.solo)
+	_shot_chain = int(pass_chain[a.team])
+	_shot_solo = a.solo
+	last_shot_kind = "chute"
+	var target := Vector3(goal_x, 0, clampf(aim + _rng.randf_range(-spread, spread), -1.15, 1.15) * _goal_half(1 - a.team) * 0.8)
 	var gap := _flat(target) - _flat(ball.position)
+	if _flat(direction).length() > 0.1:
+		var along := _flat(direction).normalized().rotated(Vector3.UP, _rng.randf_range(-spread, spread) * float(PLAYS.section("chute_mira").get("desvio", 0.16)))
+		gap = along * gap.length()
 	var forca_scale := ATTR.power_scale(a.attr.mult("forca", "saque" if long_shot else ""), 1.25)
-	var speed: float = lerpf(14.0, 27.0, power) * forca_scale
+	var speed: float = lerpf(14.0, 27.0, power) * forca_scale * PLAYS.shot_pace(int(pass_chain[a.team]))
 	var lift := lerpf(2.0, 5.2, power) * clampf(gap.length() / 14.0, 0.5, 1.2)
 	_kick(a, gap.normalized() * speed + Vector3.UP * lift, true)
 	if power > 0.6:
@@ -1272,11 +1691,583 @@ func _tackle(a: Athlete) -> void:
 	_play(a, "fut_carrinho", tackle_time + 0.26)
 
 
+## Drible (Shift with the ball): a quick cut toward the keys (or across the
+## run), the ball with it; tackles miss during it and a defender close in
+## front may be wrong-footed (técnica against técnica). futebol.json drible.
+func _dribble(a: Athlete) -> void:
+	var d := PLAYS.section("drible")
+	if a.cut_cool > 0.0 or a.stun > 0.0 or a.stamina < float(d.get("estamina", 0.07)) or owner_index != a.index or not a.pending.is_empty():
+		return
+	var dir := _flat(a.intent).normalized() if a.intent.length() > 0.2 else Vector3.ZERO
+	if dir == Vector3.ZERO or absf(dir.dot(a.facing)) > 0.92:
+		# No keys (or straight on): cut across, away from the nearest rival.
+		var across := a.facing.cross(Vector3.UP).normalized()
+		var rival := _nearest_opponent(a)
+		var away := 1.0
+		if rival != null:
+			away = -signf((rival.node.position - a.node.position).dot(across))
+		dir = (across * (away if away != 0.0 else 1.0) + a.facing * 0.45).normalized()
+	a.velocity = dir * float(d.get("impulso", 7.5)) * a.attr.mult("velocidade")
+	a.facing = dir
+	a.cut_t = float(d.get("duracao_s", 0.26))
+	a.combo_t = float(PLAYS.section("fintas").get("janela_s", 0.4))
+	a.combo_dir = dir
+	stats.dribles += 1
+	a.cut_cool = float(d.get("recarga_s", 0.9))
+	a.stamina -= float(d.get("estamina", 0.07)) * a.attr.stamina_cost()
+	var local := a.node.to_local(a.node.global_position + dir)
+	_play(a, "fut_finta_r" if local.x < 0.0 else "fut_finta_l", 0.34)
+	var rival := _nearest_opponent(a)
+	if rival != null and not rival.keeper and rival.stun <= 0.0:
+		var to := _flat(rival.node.position - a.node.position)
+		if to.length() < float(d.get("desequilibra", 1.7)) and to.normalized().dot(a.facing) > -0.2:
+			var odds := clampf(0.4 + (a.attr.mult("tecnica") - rival.attr.mult("tecnica", "recepcao")) * 0.8, 0.15, 0.8)
+			if _rng.randf() < odds:
+				rival.stun = float(d.get("desequilibrio_s", 0.45))
+				rival.velocity *= 0.3
+				if a.human or rival.human:
+					_show_message("DRIBLOU!", 0.6, VISUAL.LAVENDER)
+				if _rng.randf() < float(CINEMA.of("finta").get("chance", 0.5)):
+					_cinema_start("finta", a)
+
+## Names of the dribble combos on screen and in their cinematic.
+const FEINT_NAMES := {"sainha": "SAINHA!", "elastico": "ELÁSTICO!", "chapeu": "CHAPÉU!", "caneta": "CANETA!"}
+const FEINT_TITLES := {"sainha": "SAINHA DO TUFÃO", "elastico": "ELÁSTICO SERPENTE", "chapeu": "CHAPÉU NAS NUVENS", "caneta": "CANETA FANTASMA"}
+
+## A dribble combo [param move] (futebol.json fintas) by [param a], the keys
+## [param keys] (a bot: none): sainha spins round the marker, elástico
+## snaps back against the cut, chapéu lifts the ball over him, caneta rolls
+## it through his legs; a marker close in front may be wrong-footed.
+## Tackles miss while it lasts. Returns whether it was played.
+func _feint(a: Athlete, move: String, keys: Vector3) -> bool:
+	var f := PLAYS.section("fintas")
+	var m: Dictionary = f.get(move, {})
+	if m.is_empty() or owner_index != a.index or a.keeper or a.stun > 0.0 or not a.pending.is_empty() or a.feint_cool > 0.0 \
+			or a.stamina < float(m.get("estamina", 0.08)):
+		return false
+	var rival := _nearest_opponent(a)
+	var to_rival := _flat(rival.node.position - a.node.position) if rival != null else Vector3.ZERO
+	var marked := rival != null and not rival.keeper and to_rival.length() < float(f.get("alcance", 2.6)) \
+		and to_rival.normalized().dot(a.facing) > -0.2
+	# The way past him: toward him (round his side) or on along the run.
+	var ahead := to_rival.normalized() if marked else a.facing
+	var across := ahead.cross(Vector3.UP).normalized()
+	var side := -signf(to_rival.dot(a.facing.cross(Vector3.UP))) if marked else 1.0
+	if _flat(keys).length() > 0.3:
+		side = signf(_flat(keys).dot(across)) if absf(_flat(keys).dot(across)) > 0.1 else side
+	if side == 0.0:
+		side = 1.0
+	var dur := float(m.get("duracao_s", 0.4))
+	var push: float = float(m.get("impulso", 7.0)) * a.attr.mult("velocidade")
+	a.feint_cool = float(f.get("recarga_s", 1.0))
+	a.combo_t = 0.0
+	a.cut_t = dur
+	a.stamina -= float(m.get("estamina", 0.08)) * a.attr.stamina_cost()
+	stats.fintas += 1
+	var dir: Vector3
+	match move:
+		"sainha":
+			dir = (ahead * 0.8 + across * side * 0.6).normalized()
+			_play(a, "fut_sainha_r" if side > 0.0 else "fut_sainha_l", dur)
+		"elastico":
+			var back := _flat(keys).normalized() if _flat(keys).length() > 0.3 else -_flat(a.combo_dir)
+			if back.length() < 0.1:
+				back = across * side
+			dir = (back.normalized() + ahead * 0.35).normalized()
+			_play(a, "fut_finta_r" if a.node.to_local(a.node.global_position + dir).x < 0.0 else "fut_finta_l", dur)
+		"chapeu", "caneta":
+			# The ball leaves him: over the marker's head or between his feet.
+			var reach := ahead * (float(m.get("distancia", 4.0)) if move == "chapeu" else 3.2)
+			if move == "chapeu":
+				ball_velocity = PLAYS.lofted_velocity(ball.position, _flat(ball.position) + reach, float(m.get("apice", 2.2)), GRAVITY)
+			else:
+				ball_velocity = ahead * float(m.get("bola", 7.0)) + Vector3.UP * 0.3
+			owner_index = -1
+			last_touch_team = a.team
+			last_kicker = a.index
+			_last_kick_pass = false
+			_feint_ball = true
+			ball_spin = Vector3.ZERO
+			a.kick_cool = 0.3
+			# He runs round the marker's side to meet it.
+			dir = (ahead * 0.75 + across * side * (0.65 if marked else 0.0)).normalized()
+			_play(a, "fut_passe", 0.3)
+			_sound(SOUND_KICK, -12.0, 1.3)
+	a.velocity = dir * push
+	a.facing = dir if move != "sainha" else a.facing
+	if a.human or (rival != null and rival.human):
+		_show_message(String(FEINT_NAMES.get(move, "DRIBLE!")), 0.6, VISUAL.LAVENDER)
+	if marked and rival.stun <= 0.0 and _rng.randf() < PLAYS.feint_odds(move, a.attr.mult("tecnica"), rival.attr.mult("tecnica", "recepcao")):
+		rival.stun = float(m.get("desequilibrio_s", 0.6))
+		rival.velocity *= 0.3
+		# Beaten: he cannot touch the ball for a moment either.
+		rival.kick_cool = maxf(rival.kick_cool, rival.stun)
+		stats.fintas_certas += 1
+		if _rng.randf() < float(CINEMA.of("finta").get("chance", 0.3)):
+			_cinema_start("finta", a, {"title": String(FEINT_TITLES.get(move, "FINTA FANTASMA"))})
+	return true
+
+## A first-time strike of a ball in the air (jogadas_futebol.gd air_strike):
+## a volley low, a header high, at the goal (aim from the keys for a person);
+## [param clear] heads it away from the own goal instead.
+## A shot of [param a] just struck stays his: teammates close by
+## (aereo.repique_raio) leave it alone for aereo.repique_s, so nobody
+## heads or traps it off his foot (rivals and keepers still can).
+func _keep_strike(a: Athlete) -> void:
+	var air := PLAYS.section("aereo")
+	for m in athletes:
+		if m.team == a.team and m != a and not m.keeper \
+				and _flat(m.node.position).distance_to(_flat(ball.position)) < float(air.get("repique_raio", 3.0)):
+			m.kick_cool = maxf(m.kick_cool, float(air.get("repique_s", 0.6)))
+
+## The bicycle kick (jogadas_futebol.gd bicycle): his back to the goal or
+## [param forced] (Shift held), a ball high enough: he flips over it.
+func _air_strike(a: Athlete, clear: bool, charge := -1.0, forced := false) -> void:
+	var air := PLAYS.section("aereo")
+	var kind := PLAYS.air_kind(ball.position.y)
+	var to_goal := Vector3(HALF_LENGTH * _side(a.team), 0, 0) - _flat(a.node.position)
+	var bike := not clear and PLAYS.bicycle(ball.position.y, a.facing, to_goal, forced)
+	if bike:
+		kind = "bicicleta"
+	var passed := _last_kick_pass and last_kicker >= 0 and last_kicker != a.index and athletes[last_kicker].team == a.team
+	var velocity: Vector3
+	if clear:
+		var away := Vector3(_side(a.team), 0, signf(ball.position.z) * 0.6 if absf(ball.position.z) > 0.5 else 0.0).normalized()
+		velocity = PLAYS.lofted_velocity(ball.position, _flat(ball.position) + away * 13.0, 3.6, GRAVITY)
+	else:
+		if passed:
+			assist_from = last_kicker
+			pass_chain[a.team] = int(pass_chain[a.team]) + 1
+		var aim: float = a.intent.z if a.human else _rng.randf_range(-0.9, 0.9)
+		var spread: float = 0.25 * a.attr.spread() * PLAYS.shot_spread(int(pass_chain[a.team]), 0.0)
+		var goal_x := HALF_LENGTH * _side(a.team)
+		var half := _goal_half(1 - a.team)
+		var target := Vector3(goal_x, 0, clampf(aim + _rng.randf_range(-spread, spread), -1.1, 1.1) * half * 0.8)
+		var flat := (_flat(target) - _flat(ball.position)).normalized()
+		var pace: float = float(air.get(kind if kind in ["cabeceio", "bicicleta"] else "voleio", 20.0)) * a.attr.mult("forca")
+		if charge >= 0.0:
+			pace *= PLAYS.air_power(charge)
+		# A header is driven down; a volley rises a little.
+		velocity = flat * pace + Vector3.UP * (-1.5 if kind == "cabeceio" else (0.4 if bike else 1.2))
+		_shot_chain = int(pass_chain[a.team])
+		_shot_solo = 0.0
+		stats.chutes += 1
+		stats.aereos += 1
+		last_shot_kind = kind
+		if chaos:
+			_merit(a, "chute")
+		if bike:
+			stats.bicicletas += 1
+		_replay_mark()
+		_keep_strike(a)
+		_show_message({"cabeceio": "CABECEIO!", "bicicleta": "BICICLETA!"}.get(kind, "DE VOLEIO!"), 0.6, VISUAL.YELLOW, a.human)
+	ball_spin = Vector3.ZERO
+	ball_velocity = _away_from_own_goal(a.team, ball.position, velocity)
+	owner_index = -1
+	last_touch_team = a.team
+	last_kicker = a.index
+	_last_kick_pass = false
+	a.kick_cool = 0.3
+	_spin_seat = _seat_of(a)
+	_spin_left = float(PLAYS.section("chute_efeito").get("janela", 0.0)) if not clear and _spin_seat >= 0 else 0.0
+	# A bicycle keeps his back to the goal; he lands and lies a moment.
+	if not bike:
+		a.facing = _flat(velocity).normalized() if _flat(velocity).length() > 0.1 else a.facing
+	if bike:
+		a.stun = maxf(a.stun, float(air.get("bicicleta_queda_s", 0.45)))
+		a.velocity = Vector3.ZERO
+		_play(a, "fut_bicicleta", 0.8)
+	elif kind == "cabeceio":
+		_play(a, "fut_cabeceio", 0.4)
+	else:
+		_play(a, "fut_chute", 0.34)
+	_sound(SOUND_KICK, -3.0, 0.85 if kind == "voleio" else 1.15)
+	# Charged on the way (a person) or a bot's from a pass: the time stops,
+	# he leaps into it, and it flies harder (cinema.voleio).
+	# A bicycle always is (when the cinematics allow one).
+	if bike:
+		if _cinema_start("bicicleta", a, {"ball_at": ball.position,
+				"velocity": ball_velocity * float(CINEMA.of("bicicleta").get("ritmo", 1.1))}):
+			ball_velocity = Vector3.ZERO
+			_play(a, "fut_bicicleta", float(cinema.freeze) + 0.55)
+	elif not clear:
+		var cinematic := CINEMA.volley_cinematic(charge) if a.human else (passed and CINEMA.volley_cinematic(-1.0, _rng.randf()))
+		if cinematic and _cinema_start("voleio", a, {"header": kind == "cabeceio", "ball_at": ball.position,
+				"velocity": ball_velocity * float(CINEMA.of("voleio").get("ritmo", 1.15))}):
+			ball_velocity = Vector3.ZERO
+			_play(a, "fut_cabeceio" if kind == "cabeceio" else "fut_chute", float(cinema.freeze) + 0.15)
+
+# ---------------------------------------------------------------- cinema ---
+## Starts the cinematic [param kind] on [param a] (cinema_futebol.gd), with
+## [param extra] merged into its state. Only the host (or a local match)
+## starts them; one at a time, every cinema.recarga_s, except a save or a
+## block cutting into a cinematic shot's flight. Returns whether it started.
+func _cinema_start(kind: String, a: Athlete, extra := {}) -> bool:
+	if lan != null and not lan.is_host():
+		return false
+	var cuts_in := kind in ["defesa", "bloqueio"] and not cinema.is_empty() and bool(cinema.released) \
+		and String(cinema.kind) in ["superchute", "voleio", "bicicleta"]
+	if not cuts_in and (not cinema.is_empty() or not CINEMA.allowed(_cinema_cool)):
+		return false
+	if cuts_in:
+		_cinema_end()
+	cinema = CINEMA.plan(kind, bool(extra.get("header", false)))
+	cinema.merge(extra, true)
+	cinema.actor = a.index
+	cinema.t = 0.0
+	cinema.released = float(cinema.freeze) <= 0.0
+	stats.cinematicos += 1
+	var kinds: Dictionary = stats.get("cinematicos_tipo", {})
+	kinds[kind] = int(kinds.get(kind, 0)) + 1
+	stats.cinematicos_tipo = kinds
+	_message_left = 0.0
+	_message.visible = false
+	_cam_cut = true
+	if _cinema_overlay != null:
+		(_cinema_overlay as CINEMA.Overlay).open(String(cinema.title), "VOCÊ" if a.own else a.name.to_upper(), cinema.color)
+	_shake = maxf(_shake, 0.15)
+	return true
+
+## The superchute of [param a] aimed along [param aim]: the world stops
+## while he juggles and strikes (_cinema_freeze_frame, _cinema_release).
+func _cinema_superchute(a: Athlete, aim: Vector3) -> bool:
+	if owner_index != a.index or not a.pending.is_empty() or _flat(aim).length() < 0.01:
+		return false
+	if not _cinema_start("superchute", a, {"aim": _flat(aim).normalized()}):
+		return false
+	a.facing = _flat(aim).normalized()
+	a.node.rotation.y = atan2(a.facing.x, a.facing.z)
+	a.velocity = Vector3.ZERO
+	a.anim_t = 0.0
+	return true
+
+## Real [param dt] → the simulation's step while a cinematic runs: -1 in
+## the wind-up (the world stands still), slowed after, dt otherwise.
+func _cinema_time(dt: float) -> float:
+	_cinema_cool = maxf(0.0, _cinema_cool - dt)
+	if cinema.is_empty():
+		return dt
+	cinema.t = float(cinema.t) + dt
+	if float(cinema.t) < float(cinema.freeze):
+		return -1.0
+	if not bool(cinema.released):
+		_cinema_release()
+	if float(cinema.t) >= float(cinema.freeze) + float(cinema.slow):
+		_cinema_end()
+		return dt
+	return dt * float(cinema.scale)
+
+## One frame of the wind-up: only the actor moves (keepy-uppies, the leap),
+## everyone else frozen in place.
+func _cinema_freeze_frame(dt: float) -> void:
+	var a := athletes[int(cinema.actor)]
+	var t := float(cinema.t)
+	a.anim_t = maxf(0.0, a.anim_t - dt)
+	match String(cinema.kind):
+		"superchute":
+			var juggle := float(CINEMA.of("superchute").get("embaixadinhas_s", 1.2))
+			if t >= juggle:
+				if not bool(cinema.get("struck", false)):
+					cinema.struck = true
+					_play(a, "fut_chute", float(cinema.freeze) - juggle + 0.12)
+				# Last touch pops it up; it drops onto the striking foot.
+				var u := clampf((t - juggle) / maxf(float(cinema.freeze) - juggle, 0.01), 0.0, 1.0)
+				ball.position = a.node.position + a.facing * 0.55 + Vector3.UP * lerpf(1.15, 0.45, u * u)
+		"voleio":
+			var leap := float(CINEMA.of("voleio").get("salto", 0.55))
+			a.node.position.y = sin(PI * clampf(t / maxf(float(cinema.freeze), 0.01), 0.0, 1.0)) * leap
+			ball.position = cinema.ball_at
+		"bicicleta":
+			# He flips in the air (_pose_bicycle); the ball waits over him.
+			ball.position = cinema.ball_at
+	var held: Array = []
+	for o in athletes:
+		held.append(o.velocity)
+		o.velocity = Vector3.ZERO
+	_animate_all(dt)
+	for i in athletes.size():
+		athletes[i].velocity = held[i]
+	a.velocity = Vector3.ZERO
+	ball_shadow.position = Vector3(ball.position.x, 0.012, ball.position.z)
+	_replay_record(dt)
+	_chaos_visuals()
+	_update_camera(dt)
+	_update_hud()
+
+## The wind-up is over: the strike leaves (superchute, voleio).
+func _cinema_release() -> void:
+	cinema.released = true
+	var a := athletes[int(cinema.actor)]
+	a.node.position.y = 0.0
+	match String(cinema.kind):
+		"superchute":
+			var c := CINEMA.of("superchute")
+			var spread: float = 0.08 * a.attr.spread()
+			var dir: Vector3 = (cinema.aim as Vector3).rotated(Vector3.UP, _rng.randf_range(-spread, spread))
+			var speed: float = 27.0 * ATTR.power_scale(a.attr.mult("forca", "saque"), 1.25) * float(c.get("ritmo", 1.3))
+			ball.position = a.node.position + a.facing * 0.55 + Vector3.UP * 0.45
+			owner_index = a.index
+			a.pending = {"velocity": dir * speed + Vector3.UP * 2.6, "contact_left": 0.0, "shot": true}
+			_release(a)
+			stats.chutes += 1
+			_shot_chain = int(pass_chain[a.team])
+			_shot_solo = 0.0
+			last_shot_kind = "superchute"
+			_cinema_shot = true
+			_shake = 0.45
+			if chaos:
+				_merit(a, "chute")
+		"voleio", "bicicleta":
+			ball.position = cinema.ball_at
+			ball_velocity = cinema.velocity
+			_keep_strike(a)
+			_cinema_shot = true
+			_shake = 0.3
+
+func _cinema_end() -> void:
+	if cinema.has("actor") and int(cinema.actor) < athletes.size():
+		athletes[int(cinema.actor)].node.position.y = 0.0
+	cinema = {}
+	_cinema_cool = float(CINEMA.section().get("recarga_s", 9.0))
+	_cam_cut = true
+
+## Whether [param a] is juggling in a superchute's wind-up.
+func _juggling(a: Athlete) -> bool:
+	return not cinema.is_empty() and String(cinema.kind) == "superchute" and int(cinema.actor) == a.index \
+		and float(cinema.t) < float(CINEMA.of("superchute").get("embaixadinhas_s", 1.2))
+
+## The cinematic camera: close on the actor, then after the ball of a
+## cinematic strike. Returns false when no cinematic runs.
+func _cinema_camera(dt: float) -> bool:
+	if cinema.is_empty() or int(cinema.get("actor", -1)) < 0 or int(cinema.actor) >= athletes.size():
+		return false
+	var a := athletes[int(cinema.actor)]
+	var view: Dictionary
+	if bool(cinema.released) and String(cinema.kind) in ["superchute", "voleio", "bicicleta"]:
+		var back := _flat(ball_velocity).normalized() if _flat(ball_velocity).length() > 1.0 else a.facing
+		# Chasing the ball, high and wide of the striker so he never hides it.
+		view = {"from": ball.position - back * 4.5 + back.cross(Vector3.UP) * 3.0 + Vector3.UP * 2.2, "at": ball.position}
+	else:
+		view = CINEMA.close_up(_flat(a.node.position), a.facing, float(cinema.t), String(cinema.kind))
+		# In the air: frame the ball too (a header at head height).
+		if String(cinema.kind) in ["voleio", "bicicleta"]:
+			var lift := maxf(0.0, lerpf(1.0, ball.position.y, 0.65) - 1.0)
+			view.at = (view.at as Vector3) + Vector3.UP * lift
+			view.from = (view.from as Vector3) + Vector3.UP * lift
+	var weight := 1.0 - exp(-dt * 7.0)
+	if _cam_cut:
+		_cam_cut = false
+		camera.position = view.from
+		_cam_look = view.at
+		camera.fov = float(CINEMA.section().get("fov", 34.0))
+	camera.position = camera.position.lerp(view.from, weight)
+	_cam_look = _cam_look.lerp(view.at, weight) if _cam_look != Vector3.ZERO else view.at
+	if camera.position.distance_to(_cam_look) > 0.1:
+		camera.look_at(_cam_look)
+	camera.fov = lerpf(camera.fov, float(CINEMA.section().get("fov", 34.0)), weight)
+	camera.h_offset = 0.0
+	camera.v_offset = 0.0
+	return true
+
+## The cinematic for a LAN snapshot ({} when none).
+func cinema_pack() -> Dictionary:
+	if cinema.is_empty():
+		return {}
+	return {"k": cinema.kind, "a": cinema.actor, "t": cinema.t, "f": cinema.freeze, "s": cinema.slow,
+		"ti": cinema.title, "c": (cinema.color as Color).to_html(), "r": cinema.released, "h": cinema.get("header", false)}
+
+## A guest takes the host's cinematic ([method cinema_pack]).
+func cinema_apply(data: Dictionary) -> void:
+	if data.is_empty():
+		cinema = {}
+		return
+	var fresh := cinema.is_empty() or String(cinema.kind) != String(data.get("k", "")) or int(cinema.actor) != int(data.get("a", -1))
+	cinema = {"kind": String(data.get("k", "")), "actor": int(data.get("a", -1)), "t": float(data.get("t", 0.0)),
+		"freeze": float(data.get("f", 0.0)), "slow": float(data.get("s", 0.0)), "title": String(data.get("ti", "")),
+		"color": Color(String(data.get("c", "ffffff"))), "released": bool(data.get("r", true)), "header": bool(data.get("h", false))}
+	if fresh and _cinema_overlay != null and int(cinema.actor) >= 0 and int(cinema.actor) < athletes.size():
+		var a := athletes[int(cinema.actor)]
+		(_cinema_overlay as CINEMA.Overlay).open(String(cinema.title), "VOCÊ" if a.own else a.name.to_upper(), cinema.color)
+
+# ---------------------------------------------------------------- replays ---
+## After a goal (and its replay): the match ends or the other team kicks off.
+func _after_goal() -> void:
+	if RULES.verdict(settings, score, match_seconds, golden_goal) == "finish":
+		_finish()
+	else:
+		_reset_kickoff(kickoff_team)
+
+## Starts the replay of the goal just scored (replay_futebol.gd); a LAN
+## guest starts its own when the host's state says so.
+func _replay_begin() -> void:
+	if not cinema.is_empty():
+		_cinema_end()
+	if lan == null or lan.is_host():
+		state = "replay"
+		state_time = 0.0
+		stats.replays += 1
+	_replay_on = true
+	_replay_t = 0.0
+	_replay_from = REPLAY.start_time(_recorder.first(), _recorder.last(), _recorder.mark)
+	_replay_style = (int(score[0]) + int(score[1])) % 2
+	_cam_cut = true
+	_message_left = 0.0
+	_message.visible = false
+	for seat in controllers:
+		_held_before[seat] = {"pass": true, "shoot": true}
+	if _replay_overlay != null:
+		var hint := KEYS.fill("futebol", "{passar} ou {chutar}: pular")
+		(_replay_overlay as REPLAY.Overlay).open(_replay_title, hint)
+
+## The replay is over: the camera cuts back, the recording starts afresh.
+func _replay_end() -> void:
+	_replay_on = false
+	_replay_title = ""
+	_cam_cut = true
+	_recorder.clear()
+
+## Whether a person pressed pass or shoot to skip the replay (host or a
+## local match: every seat; a guest's buttons reach the host).
+func _replay_skip() -> bool:
+	var inputs := {}
+	for seat in controllers.keys():
+		if int(seat) == local_seat:
+			inputs[seat] = {} if pause_menu != null and pause_menu.is_open() else capture_input()
+		elif lan != null:
+			inputs[seat] = lan.input_for(int(seat))
+	return _replay_skip_from(inputs)
+
+## [method _replay_skip] on [param inputs] (seat → buttons held): a fresh
+## press of pass or shoot, after the first instants of the replay.
+func _replay_skip_from(inputs: Dictionary) -> bool:
+	if _replay_t < 0.4:
+		return false
+	var skip := false
+	for seat in inputs:
+		var input: Dictionary = inputs[seat]
+		var before: Dictionary = _held_before.get(seat, {})
+		_held_before[seat] = input
+		for button in ["pass", "shoot"]:
+			if bool(input.get(button, false)) and not bool(before.get(button, false)):
+				skip = true
+	return skip
+
+## Puts the recorded moment at clock time [param at] on the pitch: bodies,
+## bone poses and the ball, between the two frames around it.
+func _replay_show(at: float) -> void:
+	var pair := _recorder.around(at)
+	if pair.is_empty():
+		return
+	var a0: Dictionary = pair[0]
+	var a1: Dictionary = pair[1]
+	var w := float(pair[2])
+	ball.transform = (a0.ball as Transform3D).interpolate_with(a1.ball, w)
+	ball_shadow.position = Vector3(ball.position.x, 0.012, ball.position.z)
+	ball_shadow.scale = Vector3.ONE * lerpf(1.0, 0.55, clampf(ball.position.y / 4.0, 0.0, 1.0))
+	for i in mini(athletes.size(), (a0.bodies as Array).size()):
+		var a := athletes[i]
+		a.node.transform = (a0.bodies[i] as Transform3D).interpolate_with(a1.bodies[i], w)
+		var rig: Skeleton3D = a.motion.experimental_skeleton if a.motion != null else null
+		var p0: PackedFloat32Array = a0.bones[i]
+		var p1: PackedFloat32Array = a1.bones[i]
+		if rig == null or p0.size() != rig.get_bone_count() * 7 or p1.size() != p0.size():
+			continue
+		for b in rig.get_bone_count():
+			var k := b * 7
+			var q0 := Quaternion(p0[k], p0[k + 1], p0[k + 2], p0[k + 3])
+			var q1 := Quaternion(p1[k], p1[k + 1], p1[k + 2], p1[k + 3])
+			rig.set_bone_pose_rotation(b, q0.slerp(q1, w))
+			rig.set_bone_pose_position(b, Vector3(p0[k + 4], p0[k + 5], p0[k + 6]).lerp(Vector3(p1[k + 4], p1[k + 5], p1[k + 6]), w))
+
+## Keeps this frame for a replay: the play, and the goal up to
+## replay.depois_s after it; a kick-off starts the recording afresh.
+func _replay_record(dt: float) -> void:
+	if not replays or dt <= 0.0 or _replay_on:
+		return
+	if state == "goal":
+		_since_goal += dt
+		if _since_goal > float(REPLAY.section().get("depois_s", 0.9)):
+			return
+	else:
+		_since_goal = 0.0
+	if state == "kickoff":
+		if not _recorder.frames.is_empty():
+			_recorder.clear()
+		return
+	if state != "play" and state != "goal":
+		return
+	var bodies: Array = []
+	var bones: Array = []
+	for a in athletes:
+		bodies.append(a.node.transform)
+		var rig: Skeleton3D = a.motion.experimental_skeleton if a.motion != null else null
+		var pose := PackedFloat32Array()
+		if rig != null:
+			var n := rig.get_bone_count()
+			pose.resize(n * 7)
+			for b in n:
+				var q := rig.get_bone_pose_rotation(b)
+				var o := rig.get_bone_pose_position(b)
+				var k := b * 7
+				pose[k] = q.x
+				pose[k + 1] = q.y
+				pose[k + 2] = q.z
+				pose[k + 3] = q.w
+				pose[k + 4] = o.x
+				pose[k + 5] = o.y
+				pose[k + 6] = o.z
+		bones.append(pose)
+	_recorder.add(dt, {"ball": ball.transform, "bodies": bodies, "bones": bones})
+
+## A strike at the goal leaves now: the replay starts a little before it.
+func _replay_mark() -> void:
+	_recorder.mark = _recorder.clock
+
+## The replay's camera (replay_futebol.gd camera). False when none plays.
+func _replay_camera(dt: float) -> bool:
+	if not _replay_on:
+		return false
+	var goal_x := HALF_LENGTH * (1.0 if _recorder.frames.is_empty() or (_recorder.frames[-1].ball as Transform3D).origin.x >= 0.0 else -1.0)
+	var view := REPLAY.camera(_replay_style, ball.position, goal_x)
+	var weight := 1.0 - exp(-dt * 5.0)
+	if _cam_cut:
+		_cam_cut = false
+		camera.position = view.from
+		_cam_look = view.at
+		camera.fov = float(view.fov)
+	camera.position = camera.position.lerp(view.from, weight)
+	# The lens stays on the ball (a shot crosses the frame quickly).
+	_cam_look = _cam_look.lerp(view.at, 1.0 - exp(-dt * 18.0))
+	if camera.position.distance_to(_cam_look) > 0.1:
+		camera.look_at(_cam_look)
+	camera.fov = lerpf(camera.fov, float(view.fov), weight)
+	camera.h_offset = 0.0
+	camera.v_offset = 0.0
+	return true
+
+## Where the ball comes down to [param height] (flat point), or its flat
+## position when it is not up there.
+func _air_landing(height: float) -> Vector3:
+	var y := ball.position.y - height
+	var vy := ball_velocity.y
+	if y <= 0.0:
+		return _flat(ball.position)
+	var t := (vy + sqrt(maxf(vy * vy + 2.0 * GRAVITY * y, 0.0))) / GRAVITY
+	return _flat(ball.position + ball_velocity * t)
+
 # ----------------------------------------------------------------- physics ---
 func _step_athletes(dt: float, live: bool) -> void:
 	for a in athletes:
 		a.kick_cool = maxf(0.0, a.kick_cool - dt)
 		a.tackle_cool = maxf(0.0, a.tackle_cool - dt)
+		a.cut_cool = maxf(0.0, a.cut_cool - dt)
+		a.feint_cool = maxf(0.0, a.feint_cool - dt)
+		a.combo_t = maxf(0.0, a.combo_t - dt)
+		if owner_index == a.index:
+			a.held_t += dt
+		# A solo run only counts with a teammate to pass to (not in 2 × 2).
+		if owner_index == a.index and live and team_size > 2:
+			a.solo += dt
 		a.stun = maxf(0.0, a.stun - dt)
 		a.anim_t = maxf(0.0, a.anim_t - dt)
 		if not a.pending.is_empty():
@@ -1291,13 +2282,17 @@ func _step_athletes(dt: float, live: bool) -> void:
 				_tackle_contact(a)
 		elif a.stun > 0.0 or not live or a.celebration_left > 0.0:
 			a.velocity = a.velocity.move_toward(Vector3.ZERO, dt * accel)
+		elif a.cut_t > 0.0:
+			# The drible's cut: the burst carries on, easing off.
+			a.cut_t -= dt
+			a.velocity = a.velocity.move_toward(Vector3.ZERO, dt * 6.0)
 		elif a.keeper and a.anim.begins_with("fut_defesa") and a.anim_t > 0.0:
 			a.velocity = a.velocity.move_toward(Vector3.ZERO, dt * 8.0)
 		else:
 			var can_sprint := a.sprinting and a.stamina > 0.08 and a.intent.length() > 0.3
 			var top := _top_pace(a, can_sprint)
 			if owner_index == a.index:
-				top *= 0.9
+				top *= float(PLAYS.section("posse").get("ritmo_com_bola", 0.95)) * PLAYS.solo_pace(a.solo)
 			if not a.pending.is_empty():
 				top *= 0.35
 			if a.keeper:
@@ -1306,7 +2301,8 @@ func _step_athletes(dt: float, live: bool) -> void:
 				top *= CHAOS.speed_boost()
 			var desired_v := a.intent * top
 			var is_braking := desired_v.length_squared() < a.velocity.length_squared() * 0.7 or (a.velocity.length_squared() > 0.25 and desired_v.dot(a.velocity) < 0.0)
-			var rate := (accel * 1.45 if is_braking else accel) * (CHAOS.speed_boost() if a.fast > 0.0 else 1.0)
+			var rate := (accel * 1.45 if is_braking else accel) * (CHAOS.speed_boost() if a.fast > 0.0 else 1.0) \
+				* float(pitch.get("aceleracao", 1.0))
 			a.velocity = a.velocity.move_toward(desired_v, dt * rate)
 			var drain: float = 0.22 * a.attr.stamina_cost() if can_sprint and a.fast <= 0.0 else -0.14
 			a.stamina = clampf(a.stamina - drain * dt, 0.0, 1.0)
@@ -1323,7 +2319,7 @@ func _step_athletes(dt: float, live: bool) -> void:
 			var look := _flat(ball.position - pos)
 			if look.length() > 0.3:
 				a.facing = a.facing.slerp(look.normalized(), minf(1.0, dt * 8.0)).normalized()
-		elif flat_v.length() > 0.5 and a.tackle_t <= 0.0 and a.pending.is_empty():
+		elif flat_v.length() > 0.5 and a.tackle_t <= 0.0 and a.pending.is_empty() and a.cut_t <= 0.0:
 			var turn := lerpf(14.0, 7.0, clampf(flat_v.length() / sprint_pace, 0.0, 1.0))
 			a.facing = a.facing.slerp(flat_v.normalized(), minf(1.0, dt * turn)).normalized()
 		a.node.rotation.y = atan2(a.facing.x, a.facing.z)
@@ -1358,11 +2354,12 @@ func _sync_soccer_guards(nodes: Array) -> void:
 	if _field_obs_cache.is_empty():
 		for side: float in [-1.0, 1.0]:
 			var gx: float = side * HALF_LENGTH
+			var gh := _goal_half(_defender_of(side))
 			# Goal posts & crossbar + side/back net walls + sidelines.
-			_field_obs_cache.append(COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(gx, GOAL_HEIGHT * 0.5, -GOAL_HALF)), Vector3(0.08, GOAL_HEIGHT * 0.5, 0.08), "trave"))
-			_field_obs_cache.append(COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(gx, GOAL_HEIGHT * 0.5, GOAL_HALF)), Vector3(0.08, GOAL_HEIGHT * 0.5, 0.08), "trave"))
-			_field_obs_cache.append(COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(gx, GOAL_HEIGHT, 0.0)), Vector3(0.08, 0.08, GOAL_HALF), "travessao"))
-			_field_obs_cache.append(COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(gx + side * GOAL_DEPTH, GOAL_HEIGHT * 0.5, 0.0)), Vector3(0.08, GOAL_HEIGHT * 0.5, GOAL_HALF), "rede_gol"))
+			_field_obs_cache.append(COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(gx, GOAL_HEIGHT * 0.5, -gh)), Vector3(0.08, GOAL_HEIGHT * 0.5, 0.08), "trave"))
+			_field_obs_cache.append(COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(gx, GOAL_HEIGHT * 0.5, gh)), Vector3(0.08, GOAL_HEIGHT * 0.5, 0.08), "trave"))
+			_field_obs_cache.append(COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(gx, GOAL_HEIGHT, 0.0)), Vector3(0.08, 0.08, gh), "travessao"))
+			_field_obs_cache.append(COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(gx + side * GOAL_DEPTH, GOAL_HEIGHT * 0.5, 0.0)), Vector3(0.08, GOAL_HEIGHT * 0.5, gh), "rede_gol"))
 			_field_obs_cache.append(COLLIDER.box(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.45, side * (HALF_WIDTH + 0.45))), Vector3(HALF_LENGTH + 0.5, 0.45, 0.12), "placa"))
 	for node in nodes:
 		var g := BODY_GUARD.of(node)
@@ -1372,7 +2369,8 @@ func _sync_soccer_guards(nodes: Array) -> void:
 	ATHLETE_PHYSICS.sync_peer_guards(nodes, 2.2)
 
 func _top_pace(a: Athlete, sprint: bool) -> float:
-	return (sprint_pace if sprint else run_pace) * (1.0 if a.human else bot_pace) * a.attr.mult("velocidade")
+	return (sprint_pace if sprint else run_pace) * (1.0 if a.human else bot_pace) * a.attr.mult("velocidade") \
+		* float(pitch.get("ritmo", 1.0))
 
 ## A slide that reaches a keeper holding the ball says so once (tackle_t
 ## drops to this value, below any real tackle's).
@@ -1403,10 +2401,28 @@ func _tackle_contact(a: Athlete) -> void:
 				_show_message("GINGA!", 0.6, CHAOS_FX.COLORS.ginga)
 				return
 			var odds := RULES.tackle_odds(a.attr.mult("tecnica", "recepcao"), victim.attr.mult("tecnica"), victim.attr.mult("forca"), TUNING.all().get("disputa", {}))
+			# Mid-cut the carrier is gone; a long solo run is easier to stop.
+			odds = 0.0 if victim.cut_t > 0.0 else minf(odds + PLAYS.solo_extra(victim.solo), 0.98)
+			# From behind: much less likely, and a miss leaves the tackler down.
+			var rear := PLAYS.tackle_factor(victim.node.position, victim.facing, a.node.position)
+			odds *= rear
+			# Just controlled: the ball is shielded a moment (posse.protecao_s).
+			odds *= PLAYS.control_shield(victim.held_t)
 			a.tackle_t = 0.0
 			if _rng.randf() > odds:
 				_show_feint(victim, a)
-				_show_message("DRIBLOU!", 0.6, VISUAL.LAVENDER)
+				if rear >= 1.0:
+					# A slide from the front that misses leaves him down a moment.
+					a.stun = maxf(a.stun, float(PLAYS.section("posse").get("erro_queda_s", 0.4)))
+					a.velocity *= 0.4
+				if rear < 1.0:
+					var fall := float(PLAYS.section("carrinho").get("tras_queda_s", 0.7))
+					a.stun = maxf(a.stun, fall)
+					a.velocity *= 0.3
+					_play(a, "fut_derrubado", fall)
+					_show_message("POR TRÁS, NÃO!", 0.7, VISUAL.CORAL, a.human or victim.human)
+				else:
+					_show_message("DRIBLOU!", 0.6, VISUAL.LAVENDER)
 				return
 			victim.stun = stun_time
 			victim.velocity = a.facing * 3.0
@@ -1423,6 +2439,8 @@ func _tackle_contact(a: Athlete) -> void:
 				_merit(a, "roubada")
 			_sound(SOUND_BOUNCE, -5.0, 0.7)
 			_show_message("CARRINHO!", 0.7, VISUAL.CORAL)
+			if CINEMA.saving_tackle(_flat(a.node.position).distance_to(Vector3(-HALF_LENGTH * _side(a.team), 0, 0))):
+				_cinema_start("carrinho", a)
 			return
 	if owner_index < 0 and ball_frozen <= 0.0 and fire_ball == CHAOS.FIRE_NONE and _flat(ball.position).distance_to(_flat(foot)) < 0.75 * a.attr.mult("alcance", "bloqueio") and ball.position.y < 0.6:
 		_show_slide_contact(a)
@@ -1484,6 +2502,10 @@ func _step_ball(dt: float) -> void:
 			hold += predicted_facing.cross(Vector3.UP) * (0.16 * outside_touch - (0.16 + first_stride_width) * sprint_touch)
 			# A dribble never carries the ball behind the goal line or the boards:
 			# a goal needs a kick through the mouth.
+			# Sainha: the ball turns round with him, under his sole.
+			if o.anim.begins_with("fut_sainha") and o.anim_t > 0.0:
+				var spin := spin_angle(1.0 - o.anim_t / maxf(o.anim_len, 0.01), 1.0 if o.anim.ends_with("_r") else -1.0)
+				hold = o.node.position + o.facing.rotated(Vector3.UP, spin) * 0.45 + Vector3.UP * BALL_R
 			hold.x = clampf(hold.x, -HALF_LENGTH + BALL_R, HALF_LENGTH - BALL_R)
 			hold.z = clampf(hold.z, -HALF_WIDTH + BALL_R, HALF_WIDTH - BALL_R)
 		ball.position = ball.position.lerp(hold, minf(1.0, dt * 16.0))
@@ -1502,34 +2524,41 @@ func _step_ball(dt: float) -> void:
 func _step_free_ball(dt: float) -> void:
 	var before := ball.position
 	ball_velocity.y -= GRAVITY * dt
+	if ball_spin != Vector3.ZERO:
+		ball_velocity.x += ball_spin.x * dt
+		ball_velocity.z += ball_spin.z * dt
+		if ball.position.y > BALL_R + 0.05:
+			ball_velocity.y -= ball_spin.y * dt
 	ball.position += ball_velocity * dt
 	if ball.position.y < BALL_R:
 		ball.position.y = BALL_R
 		if ball_velocity.y < -1.2:
 			if ball_velocity.y < -4.0:
 				_sound(SOUND_BOUNCE, -14.0, 1.2)
-			ball_velocity.y = -ball_velocity.y * 0.5
+			ball_velocity.y = -ball_velocity.y * float(pitch.get("quique", 0.5))
 		else:
 			ball_velocity.y = 0.0
-		var roll := exp(-dt * 0.9)
+		var roll := exp(-dt * float(pitch.get("atrito", 0.9)))
 		ball_velocity.x *= roll
 		ball_velocity.z *= roll
 	if absf(ball.position.z) > HALF_WIDTH - BALL_R and _in_net == 0.0:
 		var wall_spd := absf(ball_velocity.z)
 		ball.position.z = signf(ball.position.z) * (HALF_WIDTH - BALL_R)
 		ball_velocity.z = -ball_velocity.z * 0.75
+		ball_spin = Vector3.ZERO
 		if wall_spd > 2.0:
 			_sound(SOUND_BOUNCE, clampf(-18.0 + wall_spd * 0.6, -18.0, -4.0), 0.76)
 	var past := absf(ball.position.x) > HALF_LENGTH - BALL_R
 	if past:
 		var side := signf(ball.position.x)
-		var mouth: bool = absf(ball.position.z) < GOAL_HALF - BALL_R * 0.5 and ball.position.y < GOAL_HEIGHT - BALL_R * 0.5
+		var goal_half := _goal_half(_defender_of(side))
+		var mouth: bool = absf(ball.position.z) < goal_half - BALL_R * 0.5 and ball.position.y < GOAL_HEIGHT - BALL_R * 0.5
 		if _in_net == 0.0 and mouth and absf(before.x) <= HALF_LENGTH - BALL_R + 0.02:
 			_in_net = side
 		if _in_net == side:
 			# Inside the goal: the net (sides, roof, back) holds it.
-			if absf(ball.position.z) > GOAL_HALF - BALL_R:
-				ball.position.z = signf(ball.position.z) * (GOAL_HALF - BALL_R)
+			if absf(ball.position.z) > goal_half - BALL_R:
+				ball.position.z = signf(ball.position.z) * (goal_half - BALL_R)
 				ball_velocity.z *= -0.2
 			if ball.position.y > GOAL_HEIGHT - BALL_R:
 				ball.position.y = GOAL_HEIGHT - BALL_R
@@ -1541,6 +2570,7 @@ func _step_free_ball(dt: float) -> void:
 			var end_spd := absf(ball_velocity.x)
 			ball.position.x = side * (HALF_LENGTH - BALL_R)
 			ball_velocity.x = -end_spd * 0.7 * side
+			ball_spin = Vector3.ZERO
 			if end_spd > 2.0:
 				_sound(SOUND_BOUNCE, clampf(-18.0 + end_spd * 0.6, -18.0, -4.0), 0.72)
 	elif _in_net != 0.0 and absf(ball.position.x) < HALF_LENGTH - BALL_R:
@@ -1588,8 +2618,15 @@ func _pickups() -> void:
 	# defender's reach in the block (Muralha) stops harder ones.
 	var relative := (ball_velocity - best.velocity).length()
 	var stop := RULES.stop_pace(best.attr.mult("alcance", "bloqueio") if last_touch_team != best.team else 1.0, TUNING.all().get("disputa", {}))
+	# A pass meant for a teammate is controlled at a higher pace.
+	if (_last_kick_pass or (last_kicker >= 0 and athletes[last_kicker].keeper)) and last_touch_team == best.team:
+		stop *= float(PLAYS.section("passe").get("dominio", 1.35))
 	if relative > stop:
 		return
+	# A defender stopping a hard shot near his goal: the epic block.
+	if last_touch_team != best.team and not _last_kick_pass and last_kicker >= 0 \
+			and CINEMA.epic_block(ball_velocity.length(), _flat(best.node.position).distance_to(Vector3(-HALF_LENGTH * _side(best.team), 0, 0))):
+		_cinema_start("bloqueio", best)
 	if last_touch_team != best.team:
 		stats.posse_trocas += 1
 	# A teammate's pass reaching him: the passer is in line for the assist.
@@ -1597,7 +2634,13 @@ func _pickups() -> void:
 		assist_from = last_kicker
 	elif last_touch_team != best.team:
 		assist_from = -1
-	_grab(best)
+	# His own chapéu or caneta picked up again: the move goes on.
+	var own_feint := _feint_ball and last_kicker == best.index
+	var chain := int(pass_chain[best.team])
+	_grab(best, _last_kick_pass and last_kicker >= 0 and last_kicker != best.index and athletes[last_kicker].team == best.team)
+	if own_feint:
+		pass_chain[best.team] = chain
+	_feint_ball = false
 	best.touch = 0.0
 	_hand_over(best)
 
@@ -1607,7 +2650,7 @@ func _check_goal() -> void:
 		score[scorer] += 1
 		state = "goal"
 		state_time = 0.0
-		kickoff_team = 1 - scorer
+		kickoff_team = 0 if training else 1 - scorer
 		owner_index = -1
 		last_touch_team = scorer
 		var striker: Athlete = athletes[last_kicker] if last_kicker >= 0 and athletes[last_kicker].team == scorer else null
@@ -1638,6 +2681,7 @@ func _check_goal() -> void:
 		_sound(SOUND_CHEER, -2.0)
 		_sound(SOUND_WHISTLE, -8.0)
 		_show_message("GOOOL!" if striker == null else "GOOOL DE %s!" % striker.name.to_upper(), celebration_time, TEAM_COLORS[scorer])
+		_replay_title = "" if striker == null else ("SEU GOL" if striker.own else "GOL DE " + striker.name.to_upper())
 		_goal_burst(scorer)
 
 func _goal_burst(team: int) -> void:
@@ -1703,6 +2747,33 @@ func _size_hands(a: Athlete, size: float) -> void:
 		if bone >= 0:
 			rig.set_bone_pose_scale(bone, Vector3.ONE * size)
 
+## The goals' colliders follow their width now (players bump the posts
+## where they are drawn).
+func _refresh_goal_frames() -> void:
+	_field_obs_cache.clear()
+	for a in athletes:
+		var g := BODY_GUARD.of(a.node)
+		if g != null and g.has_meta("field_set"):
+			g.remove_meta("field_set")
+
+## The goal frames and the end boards ease to the goals' widths (host and
+## guests, every frame).
+func _draw_goal_sizes(dt: float) -> void:
+	for team in 2:
+		var want := float(goal_size[team])
+		var now := float(_goal_drawn[team])
+		if is_equal_approx(now, want) or _goal_frames[team] == null:
+			continue
+		now = move_toward(now, want, dt * 2.5)
+		_goal_drawn[team] = now
+		(_goal_frames[team] as Node3D).scale.z = now
+		var half := GOAL_HALF * now
+		for board in _end_boards[team]:
+			var length0 := float(board.get_meta("length"))
+			var length := maxf(0.2, HALF_WIDTH + 0.5 - (half + 0.2))
+			board.scale.z = length / length0
+			board.position.z = float(board.get_meta("edge")) * (half + 0.2 + length * 0.5)
+
 ## Where a bot with room for a power heads instead of [param spot]: a box
 ## lying close by, else [param spot].
 func _box_detour(a: Athlete, spot: Vector3) -> Vector3:
@@ -1722,6 +2793,11 @@ func _box_detour(a: Athlete, spot: Vector3) -> Vector3:
 func _chaos_step(dt: float) -> void:
 	for team in 2:
 		giant_hands[team] = maxf(0.0, float(giant_hands[team]) - dt)
+	if _goal_left > 0.0:
+		_goal_left -= dt
+		if _goal_left <= 0.0:
+			goal_size = [1.0, 1.0]
+			_refresh_goal_frames()
 	for a in athletes:
 		a.fast = maxf(0.0, a.fast - dt)
 		a.ginga = maxf(0.0, a.ginga - dt)
@@ -1803,6 +2879,12 @@ func _use_power(a: Athlete, slot: int) -> void:
 			a.ginga = CHAOS.duration("ginga")
 		"luvas":
 			giant_hands[a.team] = CHAOS.duration("luvas")
+		"trave":
+			# The rival goal grows, the own one shrinks.
+			goal_size[1 - a.team] = CHAOS.goal_grow()
+			goal_size[a.team] = CHAOS.goal_shrink()
+			_goal_left = CHAOS.duration("trave")
+			_refresh_goal_frames()
 
 ## Gelo: the ball stops where it is, even at someone's feet or in the
 ## keeper's hands, and nobody touches it until it thaws.
@@ -1825,7 +2907,7 @@ func _fire_shot(a: Athlete, kind: int, aim: float) -> void:
 		_merit(a, "chute")
 	var side := _side(a.team)
 	var target := Vector3(side * (HALF_LENGTH + 0.6), 0.9 if kind == CHAOS.FIRE_SHOT else 1.1,
-		clampf(aim, -1.0, 1.0) * GOAL_HALF * 0.65)
+		clampf(aim, -1.0, 1.0) * _goal_half(1 - a.team) * 0.65)
 	_kick(a, CHAOS.aimed_velocity(ball.position, target, CHAOS.fire_pace(kind), GRAVITY), true)
 	a.pending.fire = kind
 	if kind == CHAOS.FIRE_SPECIAL:
@@ -1910,6 +2992,7 @@ func _burn(o: Athlete, before: Vector3) -> void:
 
 ## The Caos as it looks this frame (host and guests).
 func _chaos_visuals() -> void:
+	_draw_goal_sizes(get_physics_process_delta_time())
 	if _fx == null:
 		return
 	_fx.show_boxes(boxes)
@@ -1928,7 +3011,8 @@ func chaos_pack() -> Dictionary:
 	var rows: Array = []
 	for a in athletes:
 		rows.append([a.powers.duplicate(), a.meter, a.burned, a.fast, a.ginga, a.fire_armed])
-	return {"b": lying, "p": rows, "f": ball_frozen, "fb": fire_ball, "h": [float(giant_hands[0]), float(giant_hands[1])]}
+	return {"b": lying, "p": rows, "f": ball_frozen, "fb": fire_ball, "h": [float(giant_hands[0]), float(giant_hands[1])],
+		"gs": [float(goal_size[0]), float(goal_size[1])]}
 
 ## A guest puts the host's Caos on its screen; damaged parts are skipped.
 func chaos_apply(data: Dictionary) -> void:
@@ -1958,6 +3042,9 @@ func chaos_apply(data: Dictionary) -> void:
 	var hands: Variant = data.get("h", [0.0, 0.0])
 	if hands is Array and (hands as Array).size() == 2:
 		giant_hands = [float(hands[0]), float(hands[1])]
+	var sizes: Variant = data.get("gs", [1.0, 1.0])
+	if sizes is Array and (sizes as Array).size() == 2:
+		goal_size = [clampf(float(sizes[0]), 0.3, 2.5), clampf(float(sizes[1]), 0.3, 2.5)]
 
 
 # --------------------------------------------------------------- animation ---
@@ -1987,6 +3074,61 @@ func _pose_feint(a: Athlete) -> void:
 		var rotation := Quaternion(Vector3.UP, shift * 0.38) * Quaternion(Vector3.BACK, shift * 0.14)
 		rig.set_bone_pose_rotation(chest, rig.get_bone_pose_rotation(chest) * rotation)
 
+## Turns [param bone] of [param rig] by [param angle] rad about the world
+## axis [param axis], and moves it [param lift] (world), on top of its pose.
+func _turn_bone(rig: Skeleton3D, bone: int, axis: Vector3, angle: float, lift := Vector3.ZERO) -> void:
+	var parent := rig.get_bone_parent(bone)
+	var frame := rig.global_basis * (rig.get_bone_global_pose(parent).basis if parent >= 0 else Basis.IDENTITY)
+	var inverse := frame.inverse()
+	var local_axis := (inverse * axis).normalized()
+	if local_axis.length() > 0.5 and angle != 0.0:
+		rig.set_bone_pose_rotation(bone, Quaternion(local_axis, angle) * rig.get_bone_pose_rotation(bone))
+	if lift != Vector3.ZERO:
+		rig.set_bone_pose_position(bone, rig.get_bone_pose_position(bone) + inverse * lift)
+
+## Angle (rad) of the sainha's spin at [param phase] 0..1, toward
+## [param side]: a full turn, quick in the middle.
+static func spin_angle(phase: float, side: float) -> float:
+	return side * TAU * smoothstep(0.0, 1.0, clampf(phase, 0.0, 1.0))
+
+## Sainha: the whole body turns a full circle on the run (the roulette).
+func _pose_spin(a: Athlete) -> void:
+	var rig: Skeleton3D = a.motion.experimental_skeleton
+	if rig == null:
+		return
+	var hips := rig.find_bone("Hips")
+	if hips < 0:
+		return
+	var phase := clampf(1.0 - a.anim_t / maxf(a.anim_len, 0.01), 0.0, 1.0)
+	_turn_bone(rig, hips, Vector3.UP, spin_angle(phase, 1.0 if a.anim.ends_with("_r") else -1.0))
+
+## Bicycle: he rises with his back to the goal, lies flat in the air as the
+## kicking leg goes over, then comes down on his back.
+func _pose_bicycle(a: Athlete) -> void:
+	var rig: Skeleton3D = a.motion.experimental_skeleton
+	if rig == null:
+		return
+	var hips := rig.find_bone("Hips")
+	if hips < 0:
+		return
+	var phase := clampf(1.0 - a.anim_t / maxf(a.anim_len, 0.01), 0.0, 1.0)
+	var tilt := lerpf(0.0, 1.95, smoothstep(0.0, 0.42, phase)) - 0.35 * smoothstep(0.62, 1.0, phase)
+	var lift := 0.85 * smoothstep(0.0, 0.3, phase) * (1.0 - smoothstep(0.55, 0.95, phase)) - 0.55 * smoothstep(0.7, 1.0, phase)
+	_turn_bone(rig, hips, a.facing.cross(Vector3.UP).normalized(), tilt, Vector3.UP * lift)
+
+## Header: the chest and head arch back, then snap forward through the ball.
+func _pose_header(a: Athlete) -> void:
+	var rig: Skeleton3D = a.motion.experimental_skeleton
+	if rig == null:
+		return
+	var phase := clampf(1.0 - a.anim_t / a.anim_len, 0.0, 1.0)
+	var bend := -0.45 * smoothstep(0.0, 0.25, phase) * (1.0 - smoothstep(0.25, 0.45, phase)) \
+		+ 0.6 * smoothstep(0.3, 0.5, phase) * (1.0 - smoothstep(0.6, 1.0, phase))
+	for bone_name in ["Chest", "Neck"]:
+		var bone := rig.find_bone(bone_name)
+		if bone >= 0:
+			rig.set_bone_pose_rotation(bone, rig.get_bone_pose_rotation(bone) * Quaternion(Vector3.RIGHT, bend * (1.0 if bone_name == "Chest" else 0.6)))
+
 func _animate_all(dt: float) -> void:
 	for a in athletes:
 		if a.motion == null:
@@ -1996,6 +3138,10 @@ func _animate_all(dt: float) -> void:
 		a.motion.gait_weight = 0.0
 		a.motion.gait_slide = 0.0
 		a.motion.lean = 0.0
+		# The superchute's keepy-uppies (poses_menu.gd, the menus' juggle).
+		var juggling := _juggling(a)
+		if juggling:
+			POSES.juggle_leg(a.node, a.motion, 1.0, float(cinema.t))
 		var carrying := owner_index == a.index and not a.keeper
 		if not carrying:
 			a.entry_phase_offset = INF
@@ -2004,11 +3150,12 @@ func _animate_all(dt: float) -> void:
 		var to_ball_local := a.node.to_local(ball.position)
 		if Vector2(to_ball_local.x, to_ball_local.z).length() > 0.6 and to_ball_local.z > -0.4:
 			a.motion.head_turn = clampf(atan2(to_ball_local.x, to_ball_local.z), -0.58, 0.58)
-		var feint := a.anim_t > 0.0 and a.anim.begins_with("fut_finta_")
+		# Feints and headers are poses on top of the run (no clip of their own).
+		var feint := a.anim_t > 0.0 and (a.anim.begins_with("fut_finta_") or a.anim.begins_with("fut_sainha") or a.anim == "fut_cabeceio")
 		if a.anim_t > 0.0 and not feint:
 			var phase := clampf(1.0 - a.anim_t / maxf(a.anim_len, 0.01), 0.0, 1.0)
 			# Hip-shoulder kinetic chain torsion on kicks & passes: open on windup, whip through contact.
-			if a.anim in ["fut_chute", "fut_passe", "fut_superchute"]:
+			if a.anim in ["fut_chute", "fut_passe", "fut_superchute", "fut_bicicleta"]:
 				var open_w := smoothstep(0.0, 0.35, phase) * (1.0 - smoothstep(0.38, 0.60, phase))
 				var whip_w := smoothstep(0.35, 0.65, phase) * (1.0 - smoothstep(0.75, 1.0, phase))
 				var torque := 1.0 if a.anim != "fut_passe" else 0.55
@@ -2019,7 +3166,9 @@ func _animate_all(dt: float) -> void:
 				var contact_blend := 0.7 * (1.0 - smoothstep(0.0, 0.14, phase))
 				a.motion.animate(a.anim, dt, 1.0, false, phase, true, Vector2(-1.0, 0.0), false, Vector2(0.0, 1.0), contact_blend)
 			else:
-				a.motion.animate_action(a.anim, dt, phase, float(MOVES.CONTACT.get(a.anim, -1.0)))
+				# The bicycle is the kick clip, flipped over (_pose_bicycle).
+				var clip := "fut_chute" if a.anim == "fut_bicicleta" else a.anim
+				a.motion.animate_action(clip, dt, phase, float(MOVES.CONTACT.get(clip, -1.0)))
 		elif a.celebration_left > 0.0:
 			if a.celebrate_clip == "fut_comemora_joelho":
 				var elapsed := celebration_time - a.celebration_left
@@ -2066,8 +3215,17 @@ func _animate_all(dt: float) -> void:
 			elif owner_index >= 0 and athletes[owner_index].team != a.team and speed < 3.0 \
 					and _flat(a.node.position).distance_to(_flat(ball.position)) < 3.0:
 				a.motion.apply_basketball_stance(0.6, 0.0, 1.0)
+		if juggling and (lan == null or lan.is_host()):
+			POSES.juggle_ball(a.node, a.motion, 1.0, ball, BALL_R, float(cinema.t))
 		if feint:
-			_pose_feint(a)
+			if a.anim == "fut_cabeceio":
+				_pose_header(a)
+			elif a.anim.begins_with("fut_sainha"):
+				_pose_spin(a)
+			else:
+				_pose_feint(a)
+		if a.anim == "fut_bicicleta" and a.anim_t > 0.0:
+			_pose_bicycle(a)
 		if a.keeper and a.motion.experimental_skeleton != null:
 			if owner_index == a.index and a.pending.is_empty():
 				_pose_keeper_hands(a, ball.position, 1.0)
@@ -2123,6 +3281,28 @@ func _pose_keeper_parry(a: Athlete, weight: float) -> void:
 
 # -------------------------------------------------------------- camera/HUD ---
 func _update_camera(dt: float) -> void:
+	if _cinema_overlay != null:
+		(_cinema_overlay as CINEMA.Overlay).step(dt, not cinema.is_empty() and not _replay_on, GameConfig.reduce_motion)
+	if _replay_overlay != null:
+		(_replay_overlay as REPLAY.Overlay).step(dt, _replay_on)
+	var plain := cinema.is_empty() and not _replay_on
+	if _hud_layer != null:
+		_hud_layer.visible = plain
+	if painel != null:
+		painel.visible = plain
+	for a in athletes:
+		a.tag.visible = plain
+	_marker.visible = not _replay_on
+	if _replay_camera(dt):
+		return
+	if _cinema_camera(dt):
+		return
+	camera.fov = lerpf(camera.fov, 48.0, 1.0 - exp(-dt * 4.0))
+	if _cam_cut:
+		_cam_cut = false
+		camera.position = Vector3.ZERO
+		_cam_look = Vector3.ZERO
+		camera.fov = 48.0
 	# Broadcast camera from the near side, following the ball along and a
 	# little across the pitch, leading where it travels.
 	var lead := Vector3(ball_velocity.x, 0, 0) * 0.12
@@ -2130,7 +3310,9 @@ func _update_camera(dt: float) -> void:
 	var z := clampf(ball.position.z * 0.35, -2.5, 2.5)
 	var target := Vector3(x, 11.0, 13.5 + z)
 	camera.position = camera.position.lerp(target, minf(1.0, dt * 3.0)) if camera.position != Vector3.ZERO else target
-	camera.look_at(Vector3(camera.position.x, 0, z - 0.6))
+	var look := Vector3(camera.position.x, 0, z - 0.6)
+	_cam_look = look if _cam_look == Vector3.ZERO else _cam_look.lerp(look, minf(1.0, dt * 6.0))
+	camera.look_at(_cam_look)
 	_shake = maxf(0.0, _shake - dt)
 	if _shake > 0.0 and not GameConfig.reduce_motion:
 		camera.h_offset = _rng.randf_range(-1.0, 1.0) * _shake * 0.45
@@ -2155,6 +3337,7 @@ func _sound(stream: AudioStream, volume_db := 0.0, pitch := 1.0) -> void:
 
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
+	_hud_layer = layer
 	add_child(layer)
 	var root := Control.new()
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2202,8 +3385,11 @@ func _build_hud() -> void:
 	VISUAL.meter(_stamina_bar, VISUAL.MINT, 10)
 	_stamina_bar.max_value = 1.0
 	bars.add_child(_stamina_bar)
+	_charge_label = VISUAL.label("", 12, VISUAL.CORAL, VISUAL.DISPLAY)
+	_charge_label.visible = false
+	bars.add_child(_charge_label)
 	_charge_bar = ProgressBar.new()
-	VISUAL.meter(_charge_bar, VISUAL.CORAL, 10)
+	_charge_fill = VISUAL.meter(_charge_bar, VISUAL.CORAL, 10)
 	_charge_bar.max_value = 1.0
 	bars.add_child(_charge_bar)
 	if chaos:
@@ -2269,12 +3455,30 @@ func _update_hud() -> void:
 	_score_label.text = "%s  %d  ×  %d  %s" % [TEAM_NAMES[0], score[0], score[1], TEAM_NAMES[1]]
 	var seconds := int(ceil(match_seconds))
 	_clock_label.text = "GOL DE OURO" if golden_goal else "%02d:%02d" % [seconds / 60, seconds % 60]
-	if settings.mode == "gols" and not golden_goal:
+	if training:
+		_score_label.text = "TREINO  ·  %d %s" % [score[0], "GOL" if score[0] == 1 else "GOLS"]
+		_clock_label.text = "%d passes  ·  %d chutes  ·  Esc: pausa" % [int(stats.passes), int(stats.chutes)]
+	elif settings.mode == "gols" and not golden_goal:
 		_clock_label.text = "%s  ·  %s" % [RULES.goal_line(settings).to_upper(), _clock_label.text]
 	_stamina_bar.value = athletes[human_index].stamina
 	var charge := float(charges.get(local_seat, -1.0))
 	_charge_bar.value = maxf(charge, 0.0)
 	_charge_bar.modulate.a = 1.0 if charge >= 0.0 else 0.25
+	var tint: Color = VISUAL.CORAL
+	_charge_label.visible = charge >= 0.0
+	_charge_label.text = "CHUTE"
+	# Holding pass fills the bar to the lofted pass (passe.alto_segurar_s).
+	var held := float(pass_holds.get(local_seat, -1.0))
+	if held >= 0.0 and charge < 0.0 and owner_index == human_index:
+		var full := PLAYS.pass_loft(held)
+		_charge_bar.value = full
+		_charge_bar.modulate.a = 1.0
+		tint = VISUAL.CYAN if full >= 1.0 else VISUAL.CREAM
+		_charge_label.visible = true
+		_charge_label.text = "PASSE ALTO" if full >= 1.0 else "PASSE"
+	_charge_fill.bg_color = tint
+	_charge_fill.border_color = tint
+	_charge_label.add_theme_color_override("font_color", tint)
 	_update_chaos_hud()
 	_update_command_rows(charge)
 
@@ -2286,7 +3490,7 @@ func _update_command_rows(charge: float) -> void:
 	var me := athletes[human_index]
 	var rows: Array = [["carrinho", "Carrinho"], ["trocar", "Trocar de jogador"], ["correr", "Correr"]]
 	if charge >= 0.0:
-		rows = [["chutar", "Solte para chutar"], ["mover", "Mirar o canto"]]
+		rows = [["chutar", "Solte para chutar" if charge < 1.0 else "Segure: %s!" % CINEMA.TITLES.superchute.capitalize()], ["mover", "Mirar o canto"]]
 	elif owner_index == human_index:
 		rows = [["chutar", "(Segure) Chutar"], ["passar", "Passar"], ["correr", "Correr"]]
 		if chaos and CHAOS.meter_full(me.meter):
@@ -2313,6 +3517,9 @@ func _command_tabs() -> Array:
 
 ## [param share]: a LAN host shows it on the guests' screens too.
 func _show_message(text: String, seconds: float, tint: Color, share := true) -> void:
+	# A cinematic has the screen: its own title says it.
+	if not cinema.is_empty():
+		return
 	if share:
 		_share("message", [text, seconds, tint])
 	_message.text = text
@@ -2390,7 +3597,7 @@ func _back_to_menu() -> void:
 
 ## Controls for the pause menu, with the player's keys (menu CONTROLES).
 ## With the player's keys filled in (teclas_esportes.gd fill).
-const CONTROLS_TEXT := "{mover}: mover  •  {correr}: correr\n{passar}: passe (para onde você aponta)  •  {chutar}: chute (segure para carregar, aponte para o canto)\n{carrinho}: carrinho  •  {trocar}: trocar para o jogador mais perto da bola\nA bola rebate nas placas e no alambrado. Empate no fim: gol de ouro."
+const CONTROLS_TEXT := "{mover}: mover  •  {correr}: correr\n{passar}: passe (para onde você aponta)  •  {chutar}: chute (segure para carregar, aponte para o canto)\n{carrinho}: carrinho (com a bola: drible)  •  {trocar}: trocar para o jogador mais perto da bola\nCombos depois do drible: {carrinho} de novo = sainha (para trás = elástico)  •  {chutar} = chapéu  •  {passar} = caneta  •  {carrinho} na bola alta = bicicleta\nA bola rebate nas placas e no alambrado. Empate no fim: gol de ouro."
 
 const CHAOS_CONTROLS_TEXT := "\nFUTEBOL CAOS: pegue as caixas do campo (até 2 poderes) · {poder1}: poder 1 · {poder2}: poder 2 · {especial}: especial (com a bola e a barra cheia)\nGol > assistência > carrinho que rouba > chute enchem o especial."
 
@@ -2413,6 +3620,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func _present_match() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
+	if training:
+		_show_message("TREINO", 1.6, VISUAL.YELLOW)
+		return
 	presenting = true
 	var teams := [{"label": TEAM_NAMES[0], "color": TEAM_COLORS[0], "athletes": []},
 		{"label": TEAM_NAMES[1], "color": TEAM_COLORS[1], "athletes": []}]
@@ -2421,7 +3631,7 @@ func _present_match() -> void:
 			"info": "Goleiro" if a.keeper else ("NV %d" % int(PROGRESS.snapshot().level) if a.own else ""),
 			"stats": a.attr.base, "style": ATTR.style_name(String(a.attr.ficha.get("estilo", "")))}
 		teams[a.team].athletes.append(entry)
-	var details := ["%dx%d" % [team_size, team_size], "Arena Recanto", RULES.goal_line(settings)]
+	var details := ["%dx%d" % [team_size, team_size], String(pitch.get("nome", "Arena Recanto")), RULES.goal_line(settings)]
 	if lan != null:
 		details[1] = "LAN"
 	if chaos:
@@ -2476,6 +3686,17 @@ func _guest_frame(dt: float) -> void:
 	if presenting:
 		_animate_all(0.0)
 		return
+	# The host's replay: played from this machine's own recording.
+	if state == "replay" and replays:
+		if not _replay_on:
+			_replay_begin()
+		_replay_t += dt
+		_replay_show(minf(_replay_from + _replay_t * float(REPLAY.section().get("ritmo", 0.65)), _recorder.last()))
+		_update_camera(dt)
+		_update_hud()
+		return
+	if _replay_on:
+		_replay_end()
 	var weight := 1.0 - exp(-dt * 20.0)
 	for i in mini(_net_targets.size(), athletes.size()):
 		var a := athletes[i]
@@ -2496,6 +3717,7 @@ func _guest_frame(dt: float) -> void:
 		var carrier := athletes[owner_index]
 		carrier.touch += _flat(carrier.velocity).length() * dt / DRIBBLE_STEP_DISTANCE
 	_animate_all(dt)
+	_replay_record(dt)
 	_chaos_visuals()
 	_update_camera(dt)
 	_update_hud()

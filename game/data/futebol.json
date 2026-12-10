@@ -14,11 +14,11 @@
 		"parada_s": 1.0
 	},
 	"disputa": {
-		"chance_base": 0.8,
+		"chance_base": 0.62,
 		"peso_tecnica": 2.5,
 		"peso_forca": 1.5,
-		"chance_min": 0.45,
-		"chance_max": 0.97,
+		"chance_min": 0.3,
+		"chance_max": 0.85,
 		"bola_forte": 17.0
 	},
 	"gol": {
@@ -32,17 +32,369 @@
 			"primeiro_s": 3.0,
 			"max_campo": 3,
 			"raio_pegar": 0.95,
-			"pesos": {"gelo": 1.0, "fogo": 1.0, "raio": 1.0, "ginga": 1.0, "luvas": 0.8}
+			"pesos": {
+				"gelo": 1.0,
+				"fogo": 1.0,
+				"raio": 1.0,
+				"ginga": 1.0,
+				"luvas": 0.8,
+				"trave": 0.9
+			}
 		},
-		"gelo": {"duracao_s": 2.5},
-		"fogo": {"velocidade": 30.0, "armado_s": 10.0, "queimado_s": 3.0},
-		"raio": {"duracao_s": 5.0, "ritmo": 1.6},
-		"ginga": {"duracao_s": 6.0, "queda_s": 1.2},
-		"luvas": {"duracao_s": 8.0, "alcance": 2.2, "escala_mao": 2.8},
+		"gelo": {
+			"duracao_s": 2.5
+		},
+		"fogo": {
+			"velocidade": 30.0,
+			"armado_s": 10.0,
+			"queimado_s": 3.0
+		},
+		"raio": {
+			"duracao_s": 5.0,
+			"ritmo": 1.6
+		},
+		"ginga": {
+			"duracao_s": 6.0,
+			"queda_s": 1.2
+		},
+		"luvas": {
+			"duracao_s": 8.0,
+			"alcance": 2.7,
+			"escala_mao": 5.5
+		},
 		"especial": {
-			"pontos": {"gol": 40, "assistencia": 25, "roubada": 15, "chute": 3},
+			"pontos": {
+				"gol": 40,
+				"assistencia": 25,
+				"roubada": 15,
+				"chute": 3
+			},
 			"maximo": 100,
 			"velocidade": 34.0
+		},
+		"trave": {
+			"duracao_s": 9.0,
+			"maior": 1.6,
+			"menor": 0.55
 		}
+	},
+	"troca": {
+		"_": "Q: the teammate goal-side of the ball (between it and the own goal) nearest to it; one already beaten (behind the ball) counts atras m farther. With the team on the ball: the carrier, else the open mate ahead.",
+		"atras": 6.0
+	},
+	"chute_efeito": {
+		"_": "After the shot leaves the foot, W/A/S/D for janela s bend it: lado (m/s² sideways, A/D on screen), topspin (W: dips), backspin (S: floats); the spin grows at ganho per s toward that.",
+		"janela": 0.55,
+		"lado": 12.0,
+		"topspin": 7.0,
+		"backspin": 5.0,
+		"ganho": 34.0
+	},
+	"passe": {
+		"_": "erro: rad of aim error × spread; velocidade [min, max] m/s of a ground pass; alto_segurar_s: holding pass this long makes it lofted (apex alto_apice m over the defense, landing a step ahead of the mate). dominio: a pass to a teammate is controlled up to this × the trap pace (disputa.bola_forte). The receiver is the teammate the aim points at: within cone (cosine) of it, being in line weighs peso_direcao against distance. With nobody inside the cone, the pass still goes to the teammate scoring best (never to empty grass).",
+		"erro": 0.05,
+		"velocidade": [
+			10.5,
+			18.5
+		],
+		"alto_segurar_s": 0.22,
+		"alto_apice": 3.4,
+		"alto_erro": 0.07,
+		"dominio": 1.35,
+		"cone": 0.5,
+		"peso_direcao": 8.0
+	},
+	"reposicao": {
+		"_": "The keeper's distribution: waits up to espera_max_s for a mate with a free lane (no rival within linha_livre m of the ball's path); a lane closed on the ground goes lofted if the mate is open, as does one longer than longe m; erro is his aim error (rad).",
+		"espera_max_s": 3.0,
+		"linha_livre": 2.0,
+		"marcado": 2.2,
+		"erro": 0.015,
+		"longe": 15.0
+	},
+	"coletivo": {
+		"_": "Team play pays: each completed pass in a row (up to max_passes) narrows a shot's spread by bonus_por_passe and shrinks the keeper's reach by goleiro_por_passe. The keeper's reach never drops below goleiro_min. Carrying alone (with a teammate to pass to) past solo_s s: each extra s adds solo_por_s to a tackle's odds (up to solo_max), slows the carrier to solo_ritmo_min and widens the shot. A first-time finish (shot within primeira_s s of a pass) shrinks his reach by primeira_goleiro more; each pass in the move adds forca_por_passe to the shot's pace.",
+		"bonus_por_passe": 0.14,
+		"max_passes": 4,
+		"goleiro_por_passe": 0.06,
+		"solo_s": 2.5,
+		"solo_por_s": 0.1,
+		"solo_max": 0.3,
+		"solo_ritmo_min": 0.84,
+		"primeira_s": 0.6,
+		"primeira_goleiro": 0.9,
+		"forca_por_passe": 0.05,
+		"goleiro_min": 0.75
+	},
+	"movimento": {
+		"_": "A person's run turns at giro [standing, sprint] rad/s toward the keys: quick enough that a key change answers at once (90° in about 0.1 s at a sprint), with a short curve instead of a snap; a reversal (over reverso rad) brakes straight.",
+		"giro": [
+			26.0,
+			15.0
+		],
+		"reverso": 2.4
+	},
+	"drible": {
+		"_": "Shift with the ball: a quick cut (impulso m/s for duracao_s) toward the keys (or across), tackles miss meanwhile; a defender within desequilibra m in front may be wrong-footed (tecnica); recarga_s between cuts, estamina cost.",
+		"impulso": 7.5,
+		"duracao_s": 0.26,
+		"recarga_s": 0.9,
+		"estamina": 0.07,
+		"desequilibra": 1.7,
+		"desequilibrio_s": 0.45
+	},
+	"aereo": {
+		"_": "A ball in the air between altura[0] and altura[1] m within alcance m of an athlete can be struck first time (shoot: volley low, header high) at voleio / cabeceio m/s toward the goal; bots attack lofted balls in the last terco of the pitch. Charged while the ball came (shoot held on the way), a strike's pace is scaled by carga [empty, full]. Bicicleta: a strike with the ball between bicicleta_altura m and the striker's back to the goal (facing·goal under bicicleta_costas) or Shift held: bicicleta m/s, he lands on his back for bicicleta_queda_s; bots in the attacking third go for it at bicicleta_bot_chance. A shot or first-time strike just struck is his: teammates within repique_raio m cannot touch it for repique_s s (rivals and keepers still block and save).",
+		"altura": [
+			0.75,
+			2.5
+		],
+		"alcance": 1.35,
+		"voleio": 24.0,
+		"cabeceio": 19.0,
+		"cabeca_altura": 1.55,
+		"terco": 0.4,
+		"carga": [
+			0.8,
+			1.15
+		],
+		"bicicleta_altura": [
+			1.0,
+			2.3
+		],
+		"bicicleta_costas": -0.2,
+		"bicicleta": 27.0,
+		"bicicleta_queda_s": 0.45,
+		"bicicleta_bot_chance": 0.35,
+		"repique_raio": 3.0,
+		"repique_s": 0.6
+	},
+	"mapas": [
+		{
+			"nome": "Arena Recanto",
+			"ceu": [
+				"#2b2f63",
+				"#e98f73"
+			],
+			"grama": [
+				"#58a85c",
+				"#63b567"
+			],
+			"borda": "#3f8a4a",
+			"linha": "#f6f3e8",
+			"placa": "#262a4d",
+			"atrito": 0.9,
+			"quique": 0.5,
+			"ritmo": 1.0,
+			"aceleracao": 1.0,
+			"luz": 1.05
+		},
+		{
+			"nome": "Praia do Recanto",
+			"ceu": [
+				"#3f8fd6",
+				"#ffd9a0"
+			],
+			"grama": [
+				"#e8cf96",
+				"#efd8a3"
+			],
+			"borda": "#d9bd84",
+			"linha": "#2f6fb5",
+			"placa": "#1d6f8f",
+			"atrito": 1.7,
+			"quique": 0.32,
+			"ritmo": 0.93,
+			"aceleracao": 0.85,
+			"luz": 1.25
+		},
+		{
+			"nome": "Quadra de Rua",
+			"ceu": [
+				"#4a5a78",
+				"#c9a07c"
+			],
+			"grama": [
+				"#6f7480",
+				"#787d89"
+			],
+			"borda": "#5a5e68",
+			"linha": "#ffd23f",
+			"placa": "#2b2b33",
+			"atrito": 0.55,
+			"quique": 0.64,
+			"ritmo": 1.04,
+			"aceleracao": 1.05,
+			"luz": 1.0
+		},
+		{
+			"nome": "Campo Nevado",
+			"ceu": [
+				"#8fa6c8",
+				"#e9eef6"
+			],
+			"grama": [
+				"#eef3f8",
+				"#e3eaf2"
+			],
+			"borda": "#d5dee9",
+			"linha": "#d6455d",
+			"placa": "#3a4a6b",
+			"atrito": 1.25,
+			"quique": 0.4,
+			"ritmo": 0.95,
+			"aceleracao": 0.62,
+			"luz": 1.15
+		},
+		{
+			"nome": "Neon Noturno",
+			"ceu": [
+				"#0b0b26",
+				"#5b2a86"
+			],
+			"grama": [
+				"#1d2f45",
+				"#223650"
+			],
+			"borda": "#141f30",
+			"linha": "#47f0ff",
+			"placa": "#120f2a",
+			"atrito": 0.8,
+			"quique": 0.55,
+			"ritmo": 1.0,
+			"aceleracao": 1.0,
+			"luz": 0.7
+		}
+	],
+	"carrinho": {
+		"_": "A slide tackle from behind the carrier (the tackler behind him, within tras_cos of his facing) wins only tras_chance of the usual odds, and a miss leaves the tackler down tras_queda_s s.",
+		"tras_cos": 0.3,
+		"tras_chance": 0.35,
+		"tras_queda_s": 0.7
+	},
+	"chute_mira": {
+		"_": "A person's shot goes where they aim (keys, else facing), even wide of the goal; the técnica spread turns it by at most spread × desvio rad.",
+		"desvio": 0.16
+	},
+	"cinema": {
+		"_": "Cinematic plays (game/soccer/cinema_futebol.gd): the camera closes on one athlete (camera_distancia m away, camera_altura m up, swinging camera_giro rad/s), black bars and the move's name; the world stands still for the wind-up and runs at escala while lento_s real s pass. One every recarga_s s at most (a save may cut into a shot's). ativo false turns them off. bicicleta: the bicycle kick (always cinematic when allowed): pausa_s frozen in the air, then ritmo × the pace.",
+		"ativo": true,
+		"recarga_s": 15.0,
+		"camera_distancia": 3.4,
+		"camera_altura": 1.5,
+		"camera_giro": 0.55,
+		"fov": 34.0,
+		"superchute": {
+			"_": "Shot charged full and held segurar_s more, no rival within espaco m: embaixadinhas_s of keepy-uppies, toque_s of the strike, then the ball at ritmo × a full shot's pace. Bots near the goal with room try it at bot_chance per decision.",
+			"segurar_s": 0.45,
+			"espaco": 1.6,
+			"embaixadinhas_s": 1.2,
+			"toque_s": 0.35,
+			"lento_s": 0.6,
+			"escala": 0.3,
+			"ritmo": 1.3,
+			"bot_chance": 0.02
+		},
+		"voleio": {
+			"_": "A strike in the air charged to carga_min or more while the pass came (a bot's from a teammate's pass at bot_chance): pausa_s frozen while he leaps (salto m), then ritmo × the pace.",
+			"carga_min": 0.75,
+			"bot_chance": 0.3,
+			"pausa_s": 0.5,
+			"salto": 0.55,
+			"lento_s": 0.5,
+			"escala": 0.3,
+			"ritmo": 1.15
+		},
+		"finta": {
+			"_": "A dribble that wrong-foots the defender, at chance: lento_s slowed.",
+			"chance": 0.3,
+			"lento_s": 0.7,
+			"escala": 0.3
+		},
+		"defesa": {
+			"_": "The keeper saving any cinematic shot; a plain shot at velocidade_min m/s or more only at chance.",
+			"velocidade_min": 26.0,
+			"lento_s": 0.9,
+			"escala": 0.25,
+			"chance": 0.35
+		},
+		"bloqueio": {
+			"_": "A defender stopping a rival shot at velocidade_min m/s or more within distancia_gol m of the own goal.",
+			"velocidade_min": 18.0,
+			"distancia_gol": 10.0,
+			"lento_s": 0.7,
+			"escala": 0.3
+		},
+		"carrinho": {
+			"_": "A slide tackle winning the ball within distancia_gol m of the own goal.",
+			"distancia_gol": 11.0,
+			"lento_s": 0.6,
+			"escala": 0.35
+		},
+		"bicicleta": {
+			"pausa_s": 0.55,
+			"lento_s": 0.6,
+			"escala": 0.3,
+			"ritmo": 1.1
+		}
+	},
+	"posse": {
+		"_": "Keeping the ball: for protecao_s s after getting it a tackle wins only protecao_chance of its odds; a slide from the front that misses leaves the tackler down erro_queda_s s; bots try a slide close to the carrier at bot_carrinho per s (× the from-behind factor); the carrier runs at ritmo_com_bola of his pace.",
+		"protecao_s": 0.7,
+		"protecao_chance": 0.45,
+		"erro_queda_s": 0.4,
+		"bot_carrinho": 0.9,
+		"ritmo_com_bola": 0.95
+	},
+	"fintas": {
+		"_": "Dribble combos (with the ball): Shift cuts (drible); within janela_s Shift again spins a sainha (360° roulette), or an elastico when the keys point back against the cut; shoot lifts a chapeu over the marker (apex m, distancia m ahead); pass a caneta through his legs (bola m/s). A marker within alcance m in front is wrong-footed for desequilibrio_s at chance + (técnica gap) × peso_tecnica (between 0.15 and 0.9); recarga_s between combos. Bots under pressure try one at bot_chance per decision.",
+		"janela_s": 0.4,
+		"alcance": 2.6,
+		"recarga_s": 1.0,
+		"peso_tecnica": 0.8,
+		"bot_chance": 0.35,
+		"sainha": {
+			"duracao_s": 0.5,
+			"impulso": 7.0,
+			"chance": 0.6,
+			"desequilibrio_s": 0.7,
+			"estamina": 0.08
+		},
+		"elastico": {
+			"duracao_s": 0.32,
+			"impulso": 8.5,
+			"chance": 0.55,
+			"desequilibrio_s": 0.6,
+			"estamina": 0.08
+		},
+		"chapeu": {
+			"duracao_s": 0.4,
+			"impulso": 7.0,
+			"chance": 0.65,
+			"desequilibrio_s": 0.8,
+			"estamina": 0.1,
+			"apice": 2.2,
+			"distancia": 4.0
+		},
+		"caneta": {
+			"duracao_s": 0.42,
+			"impulso": 7.5,
+			"chance": 0.55,
+			"desequilibrio_s": 0.8,
+			"estamina": 0.1,
+			"bola": 7.0
+		}
+	},
+	"replay": {
+		"_": "After a goal's celebration the last seconds play again (skip: pass or shoot): from antes_s before the scoring strike (or janela_s before the end when unknown), between minimo_s and maximo_s long, up to depois_s after the ball crossed, at ritmo × speed. Camera styles alternate goal by goal (behind the net, low on the side). treino: replays in training too.",
+		"ativo": true,
+		"treino": false,
+		"antes_s": 1.8,
+		"janela_s": 4.0,
+		"minimo_s": 2.5,
+		"maximo_s": 5.5,
+		"depois_s": 0.9,
+		"ritmo": 0.65,
+		"guardar_s": 7.0
 	}
 }

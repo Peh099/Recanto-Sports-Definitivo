@@ -5,10 +5,11 @@ extends RefCounted
 ## builds the setup page from these lists.
 ##
 ## Settings (GameConfig meta "futebol_settings"), all optional:
-##   {size: 2|3|4, side: 0 casa | 1 visitante, mode: "tempo"|"gols",
+##   {map: pitch index (futebol.json mapas), size: 2|3|4, side: 0 casa | 1 visitante, mode: "tempo"|"gols",
 ##    duration: seconds (tempo), goals: target (gols),
 ##    roster: [[team 0 picks], [team 1 picks]],
-##    chaos: true for Futebol Caos (game/soccer/caos_futebol.gd)}
+##    chaos: true for Futebol Caos (game/soccer/caos_futebol.gd),
+##    training: true for Treino (only your team on the pitch, no clock, no end)}
 ## A pick is a bot name, RANDOM or YOU; slot 0 of each team is the keeper.
 
 const SIZES := [2, 3, 4]
@@ -25,6 +26,7 @@ const YOU := "Você"
 ## The friends' bots and their play style, the same in every sport
 ## (game/core/bots_amigos.gd).
 const BOTS = preload("res://game/core/bots_amigos.gd").STYLES
+const PLAYS := preload("res://game/soccer/jogadas_futebol.gd")
 ## Spots of the team attacking +x, keeper first (mirrored for the other team).
 const FORMATIONS := {
 	2: [Vector3(-16.2, 0, 0), Vector3(-5.0, 0, 0)],
@@ -47,6 +49,8 @@ static func normalize(settings: Dictionary) -> Dictionary:
 		"duration": maxi(30, int(settings.get("duration", 180))),
 		"goals": maxi(1, int(settings.get("goals", 5))),
 		"chaos": settings.get("chaos", false) is bool and bool(settings.get("chaos", false)),
+		"training": settings.get("training", false) is bool and bool(settings.get("training", false)),
+		"map": clampi(int(settings.get("map", 0)), 0, PLAYS.maps().size() - 1),
 	}
 	var roster: Array = settings.get("roster", [])
 	var teams: Array = []
@@ -59,6 +63,15 @@ static func normalize(settings: Dictionary) -> Dictionary:
 				pick = RANDOM
 			picks.append(pick)
 		teams.append(picks)
+	# Treino: only the home team plays (you in it); no Caos.
+	if result.training:
+		result.side = 0
+		result.chaos = false
+		for slot in size:
+			if teams[1][slot] == YOU:
+				teams[1][slot] = RANDOM
+		if YOU not in teams[0]:
+			teams[0][own_slot(size)] = YOU
 	# Local play: the player's seat, unless a LAN roster already placed people.
 	if not (YOU in teams[0] or YOU in teams[1]):
 		teams[result.side][own_slot(size)] = YOU
@@ -82,6 +95,8 @@ static func start_seconds(settings: Dictionary) -> float:
 ## runs out: next goal wins) or "finish". [param golden] is true once the
 ## match is in golden goal.
 static func verdict(settings: Dictionary, score: Array, seconds_left: float, golden: bool) -> String:
+	if bool(settings.get("training", false)):
+		return "play"
 	var tied: bool = score[0] == score[1]
 	if golden:
 		return "golden" if tied else "finish"
@@ -126,6 +141,10 @@ static func goal_line(settings: Dictionary) -> String:
 	if settings.mode == "gols":
 		return "Até %d gols" % int(settings.goals)
 	return "%d min" % roundi(float(settings.duration) / 60.0)
+
+## The pitches' names, in the menu's order.
+static func map_names() -> Array:
+	return PLAYS.map_names()
 
 ## Seats people can take (athlete indices, team 0 first): the outfield
 ## players of both teams; keepers are always bots.

@@ -9,14 +9,15 @@ extends RefCounted
 ## Powers: gelo (the ball freezes where it is), fogo (super shot: whoever it
 ## hits first burns, stuck, the ball dead at their feet), raio (super speed),
 ## ginga (super dribble: no tackle wins the ball, the tackler falls) and
-## luvas (the team's keeper gets giant hands that hold any ball).
+## luvas (the team's keeper gets giant hands that hold any ball) and trave
+## (Trave Maluca: the rival goal grows, the own one shrinks for a while).
 
 const TUNING := preload("res://game/soccer/ajustes_futebol.gd")
 
 ## Every power, in the order the HUD lists them.
-const POWERS := ["gelo", "fogo", "raio", "ginga", "luvas"]
+const POWERS := ["gelo", "fogo", "raio", "ginga", "luvas", "trave"]
 ## The name of each power on the HUD and in messages.
-const NAMES := {"gelo": "CONGELAR", "fogo": "SUPER CHUTE", "raio": "SUPER VELOCIDADE", "ginga": "SUPER DRIBLE", "luvas": "MÃOS GIGANTES"}
+const NAMES := {"gelo": "CONGELAR", "fogo": "SUPER CHUTE", "raio": "SUPER VELOCIDADE", "ginga": "SUPER DRIBLE", "luvas": "MÃOS GIGANTES", "trave": "TRAVE MALUCA"}
 ## What fills the special, highest first (the priority asked for: goal,
 ## assist, tackle, shot).
 const MERITS := ["gol", "assistencia", "roubada", "chute"]
@@ -111,7 +112,15 @@ static func duration(power: String) -> float:
 		"raio": return _num("raio", "duracao_s", 5.0)
 		"ginga": return _num("ginga", "duracao_s", 6.0)
 		"luvas": return _num("luvas", "duracao_s", 8.0)
+		"trave": return _num("trave", "duracao_s", 9.0)
 	return 0.0
+
+## Trave Maluca: the rival goal's width multiplier, and the own goal's.
+static func goal_grow() -> float:
+	return _num("trave", "maior", 1.6)
+
+static func goal_shrink() -> float:
+	return _num("trave", "menor", 0.55)
 
 ## Pace multiplier while super speed lasts.
 static func speed_boost() -> float:
@@ -201,6 +210,8 @@ static func _bot_wants(power: String, see: Dictionary) -> bool:
 			return has_ball and float(see.get("pressure", INF)) < 2.5
 		"luvas":
 			return bool(see.get("rival_near_area", false)) or bool(see.get("rival_shot", false))
+		"trave":
+			return (has_ball and float(see.get("goal_distance", INF)) < 20.0) or bool(see.get("rival_near_area", false))
 	return false
 
 ## Whether a bot with the ball and a full meter fires the special now.

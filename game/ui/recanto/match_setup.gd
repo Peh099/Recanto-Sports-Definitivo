@@ -434,6 +434,7 @@ func _build_options() -> void:
 			var chaos := _choice("modo", "Modo", ["Normal", "Caos"], 0, "", [VISUAL.LAVENDER, VISUAL.CORAL])
 			chaos.tooltip_text = "Caos: eventos na quadra (avião, buraco, gelo, onda, tornado…) e os especiais Superataque e Superdefesa, que enchem com toques limpos."
 		"futebol":
+			_choice("campo", "Campo", SOCCER.map_names(), 0, "", [VISUAL.MINT, VISUAL.YELLOW, VISUAL.LAVENDER, VISUAL.CYAN, VISUAL.CORAL])
 			_choice("formato", "Equipes", SOCCER.SIZE_LABELS, SOCCER.SIZES.find(4), "multiplayer")
 			_choice("lado", "Seu lado", ["Casa", "Visitante"], 0, "singleplayer", side)
 			var chaos := _choice("modo", "Modo", ["Normal", "Caos"], 0, "", [VISUAL.YELLOW, VISUAL.CORAL])
@@ -711,7 +712,9 @@ func _fit() -> void:
 		_hint.text = "Clique em um bot para trocar."
 	else:
 		_hint.text = "Clique em uma vaga vazia ou bot para escolher."
-	_practice.visible = sport == "basquete" and _local()
+	_practice.visible = sport in ["basquete", "futebol"] and _local()
+	_practice.tooltip_text = "Treine passes e chutes só com o seu time, sem adversários." if sport == "futebol" \
+		else "Pratique arremessos sem bots."
 	_play.text = {"group": "Começar partida", "host": "Criar sala LAN"}.get(network, "Jogar")
 	_rebuild_seats()
 	_fit_group_play()
@@ -1130,7 +1133,7 @@ func _start(practice := false) -> void:
 		"basquete": _start_basketball(occupants, hosting, flags, practice)
 		"tenis": _start_tennis(occupants, hosting, flags)
 		"volei": _start_volleyball(occupants, hosting, flags)
-		"futebol": _start_soccer(occupants, hosting, flags)
+		"futebol": _start_soccer(occupants, hosting, flags, practice and not hosting)
 		"golfe": _start_golf(occupants, hosting, flags)
 		"sinuca": _start_billiards(occupants, hosting, flags)
 
@@ -1207,16 +1210,16 @@ func _start_volleyball(occupants: Dictionary, hosting: bool, flags: Dictionary) 
 	else:
 		GameConfig.goto_scene("res://game/volleyball/volleyball.tscn")
 
-func _start_soccer(occupants: Dictionary, hosting: bool, flags: Dictionary) -> void:
+func _start_soccer(occupants: Dictionary, hosting: bool, flags: Dictionary, practice := false) -> void:
 	var size := _team_size()
 	var roster: Array = [[], []]
 	for team in 2:
 		for slot in size:
 			var key := "%d:%d" % [team, slot]
 			roster[team].append(SOCCER.YOU if occupants[key].kind == "you" else _seat_name(occupants, key, SOCCER.RANDOM))
-	GameConfig.set_meta("futebol_settings", SOCCER.normalize({"size": size, "side": _pick("lado"),
+	GameConfig.set_meta("futebol_settings", SOCCER.normalize({"map": _pick("campo"), "size": size, "side": _pick("lado"),
 		"mode": "gols" if _pick("fim") == 1 else "tempo", "duration": SOCCER.DURATIONS[_pick("tempo")],
-		"goals": SOCCER.GOAL_TARGETS[_pick("gols")], "roster": roster, "chaos": _pick("modo") == 1}))
+		"goals": SOCCER.GOAL_TARGETS[_pick("gols")], "roster": roster, "chaos": _pick("modo") == 1, "training": practice}))
 	if hosting:
 		var lan := {"network": "host"}
 		lan.merge(_group_flags(occupants, _team_major(size)))

@@ -16,6 +16,7 @@ const COLORS := {
 	"raio": Color("#ffd45d"),
 	"ginga": Color("#c9a6ff"),
 	"luvas": Color("#7ff0b6"),
+	"trave": Color("#ff8fd0"),
 }
 const SPECIAL_COLOR := Color("#ffb3f0")
 ## The icon of each power (boxes on the pitch, HUD): a lightning bolt for
@@ -27,6 +28,7 @@ const ICONS := {
 	"fogo": preload("res://game/soccer/icones_caos/fogo.svg"),
 	"ginga": preload("res://game/soccer/icones_caos/ginga.svg"),
 	"luvas": preload("res://game/soccer/icones_caos/luvas.svg"),
+	"trave": preload("res://game/soccer/icones_caos/trave.svg"),
 }
 ## Size of a box's icon on the pitch (m per icon pixel: 128 px ≈ 1.1 m).
 const ICON_PIXEL := 0.0086

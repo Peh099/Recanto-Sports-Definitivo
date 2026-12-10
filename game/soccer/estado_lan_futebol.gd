@@ -49,6 +49,8 @@ static func pack(court: Node) -> Dictionary:
 		"dc": float(court.athletes[court.owner_index].touch) if court.owner_index >= 0 else 0.0,
 		"c": court.controllers.duplicate(),
 		"ch": court.charges.duplicate(),
+		"ph": court.pass_holds.duplicate(),
+		"cn": court.cinema_pack(),
 		# Futebol Caos: boxes, powers, meters and effects (soccer.gd chaos_pack).
 		"cx": court.chaos_pack(),
 	}
@@ -97,6 +99,12 @@ static func apply(court: Node, data: Dictionary) -> bool:
 	var charges: Variant = data.get("ch", {})
 	if charges is Dictionary:
 		court.charges = charges
+	var film: Variant = data.get("cn", {})
+	if film is Dictionary:
+		court.cinema_apply(film)
+	var holds: Variant = data.get("ph", {})
+	if holds is Dictionary:
+		court.pass_holds = holds
 	var chaos: Variant = data.get("cx", {})
 	if chaos is Dictionary:
 		court.chaos_apply(chaos)
