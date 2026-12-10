@@ -1442,7 +1442,8 @@ func _world(team: int) -> Dictionary:
 	return {"members": members, "opponents": opponents, "ball": ball, "touches": referee.touches,
 		"touch_team": referee.touch_team, "last_toucher": referee.last_toucher, "half_width": half_width,
 		"half_length": half_length, "net_height": net_height, "clock": referee.clock, "attackers": attackers,
-		"serving": phase == Phase.SERVE_PREP or phase == Phase.TOSSED}
+		"serving": phase == Phase.SERVE_PREP or phase == Phase.TOSSED,
+		"rival_spike": referee.last_kind == KIND.SPIKE and referee.last_team != team and not referee.serve_in_air}
 
 func _bot_brains(dt: float) -> void:
 	for team in 2:

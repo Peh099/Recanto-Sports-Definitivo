@@ -25,6 +25,11 @@ var difficulty := "normal"
 var persona := "equilibrado"
 var plans := {}                   ## athlete id -> Plan
 var receiver := -1
+## Rival attack being read: rally clock until the bots react (-INF: none).
+var _read_until := -INF
+var _reading := false
+## The receiver of the last think (bots.receptor_fica keeps it on the ball).
+var receiver_was := -1
 var attacker := -1
 var _think_left := 0.0
 var _last_touches := -1
@@ -59,7 +64,10 @@ func side() -> float:
 func reset() -> void:
 	plans.clear()
 	receiver = -1
+	receiver_was = -1
 	attacker = -1
+	_read_until = -INF
+	_reading = false
 	_think_left = 0.0
 	_last_touches = -1
 	_block_try = false
@@ -95,12 +103,16 @@ func tick(dt: float, world: Dictionary) -> void:
 	_last_touches = int(world.touches)
 	_think_left = float(_bots.pensar) * float(_diff.pensar)
 	_think(world)
+	# Think again right when the read of a rival attack ends.
+	if _reading and float(world.clock) < _read_until:
+		_think_left = minf(_think_left, _read_until - float(world.clock) + 0.001)
 
 func _think(world: Dictionary) -> void:
 	var ball = world.ball
 	var members: Array = world.members
 	var half_l := float(world.half_length)
 	var half_w := float(world.half_width)
+	receiver_was = receiver
 	receiver = -1
 	attacker = -1
 	plans.clear()
@@ -137,7 +149,7 @@ func _think(world: Dictionary) -> void:
 				gap *= 1.20
 			# The player's attack: a bot does not run in for a ball the
 			# player can get to too.
-			if m.get("human", false):
+			if m.get("human", false) and human_on_ball(m.body, at):
 				gap = maxf(gap - float(_bots.humano_margem), 0.0)
 			if gap < best_gap:
 				best_gap = gap
@@ -145,6 +157,14 @@ func _think(world: Dictionary) -> void:
 				hit = at
 	elif incoming:
 		receiver = _pick_receiver(members, landing, world)
+	# A rival attack is read for dificuldades.*.leitura s before the bots
+	# move for it (rolled once per attack).
+	var attack_in: bool = incoming and int(world.touch_team) != team and bool(world.get("rival_spike", false))
+	if attack_in and not _reading:
+		var read: Array = _diff.get("leitura", [0.0, 0.0])
+		_read_until = float(world.clock) + rng.randf_range(float(read[0]), float(read[1]))
+	_reading = attack_in or (_reading and incoming and int(world.touch_team) != team)
+	var reading: bool = _reading and float(world.clock) < _read_until
 	# Attacker for the next ball: the free member nearest the net who is not
 	# taking this touch (the first passer may attack the third).
 	if incoming and touches == 1:
@@ -191,6 +211,10 @@ func _think(world: Dictionary) -> void:
 			# A rival attack (a fast ball from their side) is dug with a dive
 			# sooner: the back-row receiver does not wait to be beaten by it.
 			var attack: bool = int(world.touch_team) != team and ball.velocity.length() >= float(_bots.mergulho_defesa.ataque_velocidade)
+			if reading:
+				# Still reading the attack: set, not running yet.
+				plan.spot = m.body.position
+				continue
 			var run_reach: float = m.body.max_speed() * maxf(reach_time, 0.0)
 			var skip := float(_diff.pular_mergulho) * 0.5 if (chase or attack) else float(_diff.pular_mergulho)
 			plan.dive = should_dive(_bots.mergulho_defesa, gap, run_reach, attack, chase, m.body.stamina) and rng.randf() >= skip
@@ -239,20 +263,51 @@ func _pick_receiver(members: Array, landing: Vector3, world: Dictionary) -> int:
 		if not m.body.is_free():
 			continue
 		var d: float = Vector2(landing.x - m.body.position.x, landing.z - m.body.position.z).length()
+		# A bot still in the air (a blocker coming down) only starts to run
+		# when it lands: the time left up there counts as distance run.
+		if m.body.airborne and not m.get("human", false):
+			d += landing_time(m.body) * m.body.max_speed()
 		if m.traits.get("receiver", false) and touches <= 1:
 			d *= 0.5
 		if m.traits.get("hold_position", false):
 			d *= 1.20
 		if m.get("human", false) and m.body.airborne:
 			d *= 0.2
-		# A ball the player can reach about as soon is the player's: the bots
-		# keep their places instead of running into them.
+		# A ball the player can reach about as soon is the player's, the bots
+		# keep their places instead of running into them; but only while the
+		# player is on it (near, or running at it): a ball the player leaves
+		# is the bots' (bots.humano_vai).
 		if m.get("human", false):
-			d = maxf(d - float(_bots.humano_margem), 0.0)
+			if human_on_ball(m.body, landing):
+				d = maxf(d - float(_bots.humano_margem), 0.0)
+			else:
+				d += float((_bots.get("humano_vai", [0, 0, 1.0]) as Array)[2])
+		# The bot already on its way keeps the ball (no switching midway).
+		if m.id == receiver_was and not m.get("human", false):
+			d = maxf(d - float(_bots.get("receptor_fica", 0.0)), 0.0)
 		if d < best:
 			best = d
 			chosen = m.id
 	return chosen
+
+## Whether the player [param body] is on the ball that comes down at
+## [param at]: within humano_vai[0] m of it, or running at it at
+## humano_vai[1] × top speed or more.
+func human_on_ball(body, at: Vector3) -> bool:
+	var go: Array = _bots.get("humano_vai", [1.6, 0.45])
+	var to := Vector2(at.x - body.position.x, at.z - body.position.z)
+	if to.length() <= float(go[0]):
+		return true
+	var run := Vector2(body.velocity.x, body.velocity.z).dot(to.normalized())
+	return run >= float(go[1]) * body.max_speed()
+
+## Seconds until an airborne [param body] is back on the floor.
+static func landing_time(body) -> float:
+	if not body.airborne:
+		return 0.0
+	var g := float(TUNING.get_section("atleta").gravidade)
+	var vy: float = body.velocity.y
+	return (vy + sqrt(maxf(vy * vy + 2.0 * g * maxf(body.position.y, 0.0), 0.0))) / g
 
 ## The bot that blocks this rival attack (-1: nobody): the free bot nearest
 ## the net, in the front half, when this attack's roll said to try.
