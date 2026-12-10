@@ -105,6 +105,9 @@ var rng := RandomNumberGenerator.new()
 var _accum := 0.0
 var _hitstop := 0.0
 var _landed := false
+## Per team: someone already dived for this ball (bot or person). Until the
+## next touch no other bot of that team dives for it (_team_dived).
+var _dive_claimed := [false, false]
 ## Serve spin window (_serve_spin): the server's seat id and seconds left.
 var _spin_seat := -1
 var _spin_left := 0.0
@@ -489,6 +492,7 @@ func _start_rally(rotate: bool) -> void:
 	ball.hold(_hands(server))
 	ball_node.visible = true
 	_landed = false
+	_dive_claimed = [false, false]
 	_block_follow_until = 0.0
 	_pending_attacker = -1
 	_bot_serve = {}
@@ -1200,6 +1204,8 @@ func _do_touch(s: Seat, kind: int, charge: float, target: Vector3, options := {}
 		return true
 	# Any touch ends the serve's spin window (a serve opens a new one below).
 	_spin_left = 0.0
+	# A new ball: either team may dive for it again.
+	_dive_claimed = [false, false]
 	var t: Dictionary = TUNING.get_section("toque")
 	var touch_number := (referee.touches + 1) if referee.touch_team == s.team else 1
 	var from := ball.position
@@ -1476,7 +1482,9 @@ func _bot_intent(s: Seat) -> void:
 		return
 	# Dives toward where the ball comes down (not where it is now), timed to
 	# meet it there (volley_bot.dive_now).
-	if plan.dive and s.body.is_free() and not s.body.airborne:
+	# One dive per ball and team: when a teammate (bot or player) is already
+	# diving for it, the others run in to support instead of diving too.
+	if plan.dive and s.body.is_free() and not s.body.airborne and not _team_dived(s):
 		var dive_values: Dictionary = TUNING.get_section("bots").mergulho_defesa
 		var dive_to := _dive_target(s)
 		var ball_time: float = ball.time_to_height(float(dive_values.altura))
@@ -1485,6 +1493,7 @@ func _bot_intent(s: Seat) -> void:
 			if dive_gap > 1.0 and BOT.dive_now(dive_values, dive_gap, ball_time):
 				s.intent.dive_to = dive_to
 				s.intent.dive = true
+				_dive_claimed[s.team] = true
 	# A block goes up a beat after the rival hitter (its rise speed down to
 	# plan.block_vy), so the hands are high as the spike crosses; a ball
 	# already crossing is chased late, as before.
@@ -1684,6 +1693,18 @@ func _dive_target(s: Seat) -> Vector3:
 		return Vector3.INF
 	var spot := ball.predict_at_height(0.35)
 	return Vector3(spot.x, 0.0, spot.z)
+
+## Whether a teammate of [param s] already dived for the ball in play: one
+## claimed it this ball (_dive_claimed, cleared on every touch) or is in a
+## dive now (a person's right click counts too).
+func _team_dived(s: Seat) -> bool:
+	if _dive_claimed[s.team]:
+		return true
+	for other in seats:
+		if other != s and other.team == s.team and other.body.diving > 0.0:
+			_dive_claimed[s.team] = true
+			return true
+	return false
 
 ## A diving athlete plays the ball automatically when it enters the dive
 ## reach (a capsule ahead of the body): a bump toward the mouse for humans,

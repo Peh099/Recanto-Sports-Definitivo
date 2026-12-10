@@ -14,14 +14,17 @@ const SOUND_HARD := preload("res://game/audio/sfx/volei/cortada.wav")
 const SOUND_BOUNCE := preload("res://game/audio/sfx/volei/quique.wav")
 const SOUND_WHISTLE := preload("res://game/audio/sfx/comum/apito.wav")
 const AIM := preload("res://game/volleyball/aim_marker.gd")
+const TRAIL := preload("res://game/volleyball/ball_trail.gd")
 const ANIMATOR := preload("res://game/volleyball/volley_animation.gd")
 const ATHLETE_PHYSICS := preload("res://game/avatar/athlete_physics.gd")
 const BODY_GUARD := preload("res://game/avatar/body_guard.gd")
 const COLLIDER := preload("res://game/avatar/body_collider.gd")
 const CALLOUTS := ["Minha!", "Sua!", "Levanta!", "Pra cima!", "Cuidado!", "Boa!", "Um toque!"]
 ## Camera modes (C cycles), as in the base game's camera rig: broadcast
-## behind the own court, dynamic behind the player, TV side line, high fixed.
-const CAMERA_MODES := ["Transmissão", "Dinâmica", "Lateral", "Alta"]
+## behind the own court, dynamic behind the player, TV side line, high fixed;
+## then over the shoulder, chasing the ball and a low cinema corner. All face
+## the net from the own side, so WASD (camera-relative) never flips.
+const CAMERA_MODES := ["Transmissão", "Dinâmica", "Lateral", "Alta", "Ombro", "Perseguição", "Cinema"]
 ## Zoom presets (V cycles); the mouse wheel moves between the limits.
 const ZOOM_PRESETS := [0.75, 1.0, 1.35]
 const ZOOM_LIMITS := Vector2(0.55, 1.7)
@@ -70,6 +73,9 @@ var _special_fill: StyleBoxFlat
 var _special_label: Label
 var _camera_look := Vector3.ZERO
 var _animator := ANIMATOR.new()
+## Colored ribbon behind the ball (ball_trail.gd), live and in the replay.
+var _trail: TRAIL
+var _trail_prev := Vector3.INF
 ## Drawn ball = physics ball + this offset: on a touch the ball is drawn on
 ## the palms that met it, then eases back onto its real flight (BALL_SNAP_EASE s).
 var ball_offset := Vector3.ZERO
@@ -90,6 +96,8 @@ func setup(owner_match: Node3D) -> void:
 	_reticle = _ring(VISUAL.YELLOW)
 	_aim_marker = AIM.new()
 	match_node.add_child(_aim_marker)
+	_trail = TRAIL.new()
+	match_node.add_child(_trail)
 	var name_canvas := CanvasLayer.new()
 	name_canvas.layer = 1
 	add_child(name_canvas)
@@ -365,6 +373,11 @@ func refresh() -> void:
 	m.ball_node.position = drawn
 	if not m.ball.frozen:
 		m.ball_node.rotate_x(dt * 9.0)
+	# The trail starts when the ball leaves the server's hand (or the toss).
+	if m.ball.frozen or not m.ball_node.visible or m.phase in [m.Phase.SERVE_PREP, m.Phase.FINISHED]:
+		_trail.clear()
+	else:
+		_trail.push(drawn, m.ball.velocity.length(), dt, m.camera)
 	_update_camera(dt)
 	_update_nameplates()
 	var ref = m.referee
@@ -567,13 +580,32 @@ func _update_camera(dt: float) -> void:
 		3:  # High and fixed behind the own court: the whole court in view.
 			focus = Vector3(0.0, 0.6, -home_side * 1.0)
 			eye = Vector3(0.0, 15.0 * camera_zoom, home_side * 17.0 * camera_zoom)
+		4:  # Over the shoulder: low behind the player, always facing the net,
+			# a little to the right so the body does not hide the ball.
+			var ahead := Vector3(player.x, 1.5, player.z - home_side * 3.0)
+			focus = ahead.lerp(Vector3(bp.x, clampf(bp.y, 0.8, 4.5), bp.z), 0.35)
+			eye = player + Vector3(0.8 * home_side, 2.4, home_side * 4.2) * camera_zoom
+			eye.y = maxf(eye.y, 1.6)
+		5:  # Chase: rides behind the ball, facing the net from the own side
+			# (the heading never flips, so the keys keep their direction).
+			var landing: Vector3 = m.ball.predict_at_height(m.ball.radius()) if not m.ball.frozen else bp
+			focus = Vector3(bp.x, clampf(bp.y, 0.6, 5.0), bp.z).lerp(Vector3(landing.x, 0.3, landing.z), 0.3)
+			eye = Vector3(bp.x * 0.7, maxf(bp.y + 2.2, 3.2), bp.z + home_side * 6.5 * camera_zoom)
+			# Never past the own side: the own team stays in the picture.
+			eye.z = home_side * maxf(home_side * eye.z, 5.0)
+		6:  # Cinema: low from the corner of the own court, wide and dramatic,
+			# panning with the ball.
+			focus = Vector3(0.0, 1.4, 0.0).lerp(Vector3(bp.x, clampf(bp.y, 0.6, 4.0), bp.z), 0.75)
+			eye = Vector3(-(float(m.half_width) + 1.8), 1.3, home_side * (float(m.half_length) + 1.2)) * Vector3(camera_zoom, 1.0, camera_zoom)
 		_:  # Broadcast behind the own court (the original volleyball camera).
 			focus = Vector3(bp.x * 0.35, 0.8, bp.z * 0.25)
 			eye = focus + Vector3(0, 8.3, home_side * 13.6) * broadcast_zoom
-	_camera_focus = _camera_focus.lerp(focus, 1.0 - exp(-3.0 * dt))
+	# The chase and shoulder cameras keep up with fast balls and players.
+	var follow: float = 6.0 if camera_mode in [4, 5] else 3.0
+	_camera_focus = _camera_focus.lerp(focus, 1.0 - exp(-follow * dt))
 	if camera_mode == 0:
 		eye = _camera_focus + Vector3(0, 8.3, home_side * 13.6) * broadcast_zoom
-	m.camera.position = m.camera.position.lerp(eye, 1.0 - exp(-4.0 * dt)) if m.camera.position != Vector3.ZERO else eye
+	m.camera.position = m.camera.position.lerp(eye, 1.0 - exp(-(follow + 1.0) * dt)) if m.camera.position != Vector3.ZERO else eye
 	m.camera.look_at(_camera_focus, Vector3.UP)
 
 ## Next camera mode (C).
@@ -615,10 +647,13 @@ func replay_started() -> void:
 	_charge.hide()
 	_jump.hide()
 	_jump_label.hide()
+	_trail.clear()
+	_trail_prev = Vector3.INF
 	_camera_look = match_node.replay.focus
 
 func replay_ended() -> void:
 	match_node.fx.replay_active = false
+	_trail.clear()
 	_combo.show()
 	_replay_tag.hide()
 	_stamina.show()
@@ -670,6 +705,15 @@ func _show_replay(dt: float) -> void:
 	m.camera.look_at(_camera_look.lerp(center, 0.35), Vector3.UP)
 	_replay_tag.show()
 	_update_nameplates()
+	# Replay trail: the speed comes from the recorded positions (game time).
+	if m.ball_node.visible:
+		var step: float = dt * m.replay.speed()
+		var speed: float = 0.0 if _trail_prev == Vector3.INF or step <= 0.0 else m.ball_node.position.distance_to(_trail_prev) / step
+		_trail.push(m.ball_node.position, speed, dt, m.camera)
+		_trail_prev = m.ball_node.position
+	else:
+		_trail.clear()
+		_trail_prev = Vector3.INF
 
 # --- Events from the match ------------------------------------------------------
 

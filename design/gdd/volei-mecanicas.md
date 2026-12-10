@@ -110,7 +110,7 @@ Unidades: metros e segundos. A rede fica em z = 0; o time da casa ocupa z > 0.
 | Andar de lado | Shift | LT |
 | Disparar | Ctrl | LB |
 | Chamadas | 1–7 | direcional |
-| Trocar câmera (Transmissão, Dinâmica, Lateral, Alta) | C | — |
+| Trocar câmera (Transmissão, Dinâmica, Lateral, Alta, Ombro, Perseguição, Cinema) | C | — |
 | Zoom (predefinições / contínuo) | V / roda do mouse (×0,55–1,7) | — |
 | Pular o replay | Espaço, Enter ou botão esq. | — |
 
@@ -134,6 +134,7 @@ Unidades: metros e segundos. A rede fica em z = 0; o time da casa ocupa z > 0.
 | Distância para disparar | 4,5 | 3,4 | 2,6 |
 
 - **Mergulho:** quando correndo não chega, a distância está entre 1,25 e o limite de alcance (+1,5 se a bola é "nossa") e há estamina.
+- **Um mergulho por bola e time:** se um companheiro (bot ou pessoa) já mergulhou para a bola em jogo, nenhum outro bot do time mergulha para ela; os outros correm para dar cobertura. Libera no próximo toque (`match.gd _team_dived`).
 - **Bots nomeados:**
 
 | Bot | Corpo (movimento / alcance) | Traço |
@@ -156,6 +157,8 @@ Unidades: metros e segundos. A rede fica em z = 0; o time da casa ocupa z > 0.
 - **Marcador de queda:** no ponto onde caiu: "dentro", "fora" ou "bloqueio para fora".
 - **Bola fora:** animação por cenário (ver `volei-caos.md` e os cenários).
 - **Momentos:** ace, linha, fora, pé na linha, falta, set point, set, jogo. Ataque decisivo com potência > 0,65 → câmera lenta e torcida.
+- **Rastro da bola:** faixa colorida que segue a bola sempre que ela está em jogo (e no replay), afinando e sumindo em `rastro.vida` s. A cor vem da velocidade em cada ponto: lavanda (lenta), amarelo (≈13 m/s), coral (≥22 m/s), e a largura cresce com a velocidade (`rastro.largura`), então uma cortada deixa um risco quente que esfria quando a bola perde força (`game/volleyball/ball_trail.gd`).
+- **Câmeras novas (C):** Ombro (baixa atrás do jogador, de frente para a rede), Perseguição (vai atrás da bola sem passar do próprio lado) e Cinema (baixa no canto da própria quadra, acompanhando a bola). Todas olham a rede do próprio lado, então o WASD, relativo à câmera, nunca inverte.
 - **Destaques de toque:** "rápido!", "perfeito" (som forte + anel), "mergulho", "toco", carom (tremor de câmera), "bloqueio quebrado!".
 - **Pulo:** carga cheia → anel e poeira no chão; BAM → redemoinho.
 - **Textos:** "tremido", "espirrou!", "escorregou!", "cedo".
