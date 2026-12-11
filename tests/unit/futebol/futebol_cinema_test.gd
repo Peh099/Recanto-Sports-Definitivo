@@ -176,3 +176,105 @@ func test_a_guest_sees_the_host_cinematic() -> void:
 	assert_int(int(guest.cinema.actor)).is_equal(me.index)
 	guest.cinema_apply({})
 	assert_bool(guest.cinema.is_empty()).is_true()
+
+func test_a_teammate_ahead_of_the_superchute_cannot_steal_the_goal() -> void:
+	# Arrange: striker shoots a superchute with a teammate standing 5 m ahead
+	# in the shot's path (beyond the old 3 m repique_raio).
+	var court := _match()
+	var mates: Array = court.athletes.filter(func(a): return a.team == 0 and not a.keeper)
+	var striker = mates[0]
+	var mate = mates[1]
+	for a in court.athletes:
+		if a.team == 1:
+			a.node.position = Vector3(-12.0, 0, 8.0)
+			a.stun = 5.0
+	striker.node.position = Vector3(8.0, 0, 0)
+	striker.facing = Vector3(1, 0, 0)
+	mate.node.position = Vector3(13.5, 0, 0)
+	mate.facing = Vector3(1, 0, 0)
+	court.owner_index = striker.index
+	court.ball.position = striker.node.position + Vector3(0.4, court.BALL_R, 0)
+	assert_bool(court._cinema_superchute(striker, Vector3(1, 0, 0))).is_true()
+	# Act: through the wind-up and flight into the net.
+	for i in 240:
+		court._physics_process(DT)
+		if court.state == "goal":
+			break
+	# Assert: the goal belongs to the cinematic striker, not the teammate ahead.
+	assert_str(court.state).is_equal("goal")
+	assert_int(int(court.score[0])).is_equal(1)
+	assert_int(court.last_kicker).is_equal(striker.index)
+
+func test_a_teammate_ahead_of_the_bicycle_cannot_steal_the_goal() -> void:
+	# Arrange: striker performs a cinematic bicycle with a teammate bot 4.5 m
+	# ahead right in front of the goal.
+	var court := _match()
+	court.controllers = {}
+	court._refresh_humans()
+	var mates: Array = court.athletes.filter(func(a): return a.team == 0 and not a.keeper)
+	var striker = mates[0]
+	var mate = mates[1]
+	for a in court.athletes:
+		if a.team == 1:
+			a.node.position = Vector3(-12.0, 0, 8.0)
+			a.stun = 5.0
+	striker.node.position = Vector3(9.0, 0, 0)
+	striker.facing = Vector3(-1, 0, 0)
+	mate.node.position = Vector3(13.5, 0, 0)
+	mate.facing = Vector3(1, 0, 0)
+	court.owner_index = -1
+	court.last_touch_team = 0
+	court._cinema_cool = 0.0
+	court.ball.position = striker.node.position + Vector3(-0.3, 1.6, 0)
+	court.ball_velocity = Vector3.ZERO
+	court._air_strike(striker, false, -1.0, true)
+	# Act: through the wind-up and flight into the net.
+	for i in 240:
+		court._physics_process(DT)
+		if court.state == "goal":
+			break
+	# Assert: the bicycle striker scores without the teammate touching it.
+	assert_str(court.state).is_equal("goal")
+	assert_int(int(court.score[0])).is_equal(1)
+	assert_int(court.last_kicker).is_equal(striker.index)
+
+func test_a_human_teammate_cannot_air_strike_a_cinematic_shot() -> void:
+	# Arrange: another teammate fired a cinematic shot; the local player is
+	# right under the ball and presses shoot.
+	var court := _match()
+	var mates: Array = court.athletes.filter(func(a): return a.team == 0 and not a.keeper)
+	var me = mates[0]
+	var striker = mates[1]
+	court.owner_index = -1
+	court.last_touch_team = 0
+	court.last_kicker = striker.index
+	court._cinema_shot = true
+	court._cinema_shot_actor = striker.index
+	court.ball.position = me.node.position + Vector3(0.4, 1.2, 0)
+	court.ball_velocity = Vector3(22.0, 0.5, 0)
+	# Act
+	court._control(0, {"shoot": true}, DT)
+	# Assert
+	assert_int(court.last_kicker).is_equal(striker.index)
+
+func test_a_missed_cinematic_shot_unblocks_teammates_after_end_wall() -> void:
+	# Arrange: a cinematic shot flying wide into the end wall outside the goal.
+	var court := _match()
+	var mates: Array = court.athletes.filter(func(a): return a.team == 0 and not a.keeper)
+	var striker = mates[0]
+	var mate = mates[1]
+	court.owner_index = -1
+	court.last_touch_team = 0
+	court.last_kicker = striker.index
+	court._cinema_shot = true
+	court._cinema_shot_actor = striker.index
+	court.ball.position = Vector3(court.HALF_LENGTH - 0.5, 0.6, 8.0)
+	court.ball_velocity = Vector3(25.0, 0.0, 0.0)
+	assert_bool(court._cinema_blocks(mate)).is_true()
+	# Act
+	for i in 10:
+		court._step_free_ball(DT)
+	# Assert
+	assert_bool(court._cinema_shot).is_false()
+	assert_bool(court._cinema_blocks(mate)).is_false()
+

@@ -281,7 +281,7 @@
 	"cinema": {
 		"_": "Cinematic plays (game/soccer/cinema_futebol.gd): the camera closes on one athlete (camera_distancia m away, camera_altura m up, swinging camera_giro rad/s), black bars and the move's name; the world stands still for the wind-up and runs at escala while lento_s real s pass. One every recarga_s s at most (a save may cut into a shot's). ativo false turns them off. bicicleta: the bicycle kick (always cinematic when allowed): pausa_s frozen in the air, then ritmo × the pace.",
 		"ativo": true,
-		"recarga_s": 15.0,
+		"recarga_s": 10.0,
 		"camera_distancia": 3.4,
 		"camera_altura": 1.5,
 		"camera_giro": 0.55,

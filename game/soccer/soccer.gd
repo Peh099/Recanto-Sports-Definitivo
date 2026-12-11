@@ -222,8 +222,11 @@ var _cinema_cool := 0.0
 var _cinema_overlay: CanvasLayer
 ## Seconds each seat has held a full shot charge (the superchute).
 var _full_hold: Dictionary = {}
-## The ball in flight came from a cinematic strike (saving it is epic).
+## The ball in flight came from a cinematic strike (saving it is epic), and
+## who struck it: teammates cannot touch, strike or score on that finishing play.
 var _cinema_shot := false
+var _cinema_shot_actor := -1
+var _cinema_shot_t := 0.0
 var _cam_look := Vector3.ZERO
 ## The camera cuts (no glide) into and out of a cinematic.
 var _cam_cut := false
@@ -807,7 +810,7 @@ func _reset_kickoff(team: int) -> void:
 	if not cinema.is_empty():
 		_cinema_end()
 		_cinema_end()
-	_cinema_shot = false
+	_clear_cinema_shot()
 	_pass_t = 0.0
 	ball_frozen = 0.0
 	fire_ball = CHAOS.FIRE_NONE
@@ -1030,7 +1033,7 @@ func _control(seat: int, input: Dictionary, dt: float) -> void:
 	# shoot with Shift held) at a high one is the bicycle kick.
 	var bike_key: bool = owner_index < 0 and pressed.call("tackle") and PLAYS.bicycle(ball.position.y, me.facing, Vector3.ZERO, true)
 	if owner_index < 0 and (pressed.call("shoot") or bike_key) and me.kick_cool <= 0.0 and me.stun <= 0.0 and ball_frozen <= 0.0 \
-			and fire_ball == CHAOS.FIRE_NONE and not _pass_blocks_passer(me) \
+			and fire_ball == CHAOS.FIRE_NONE and not _cinema_blocks(me) and not _pass_blocks_passer(me) \
 			and PLAYS.air_strike(me.node.position, ball.position):
 		_air_strike(me, false, -1.0, bike_key or bool(input.get("tackle", false)))
 		charges[seat] = -1.0
@@ -1046,7 +1049,7 @@ func _control(seat: int, input: Dictionary, dt: float) -> void:
 		elif bool(input.get("shoot", false)):
 			charge = minf(1.0, maxf(charge, 0.0) + dt / charge_time)
 		if charge >= 0.0 and me.kick_cool <= 0.0 and me.stun <= 0.0 and ball_frozen <= 0.0 and fire_ball == CHAOS.FIRE_NONE \
-				and PLAYS.air_strike(me.node.position, ball.position):
+				and not _cinema_blocks(me) and PLAYS.air_strike(me.node.position, ball.position):
 			_air_strike(me, false, charge, bool(input.get("tackle", false)))
 			charge = -1.0
 		charges[seat] = charge
@@ -1161,7 +1164,7 @@ func _think(a: Athlete, dt: float) -> void:
 	# A ball in the air within reach: a cross near the rival goal is struck
 	# first time; one near the own goal is headed away.
 	if owner_index < 0 and a.kick_cool <= 0.0 and a.stun <= 0.0 and ball_frozen <= 0.0 and fire_ball == CHAOS.FIRE_NONE \
-			and not _pass_blocks_passer(a) and ball_velocity.y < 2.0 and PLAYS.air_strike(pos, ball.position):
+			and not _cinema_blocks(a) and not _pass_blocks_passer(a) and ball_velocity.y < 2.0 and PLAYS.air_strike(pos, ball.position):
 		var third := float(PLAYS.section("aereo").get("terco", 0.4)) * HALF_LENGTH * 2.0
 		if last_touch_team == a.team and _flat(goal).distance_to(ball_flat) < third:
 			_air_strike(a, false, -1.0, _rng.randf() < float(PLAYS.section("aereo").get("bicicleta_bot_chance", 0.35)))
@@ -1193,8 +1196,9 @@ func _think(a: Athlete, dt: float) -> void:
 				var corner := Vector3(goal.x, 0, _rng.randf_range(-0.7, 0.7) * _goal_half(1 - a.team)) - pos
 				if _cinema_superchute(a, corner):
 					return
-			if to_goal.length() < 12.5 and _rng.randf() < 0.3 + 0.12 * mini(chain, 3):
-				_shoot(a, _rng.randf_range(0.45, 1.0), _rng.randf_range(-1.0, 1.0))
+			var after_finta := not cinema.is_empty() and String(cinema.kind) == "finta" and int(cinema.actor) == a.index
+			if (after_finta and to_goal.length() < 17.0) or (to_goal.length() < 12.5 and _rng.randf() < 0.3 + 0.12 * mini(chain, 3)):
+				_shoot(a, _rng.randf_range(0.65, 1.0) if after_finta else _rng.randf_range(0.45, 1.0), _rng.randf_range(-1.0, 1.0))
 				return
 			var mate := _open_mate(a)
 			if mate != null:
@@ -1247,6 +1251,13 @@ func _think(a: Athlete, dt: float) -> void:
 			if spot.distance_to(dest) < 3.0:
 				spot.z = clampf(dest.z + (3.5 if a.home.z >= dest.z else -3.5), -HALF_WIDTH + 1.5, HALF_WIDTH - 1.5)
 		a.intent = _toward(pos, _box_detour(a, spot))
+		return
+	# A teammate's cinematic finishing play (or self-feint): stay clear of the
+	# ball so the striker finishes it alone.
+	if owner_index < 0 and _cinema_blocks(a):
+		var lane := clampf(a.home.z * 0.9, -HALF_WIDTH + 1.5, HALF_WIDTH - 1.5)
+		var hold := Vector3(clampf(ball_flat.x - 2.0 * _side(a.team), -HALF_LENGTH + 2, HALF_LENGTH - 2), 0, lane)
+		a.intent = _toward(pos, _box_detour(a, hold))
 		return
 	# A teammate's lofted ball: the nearest attacker runs to where it comes down.
 	if owner_index < 0 and last_touch_team == a.team and ball.position.y > 1.2 and _closest_to(_air_landing(1.3), a.team) == a:
@@ -1335,7 +1346,7 @@ func _keeper(a: Athlete, dt: float) -> void:
 		reach *= PLAYS.keeper_reach(_shot_chain, _shot_solo)
 	# A teammate's ball (a back pass) reaching him: he always holds it, at
 	# any pace, so a pass back is never an own goal.
-	if owner_index < 0 and in_area and last_touch_team == a.team and last_kicker != a.index and a.stun <= 0.0 \
+	if owner_index < 0 and in_area and last_touch_team == a.team and last_kicker != a.index and not _cinema_blocks(a) and a.stun <= 0.0 \
 			and a.kick_cool <= 0.0 and ball.position.distance_to(chest) < reach and ball.position.y < GOAL_HEIGHT + 0.2:
 		_keeper_catch(a)
 		return
@@ -1390,6 +1401,7 @@ func _keeper_distribute(a: Athlete) -> void:
 	_kick(a, velocity, false)
 
 func _keeper_parry(a: Athlete) -> void:
+	_clear_cinema_shot()
 	_pass_t = 0.0
 	ball_spin = Vector3.ZERO
 	_spin_left = 0.0
@@ -1467,7 +1479,7 @@ func _keeper_catch(a: Athlete) -> void:
 	_play(a, clip, 0.5)
 
 func _grab(a: Athlete, passed := false) -> void:
-	_cinema_shot = false
+	_clear_cinema_shot()
 	_pass_t = 0.0
 	ball_spin = Vector3.ZERO
 	_spin_left = 0.0
@@ -1894,6 +1906,9 @@ func _air_strike(a: Athlete, clear: bool, charge := -1.0, forced := false) -> vo
 		_replay_mark()
 		_keep_strike(a)
 		_show_message({"cabeceio": "CABECEIO!", "bicicleta": "BICICLETA!"}.get(kind, "DE VOLEIO!"), 0.6, VISUAL.YELLOW, a.human)
+	_feint_ball = false
+	if clear:
+		_clear_cinema_shot()
 	_pass_t = 0.0
 	ball_spin = Vector3.ZERO
 	ball_velocity = _away_from_own_goal(a.team, ball.position, velocity)
@@ -2048,15 +2063,28 @@ func _cinema_release() -> void:
 			_shot_solo = 0.0
 			last_shot_kind = "superchute"
 			_cinema_shot = true
+			_cinema_shot_actor = a.index
+			_cinema_shot_t = 0.0
 			_shake = 0.45
 			if chaos:
 				_merit(a, "chute")
 		"voleio", "bicicleta":
 			ball.position = cinema.ball_at
 			ball_velocity = cinema.velocity
+			owner_index = -1
+			last_touch_team = a.team
+			last_kicker = a.index
+			_last_kick_pass = false
 			_keep_strike(a)
 			_cinema_shot = true
+			_cinema_shot_actor = a.index
+			_cinema_shot_t = 0.0
 			_shake = 0.3
+
+func _clear_cinema_shot() -> void:
+	_cinema_shot = false
+	_cinema_shot_actor = -1
+	_cinema_shot_t = 0.0
 
 ## Whether a teammate pass is still travelling (in the air or rolling).
 func _pass_active() -> bool:
@@ -2070,6 +2098,20 @@ func _pass_active() -> bool:
 ## so the ball goes to the intended teammate instead of coming back to him.
 func _pass_blocks_passer(a: Athlete) -> bool:
 	return _pass_active() and a.index == last_kicker and a.team == last_touch_team
+
+## Whether [param a] must leave the loose ball alone because another teammate
+## owns the active cinematic finishing play or self-feint (chapéu, caneta).
+func _cinema_blocks(a: Athlete) -> bool:
+	var actor := _cinema_shot_actor if _cinema_shot_actor >= 0 else last_kicker
+	if _cinema_shot and actor >= 0 and actor < athletes.size():
+		var striker := athletes[actor]
+		if a.index != striker.index and a.team == striker.team:
+			return true
+	if _feint_ball and last_kicker >= 0 and last_kicker < athletes.size():
+		var feinter := athletes[last_kicker]
+		if a.index != feinter.index and a.team == feinter.team:
+			return true
+	return false
 
 func _cinema_end() -> void:
 	if cinema.has("actor") and int(cinema.actor) < athletes.size():
@@ -2489,9 +2531,11 @@ func _tackle_contact(a: Athlete) -> void:
 			if CINEMA.saving_tackle(_flat(a.node.position).distance_to(Vector3(-HALF_LENGTH * _side(a.team), 0, 0))):
 				_cinema_start("carrinho", a)
 			return
-	if owner_index < 0 and not _pass_blocks_passer(a) and ball_frozen <= 0.0 and fire_ball == CHAOS.FIRE_NONE and _flat(ball.position).distance_to(_flat(foot)) < 0.75 * a.attr.mult("alcance", "bloqueio") and ball.position.y < 0.6:
+	if owner_index < 0 and not _cinema_blocks(a) and not _pass_blocks_passer(a) and ball_frozen <= 0.0 and fire_ball == CHAOS.FIRE_NONE and _flat(ball.position).distance_to(_flat(foot)) < 0.75 * a.attr.mult("alcance", "bloqueio") and ball.position.y < 0.6:
+		_clear_cinema_shot()
 		_last_kick_pass = false
 		_pass_t = 0.0
+		_feint_ball = false
 		_show_slide_contact(a)
 		ball_velocity = _away_from_own_goal(a.team, ball.position, a.facing * 9.0 + Vector3.UP * 1.0)
 		last_touch_team = a.team
@@ -2616,6 +2660,7 @@ func _step_free_ball(dt: float) -> void:
 				ball.position.x = side * (HALF_LENGTH + GOAL_DEPTH - BALL_R)
 				ball_velocity.x *= -0.2
 		else:
+			_clear_cinema_shot()
 			var end_spd := absf(ball_velocity.x)
 			ball.position.x = side * (HALF_LENGTH - BALL_R)
 			ball_velocity.x = -end_spd * 0.7 * side
@@ -2629,6 +2674,10 @@ func _step_free_ball(dt: float) -> void:
 		ball.rotate(flat.normalized().cross(Vector3.DOWN).normalized(), flat.length() * dt / BALL_R)
 	if _last_kick_pass:
 		_pass_t += dt
+	if _cinema_shot:
+		_cinema_shot_t += dt
+		if _cinema_shot_t >= 2.5 or (_cinema_shot_t >= 0.4 and flat.length() < 2.0):
+			_clear_cinema_shot()
 	if state == "play":
 		if fire_ball != CHAOS.FIRE_NONE:
 			_fire_contacts(before)
@@ -2658,7 +2707,7 @@ func _pickups() -> void:
 	var best: Athlete = null
 	var best_d := INF
 	for a in athletes:
-		if a.kick_cool > 0.0 or a.stun > 0.0 or a.tackle_t > 0.0 or a.keeper or a.celebration_left > 0.0 or _pass_blocks_passer(a):
+		if a.kick_cool > 0.0 or a.stun > 0.0 or a.tackle_t > 0.0 or a.keeper or a.celebration_left > 0.0 or _cinema_blocks(a) or _pass_blocks_passer(a):
 			continue
 		var d := _flat(a.node.position + a.facing * 0.3).distance_to(_flat(ball.position))
 		# Cutting the other team's pass or shot is a block (Muralha counts).
@@ -2708,7 +2757,9 @@ func _check_goal() -> void:
 		owner_index = -1
 		last_touch_team = scorer
 		var striker: Athlete = athletes[last_kicker] if last_kicker >= 0 and athletes[last_kicker].team == scorer else null
+		_clear_cinema_shot()
 		_pass_t = 0.0
+		_feint_ball = false
 		if chaos:
 			fire_ball = CHAOS.FIRE_NONE
 			if striker != null:
