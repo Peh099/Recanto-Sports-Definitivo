@@ -116,12 +116,15 @@ static func allowed(cooldown: float) -> bool:
 	return bool(section().get("ativo", true)) and cooldown <= 0.0
 
 
-## The overlay: black bars, speed lines, the flash and the move's name.
+## The overlay: black bars, Super Onze / anime speed lines, skewed hissatsu
+## banner, impact flash and the move's name.
 class Overlay extends CanvasLayer:
 	var _top: ColorRect
 	var _bottom: ColorRect
 	var _flash: ColorRect
 	var _lines: Control
+	var _banner: Control
+	var _kicker: Label
 	var _title: Label
 	var _name: Label
 	var _rng := RandomNumberGenerator.new()
@@ -129,6 +132,7 @@ class Overlay extends CanvasLayer:
 	var amount := 0.0
 	var tint := Color.WHITE
 	var _seed := 0
+	var _clock := 0.0
 
 	func _init() -> void:
 		layer = 6
@@ -156,14 +160,29 @@ class Overlay extends CanvasLayer:
 		_bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_bottom.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 		root.add_child(_bottom)
-		_title = VISUAL.label("", 64, Color.WHITE, VISUAL.DISPLAY)
+		_banner = Control.new()
+		_banner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_banner.draw.connect(_draw_banner)
+		root.add_child(_banner)
+		_kicker = VISUAL.label("★ TÉCNICA ESPECIAL ★", 18, Color.WHITE, VISUAL.DISPLAY)
+		_kicker.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+		_kicker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_kicker.offset_left = -640
+		_kicker.offset_right = 640
+		_kicker.offset_top = -236
+		_kicker.offset_bottom = -208
+		_kicker.add_theme_constant_override("outline_size", 8)
+		_kicker.add_theme_color_override("font_outline_color", Color.BLACK)
+		root.add_child(_kicker)
+		_title = VISUAL.label("", 68, Color.WHITE, VISUAL.DISPLAY)
 		_title.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 		_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_title.offset_left = -640
 		_title.offset_right = 640
-		_title.offset_top = -205
-		_title.offset_bottom = -125
-		_title.add_theme_constant_override("outline_size", 18)
+		_title.offset_top = -212
+		_title.offset_bottom = -126
+		_title.add_theme_constant_override("outline_size", 20)
 		_title.add_theme_color_override("font_outline_color", Color.BLACK)
 		root.add_child(_title)
 		_name = VISUAL.label("", 26, Color.WHITE, VISUAL.DISPLAY)
@@ -171,8 +190,8 @@ class Overlay extends CanvasLayer:
 		_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_name.offset_left = -640
 		_name.offset_right = 640
-		_name.offset_top = -128
-		_name.offset_bottom = -92
+		_name.offset_top = -126
+		_name.offset_bottom = -90
 		_name.add_theme_constant_override("outline_size", 10)
 		_name.add_theme_color_override("font_outline_color", Color.BLACK)
 		root.add_child(_name)
@@ -182,29 +201,62 @@ class Overlay extends CanvasLayer:
 	func open(title: String, who: String, color: Color) -> void:
 		tint = color
 		_title.text = title
-		_title.add_theme_color_override("font_color", color)
+		_title.add_theme_color_override("font_color", color.lightened(0.12))
+		_kicker.add_theme_color_override("font_color", Color.WHITE)
 		_name.text = who
-		_flash.color = Color(color, 0.55)
+		_flash.color = Color(color.lightened(0.35), 0.72)
 		amount = 0.0
+		_clock = 0.0
 		visible = true
 
 	## Moves the overlay on by [param dt] real s; [param on] keeps it in,
 	## false fades it out. [param still] stops the speed lines (reduce motion).
 	func step(dt: float, on: bool, still := false) -> void:
-		amount = move_toward(amount, 1.0 if on else 0.0, dt * (5.0 if on else 3.5))
+		amount = move_toward(amount, 1.0 if on else 0.0, dt * (6.0 if on else 3.5))
 		visible = amount > 0.001
-		var bar := 86.0 * amount
+		_clock += dt
+		var bar := 88.0 * amount
 		_top.offset_bottom = bar
 		_bottom.offset_top = -bar
-		_flash.color.a = maxf(0.0, _flash.color.a - dt * 2.2)
+		_flash.color.a = maxf(0.0, _flash.color.a - dt * 2.6)
+		var punch := 1.0 if still else lerpf(1.55, 1.0, minf(1.0, amount * 1.15))
 		_title.modulate.a = amount
+		_kicker.modulate.a = amount
 		_name.modulate.a = amount
-		_title.scale = Vector2.ONE * lerpf(1.25, 1.0, amount)
+		_banner.modulate.a = amount
+		_title.scale = Vector2.ONE * punch
 		_title.pivot_offset = _title.size * 0.5
+		_banner.queue_redraw()
 		_lines.modulate.a = 0.0 if still else amount
 		if not still:
 			_seed += 1
 			_lines.queue_redraw()
+
+	func _draw_banner() -> void:
+		var size := _banner.size
+		if size.x <= 0.0 or amount <= 0.001:
+			return
+		# Sleek anime diagonal energy ribbon behind the hissatsu title.
+		var y_top := size.y - 234.0
+		var y_bot := size.y - 94.0
+		var slide := (1.0 - amount) * size.x * 0.35
+		var skew := 36.0
+		var left := -40.0 - slide
+		var right := size.x + 40.0 - slide
+		var poly := PackedVector2Array([
+			Vector2(left + skew, y_top),
+			Vector2(right + skew, y_top),
+			Vector2(right - skew, y_bot),
+			Vector2(left - skew, y_bot),
+		])
+		_banner.draw_colored_polygon(poly, Color(0.05, 0.06, 0.14, 0.68 * amount))
+		# Top and bottom elemental energy stripes.
+		var glow := Color(tint.r, tint.g, tint.b, 0.92 * amount)
+		var core := Color(1.0, 1.0, 1.0, 0.85 * amount)
+		_banner.draw_line(Vector2(left + skew, y_top), Vector2(right + skew, y_top), glow, 6.0)
+		_banner.draw_line(Vector2(left + skew, y_top + 4.0), Vector2(right + skew, y_top + 4.0), core, 2.0)
+		_banner.draw_line(Vector2(left - skew, y_bot), Vector2(right - skew, y_bot), glow, 6.0)
+		_banner.draw_line(Vector2(left - skew, y_bot - 4.0), Vector2(right - skew, y_bot - 4.0), core, 2.0)
 
 	func _draw_lines() -> void:
 		var size := _lines.size
@@ -212,11 +264,11 @@ class Overlay extends CanvasLayer:
 			return
 		_rng.seed = _seed
 		var center := size * 0.5
-		var reach := size.length() * 0.6
-		for i in 70:
+		var reach := size.length() * 0.65
+		for i in 110:
 			var angle := _rng.randf() * TAU
 			var dir := Vector2.from_angle(angle)
-			var inner := reach * _rng.randf_range(0.42, 0.72)
-			var width := _rng.randf_range(1.5, 5.0)
-			var shade := Color.WHITE if i % 3 else tint
-			_lines.draw_line(center + dir * inner, center + dir * reach, Color(shade, 0.55), width)
+			var inner := reach * _rng.randf_range(0.36, 0.72)
+			var width := _rng.randf_range(1.5, 6.5)
+			var shade := Color.WHITE if i % 3 == 0 else (tint.lightened(0.25) if i % 3 == 1 else tint)
+			_lines.draw_line(center + dir * inner, center + dir * reach, Color(shade, 0.65), width)

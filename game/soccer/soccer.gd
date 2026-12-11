@@ -42,6 +42,7 @@ const TUNING := preload("res://game/soccer/ajustes_futebol.gd")
 const PLAYS := preload("res://game/soccer/jogadas_futebol.gd")
 const CINEMA := preload("res://game/soccer/cinema_futebol.gd")
 const REPLAY := preload("res://game/soccer/replay_futebol.gd")
+const ANIME_FX := preload("res://game/soccer/anime_fx_futebol.gd")
 const POSES := preload("res://game/ui/recanto/poses_menu.gd")
 ## Futebol Caos: its rules and its look.
 const CHAOS := preload("res://game/soccer/caos_futebol.gd")
@@ -229,6 +230,9 @@ var _full_hold: Dictionary = {}
 var _cinema_shot := false
 var _cinema_shot_actor := -1
 var _cinema_shot_t := 0.0
+var _anime_fx: Node3D
+var _anime_trail_tint := Color(0, 0, 0, 0)
+var _last_ball_pos := Vector3.ZERO
 var _cam_look := Vector3.ZERO
 ## The camera cuts (no glide) into and out of a cinematic.
 var _cam_cut := false
@@ -372,6 +376,8 @@ func _ready() -> void:
 	add_child(_cinema_overlay)
 	_replay_overlay = REPLAY.Overlay.new()
 	add_child(_replay_overlay)
+	_anime_fx = ANIME_FX.new()
+	add_child(_anime_fx)
 	_build_pause_menu()
 	_crowd_voice = AudioStreamPlayer.new()
 	_crowd_voice.stream = SOUND_CROWD
@@ -811,9 +817,10 @@ func _reset_kickoff(team: int) -> void:
 	charges.clear()
 	if not cinema.is_empty():
 		_cinema_end()
-		_cinema_end()
 	_clear_cinema_shot()
 	_pass_t = 0.0
+	if _anime_fx != null:
+		_anime_fx.clear_trail()
 	ball_frozen = 0.0
 	fire_ball = CHAOS.FIRE_NONE
 	fire_kicker = -1
@@ -892,6 +899,7 @@ func _physics_process(dt: float) -> void:
 			else:
 				_replay_show(_replay_from + _replay_t * float(REPLAY.section().get("ritmo", 0.65)))
 				_update_camera(dt)
+				_step_anime_fx(dt)
 				_update_hud()
 				return
 		"play":
@@ -924,6 +932,7 @@ func _physics_process(dt: float) -> void:
 	_replay_record(dt)
 	_chaos_visuals()
 	_update_camera(dt)
+	_step_anime_fx(dt)
 	_update_hud()
 
 ## This machine's buttons and move (keyboard or the first gamepad).
@@ -1633,6 +1642,10 @@ func _release(a: Athlete) -> void:
 		ball.position.y = maxf(ball.position.y, 0.36)
 	a.kick_cool = 0.35
 	_sound(SOUND_KICK, -2.0 if shot else -8.0, 0.75 if shot else 1.05)
+	if shot and velocity.length() > 19.0:
+		if _anime_fx != null:
+			_anime_fx.shockwave(ball.position, ball_velocity, VISUAL.YELLOW, 1.8, 0.3)
+			_anime_fx.sparks(ball.position, VISUAL.YELLOW, 16, 8.0)
 	if shot and velocity.length() > 24.0:
 		_shake = 0.25
 
@@ -1764,6 +1777,8 @@ func _dribble(a: Athlete) -> void:
 	a.stamina -= float(d.get("estamina", 0.07)) * a.attr.stamina_cost()
 	var local := a.node.to_local(a.node.global_position + dir)
 	_play(a, "fut_finta_r" if local.x < 0.0 else "fut_finta_l", 0.34)
+	if _anime_fx != null:
+		_anime_fx.sparks(a.node.position + Vector3.UP * 0.15, VISUAL.LAVENDER, 12, 5.5)
 	var rival := _nearest_opponent(a)
 	if rival != null and not rival.keeper and rival.stun <= 0.0:
 		var to := _flat(rival.node.position - a.node.position)
@@ -1983,7 +1998,15 @@ func _cinema_start(kind: String, a: Athlete, extra := {}) -> bool:
 	_cam_cut = true
 	if _cinema_overlay != null:
 		(_cinema_overlay as CINEMA.Overlay).open(String(cinema.title), "VOCÊ" if a.own else a.name.to_upper(), cinema.color)
-	_shake = maxf(_shake, 0.15)
+	if _anime_fx != null:
+		if kind in ["defesa", "bloqueio", "carrinho"]:
+			_anime_fx.hissatsu_impact(ball.position, -ball_velocity, cinema.color, 32)
+		elif kind == "finta":
+			_anime_fx.shockwave(a.node.position + Vector3.UP * 0.15, Vector3.UP, cinema.color, 2.2, 0.36)
+			_anime_fx.sparks(a.node.position + Vector3.UP * 0.5, cinema.color, 20, 7.5)
+		else:
+			_anime_fx.shockwave(a.node.position + Vector3.UP * 0.15, Vector3.UP, cinema.color, 2.4, 0.42)
+	_shake = maxf(_shake, 0.18)
 	return true
 
 ## The superchute of [param a] aimed along [param aim]: the world stops
@@ -2048,6 +2071,7 @@ func _cinema_freeze_frame(dt: float) -> void:
 	_replay_record(dt)
 	_chaos_visuals()
 	_update_camera(dt)
+	_step_anime_fx(dt)
 	_update_hud()
 
 ## The wind-up is over: the strike leaves (superchute, voleio).
@@ -2072,7 +2096,12 @@ func _cinema_release() -> void:
 			_cinema_shot = true
 			_cinema_shot_actor = a.index
 			_cinema_shot_t = 0.0
+			_anime_trail_tint = cinema.get("color", Color("#ff7a3c"))
 			_shake = 0.45
+			if lan == null:
+				_hitstop = maxf(_hitstop, 0.045)
+			if _anime_fx != null:
+				_anime_fx.hissatsu_impact(ball.position, ball_velocity, _anime_trail_tint, 44)
 			if chaos:
 				_merit(a, "chute")
 		"voleio", "bicicleta":
@@ -2086,12 +2115,50 @@ func _cinema_release() -> void:
 			_cinema_shot = true
 			_cinema_shot_actor = a.index
 			_cinema_shot_t = 0.0
-			_shake = 0.3
+			_anime_trail_tint = cinema.get("color", Color("#ffd84a"))
+			_shake = 0.35
+			if lan == null:
+				_hitstop = maxf(_hitstop, 0.04)
+			if _anime_fx != null:
+				_anime_fx.hissatsu_impact(ball.position, ball_velocity, _anime_trail_tint, 38)
 
 func _clear_cinema_shot() -> void:
 	_cinema_shot = false
 	_cinema_shot_actor = -1
 	_cinema_shot_t = 0.0
+	_anime_trail_tint = Color(0, 0, 0, 0)
+
+## Updates the Super Onze anime effects: elemental ball trail, charging /
+## hissatsu energy aura, and active shockwaves.
+func _step_anime_fx(dt: float) -> void:
+	if _anime_fx == null or ball == null:
+		return
+	var speed := (ball.position - _last_ball_pos).length() / maxf(dt, 0.001) if _replay_on else ball_velocity.length()
+	_last_ball_pos = ball.position
+	var tint := Color(0, 0, 0, 0)
+	var boost := false
+	if _cinema_shot and _anime_trail_tint.a > 0.01:
+		tint = _anime_trail_tint
+		boost = true
+	elif fire_ball != CHAOS.FIRE_NONE:
+		tint = Color("#ff5a14")
+		boost = true
+	_anime_fx.step(ball.position, speed, dt, camera, tint, boost)
+	if not cinema.is_empty() and int(cinema.get("actor", -1)) >= 0 and int(cinema.actor) < athletes.size():
+		var actor := athletes[int(cinema.actor)]
+		_anime_fx.set_aura(actor.node.position, cinema.get("color", VISUAL.YELLOW), 1.0, dt)
+		return
+	if not _replay_on and state == "play" and controllers.has(local_seat):
+		var me := athletes[int(controllers[local_seat])]
+		var charge := float(charges.get(local_seat, -1.0))
+		if charge > 0.25:
+			var t := clampf((charge - 0.25) / 0.75, 0.0, 1.0)
+			_anime_fx.set_aura(me.node.position, VISUAL.YELLOW.lerp(Color("#ff6a1a"), t), lerpf(0.28, 0.95, t), dt)
+			return
+		if me.attr.on_fire():
+			_anime_fx.set_aura(me.node.position, Color("#ff8a2b"), 0.38, dt)
+			return
+	_anime_fx.set_aura(Vector3.ZERO, Color.WHITE, 0.0, dt)
 
 ## Whether a teammate pass is still travelling (in the air or rolling).
 func _pass_active() -> bool:
@@ -2205,6 +2272,8 @@ func _replay_begin() -> void:
 		stats.replays += 1
 	_replay_on = true
 	_replay_t = 0.0
+	if _anime_fx != null:
+		_anime_fx.clear_trail()
 	_replay_from = REPLAY.start_time(_recorder.first(), _recorder.last(), _recorder.mark)
 	_replay_style = (int(score[0]) + int(score[1])) % 2
 	_cam_cut = true
@@ -2222,6 +2291,8 @@ func _replay_end() -> void:
 	_replay_title = ""
 	_cam_cut = true
 	_recorder.clear()
+	if _anime_fx != null:
+		_anime_fx.clear_trail()
 
 ## Whether a person pressed pass or shoot to skip the replay (host or a
 ## local match: every seat; a guest's buttons reach the host).
@@ -2797,6 +2868,8 @@ func _check_goal() -> void:
 		_show_message("GOOOL!" if striker == null else "GOOOL DE %s!" % striker.name.to_upper(), celebration_time, TEAM_COLORS[scorer])
 		_replay_title = "" if striker == null else ("SEU GOL" if striker.own else "GOL DE " + striker.name.to_upper())
 		_goal_burst(scorer)
+		if _anime_fx != null:
+			_anime_fx.hissatsu_impact(ball.position, Vector3(-_in_net, 0, 0), TEAM_COLORS[scorer], 45)
 
 func _goal_burst(team: int) -> void:
 	_share("goal", [team])
@@ -3976,6 +4049,7 @@ func _guest_frame(dt: float) -> void:
 	_replay_record(dt)
 	_chaos_visuals()
 	_update_camera(dt)
+	_step_anime_fx(dt)
 	_update_hud()
 	if state == "over":
 		_finish()
