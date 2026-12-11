@@ -94,16 +94,19 @@ static func saving_tackle(goal_distance: float) -> bool:
 
 ## Camera of the close-up: {from, at} around [param actor] (feet) facing
 ## [param facing], [param t] s into it; a defender is seen from the front.
-static func close_up(actor: Vector3, facing: Vector3, t: float, kind: String) -> Dictionary:
+## [param side] (+1 right-footed, -1 left-footed) opens a volley's lens on the kicking side.
+static func close_up(actor: Vector3, facing: Vector3, t: float, kind: String, side := 1.0) -> Dictionary:
 	var c := section()
 	var distance := float(c.get("camera_distancia", 3.4))
 	var height := float(c.get("camera_altura", 1.5))
 	var front := Vector3(facing.x, 0, facing.z).normalized() if Vector3(facing.x, 0, facing.z).length() > 0.01 else Vector3.RIGHT
 	var defending := kind in ["defesa", "bloqueio", "carrinho"]
 	# Strikers: from the side, a little ahead, swinging round toward the
-	# front; defenders: in front of them, the way the shot came.
-	var start := 1.35 if not defending else 0.5
-	var turn := start + t * float(c.get("camera_giro", 0.55))
+	# front (voleio from the kicking side so the side-lean opens to the lens);
+	# defenders: in front of them, the way the shot came.
+	var sign_side := (-1.0 if side >= 0.0 else 1.0) if kind == "voleio" else 1.0
+	var start := (1.15 if kind == "voleio" else (1.35 if not defending else 0.5)) * sign_side
+	var turn := start + t * float(c.get("camera_giro", 0.55)) * sign_side
 	var offset := front.rotated(Vector3.UP, turn) * distance
 	return {"from": actor + offset + Vector3.UP * height, "at": actor + Vector3.UP * 1.0}
 

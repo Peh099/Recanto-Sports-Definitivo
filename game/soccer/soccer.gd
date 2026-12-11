@@ -127,6 +127,8 @@ class Athlete:
 	var anim := ""
 	var anim_t := 0.0
 	var anim_len := 1.0
+	## +1 anatomical right leg (".L" on this rig), -1 anatomical left leg (".R").
+	var kick_side := 1.0
 	var touch := 0.0
 	var dribble_facing := Vector3.ZERO
 	var entry_phase_offset := INF
@@ -1919,17 +1921,23 @@ func _air_strike(a: Athlete, clear: bool, charge := -1.0, forced := false) -> vo
 	a.kick_cool = 0.3
 	_spin_seat = _seat_of(a)
 	_spin_left = float(PLAYS.section("chute_efeito").get("janela", 0.0)) if not clear and _spin_seat >= 0 else 0.0
-	# A bicycle keeps his back to the goal; he lands and lies a moment.
-	if not bike:
-		a.facing = _flat(velocity).normalized() if _flat(velocity).length() > 0.1 else a.facing
+	# A bicycle always puts his back to the goal he shoots at; other air strikes face it.
+	var strike_dir := _flat(ball_velocity).normalized()
+	if strike_dir.length() > 0.1:
+		a.facing = -strike_dir if bike else strike_dir
+		a.node.rotation.y = atan2(a.facing.x, a.facing.z)
+	# Pick kicking leg from which lateral side the ball is on (+1 right, -1 left).
+	var right_axis := _flat(a.facing).normalized().cross(Vector3.UP).normalized()
+	var lateral := (_flat(ball.position) - _flat(a.node.position)).dot(right_axis)
+	a.kick_side = -1.0 if lateral < -0.05 else 1.0
 	if bike:
 		a.stun = maxf(a.stun, float(air.get("bicicleta_queda_s", 0.45)))
 		a.velocity = Vector3.ZERO
-		_play(a, "fut_bicicleta", 0.8)
+		_play(a, "fut_bicicleta", 0.85)
 	elif kind == "cabeceio":
-		_play(a, "fut_cabeceio", 0.4)
+		_play(a, "fut_cabeceio", 0.5)
 	else:
-		_play(a, "fut_chute", 0.34)
+		_play(a, "fut_voleio", 0.55)
 	_sound(SOUND_KICK, -3.0, 0.85 if kind == "voleio" else 1.15)
 	# Charged on the way (a person) or a bot's from a pass: the time stops,
 	# he leaps into it, and it flies harder (cinema.voleio).
@@ -1944,7 +1952,8 @@ func _air_strike(a: Athlete, clear: bool, charge := -1.0, forced := false) -> vo
 		if cinematic and _cinema_start("voleio", a, {"header": kind == "cabeceio", "ball_at": ball.position,
 				"velocity": ball_velocity * float(CINEMA.of("voleio").get("ritmo", 1.15))}):
 			ball_velocity = Vector3.ZERO
-			_play(a, "fut_cabeceio" if kind == "cabeceio" else "fut_chute", float(cinema.freeze) + 0.15)
+			_play(a, "fut_cabeceio" if kind == "cabeceio" else "fut_voleio",
+				float(cinema.freeze) + (0.4 if kind == "cabeceio" else 0.45))
 
 # ---------------------------------------------------------------- cinema ---
 ## Starts the cinematic [param kind] on [param a] (cinema_futebol.gd), with
@@ -2012,22 +2021,20 @@ func _cinema_freeze_frame(dt: float) -> void:
 	var a := athletes[int(cinema.actor)]
 	var t := float(cinema.t)
 	a.anim_t = maxf(0.0, a.anim_t - dt)
+	a.node.rotation.y = atan2(a.facing.x, a.facing.z)
 	match String(cinema.kind):
 		"superchute":
 			var juggle := float(CINEMA.of("superchute").get("embaixadinhas_s", 1.2))
 			if t >= juggle:
 				if not bool(cinema.get("struck", false)):
 					cinema.struck = true
-					_play(a, "fut_chute", float(cinema.freeze) - juggle + 0.12)
+					_play(a, "fut_superchute", float(cinema.freeze) - juggle + 0.32)
 				# Last touch pops it up; it drops onto the striking foot.
 				var u := clampf((t - juggle) / maxf(float(cinema.freeze) - juggle, 0.01), 0.0, 1.0)
 				ball.position = a.node.position + a.facing * 0.55 + Vector3.UP * lerpf(1.15, 0.45, u * u)
-		"voleio":
-			var leap := float(CINEMA.of("voleio").get("salto", 0.55))
-			a.node.position.y = sin(PI * clampf(t / maxf(float(cinema.freeze), 0.01), 0.0, 1.0)) * leap
-			ball.position = cinema.ball_at
-		"bicicleta":
-			# He flips in the air (_pose_bicycle); the ball waits over him.
+		"voleio", "bicicleta":
+			# The full leap and acrobatic body pose run in _pose_volley /
+			# _pose_header / _pose_bicycle while the ball waits at the contact.
 			ball.position = cinema.ball_at
 	var held: Array = []
 	for o in athletes:
@@ -2137,7 +2144,8 @@ func _cinema_camera(dt: float) -> bool:
 		# Chasing the ball, high and wide of the striker so he never hides it.
 		view = {"from": ball.position - back * 4.5 + back.cross(Vector3.UP) * 3.0 + Vector3.UP * 2.2, "at": ball.position}
 	else:
-		view = CINEMA.close_up(_flat(a.node.position), a.facing, float(cinema.t), String(cinema.kind))
+		var view_kind := "cabeceio" if String(cinema.kind) == "voleio" and bool(cinema.get("header", false)) else String(cinema.kind)
+		view = CINEMA.close_up(_flat(a.node.position), a.facing, float(cinema.t), view_kind, a.kick_side)
 		# In the air: frame the ball too (a header at head height).
 		if String(cinema.kind) in ["voleio", "bicicleta"]:
 			var lift := maxf(0.0, lerpf(1.0, ball.position.y, 0.65) - 1.0)
@@ -3208,8 +3216,16 @@ func _pose_spin(a: Athlete) -> void:
 	var phase := clampf(1.0 - a.anim_t / maxf(a.anim_len, 0.01), 0.0, 1.0)
 	_turn_bone(rig, hips, Vector3.UP, spin_angle(phase, 1.0 if a.anim.ends_with("_r") else -1.0))
 
-## Bicycle: he rises with his back to the goal, lies flat in the air as the
-## kicking leg goes over, then comes down on his back.
+## Turns bone named [param bone_name] of [param rig] by [param angle] rad about
+## world [param axis] and shifts it by [param lift] (world).
+func _turn(rig: Skeleton3D, bone_name: String, axis: Vector3, angle: float, lift := Vector3.ZERO) -> void:
+	var bone := rig.find_bone(bone_name)
+	if bone >= 0:
+		_turn_bone(rig, bone, axis, angle, lift)
+
+## Bicycle: rises with his back to the goal, inverts back-down in the air with
+## a scissor launch of the left leg, whips the right leg overhead toward the
+## goal at contact, then lands smoothly on his back.
 func _pose_bicycle(a: Athlete) -> void:
 	var rig: Skeleton3D = a.motion.experimental_skeleton
 	if rig == null:
@@ -3218,22 +3234,147 @@ func _pose_bicycle(a: Athlete) -> void:
 	if hips < 0:
 		return
 	var phase := clampf(1.0 - a.anim_t / maxf(a.anim_len, 0.01), 0.0, 1.0)
-	var tilt := lerpf(0.0, 1.95, smoothstep(0.0, 0.42, phase)) - 0.35 * smoothstep(0.62, 1.0, phase)
-	var lift := 0.85 * smoothstep(0.0, 0.3, phase) * (1.0 - smoothstep(0.55, 0.95, phase)) - 0.55 * smoothstep(0.7, 1.0, phase)
-	_turn_bone(rig, hips, a.facing.cross(Vector3.UP).normalized(), tilt, Vector3.UP * lift)
+	var fwd := _flat(a.facing).normalized() if _flat(a.facing).length() > 0.01 else Vector3.BACK
+	var right := fwd.cross(Vector3.UP).normalized()
+	# On this rig ".L" bones are the athlete's anatomical right side and ".R" left.
+	var s := 1.0 if a.kick_side >= 0.0 else -1.0
+	var kick_sfx := ".L" if s > 0.0 else ".R"
+	var sup_sfx := ".R" if s > 0.0 else ".L"
+	var rise := smoothstep(0.0, 0.28, phase)
+	var strike := smoothstep(0.24, 0.50, phase)
+	var land := smoothstep(0.60, 1.0, phase)
+	# Pitch backward so back faces the ground and chest faces the sky.
+	var tilt := lerpf(0.0, 2.15, smoothstep(0.0, 0.42, phase)) - 0.55 * land
+	var lift := 0.92 * rise * (1.0 - smoothstep(0.55, 0.92, phase)) - 0.45 * smoothstep(0.68, 1.0, phase)
+	_turn_bone(rig, hips, right, tilt, Vector3.UP * lift)
+	# Athletic arch in the upper back while inverted.
+	var arch := 0.22 * rise * (1.0 - land)
+	_turn(rig, "Spine", right, arch * 0.5)
+	_turn(rig, "Chest", right, arch)
+	_turn(rig, "Neck", right, -0.35 * rise * (1.0 - land))
+	# Scissor support leg: drives up first to launch, drops as the kicking leg whips over.
+	var sup_up := 1.25 * smoothstep(0.0, 0.24, phase) * (1.0 - smoothstep(0.24, 0.52, phase)) \
+		- 0.25 * strike * (1.0 - land) + 0.55 * land
+	var sup_knee := -0.85 * smoothstep(0.0, 0.25, phase) * (1.0 - 0.5 * strike) - 0.45 * land
+	_turn(rig, "Thigh" + sup_sfx, right, sup_up)
+	_turn(rig, "Shin" + sup_sfx, right, sup_knee)
+	# Kicking leg (matching the ball's side): cocks back, then whips straight up over the head.
+	var kick_cock := smoothstep(0.0, 0.24, phase) * (1.0 - smoothstep(0.22, 0.42, phase))
+	var kick_whip := smoothstep(0.24, 0.50, phase)
+	var kick_relax := smoothstep(0.62, 1.0, phase)
+	var kick_thigh := -0.40 * kick_cock + 1.85 * kick_whip - 1.05 * kick_relax
+	var kick_knee := -1.05 * kick_cock - 0.65 * kick_relax
+	var kick_foot := -0.45 * kick_whip * (1.0 - kick_relax)
+	_turn(rig, "Thigh" + kick_sfx, right, kick_thigh)
+	_turn(rig, "Shin" + kick_sfx, right, kick_knee)
+	_turn(rig, "Foot" + kick_sfx, right, kick_foot)
+	# Arms spread wide for mid-air balance and cushion the landing.
+	# ".R" is anatomical left (+fwd abducts left); ".L" is anatomical right (-fwd abducts right).
+	var spread := 0.85 * rise * (1.0 - 0.35 * land)
+	_turn(rig, "UpperArm.R", fwd, spread)
+	_turn(rig, "UpperArm.L", fwd, -spread)
+	_turn(rig, "UpperArm.R", right, -0.35 * rise + 0.55 * land)
+	_turn(rig, "UpperArm.L", right, -0.35 * rise + 0.55 * land)
+	_turn(rig, "Forearm.R", right, 0.45 * rise)
+	_turn(rig, "Forearm.L", right, 0.45 * rise)
 
-## Header: the chest and head arch back, then snap forward through the ball.
+## Side-volley: leaps into the air, rolls the body sharply sideways away from
+## the ball's side, tucks the support leg, and whips the kicking leg horizontally
+## across the body through the ball with straight knee and pointed toes.
+func _pose_volley(a: Athlete) -> void:
+	var rig: Skeleton3D = a.motion.experimental_skeleton
+	if rig == null:
+		return
+	var hips := rig.find_bone("Hips")
+	if hips < 0:
+		return
+	var phase := clampf(1.0 - a.anim_t / maxf(a.anim_len, 0.01), 0.0, 1.0)
+	var fwd := _flat(a.facing).normalized() if _flat(a.facing).length() > 0.01 else Vector3.FORWARD
+	var right := fwd.cross(Vector3.UP).normalized()
+	# +1 = anatomical right leg (".L"), leaning onto left side; -1 = left leg (".R"), leaning right.
+	var s := 1.0 if a.kick_side >= 0.0 else -1.0
+	var kick_sfx := ".L" if s > 0.0 else ".R"
+	var sup_sfx := ".R" if s > 0.0 else ".L"
+	var air_env := smoothstep(0.0, 0.26, phase) * (1.0 - smoothstep(0.62, 1.0, phase))
+	var cock := smoothstep(0.0, 0.30, phase) * (1.0 - smoothstep(0.30, 0.50, phase))
+	var whip := smoothstep(0.30, 0.54, phase) * (1.0 - smoothstep(0.68, 1.0, phase))
+	var leap := float(CINEMA.of("voleio").get("salto", 0.55)) + 0.12
+	var roll := -1.12 * s * air_env
+	var yaw := (-0.38 * cock + 0.42 * whip) * s
+	# Roll onto the support side in mid-air so the kicking leg is on top and strikes horizontally.
+	_turn_bone(rig, hips, fwd, roll, Vector3.UP * (leap * air_env))
+	var r_up := Vector3.UP.rotated(fwd, roll)
+	var r_right := right.rotated(fwd, roll)
+	_turn_bone(rig, hips, r_up, yaw)
+	_turn(rig, "Spine", r_up, (-0.22 * cock + 0.28 * whip) * s)
+	_turn(rig, "Chest", r_up, (-0.28 * cock + 0.35 * whip) * s)
+	_turn(rig, "Chest", r_right, 0.18 * air_env)
+	# Support leg tucked underneath for counterbalance.
+	_turn(rig, "Thigh" + sup_sfx, r_right, 0.55 * air_env)
+	_turn(rig, "Shin" + sup_sfx, r_right, -1.15 * air_env)
+	# Kicking leg (top leg, matching ball side): cocks back wide, then whips straight across.
+	var kick_thigh := -0.90 * cock + 1.45 * whip
+	var kick_knee := -1.25 * cock - 0.12 * (1.0 - smoothstep(0.45, 0.54, phase)) * whip
+	_turn(rig, "Thigh" + kick_sfx, r_right, kick_thigh)
+	_turn(rig, "Thigh" + kick_sfx, fwd, -0.28 * s * cock)
+	_turn(rig, "Shin" + kick_sfx, r_right, kick_knee)
+	_turn(rig, "Foot" + kick_sfx, r_right, -0.45 * whip)
+	# Arms: support arm reaches out/down for counterbalance, kicking-side arm high/back.
+	_turn(rig, "UpperArm" + sup_sfx, fwd, 1.05 * s * air_env)
+	_turn(rig, "UpperArm" + kick_sfx, fwd, -0.85 * s * air_env)
+	_turn(rig, "UpperArm" + kick_sfx, r_right, -0.55 * cock + 0.45 * whip)
+	_turn(rig, "Forearm" + sup_sfx, r_right, 0.5 * air_env)
+	_turn(rig, "Forearm" + kick_sfx, r_right, 0.65 * air_env)
+
+## Header: leaps forward into the air with legs tucked back, arches the spine
+## and neck back like a bow, then snaps the forehead explosively through the ball.
 func _pose_header(a: Athlete) -> void:
 	var rig: Skeleton3D = a.motion.experimental_skeleton
 	if rig == null:
 		return
-	var phase := clampf(1.0 - a.anim_t / a.anim_len, 0.0, 1.0)
-	var bend := -0.45 * smoothstep(0.0, 0.25, phase) * (1.0 - smoothstep(0.25, 0.45, phase)) \
-		+ 0.6 * smoothstep(0.3, 0.5, phase) * (1.0 - smoothstep(0.6, 1.0, phase))
-	for bone_name in ["Chest", "Neck"]:
-		var bone := rig.find_bone(bone_name)
-		if bone >= 0:
-			rig.set_bone_pose_rotation(bone, rig.get_bone_pose_rotation(bone) * Quaternion(Vector3.RIGHT, bend * (1.0 if bone_name == "Chest" else 0.6)))
+	var hips := rig.find_bone("Hips")
+	if hips < 0:
+		return
+	var phase := clampf(1.0 - a.anim_t / maxf(a.anim_len, 0.01), 0.0, 1.0)
+	var fwd := _flat(a.facing).normalized() if _flat(a.facing).length() > 0.01 else Vector3.FORWARD
+	var right := fwd.cross(Vector3.UP).normalized()
+	var air_env := smoothstep(0.0, 0.28, phase) * (1.0 - smoothstep(0.65, 1.0, phase))
+	var cock := smoothstep(0.0, 0.34, phase) * (1.0 - smoothstep(0.34, 0.52, phase))
+	var snap := smoothstep(0.36, 0.58, phase) * (1.0 - smoothstep(0.68, 1.0, phase))
+	var leap := float(CINEMA.of("voleio").get("salto", 0.55))
+	# Forward athletic lean in mid-air.
+	_turn_bone(rig, hips, right, -0.42 * air_env - 0.18 * snap, Vector3.UP * (leap * air_env))
+	# Back-arch wind-up -> violent forward snap through the ball.
+	var bend := 0.55 * cock - 0.72 * snap
+	_turn(rig, "Spine", right, bend * 0.45)
+	_turn(rig, "Chest", right, bend * 0.75)
+	_turn(rig, "Neck", right, bend * 0.65)
+	# Legs trail back with knees bent while airborne.
+	for suffix in [".L", ".R"]:
+		_turn(rig, "Thigh" + suffix, right, -0.55 * air_env)
+		_turn(rig, "Shin" + suffix, right, -1.05 * air_env)
+	# Arms pull back like wings on wind-up and drive back-down on snap.
+	_turn(rig, "UpperArm.R", fwd, 0.75 * air_env)
+	_turn(rig, "UpperArm.L", fwd, -0.75 * air_env)
+	_turn(rig, "UpperArm.R", right, -0.65 * cock - 0.85 * snap)
+	_turn(rig, "UpperArm.L", right, -0.65 * cock - 0.85 * snap)
+	_turn(rig, "Forearm.R", right, 0.55 * air_env)
+	_turn(rig, "Forearm.L", right, 0.55 * air_env)
+
+## Superchute strike: extra lean, open balance arm and explosive follow-through
+## layered on top of fut_chute for the final Chute do Cometa strike.
+func _pose_superchute(a: Athlete) -> void:
+	var rig: Skeleton3D = a.motion.experimental_skeleton
+	if rig == null:
+		return
+	var phase := clampf(1.0 - a.anim_t / maxf(a.anim_len, 0.01), 0.0, 1.0)
+	var fwd := _flat(a.facing).normalized() if _flat(a.facing).length() > 0.01 else Vector3.FORWARD
+	var right := fwd.cross(Vector3.UP).normalized()
+	var strike := smoothstep(0.25, 0.55, phase) * (1.0 - smoothstep(0.75, 1.0, phase))
+	_turn(rig, "Hips", fwd, -0.32 * strike, Vector3.UP * (0.12 * strike))
+	_turn(rig, "Chest", right, 0.18 * strike)
+	_turn(rig, "UpperArm.R", fwd, 0.7 * strike)
+	_turn(rig, "UpperArm.L", fwd, -0.45 * strike)
 
 func _animate_all(dt: float) -> void:
 	for a in athletes:
@@ -3256,12 +3397,16 @@ func _animate_all(dt: float) -> void:
 		var to_ball_local := a.node.to_local(ball.position)
 		if Vector2(to_ball_local.x, to_ball_local.z).length() > 0.6 and to_ball_local.z > -0.4:
 			a.motion.head_turn = clampf(atan2(to_ball_local.x, to_ball_local.z), -0.58, 0.58)
-		# Feints and headers are poses on top of the run (no clip of their own).
-		var feint := a.anim_t > 0.0 and (a.anim.begins_with("fut_finta_") or a.anim.begins_with("fut_sainha") or a.anim == "fut_cabeceio")
-		if a.anim_t > 0.0 and not feint:
+		# Feints are poses on top of the run; acrobatics (bicycle, volley,
+		# header) are full-body procedural poses over a clean neutral base.
+		var feint := a.anim_t > 0.0 and (a.anim.begins_with("fut_finta_") or a.anim.begins_with("fut_sainha"))
+		var acro := a.anim_t > 0.0 and a.anim in ["fut_bicicleta", "fut_voleio", "fut_cabeceio"]
+		if acro:
+			a.motion.animate("idle", dt, 1.0, true, -1.0, true)
+		elif a.anim_t > 0.0 and not feint:
 			var phase := clampf(1.0 - a.anim_t / maxf(a.anim_len, 0.01), 0.0, 1.0)
 			# Hip-shoulder kinetic chain torsion on kicks & passes: open on windup, whip through contact.
-			if a.anim in ["fut_chute", "fut_passe", "fut_superchute", "fut_bicicleta"]:
+			if a.anim in ["fut_chute", "fut_passe", "fut_superchute"]:
 				var open_w := smoothstep(0.0, 0.35, phase) * (1.0 - smoothstep(0.38, 0.60, phase))
 				var whip_w := smoothstep(0.35, 0.65, phase) * (1.0 - smoothstep(0.75, 1.0, phase))
 				var torque := 1.0 if a.anim != "fut_passe" else 0.55
@@ -3272,8 +3417,7 @@ func _animate_all(dt: float) -> void:
 				var contact_blend := 0.7 * (1.0 - smoothstep(0.0, 0.14, phase))
 				a.motion.animate(a.anim, dt, 1.0, false, phase, true, Vector2(-1.0, 0.0), false, Vector2(0.0, 1.0), contact_blend)
 			else:
-				# The bicycle is the kick clip, flipped over (_pose_bicycle).
-				var clip := "fut_chute" if a.anim == "fut_bicicleta" else a.anim
+				var clip := "fut_chute" if a.anim == "fut_superchute" else a.anim
 				a.motion.animate_action(clip, dt, phase, float(MOVES.CONTACT.get(clip, -1.0)))
 		elif a.celebration_left > 0.0:
 			if a.celebrate_clip == "fut_comemora_joelho":
@@ -3324,14 +3468,20 @@ func _animate_all(dt: float) -> void:
 		if juggling and (lan == null or lan.is_host()):
 			POSES.juggle_ball(a.node, a.motion, 1.0, ball, BALL_R, float(cinema.t))
 		if feint:
-			if a.anim == "fut_cabeceio":
-				_pose_header(a)
-			elif a.anim.begins_with("fut_sainha"):
+			if a.anim.begins_with("fut_sainha"):
 				_pose_spin(a)
 			else:
 				_pose_feint(a)
-		if a.anim == "fut_bicicleta" and a.anim_t > 0.0:
-			_pose_bicycle(a)
+		if a.anim_t > 0.0:
+			match a.anim:
+				"fut_bicicleta":
+					_pose_bicycle(a)
+				"fut_voleio":
+					_pose_volley(a)
+				"fut_cabeceio":
+					_pose_header(a)
+				"fut_superchute":
+					_pose_superchute(a)
 		if a.keeper and a.motion.experimental_skeleton != null:
 			if owner_index == a.index and a.pending.is_empty():
 				_pose_keeper_hands(a, ball.position, 1.0)

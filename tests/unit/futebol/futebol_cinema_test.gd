@@ -278,3 +278,57 @@ func test_a_missed_cinematic_shot_unblocks_teammates_after_end_wall() -> void:
 	assert_bool(court._cinema_shot).is_false()
 	assert_bool(court._cinema_blocks(mate)).is_false()
 
+func test_a_forced_bicycle_always_turns_back_to_the_goal() -> void:
+	# Arrange: facing toward the rival goal (+x) and forcing a bicycle with Shift.
+	var court := _match()
+	var me = court.athletes[court.controllers[0]]
+	me.node.position = Vector3(11.0, 0, 0)
+	me.facing = Vector3(1, 0, 0)
+	court.owner_index = -1
+	court.last_touch_team = 0
+	court._cinema_cool = 0.0
+	court.ball.position = me.node.position + Vector3(0.2, 1.7, 0)
+	court.ball_velocity = Vector3.ZERO
+	# Act
+	court._air_strike(me, false, -1.0, true)
+	# Assert: back to the goal (+x -> facing -x) and full bicycle pose active.
+	assert_str(me.anim).is_equal("fut_bicicleta")
+	assert_float(me.facing.x).is_less(-0.85)
+	assert_float(float(court.cinema.velocity.x)).is_greater(10.0)
+
+func test_a_cinematic_volley_uses_the_side_volley_pose() -> void:
+	# Arrange: high cross in front of the player, charged for a cinematic volley.
+	var court := _match()
+	var me = court.athletes[court.controllers[0]]
+	me.node.position = Vector3(10.0, 0, 0)
+	me.facing = Vector3(1, 0, 0)
+	court.owner_index = -1
+	court.last_touch_team = 0
+	court._last_kick_pass = true
+	court.last_kicker = court.athletes.filter(func(a): return a.team == 0 and a.keeper)[0].index
+	court.ball.position = me.node.position + Vector3(0.4, 1.15, 0)
+	# Act
+	court._air_strike(me, false, 1.0)
+	# Assert
+	assert_str(me.anim).is_equal("fut_voleio")
+	assert_float(me.facing.x).is_greater(0.85)
+
+func test_volley_picks_the_kicking_leg_from_the_ball_side() -> void:
+	# Arrange: facing +x, right side is +z and left side is -z.
+	var court := _match()
+	var me = court.athletes[court.controllers[0]]
+	me.node.position = Vector3(10.0, 0, 0)
+	me.facing = Vector3(1, 0, 0)
+	court.owner_index = -1
+	court.last_touch_team = 0
+	# Act & Assert: ball on right -> right leg (+1.0).
+	court.ball.position = me.node.position + Vector3(0.4, 1.15, 0.5)
+	court._air_strike(me, false, 1.0)
+	assert_float(me.kick_side).is_equal(1.0)
+	# Act & Assert: ball on left -> left leg (-1.0).
+	court._cinema_end()
+	court._cinema_cool = 0.0
+	me.kick_cool = 0.0
+	court.ball.position = me.node.position + Vector3(0.4, 1.15, -0.5)
+	court._air_strike(me, false, 1.0)
+	assert_float(me.kick_side).is_equal(-1.0)
