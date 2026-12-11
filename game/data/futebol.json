@@ -97,8 +97,8 @@
 			10.5,
 			18.5
 		],
-		"alto_segurar_s": 0.22,
-		"alto_apice": 3.4,
+		"alto_segurar_s": 0.18,
+		"alto_apice": 2.7,
 		"alto_erro": 0.07,
 		"dominio": 1.35,
 		"cone": 0.5,
@@ -153,6 +153,8 @@
 		"voleio": 24.0,
 		"cabeceio": 19.0,
 		"cabeca_altura": 1.55,
+		"corte_altura": 2.15,
+		"corte_disputado": 0.4,
 		"terco": 0.4,
 		"carga": [
 			0.8,

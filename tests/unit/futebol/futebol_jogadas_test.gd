@@ -328,3 +328,96 @@ func test_a_person_s_shot_goes_where_aimed_even_wide_of_the_goal() -> void:
 	var flat: Vector3 = court.ball_velocity
 	flat.y = 0
 	assert_float(flat.normalized().dot(Vector3(0, 0, -1))).is_greater(0.95)
+
+func test_lofted_pass_goes_to_the_teammate_not_back_to_the_passer() -> void:
+	# Arrange: passer gives a lofted pass to a teammate 6 m ahead who was
+	# jogging back toward the passer; control moves to the teammate and the
+	# passer becomes a bot.
+	var court := _on_the_ball()
+	var passer = court.athletes[court.controllers[0]]
+	var mates: Array = court.athletes.filter(func(a): return a.team == 0 and a != passer and not a.keeper)
+	var target = mates[0]
+	for a in court.athletes:
+		if a.team == 1:
+			a.node.position = Vector3(-14.0, 0, 8.0)
+			a.stun = 5.0
+	passer.node.position = Vector3(0.0, 0, 0.0)
+	passer.facing = Vector3(1, 0, 0)
+	target.node.position = Vector3(6.0, 0, 0.0)
+	target.velocity = Vector3(-5.0, 0, 0.0)
+	court.ball.position = Vector3(0.4, court.BALL_R, 0.0)
+	# Act: lofted pass and simulate until someone controls it.
+	court._pass(passer, Vector3(1, 0, 0), true)
+	assert_int(int(court.pass_target)).is_equal(target.index)
+	assert_int(int(court.controllers[0])).is_equal(target.index)
+	for i in 150:
+		court._physics_process(1.0 / 60.0)
+		if court.owner_index >= 0 and court.owner_index != passer.index:
+			break
+	# Assert: the teammate received it, never returned to the passer.
+	assert_int(court.owner_index).is_equal(target.index)
+
+func test_the_passer_cannot_pick_up_his_own_short_lofted_pass() -> void:
+	# Arrange: a short lofted pass with low horizontal speed right next to the
+	# passer, even after kick_cool expired.
+	var court := _on_the_ball()
+	var passer = court.athletes[court.controllers[0]]
+	var mates: Array = court.athletes.filter(func(a): return a.team == 0 and a != passer and not a.keeper)
+	var target = mates[0]
+	target.node.position = Vector3(4.0, 0, 0)
+	court.owner_index = -1
+	court._last_kick_pass = true
+	court._pass_t = 0.5
+	court.last_kicker = passer.index
+	court.last_touch_team = 0
+	court.pass_target = target.index
+	passer.kick_cool = 0.0
+	court.ball.position = passer.node.position + Vector3(0.3, 0.6, 0)
+	court.ball_velocity = Vector3(1.8, -1.0, 0)
+	# Act
+	court._pickups()
+	# Assert
+	assert_int(court.owner_index).is_equal(-1)
+
+func test_rising_lofted_pass_clears_a_marker_in_front_of_the_passer() -> void:
+	# Arrange: a rival stands right in front of the ball as a lofted pass rises.
+	var court := _on_the_ball()
+	var passer = court.athletes[court.controllers[0]]
+	var rival = court.athletes.filter(func(a): return a.team == 1 and not a.keeper)[0]
+	rival.node.position = Vector3(0.7, 0, 0)
+	rival.facing = Vector3(-1, 0, 0)
+	rival.kick_cool = 0.0
+	court.owner_index = -1
+	court._last_kick_pass = true
+	court.last_kicker = passer.index
+	court.last_touch_team = 0
+	court.ball.position = Vector3(0.4, 0.45, 0)
+	court.ball_velocity = Vector3(6.0, 8.5, 0)
+	# Act
+	court._pickups()
+	# Assert: the climbing lofted ball clears the marker at boot height.
+	assert_int(court.owner_index).is_equal(-1)
+
+func test_contested_lofted_cross_is_a_balanced_aerial_duel() -> void:
+	# Arrange: an attacker and a defender both right under a descending cross.
+	var court := _on_the_ball()
+	var attacker = court.athletes[court.controllers[0]]
+	var defender = court.athletes.filter(func(a): return a.team == 1 and not a.keeper)[0]
+	attacker.node.position = Vector3(11.0, 0, 0.4)
+	defender.node.position = Vector3(11.0, 0, -0.4)
+	var cleared := 0
+	for i in 60:
+		court.owner_index = -1
+		court.last_touch_team = 0
+		court.last_kicker = attacker.index
+		court._last_kick_pass = true
+		court.ball.position = Vector3(11.0, 1.6, 0.0)
+		court.ball_velocity = Vector3(4.0, -2.5, 0.0)
+		defender.kick_cool = 0.0
+		defender.stun = 0.0
+		court._think(defender, 1.0 / 60.0)
+		if court.last_touch_team == 1:
+			cleared += 1
+	# Assert: neither 0% nor 100% — genuine aerial duel.
+	assert_int(cleared).is_greater(5)
+	assert_int(cleared).is_less(50)
