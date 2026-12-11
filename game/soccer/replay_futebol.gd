@@ -12,11 +12,11 @@ const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 static func section() -> Dictionary:
 	return PLAYS.section("replay")
 
-## Whether a goal gets a replay: replay.ativo, and in training only with
-## replay.treino; [param span] s must have been recorded.
+## Whether a goal gets a replay: replay.ativo, and in training when
+## replay.treino is on; [param span] s must have been recorded.
 static func wanted(training: bool, span: float) -> bool:
 	var r := section()
-	if not bool(r.get("ativo", true)) or (training and not bool(r.get("treino", false))):
+	if not bool(r.get("ativo", true)) or (training and not bool(r.get("treino", true))):
 		return false
 	return span >= 0.5
 

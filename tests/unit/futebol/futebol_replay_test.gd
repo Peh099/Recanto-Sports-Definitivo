@@ -37,9 +37,9 @@ func test_replay_is_slowed() -> void:
 	# Assert
 	assert_float(seconds).is_greater(3.0)
 
-func test_training_has_no_replay_by_default() -> void:
+func test_training_also_gets_a_replay() -> void:
 	# Arrange / Act / Assert
-	assert_bool(REPLAY.wanted(true, 5.0)).is_equal(bool(REPLAY.section().get("treino", false)))
+	assert_bool(REPLAY.wanted(true, 5.0)).is_true()
 	assert_bool(REPLAY.wanted(false, 5.0)).is_true()
 	assert_bool(REPLAY.wanted(false, 0.1)).is_false()
 
@@ -143,3 +143,21 @@ func test_replay_ends_in_the_kickoff() -> void:
 	assert_int(int(court.stats.replays)).is_equal(1)
 	assert_bool(court._replay_on).is_false()
 	assert_str(court.state).is_not_equal("replay")
+
+func test_a_training_goal_is_followed_by_its_replay() -> void:
+	# Arrange
+	var court: Node = load(GAME_SCENE).instantiate()
+	court.preset_settings = {"size": 3, "training": true}
+	add_child(court)
+	court.presenting = false
+	court.set_physics_process(false)
+	court.state = "play"
+	court.state_time = 0.0
+	court.owner_index = -1
+	auto_free(court)
+	_score(court)
+	# Act
+	_until_replay(court)
+	# Assert
+	assert_str(court.state).is_equal("replay")
+	assert_bool(court._replay_on).is_true()

@@ -388,7 +388,7 @@
 	"replay": {
 		"_": "After a goal's celebration the last seconds play again (skip: pass or shoot): from antes_s before the scoring strike (or janela_s before the end when unknown), between minimo_s and maximo_s long, up to depois_s after the ball crossed, at ritmo × speed. Camera styles alternate goal by goal (behind the net, low on the side). treino: replays in training too.",
 		"ativo": true,
-		"treino": false,
+		"treino": true,
 		"antes_s": 1.8,
 		"janela_s": 4.0,
 		"minimo_s": 2.5,
