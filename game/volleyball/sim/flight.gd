@@ -7,6 +7,10 @@ extends RefCounted
 const TUNING := preload("res://game/volleyball/sim/tuning.gd")
 
 enum Kind { BUMP, SET, SPIKE, DUMP, BLOCK, CAROM }
+## Trail color of the ball (ball_trail.gd, volei.json rastro.cores), set by
+## the last touch: pass/underhand serve, set, tip, float serve, spike, hard
+## spike (impacto.forte), very hard spike (impacto.muito_forte), block.
+enum Trail { PASS, SET, DUMP, FLOAT, SPIKE, STRONG, HUGE, BLOCK }
 
 var position := Vector3.ZERO
 var velocity := Vector3.ZERO
@@ -39,6 +43,8 @@ var touched_once := false
 var walls := false
 ## Power of the last launch (block deflections read the attack's power).
 var last_power := 0.0
+## Trail style of the last touch (Trail); synced to LAN guests with the ball.
+var trail: int = Trail.PASS
 ## Last net event this tick: "" | "pop" | "catch" | "antenna".
 var net_event := ""
 var net_event_x := 0.0
@@ -58,6 +64,29 @@ func _init() -> void:
 
 func radius() -> float:
 	return float(_ball.raio)
+
+## Trail style for a touch of [param kind] at [param power] with the launch
+## [param options] (finesse spike = tip, floater, driven serve = attack).
+static func trail_for(kind: int, power: float, options := {}) -> int:
+	var hit: Dictionary = TUNING.get_section("impacto")
+	match kind:
+		Kind.SET:
+			return Trail.SET
+		Kind.DUMP:
+			return Trail.DUMP
+		Kind.SPIKE:
+			if options.get("floater", false):
+				return Trail.FLOAT
+			if options.get("finesse", false):
+				return Trail.DUMP
+			if power >= float(hit.get("muito_forte", 1.2)):
+				return Trail.HUGE
+			if power > float(hit.get("forte", 0.9)):
+				return Trail.STRONG
+			return Trail.SPIKE
+		Kind.BLOCK:
+			return Trail.BLOCK
+	return Trail.PASS
 
 func gravity() -> float:
 	return float(_ball.gravidade) * gravity_scale
@@ -257,6 +286,7 @@ func launch(kind: int, from: Vector3, target: Vector3, power: float, options := 
 	gravity_scale = 1.0
 	touched_once = true
 	last_power = power
+	trail = trail_for(kind, power, options)
 	position = from
 	target = past_net(from, target)
 	# The ball touches the floor when its centre is one radius up.
@@ -367,6 +397,7 @@ func block_deflect(center: Vector3, aim: Vector3, late: float, incoming_kind: in
 	elif incoming_kind == Kind.DUMP:
 		soft = 1.0
 	spike_lock = 0.0
+	trail = Trail.BLOCK
 	var style := "stuff"
 	var off := position - center
 	if absf(off.x) > float(tool.limite_x) or off.y > float(tool.limite_y):
@@ -446,6 +477,7 @@ func shank(rng: RandomNumberGenerator) -> void:
 	var angle := rng.randf_range(0.0, TAU)
 	var flat := rng.randf_range(5.0, 9.0)
 	velocity = Vector3(cos(angle) * flat, rng.randf_range(2.0, 4.5), sin(angle) * flat)
+	trail = Trail.PASS
 	curve = 0.0
 	float_amount = 0.0
 	spin = Vector2.ZERO

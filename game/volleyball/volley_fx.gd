@@ -120,6 +120,29 @@ func big_spike(at: Vector3, direction: Vector3, tint: Color) -> void:
 	fade.chain().tween_callback(item.queue_free)
 	burst(at, tint, 16, 1.2)
 
+## Impact flash at the hand on a hard spike (volei.json impacto): a bright
+## core in [param tint] that pops and fades while the match holds its brief
+## hit-stop, with a white rim. [param strength] 1 = hard, 2 = very hard.
+func impact(at: Vector3, tint: Color, strength := 1.0) -> void:
+	_log("impact", [at, tint, strength])
+	var size := 0.55 + 0.35 * strength
+	for layer in 2:
+		var ball := SphereMesh.new()
+		ball.radius = 0.5
+		ball.height = 1.0
+		ball.radial_segments = 16
+		ball.rings = 8
+		var item := _unshaded(ball, VISUAL.CREAM if layer == 0 else tint)
+		item.position = at
+		item.scale = Vector3.ONE * (0.25 if layer == 0 else 0.4)
+		var grow := size * (0.7 if layer == 0 else 1.25)
+		var seconds := 0.16 + 0.06 * strength + 0.06 * layer
+		var pop := create_tween().set_parallel(true)
+		pop.tween_property(item, "scale", Vector3.ONE * grow, seconds).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+		pop.tween_property(item, "transparency", 1.0, seconds).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		pop.chain().tween_callback(item.queue_free)
+	burst(at, tint, int(14 + 8 * strength), 1.0 + 0.5 * strength)
+
 ## Dust gust on the floor.
 func floor_gust(at: Vector3, tint := VISUAL.CREAM) -> void:
 	_log("floor_gust", [at, tint])

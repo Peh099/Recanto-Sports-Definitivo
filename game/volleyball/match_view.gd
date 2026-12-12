@@ -377,7 +377,7 @@ func refresh() -> void:
 	if m.ball.frozen or not m.ball_node.visible or m.phase in [m.Phase.SERVE_PREP, m.Phase.FINISHED]:
 		_trail.clear()
 	else:
-		_trail.push(drawn, m.ball.velocity.length(), dt, m.camera)
+		_trail.push(drawn, m.ball.velocity.length(), dt, m.camera, m.ball.trail)
 	_update_camera(dt)
 	_update_nameplates()
 	var ref = m.referee
@@ -709,7 +709,7 @@ func _show_replay(dt: float) -> void:
 	if m.ball_node.visible:
 		var step: float = dt * m.replay.speed()
 		var speed: float = 0.0 if _trail_prev == Vector3.INF or step <= 0.0 else m.ball_node.position.distance_to(_trail_prev) / step
-		_trail.push(m.ball_node.position, speed, dt, m.camera)
+		_trail.push(m.ball_node.position, speed, dt, m.camera, int(extra.get("trail", 0)))
 		_trail_prev = m.ball_node.position
 	else:
 		_trail.clear()

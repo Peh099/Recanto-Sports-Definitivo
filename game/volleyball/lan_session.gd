@@ -760,7 +760,7 @@ func _event(match_id: int, kind: String, args: Array) -> void:
 			court.view.callv(kind, args)
 	elif kind.begins_with("fx:"):
 		var effect := kind.trim_prefix("fx:")
-		if effect in ["ring", "marker", "burst", "big_spike", "floor_gust", "speed_lines", "shake"]:
+		if effect in ["ring", "marker", "burst", "big_spike", "impact", "floor_gust", "speed_lines", "shake"]:
 			court.fx.callv(effect, args)
 		elif effect == "spawn" and args[0] == "res://game/volleyball/venues/chaos_super_impact.gd":
 			court.fx.spawn(load(args[0]), args[1])

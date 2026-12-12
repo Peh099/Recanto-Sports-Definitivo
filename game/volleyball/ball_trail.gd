@@ -1,15 +1,15 @@
 extends MeshInstance3D
 ## Colored ribbon that follows the volleyball (volei.json "rastro"). Each frame
 ## push() adds the drawn ball position; points live rastro.vida seconds and
-## the ribbon thins and fades toward the tail. The color comes from the ball
-## speed at each point: lavender when slow, yellow, coral on hard hits, so a
-## spike leaves a hot streak that cools as the ball slows.
+## the ribbon thins and fades toward the tail. The color comes from the last
+## touch (flight.gd Trail, rastro.cores): pass, set, tip, float serve, spike,
+## hard spike, very hard spike, block. Each point keeps the color it was
+## drawn with, so after a touch the new color chases the old one out. The
+## width grows with the ball speed; the very hard spike is wider still.
 
-const VISUAL := preload("res://game/ui/recanto/recanto_theme.gd")
 const TUNING := preload("res://game/volleyball/sim/tuning.gd")
-const COLD := VISUAL.LAVENDER
-const WARM := VISUAL.YELLOW
-const HOT := VISUAL.CORAL
+const TRAIL := preload("res://game/volleyball/sim/flight.gd").Trail
+const FALLBACK := Color("#a78bfa")
 
 var _points: Array = []   ## {p: Vector3, t: float, c: Color, w: float}
 var _clock := 0.0
@@ -29,27 +29,32 @@ func _init() -> void:
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	material_override = mat
 
-## Trail color for a ball moving at [param speed] m/s.
-static func tint_for(speed: float, stops: Array) -> Color:
-	if speed <= float(stops[1]):
-		return COLD.lerp(WARM, clampf(inverse_lerp(float(stops[0]), float(stops[1]), speed), 0.0, 1.0))
-	return WARM.lerp(HOT, clampf(inverse_lerp(float(stops[1]), float(stops[2]), speed), 0.0, 1.0))
+## Trail color for the touch style [param style] (flight.gd Trail) from
+## [param colors] (rastro.cores, hex strings in Trail order).
+static func tint_for(style: int, colors: Array) -> Color:
+	if style < 0 or style >= colors.size():
+		return FALLBACK
+	return Color(String(colors[style]))
 
 ## Drops every point (serve, new rally, replay start).
 func clear() -> void:
 	_points.clear()
 	_mesh.clear_surfaces()
 
-## Adds the ball at [param at] moving at [param speed] m/s, ages the trail by
-## [param dt] and redraws it facing [param camera].
-func push(at: Vector3, speed: float, dt: float, camera: Camera3D) -> void:
+## Adds the ball at [param at] moving at [param speed] m/s after a touch of
+## trail [param style] (flight.gd Trail), ages the trail by [param dt] and
+## redraws it facing [param camera].
+func push(at: Vector3, speed: float, dt: float, camera: Camera3D, style: int = TRAIL.PASS) -> void:
 	_clock += dt
 	if not _points.is_empty() and (_points[-1].p as Vector3).distance_to(at) > float(_cfg.get("salto", 3.0)):
 		_points.clear()
 	var widths: Array = _cfg.get("largura", [0.09, 0.2])
-	var stops: Array = _cfg.get("cores_vel", [6.0, 13.0, 22.0])
-	var fast := clampf(inverse_lerp(float(stops[0]), float(stops[2]), speed), 0.0, 1.0)
-	_points.append({"p": at, "t": _clock, "c": tint_for(speed, stops), "w": lerpf(float(widths[0]), float(widths[1]), fast)})
+	var stops: Array = _cfg.get("cores_vel", [6.0, 22.0])
+	var fast := clampf(inverse_lerp(float(stops[0]), float(stops[-1]), speed), 0.0, 1.0)
+	var width := lerpf(float(widths[0]), float(widths[1]), fast)
+	if style == TRAIL.HUGE:
+		width *= float(_cfg.get("largura_muito_forte", 1.45))
+	_points.append({"p": at, "t": _clock, "c": tint_for(style, _cfg.get("cores", [])), "w": width})
 	var life := float(_cfg.get("vida", 0.34))
 	while not _points.is_empty() and _clock - float(_points[0].t) > life:
 		_points.pop_front()

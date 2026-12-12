@@ -527,7 +527,9 @@ func _physics_process(delta: float) -> void:
 	if lan != null and not lan.is_host():
 		view.refresh()
 		return
-	if lan == null and _hitstop > 0.0:
+	# Hit-stop: the match holds still for a moment on hard hits. Online the
+	# host holds, and the guests (who only draw the host's frames) see it too.
+	if _hitstop > 0.0:
 		_hitstop = maxf(0.0, _hitstop - delta)
 		view.refresh()
 		return
@@ -589,7 +591,7 @@ func _record_frame() -> void:
 			"landing_support": view.landing_support_of(s, pose), "arms": view.arms_of(s), "tilt": Vector2(s.node.rotation.x, s.node.rotation.z), "offset": s.node.position - s.body.position})
 	# The ball as drawn (on the hands at a touch), so the replay shows it there.
 	replay.record(referee.clock, ball_node.position, poses,
-		{"ball_visible": ball_node.visible, "chaos": chaos.snapshot() if chaos != null else []})
+		{"ball_visible": ball_node.visible, "trail": ball.trail, "chaos": chaos.snapshot() if chaos != null else []})
 
 ## Runs the replay: starts it once the point has sunk in (replay.espera),
 ## plays it, and shortens the pause afterwards. True while it owns the tick.
@@ -1277,7 +1279,7 @@ func _do_touch(s: Seat, kind: int, charge: float, target: Vector3, options := {}
 			s.action = "spike"
 			mark_spike(s, from)
 			if power > 0.65:
-				fx.big_spike(from, (target - from), VISUAL.CREAM)
+				fx.big_spike(from, (target - from), _trail_tint(FLIGHT.trail_for(KIND.SPIKE, power, launch)))
 		KIND.DUMP:
 			var dump_err: float = 0.10 * float(s.attr.spread()) + 0.45 * float(s.attr.deficit())
 			target += Vector3(rng.randf_range(-dump_err, dump_err), 0.0, rng.randf_range(-dump_err, dump_err))
@@ -1313,15 +1315,39 @@ func _do_touch(s: Seat, kind: int, charge: float, target: Vector3, options := {}
 				KIND.BUMP: Haptics.pulse(Haptics.Kind.BUMP)
 				KIND.SET: Haptics.pulse(Haptics.Kind.SET)
 				_: Haptics.pulse(Haptics.Kind.LIGHT)
-	if kind == KIND.SPIKE and power > 0.65:
-		fx.shake(0.22)
-		if lan == null:
-			_hitstop = maxf(_hitstop, 0.045)
+	if kind == KIND.SPIKE and power > 0.65 and not launch.get("finesse", false):
+		_spike_impact(from, power)
 	if chaos != null:
 		chaos.on_touch(s, kind, touch_number, options.get("chaos", false))
 	if phase == Phase.TOSSED:
 		phase = Phase.LIVE
 	return true
+
+## Trail color of the touch style [param style] (flight.gd Trail, rastro.cores).
+func _trail_tint(style: int) -> Color:
+	return preload("res://game/volleyball/ball_trail.gd").tint_for(style, TUNING.get_section("rastro").get("cores", []))
+
+## Hard spike feedback (volei.json impacto): above impacto.forte the match
+## holds a short hit-stop with a flash at the hand in the trail color and a
+## shake; at impacto.muito_forte the hold and the shake are longer. A lighter
+## spike (power > 0.65) keeps the old tiny hold. Online the host holds and
+## the guests see it in the frames they get.
+func _spike_impact(at: Vector3, power: float) -> void:
+	var hit: Dictionary = TUNING.get_section("impacto")
+	var hold: Array = hit.get("pausa", [0.1, 0.16])
+	var quake: Array = hit.get("tremor", [0.35, 0.55])
+	var style := FLIGHT.trail_for(KIND.SPIKE, power)
+	if style == FLIGHT.Trail.HUGE:
+		fx.impact(at, _trail_tint(style), 2.0)
+		fx.shake(float(quake[1]))
+		_hitstop = maxf(_hitstop, float(hold[1]))
+	elif style == FLIGHT.Trail.STRONG:
+		fx.impact(at, _trail_tint(style), 1.0)
+		fx.shake(float(quake[0]))
+		_hitstop = maxf(_hitstop, float(hold[0]))
+	else:
+		fx.shake(0.22)
+		_hitstop = maxf(_hitstop, 0.045)
 
 ## Receive clip by where the ball meets the body (base game): behind,
 ## to the right or left side, a kick when it was played off the feet in the
@@ -1605,17 +1631,25 @@ func _block_contact(s: Seat, offset: Vector3) -> void:
 	s.body.block_cooldown = float(b.intervalo)
 	s.body.end_block()
 	s.contact = {"at": ball.position, "kind": KIND.BLOCK, "clock": referee.clock}
-	if was_spike and CONTACT.block_breaks(power, alignment, live, attacker.body.approach_speed if attacker != null else 0.0):
+	# A very hard spike (impacto.muito_forte) always breaks the block and
+	# flattens the blocker, whatever the block timing.
+	var crushing := was_spike and FLIGHT.trail_for(KIND.SPIKE, power) == FLIGHT.Trail.HUGE
+	if crushing or (was_spike and CONTACT.block_breaks(power, alignment, live, attacker.body.approach_speed if attacker != null else 0.0)):
 		ball.power_through()
-		s.body.knock(Vector3(-incoming.x * 0.15, 2.2, side(s.team) * 2.4), BODY.knock_time(), true)
+		var push: Array = TUNING.get_section("impacto").get("derruba", [2.8, 3.6]) if crushing else [2.2, 2.4]
+		s.body.knock(Vector3(-incoming.x * 0.15, float(push[0]), side(s.team) * float(push[1])), BODY.knock_time(), true)
 		referee.on_touch(s.id, s.team, KIND.BLOCK)
-		fx.text(ball.position + Vector3.UP * 0.5, "bloqueio quebrado!", VISUAL.CORAL, 44)
-		fx.burst(ball.position, VISUAL.MINT, 18, 1.4)
-		fx.shake(0.4)
+		if crushing:
+			fx.text(ball.position + Vector3.UP * 0.5, "derrubou o bloqueio!", _trail_tint(FLIGHT.Trail.HUGE), 48)
+			fx.impact(ball.position, _trail_tint(FLIGHT.Trail.HUGE), 1.5)
+			fx.shake(0.55)
+		else:
+			fx.text(ball.position + Vector3.UP * 0.5, "bloqueio quebrado!", VISUAL.CORAL, 44)
+			fx.burst(ball.position, VISUAL.MINT, 18, 1.4)
+			fx.shake(0.4)
 		if s.id == local_id:
 			Haptics.pulse(Haptics.Kind.KNOCKDOWN)
-		if lan == null:
-			_hitstop = maxf(_hitstop, 0.05)
+		_hitstop = maxf(_hitstop, 0.1 if crushing else 0.05)
 		view.crowd("gasp")
 		return
 	# Late blocks scatter the aim (base game: radius late × atraso_espalha).
@@ -1629,8 +1663,7 @@ func _block_contact(s: Seat, offset: Vector3) -> void:
 		fx.text(ball.position + Vector3.UP * 0.4, "toco", VISUAL.YELLOW, 42)
 		fx.ring(ball.position, 1.0, VISUAL.YELLOW, 0.35, -1.0)
 		fx.shake(0.28)
-		if lan == null:
-			_hitstop = maxf(_hitstop, 0.045)
+		_hitstop = maxf(_hitstop, 0.045)
 	if s.id == local_id:
 		Haptics.pulse(Haptics.Kind.BLOCK)
 	referee.on_touch(s.id, s.team, KIND.BLOCK)
@@ -1666,6 +1699,7 @@ func _caroms() -> void:
 		var angle := rng.randf_range(-0.6, 0.6)
 		var dir := Vector3(ball.velocity.x, 0, ball.velocity.z).normalized().rotated(Vector3.UP, angle)
 		ball.velocity = dir * keep + Vector3.UP * minf(3.0 + 0.25 * speed, 7.0)
+		ball.trail = FLIGHT.Trail.PASS
 		if referee.check_touch(s.id, s.team, KIND.CAROM, false, team_size == 1) == "":
 			referee.on_touch(s.id, s.team, KIND.CAROM)
 		if speed >= 11.0:
