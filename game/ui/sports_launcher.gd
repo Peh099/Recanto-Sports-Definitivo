@@ -15,6 +15,9 @@ var SINUCA_ART: Texture2D = FIGURE.background("sinuca")
 ## The player's avatar in the arena of the page shown (atleta_no_fundo.gd).
 var _figure_view: SubViewport
 const GOLF_GREEN := VISUAL.GOLF
+## Sports shown as "EM BREVE": the card and the Olympiad button are there but
+## cannot be played (golf, 2026-12-12, until it is reworked).
+const COMING_SOON := ["golfe"]
 const FRIENDS := preload("res://game/core/bots_amigos.gd")
 const WARDROBE := preload("res://game/avatar/wardrobe.tscn")
 const LOOK := preload("res://game/avatar/avatar_look.gd")
@@ -983,7 +986,7 @@ func _build_sport_cards() -> void:
 	_sport_card(cards, "SINUCA", SINUCA_ART,
 		VISUAL.CYAN, _open_match.bind("sinuca"))
 	_sport_card(cards, "GOLFE", GOLF_ART,
-		GOLF_GREEN, _open_match.bind("golfe"))
+		GOLF_GREEN, _open_match.bind("golfe"), "golfe" in COMING_SOON)
 	_sport_choose.set_meta("focus", first)
 
 const OW := preload("res://game/ui/recanto/olimpiada_widgets.gd")
@@ -1097,16 +1100,22 @@ func _play_card(row: Container, title: String, description: String, accent: Colo
 	button.set_meta("desc", text)
 	return button
 
+## A sport card. [param soon] = "EM BREVE": dimmed, with a badge, and it
+## neither opens the match nor takes focus.
 func _sport_card(row: Container, title: String, art: Texture2D, accent: Color,
-		callback: Callable) -> Button:
+		callback: Callable, soon := false) -> Button:
 	var button := Button.new()
-	button.tooltip_text = title
+	button.tooltip_text = "%s · em breve" % title if soon else title
 	VISUAL.button(button, "secondary", accent)
 	button.custom_minimum_size = Vector2(SPORT_CARD_WIDTH, 216)
 	button.pressed.connect(func():
-		if Net.sports_group_id != 0 and not Net.owns_sports_group():
+		if soon or (Net.sports_group_id != 0 and not Net.owns_sports_group()):
 			return
 		callback.call())
+	if soon:
+		button.disabled = true
+		button.focus_mode = Control.FOCUS_NONE
+		button.mouse_default_cursor_shape = Control.CURSOR_FORBIDDEN
 	row.add_child(button)
 	# The art breathes and zooms on hover inside a frame that clips it.
 	var frame := Control.new()
@@ -1136,6 +1145,30 @@ func _sport_card(row: Container, title: String, art: Texture2D, accent: Color,
 	label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	label.offset_top = -62
 	label.offset_bottom = -6
+	if soon:
+		image.modulate = Color(0.45, 0.45, 0.5)
+		label.modulate = Color(1, 1, 1, 0.55)
+		var badge := VISUAL.label("EM BREVE", 30, VISUAL.NIGHT, VISUAL.DISPLAY)
+		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		badge.mouse_filter = MOUSE_FILTER_IGNORE
+		var plate := PanelContainer.new()
+		var box := StyleBoxFlat.new()
+		box.bg_color = VISUAL.YELLOW
+		box.set_corner_radius_all(10)
+		box.content_margin_left = 18
+		box.content_margin_right = 18
+		box.content_margin_top = 4
+		box.content_margin_bottom = 4
+		plate.add_theme_stylebox_override("panel", box)
+		plate.mouse_filter = MOUSE_FILTER_IGNORE
+		plate.rotation_degrees = -6.0
+		plate.add_child(badge)
+		frame.add_child(plate)
+		plate.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+		plate.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		plate.grow_vertical = Control.GROW_DIRECTION_BOTH
+		plate.resized.connect(func(): plate.pivot_offset = plate.size * 0.5)
 	return button
 
 func _enter_menu() -> void:
@@ -1454,7 +1487,9 @@ func _build_olympiad_pages() -> void:
 	_olimp_lan_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	page.add_child(_olimp_lan_status)
 	for sport in OLIMP.SPORTS:
-		_olimp_sport_buttons[sport].button_pressed = true
+		var soon: bool = sport in COMING_SOON
+		_olimp_sport_buttons[sport].button_pressed = not soon
+		_olimp_sport_buttons[sport].disabled = soon
 	_olimp_fit_sports()
 	_olimp_setup.set_meta("focus", _olimp_start)
 	_olimp_panel = _page()
@@ -1548,7 +1583,7 @@ func _olimp_fit_lan() -> void:
 			_olimp_lan_status.text += "\nNa rede, por enquanto: %s." % ", ".join(OLIMP.LAN_SPORTS.map(func(s): return OLIMP.SPORT_NAMES[s]))
 	for sport in OLIMP.SPORTS:
 		var button: Button = _olimp_sport_buttons[sport]
-		var allowed: bool = not hosting or sport in OLIMP.LAN_SPORTS
+		var allowed: bool = sport not in COMING_SOON and (not hosting or sport in OLIMP.LAN_SPORTS)
 		if not allowed and button.button_pressed:
 			button.button_pressed = false
 		button.disabled = not allowed
@@ -1634,7 +1669,7 @@ func _olimp_fit_sports() -> void:
 	for sport in OLIMP.SPORTS:
 		var button: Button = _olimp_sport_buttons[sport]
 		var at := _olimp_order.find(sport)
-		button.text = ("%dº  " % (at + 1) if at >= 0 else "") + String(OLIMP.SPORT_NAMES[sport]).to_upper()
+		button.text = ("%dº  " % (at + 1) if at >= 0 else "") + String(OLIMP.SPORT_NAMES[sport]).to_upper() + ("  ·  EM BREVE" if sport in COMING_SOON else "")
 		VISUAL.button(button, "primary" if at >= 0 else "secondary", VISUAL.YELLOW, false)
 	if _olimp_start != null:
 		_olimp_start.disabled = _olimp_order.is_empty()
