@@ -112,6 +112,7 @@ static func _flags(w: Node3D) -> void:
 			batch.set_instance_transform(row*128+i,Transform3D(b,pos))
 			batch.set_instance_color(row*128+i,[BRASS,CREAM,Color("#15965e"),Color("#267cf4")][rng.randi()%4])
 	var ribbons := MultiMeshInstance3D.new()
+	ribbons.name = "CeilingRibbons"
 	ribbons.multimesh = batch
 	var mat := T.material(Color.WHITE)
 	mat.vertex_color_use_as_albedo = true
@@ -120,6 +121,7 @@ static func _flags(w: Node3D) -> void:
 
 static func build(parent: Node3D) -> void:
 	var w := Node3D.new()
+	w.name = "BarRoom"
 	parent.add_child(w)
 	_street(w)
 	_flags(w)

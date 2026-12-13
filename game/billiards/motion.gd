@@ -53,6 +53,10 @@ var _aim_white := Vector3.ZERO
 var _aim_flat := Vector3.FORWARD
 var _aim_weight := 0.0
 ## The bridge chosen for the current stance (INF until down in it).
+const BRIDGE_VIEW := preload("res://game/billiards/bridge_view.gd")
+var skin_tint := Color("#b97950")
+var _bridge_clearance := 0.0
+var _grip_way := Vector3.ZERO
 var _bridge_set := Vector3.INF
 var _bridge_back := 0.26
 var _bridge_pole_way := Vector3.ZERO
@@ -143,6 +147,7 @@ static func chalk_pose(tip: Vector3, axis: Vector3, side: Vector3, elapsed: floa
 func build(parent: Node3D, look: Dictionary, index: int) -> void:
 	root = Node3D.new()
 	parent.add_child(root)
+	skin_tint = look.get("skin",skin_tint)
 	var model := LOOK.attach(root,look)
 	root.scale = Vector3.ONE * ATHLETE_SCALE
 	model.set_meta("physics_scale", ATHLETE_SCALE)
@@ -158,7 +163,7 @@ func build(parent: Node3D, look: Dictionary, index: int) -> void:
 	figure_rest_yaw = model.rotation.y
 	guard = BODY_GUARD.of(model)
 	if guard != null:
-		guard.set_obstacles("mesa", table_shapes(parent.global_transform))
+		guard.set_obstacles("mesa", view_table_shapes(parent.global_transform))
 	track = [1.025,5.55,7.6,9.2][index%4]
 	root.position = _lane_position()
 	root.rotation.y = atan2(-root.position.x,-root.position.z)
@@ -187,9 +192,9 @@ static func _outer_pole(way: Vector3, along: Vector3, outward: Vector3) -> Vecto
 ## [param table] is the table node (the athletes' parent).
 static func bridge_rest(table: Node3D, under: Vector3) -> Vector3:
 	var local := table.to_local(under)
-	var top := TABLE.H
-	if absf(local.x) > P.HALF.x or absf(local.z) > P.HALF.y:
-		top += RAIL_TOP
+	local.x = clampf(local.x,-P.HALF.x-0.125,P.HALF.x+0.125)
+	local.z = clampf(local.z,-P.HALF.y-0.125,P.HALF.y+0.125)
+	var top := BRIDGE_VIEW.surface(local)
 	return table.to_global(Vector3(local.x, top + BRIDGE_LIFT, local.z))
 
 ## True when a head at [param head] ([param radius]) rides over the cue's
@@ -311,8 +316,16 @@ static func view_table_shapes(xf: Transform3D) -> Array:
 static func view_cue_gap(xf: Transform3D, solids: Array) -> float:
 	var worst := INF
 	for local in view_cue_points:
+		var sample := xf * local
 		for shape in solids:
-			worst = minf(worst, float(COLLIDER.gap_to(shape, xf * local)[0]) - VIEW_CUE_CLEAR)
+			if shape.kind == "box":
+				var transform: Transform3D = shape.xf
+				var delta := (sample - transform.origin) * transform.basis
+				var excess := delta.abs() - (shape.half as Vector3)
+				var gap := excess.max(Vector3.ZERO).length() + minf(0.0,excess[excess.max_axis_index()])
+				worst = minf(worst,gap - VIEW_CUE_CLEAR)
+			else:
+				worst = minf(worst, float(COLLIDER.gap_to(shape, sample)[0]) - VIEW_CUE_CLEAR)
 	return worst
 
 ## Elevated strike direction for the first-person view cue aimed from [param white]
@@ -325,14 +338,20 @@ static func view_cue_aim(white: Vector3, direction: Vector3, solids: Array, min_
 	var tip := white - flat * P.R + Vector3.UP * 0.003
 	var max_pitch := VIEW_BALL_CUE_MAX_PITCH if not ball_solids.is_empty() else VIEW_CUE_MAX_PITCH
 	var steps := int(ceil((max_pitch - min_pitch_deg) * 2.0))
-	for s in steps + 1:
+	# Raising the butt clears the horizontal bed, rails and resting balls.
+	var low := 0
+	var high := steps
+	while low < high:
+		var s := 0 if low == 0 else (low + high) >> 1
 		var deg := minf(max_pitch, min_pitch_deg + float(s) * 0.5)
 		var rad := deg_to_rad(deg)
 		var aim := (flat * cos(rad) + Vector3.DOWN * sin(rad)).normalized()
 		var xf := Transform3D(Basis.looking_at(aim, Vector3.UP, true), tip)
 		if view_cue_gap(xf, solids) >= 0.002 and ball_cue_gap(xf, ball_solids, VIEW_CUE_CLEAR) >= 0.002:
-			return aim
-	var max_rad := deg_to_rad(max_pitch)
+			high = s
+		else:
+			low = s + 1
+	var max_rad := deg_to_rad(minf(max_pitch, min_pitch_deg + low * 0.5))
 	return (flat * cos(max_rad) + Vector3.DOWN * sin(max_rad)).normalized()
 
 ## Check the full shaft continuously, including its backward stroke.
@@ -428,7 +447,7 @@ const ATHLETE_SCALE := 1.0
 ## The bridge: the hand flat on the cloth (or on the rail), the palm down this
 ## far (m) over it, the fingers spread forward and the thumb up, the cue
 ## resting in the V between them (an open bridge).
-const BRIDGE_LIFT := 0.006
+const BRIDGE_LIFT := 0.012
 const BRIDGE_WRAP := Vector2(0.25, 0.6)
 ## The head may come this close to the cue's line (share of its sphere's
 ## radius: the sphere is wider than the chin that rests over the cue).
@@ -459,7 +478,7 @@ func _lane_position() -> Vector3:
 	var centerline := point(track)
 	return centerline + centerline.normalized() * lane_offset
 
-func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector3, direction: Vector3, stroke: float, chalking: float, waiting_lane := false, extra_lane := 0.0, ball_solids: Array = [], free_target := Vector3.INF) -> void:
+func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector3, direction: Vector3, stroke: float, chalking: float, waiting_lane := false, extra_lane := 0.0, ball_solids: Array = [], free_target := Vector3.INF, resting_pull := 0.04) -> void:
 	time += dt
 	chalk_weight = move_toward(chalk_weight,1.0 if chalking > 0 else 0.0,dt*5)
 	if chalking > 0: chalk_phase = chalking
@@ -511,7 +530,7 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 		for entry in LEAN:
 			var bone := sk.find_bone(entry[0])
 			if bone >= 0: spine_rest[bone] = sk.get_bone_pose_rotation(bone)
-		var table := table_shapes(root.get_parent().global_transform)
+		var table := view_table_shapes(root.get_parent().global_transform)
 		if stance_weight <= 0.0:
 			_lean_share = -1.0
 		elif _lean_share < 0.0:
@@ -531,14 +550,16 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 	var back := -direction
 	# Toward the cue hand's side (the athlete's left here, CUE_SIDE).
 	var right := direction.cross(Vector3.UP) * CUE_SIDE
-	var retract := cue_retraction(stroke, 0.04)
-	var table := table_shapes(root.get_parent().global_transform)
+	var retract := cue_retraction(stroke, resting_pull)
+	var table := view_table_shapes(root.get_parent().global_transform)
 	# Lined up on the white ball the cue tilts up just enough to clear the rail
 	# (as a player raises the butt), and slides along its own line, so the
 	# bridge under it stays put through the stroke.
-	var strike := cue_aim(white + back * TABLE.P.R + Vector3.UP * 0.003, direction, table)
+	var strike := view_cue_aim(white, direction, table, 2.5, ball_solids) if stance_weight > 0.0 else direction
 	var tip := white + back * TABLE.P.R + Vector3.UP * 0.003 - strike * retract
 	if stance_weight <= 0.0:
+		_grip_way = Vector3.ZERO
+		_bridge_clearance = 0.0
 		_bridge_pole_way = Vector3.ZERO
 		_bridge_exit = Vector3.INF
 	if stance_weight > 0.0:
@@ -594,6 +615,11 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 		# the bridge arm long, its elbow out and a little down (poles are
 		# points, measured from the shoulders in _reach).
 		var grip_pole := root.to_global(Vector3(0.44 * CUE_HAND, 0.83, -0.03)).lerp(animator.experimental_shoulder(CUE_HAND) + Vector3.UP * 1.0 + back * 0.5 + right * 0.35, stance_weight)
+		var grip_way := (grip_pole - shoulder).normalized()
+		if _grip_way != Vector3.ZERO:
+			grip_way = _grip_way.slerp(grip_way,1.0-exp(-dt*16.0)).normalized()
+		_grip_way = grip_way
+		grip_pole = shoulder + grip_way
 		var bridge_pole := root.to_global(Vector3(0.40 * FREE_HAND, 0.8, -0.02)).lerp(animator.experimental_shoulder(FREE_HAND) - right * 1.0 + Vector3.DOWN * 0.3, stance_weight)
 		_reach(CUE_HAND, grip, grip_pole, grip_fingers, grip_normal, Vector2(1.0, 1.05).lerp(Vector2(1.1, 1.05), stance_weight))
 		_reach(FREE_HAND, bridge, bridge_pole, bridge_fingers, bridge_normal, bridge_wrap)
@@ -603,7 +629,7 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 		# bridge never slides through the stroke).
 		var shoulder_l := animator.experimental_shoulder(FREE_HAND)
 		var settled := stance_weight >= 0.999
-		if settled and not _bridge_set.is_finite():
+		if settled and (not _bridge_set.is_finite() or (stroke < 0.0 and bridge.distance_to(_bridge_set) > 0.003)):
 			# Down in the stance, once; the result is kept for the stroke.
 			for attempt in 14:
 				var arm_hit := COLLIDER.arm_gap(animator, FREE_HAND, COLLIDER.body_shapes(animator), table)
@@ -616,6 +642,7 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 		# The hand moves there, it does not jump.
 		if settled:
 			_bridge_shown = _bridge_shown.move_toward(_bridge_set, dt * BRIDGE_SETTLE_SPEED) if _bridge_shown.is_finite() else _bridge_set
+			_bridge_shown.y = maxf(_bridge_shown.y, BRIDGE_VIEW.surface(_bridge_shown) + BRIDGE_LIFT)
 			bridge = _bridge_shown
 			_bridge_exit = bridge
 		elif _bridge_exit.is_finite():
@@ -639,6 +666,22 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 		way = _outer_pole(way, bridge - shoulder_l, -right)
 		_bridge_pole_way = way
 		_reach(FREE_HAND, bridge, shoulder_l + way, bridge_fingers, bridge_normal, bridge_wrap)
+		# The anchored side bypasses BodyGuard. Test the final IK pose too,
+		# including the sweep across the rail during entry and recovery.
+		var correction := _table_lift(FREE_HAND)
+		if correction > 0.001:
+			# Rotate the elbow above the cushion before lifting the palm.
+			way = (way + Vector3.UP * minf(1.65,correction * 22.0)).normalized()
+			_reach(FREE_HAND, bridge, shoulder_l + way, bridge_fingers, bridge_normal, bridge_wrap)
+			correction = _table_lift(FREE_HAND)
+		_bridge_clearance = maxf(correction,move_toward(_bridge_clearance,0.0,dt*0.36))
+		for pass_index in 3:
+			if _bridge_clearance <= 0.0: break
+			var raised_pole := way + Vector3.UP * (_bridge_clearance * 7.0)
+			_reach(FREE_HAND, bridge + Vector3.UP * _bridge_clearance, shoulder_l + raised_pole, bridge_fingers, bridge_normal, bridge_wrap)
+			var residual := _table_lift(FREE_HAND)
+			if residual < 0.001 or _bridge_clearance >= 0.18: break
+			_bridge_clearance = minf(0.18,_bridge_clearance + residual)
 		if not settled:
 			_bridge_set = Vector3.INF
 		last_grip_error = animator.palm_surface(CUE_HAND)[0].distance_to(grip)
@@ -667,6 +710,18 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 			guard.hold("taco", COLLIDER.held(cue, [CUE_HAND], COLLIDER.rod_points(Vector3(0,0,-CUE_LENGTH), Vector3.ZERO, 9), 0.015, "taco"))
 		else:
 			guard.release("taco")
+
+func _table_lift(side: float) -> float:
+	var lift := 0.0
+	var scale := COLLIDER.body_scale(animator)
+	for sample in COLLIDER.arm_samples(animator,side):
+		var point: Vector3 = root.get_parent().to_local(sample[0])
+		var radius := float(COLLIDER.PART_RADII[sample[1]]) * scale
+		var edge := BRIDGE_VIEW.clearance(point)
+		if edge < -0.186 - radius: continue
+		var top := TABLE.H + (0.060 if edge < radius else 0.0)
+		lift = maxf(lift,top + radius + 0.002 - point.y)
+	return minf(lift,0.12)
 
 func _update_walk(sk: Skeleton3D, velocity: Vector3, dt: float) -> void:
 	animator.gait_weight = walk_weight if sk != null else 0.0

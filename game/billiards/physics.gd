@@ -14,6 +14,9 @@ const BALL_MU := 0.045
 const RAIL_MU := 0.14
 const TICK := 1.0 / 240.0
 const POCKET_R := 0.047
+const WELL_TOP := 0.055
+const WELL_BASE := 0.037
+const WELL_DEPTH := 0.24
 const D_CENTER := Vector2(0,0.85)
 const D_RADIUS := 0.23
 const SPOTS := [Vector2(0.115,0.97),Vector2(0.355,-0.71),Vector2(0.23,0.85),Vector2(-0.23,0.85),Vector2(0,0.85),Vector2.ZERO,Vector2(0,-0.71),Vector2(0,-1.16)]
@@ -141,6 +144,7 @@ func shoot(direction: Vector2, power: float, offset: Vector2, chalk: float, mods
 
 func moving() -> bool:
 	for b in balls:
+		if b.get("falling", false): return true
 		if b.live and ((b.v as Vector2).length_squared() > 0.000001 or (b.w as Vector3).length_squared() > 0.0001): return true
 	return false
 
@@ -184,17 +188,52 @@ func _cloth(b: Dictionary, dt: float) -> void:
 	b.w = w
 	if w.length_squared() > 0.000001: b.q = (Quaternion(w.normalized(),w.length()*dt)*(b.q as Quaternion)).normalized()
 
+# Captured balls leave play immediately but keep moving inside the tapered pocket.
+func _fall(b: Dictionary, dt: float) -> void:
+	var center: Vector2 = POCKETS[b.pocket]
+	var offset: Vector2 = b.p - center
+	var velocity: Vector2 = b.v
+	velocity -= (offset * 95.0 + velocity * 5.0) * dt
+	offset += velocity * dt
+	b.down_speed += G * dt
+	b.depth += b.down_speed * dt
+	var radius := lerpf(WELL_TOP, WELL_BASE, clampf((b.depth - R) / WELL_DEPTH, 0, 1))
+	var limit := lerpf(POCKET_R, radius - R, smoothstep(0.0, R, b.depth))
+	if offset.length_squared() > limit * limit:
+		var normal := offset.normalized()
+		offset = normal * limit
+		velocity -= normal * (1.32 * maxf(0, velocity.dot(normal)))
+	b.p = center + offset
+	b.v = velocity
+	var spin: Vector3 = b.w
+	if spin.length_squared() > 0.000001:
+		b.q = (Quaternion(spin.normalized(), spin.length() * dt) * (b.q as Quaternion)).normalized()
+		b.w = spin * exp(-6.0 * dt)
+	if b.depth >= WELL_DEPTH:
+		b.depth = WELL_DEPTH
+		if b.down_speed > 0.6:
+			b.down_speed *= -0.18
+		else:
+			b.falling = false
+			b.down_speed = 0.0
+			b.v = Vector2.ZERO
+			b.w = Vector3.ZERO
+
 func _step(dt: float) -> void:
 	elapsed += dt
 	for b in balls:
-		if not b.live: continue
+		if not b.live:
+			if b.get("falling", false): _fall(b, dt)
+			continue
 		_cloth(b,dt)
 		for pocket in POCKETS.size():
 			if (b.p as Vector2).distance_to(POCKETS[pocket]) < POCKET_R:
 				b.live = false
 				b.pocket = pocket
-				b.v = Vector2.ZERO
-				b.w = Vector3.ZERO
+				b.falling = true
+				b.depth = 0.0
+				b.down_speed = 0.0
+				b.v = (b.v as Vector2).limit_length(1.35)
 				events.append({"type":"pocket","ball":b.id,"pocket":pocket,"time":elapsed})
 				break
 	for i in balls.size():

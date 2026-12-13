@@ -228,6 +228,8 @@ static func _pocket_liner(parent: Node3D, center: Vector2, inner: float, outer: 
 	for i in segs:
 		var a0 := Vector2.from_angle(TAU * float(i) / segs)
 		var a1 := Vector2.from_angle(TAU * float(i + 1) / segs)
+		# Keep the cloth-facing half flush so the ball can roll in.
+		if y_top > T.H and (a0 + a1).dot(center.sign()) < -0.001: continue
 		var i0 := center + a0 * inner
 		var i1 := center + a1 * inner
 		var o0 := center + a0 * outer
@@ -318,14 +320,22 @@ static func build(parent: Node3D, physics: RefCounted) -> void:
 		T.box(parent,Vector3(0,0.001,i),Vector3(9.6,0.001,0.006),Color("#73382d"))
 
 	# Closed recessed slate base & full-length continuous cabinet aprons (zero gaps or loose wood).
-	var under_bed := T.box(parent, Vector3(0.0, T.H - 0.045, 0.0), Vector3(P.HALF.x * 2.0 + 0.20, 0.08, P.HALF.y * 2.0 + 0.20), Color("#151413"))
-	under_bed.material_override = dark_trim
-	var apron_thick := 0.078
+	_extrude_prism(parent, felt_outline(), T.H - 0.085, T.H - 0.005, dark_trim)
+	var apron_thick := 0.060
 	var apron_h := 0.235
 	var apron_y := T.H - 0.006 - apron_h * 0.5
 	var apron_x := P.HALF.x + RAIL_OUT - apron_thick * 0.5 - 0.012
 	var apron_z := P.HALF.y + RAIL_OUT - apron_thick * 0.5 - 0.012
 	for side: float in [-1.0, 1.0]:
+		# Support the cushions between mouths without blocking the shafts.
+		var span := P.HALF.y - 0.132
+		for end_sign: float in [-1.0, 1.0]:
+			var support := T.box(parent, Vector3(side * (P.HALF.x + 0.048), T.H - 0.046, end_sign * (0.068 + span * 0.5)),
+				Vector3(0.13, 0.084, span), Color.WHITE)
+			support.material_override = dark_trim
+		var crossbar := T.box(parent, Vector3(0, T.H - 0.046, side * (P.HALF.y + 0.048)),
+			Vector3(2.0 * (P.HALF.x - 0.064), 0.084, 0.13), Color.WHITE)
+		crossbar.material_override = dark_trim
 		# Continuous full-length side apron and end apron (tight mitered box, no detached strips).
 		var side_apron := T.box(parent, Vector3(side * apron_x, apron_y, 0.0),
 			Vector3(apron_thick, apron_h, (P.HALF.y + RAIL_OUT - 0.012) * 2.0), Color.WHITE)
@@ -380,8 +390,8 @@ static func build(parent: Node3D, physics: RefCounted) -> void:
 	tray_trim.material_override = chrome
 
 	# Sturdy commercial square legs anchored directly into the cabinet corners + chrome levelers.
-	var leg_h := T.H - 0.19
-	var leg_x := P.HALF.x + 0.058
+	var leg_h := T.H - P.WELL_DEPTH - 0.034
+	var leg_x := P.HALF.x + 0.094
 	var leg_z := P.HALF.y + 0.058
 	for sx: float in [-1.0, 1.0]:
 		for sz: float in [-1.0, 1.0]:
@@ -406,18 +416,19 @@ static func build(parent: Node3D, physics: RefCounted) -> void:
 	labels.visible = false
 	for i in P.POCKETS.size():
 		var p: Vector2 = P.POCKETS[i]
+		_pocket_liner(parent, p, P.WELL_TOP, 0.076, T.H - 0.012, T.H - 0.001, liner_mat)
 		var well := MeshInstance3D.new()
 		var shape := CylinderMesh.new()
-		shape.top_radius = P.POCKET_R + 0.008
-		shape.bottom_radius = P.POCKET_R * 0.78
-		shape.height = 0.24
+		shape.top_radius = P.WELL_TOP
+		shape.bottom_radius = P.WELL_BASE
+		shape.height = P.WELL_DEPTH
 		shape.cap_top = false
 		shape.radial_segments = 48
 		well.mesh = shape
 		well.material_override = T.material(Color("#070807"), 0.96)
 		well.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
 		parent.add_child(well)
-		well.position = Vector3(p.x, T.H - 0.115, p.y)
+		well.position = Vector3(p.x, T.H - P.WELL_DEPTH * 0.5, p.y)
 		var number := Label3D.new()
 		number.text = str(i+1)
 		number.font_size = 32

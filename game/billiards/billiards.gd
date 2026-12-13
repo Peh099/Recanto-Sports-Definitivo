@@ -75,6 +75,7 @@ var camera_now := Vector3.ZERO
 var camera_initialized := false
 var view_actor := -1
 var view_pitch := 0.28
+var bridge_view := preload("res://game/billiards/bridge_view.gd").new()
 var view_cue: Node3D
 var view_chalk: MeshInstance3D
 var _view_table_solids: Array = []
@@ -239,12 +240,10 @@ func _build_actors(count: int) -> void:
 		tag.modulate = tint
 		tag.set_meta("base_tint", tint)
 		actor.root.add_child(tag)
-	if view_cue != null: view_cue.queue_free()
-	view_cue = actors[maxi(local_slot, 0)].cue.duplicate() as Node3D
-	add_child(view_cue)
-	if view_chalk != null: view_chalk.queue_free()
-	view_chalk = TABLE.box(self,Vector3.ZERO,Vector3(0.022,0.022,0.022),Color("#4da2c2"))
-	view_chalk.hide()
+	add_child(bridge_view)
+	bridge_view.setup(actors[0].cue, looks[0] if not looks.is_empty() else {})
+	view_cue = actors[0].cue
+	view_chalk = actors[0].chalk_mesh
 
 # --- Athlete card (game/core/atributos_atleta.gd) ------------------------------
 
@@ -453,7 +452,7 @@ func _physics_process(dt: float) -> void:
 	_tick_attributes(dt)
 	match state:
 		"positioning":
-			if actors[rules.turn].stance > 0.96:
+			if state_time > 0.04 and actors[rules.turn].stance > 0.96:
 				state = "stroke"
 				state_time = 0
 				stroke_time = 0
@@ -470,7 +469,7 @@ func _physics_process(dt: float) -> void:
 				var tec_mult := _attr(rules.turn, "tecnica", tec_ctx)
 				if _view_table_solids.is_empty():
 					_view_table_solids = MOTION.view_table_shapes(global_transform)
-				var strike_vec := MOTION.view_cue_aim(shot_white, Vector3(shot_direction.x, 0.0, shot_direction.y), _view_table_solids)
+				var strike_vec := MOTION.view_cue_aim(shot_white, Vector3(shot_direction.x, 0.0, shot_direction.y), _view_table_solids, 2.5, _cue_ball_solids())
 				var shot_elev := asin(clampf(-strike_vec.y, 0.0, 0.92))
 				var mods := {
 					"forca": _attr(rules.turn, "forca", forca_ctx),
@@ -823,8 +822,9 @@ func _process(dt: float) -> void:
 		if charging: power = minf(1,power+dt*0.55*pace)
 	for id in physics.balls.size():
 		var b := physics.balls[id]
-		balls[id].visible = b.live
+		balls[id].visible = b.live or b.get("falling", false)
 		balls[id].position = _world(b.p)
+		if not b.live: balls[id].position.y -= float(b.get("depth", 0.0))
 		(balls[id].get_child(0) as Node3D).quaternion = (b.q as Quaternion) * BALL_DISPLAY_ROT
 	var white := shot_white if state in ["positioning","stroke","rolling"] else _world(placement if rules.ball_in_hand else physics.balls[0].p)
 	var d := Vector3(shot_direction.x,0,shot_direction.y) if state in ["positioning","stroke","rolling"] else Vector3(cos(angle),0,sin(angle))
@@ -840,7 +840,8 @@ func _process(dt: float) -> void:
 	var cue_ball_solids := _cue_ball_solids()
 	for i in actors.size():
 		var active := i == rules.turn and state in ["aim","positioning","stroke","chalking","rolling"]
-		var preparing := active and (state in ["positioning","stroke"] or (state == "rolling" and stroke_time < 0.85))
+		var lining_up := not presenting and state == "aim" and not rules.ball_in_hand and not walkers.has(i)
+		var preparing := active and (lining_up or state in ["positioning","stroke"] or (state == "rolling" and stroke_time < 0.85))
 		var goal: float = active_goal if preparing else actors[i].track
 		var extra_lane := 0.0
 		if not preparing and i != active_idx:
@@ -863,16 +864,23 @@ func _process(dt: float) -> void:
 				if absf(peer_arc) < 0.95 and i > j:
 					var side_dir := 1.0 if peer_arc >= 0.0 else -1.0
 					goal = fposmod(actors[j].track + side_dir * 1.10, MOTION.PERIMETER)
-		actors[i].update(dt,goal,white if preparing else Vector3(0,TABLE.H,0),preparing,white,d,stroke_time if active else -1.0,state_time if active and state == "chalking" else 0,not preparing,extra_lane,cue_ball_solids,walkers.get(i, Vector3.INF) if _can_walk(i) else Vector3.INF)
+		actors[i].update(dt,goal,white if preparing else Vector3(0,TABLE.H,0),preparing,white,d,stroke_time if active else -1.0,state_time if active and state == "chalking" else 0,not preparing,extra_lane,cue_ball_solids,walkers.get(i, Vector3.INF) if _can_walk(i) else Vector3.INF,0.04 + (power * 0.22 if active and charging else 0.0))
 		actors[i].cue.show()
-		actors[i].root.visible = walking_free or not (camera_mode == 0 and i == rules.turn)
-		if camera_mode == 0 and i == rules.turn and not walking_free:
-			actors[i].cue.hide()
-			actors[i].chalk_mesh.hide()
+		actors[i].root.show()
+		actors[i].root.get_node("Name").visible = i != active_idx or walking_free
 		actor_roots.append(actors[i].root)
 	# Register other athletes into each player's BodyGuard so held cues/arms never clip peers.
 	ATHLETE_PHYSICS.sync_peer_guards(actor_roots, 3.4)
-	_update_view(dt,_world(PHYSICS.POOL_START) if rules.ball_in_hand else white,d)
+	_update_view(dt,_world(PHYSICS.POOL_START) if rules.ball_in_hand else white,d,t)
+	if _local_shot():
+		var shooter = actors[active_idx]
+		shooter.root.hide()
+		shooter.cue.hide()
+		var pull := MOTION.cue_retraction(stroke_time, 0.04 + (power * 0.22 if charging else 0.0))
+		var shooter_look: Dictionary = looks[active_idx] if active_idx < looks.size() else {}
+		bridge_view.pose(white,d,d*cos(_cue_elevation)+Vector3.DOWN*sin(_cue_elevation),pull,shooter.skin_tint,dt,cue_ball_solids,shooter_look)
+	else:
+		bridge_view.hide()
 	if not walking_free and camera_mode == 0:
 		for i in actors.size():
 			if i != active_idx and _blocks_shot_view(actors[i].root.position,camera.position,white):
@@ -881,13 +889,16 @@ func _process(dt: float) -> void:
 	_draw_aim()
 	_hud()
 
+func _local_shot() -> bool:
+	return not presenting and not walking_free and camera_mode == 0 and not rules.ball_in_hand and (state in ["aim","positioning","stroke"] or (state == "rolling" and stroke_time < 0.45)) and (local_slot == rules.turn if not network.is_empty() else _human(rules.turn))
+
 func toggle_view() -> void:
 	camera_mode = 1-camera_mode
 	camera_initialized = false
 	if camera_mode == 1 and options_panel != null:
 		options_panel.hide()
 
-func _update_view(dt: float, white: Vector3, direction: Vector3) -> void:
+func _update_view(dt: float, white: Vector3, direction: Vector3, rail_distance := 0.9) -> void:
 	if view_actor != rules.turn:
 		camera_initialized = false
 		view_actor = rules.turn
@@ -896,12 +907,7 @@ func _update_view(dt: float, white: Vector3, direction: Vector3) -> void:
 	var cue_strike := MOTION.view_cue_aim(white, direction, _view_table_solids, 2.5, _cue_ball_solids())
 	var pitch_rad := asin(clampf(-cue_strike.y, 0.0, 0.92))
 	_cue_elevation = pitch_rad
-	var elev_t := clampf((rad_to_deg(pitch_rad) - 4.0) / 28.0, 0.0, 1.0)
-	var cam_back := lerpf(0.72, 0.92, elev_t)
-	var cue_y_at_cam := maxf(0.0, (cam_back - PHYSICS.R) * tan(pitch_rad))
-	# Keep the camera cleanly ABOVE the cue shaft at all elevation angles so the
-	# butt stays in the lower portion of the frame and never blocks the table.
-	var cam_height := maxf(view_pitch, cue_y_at_cam + 0.25)
+	var cam_back := rail_distance + 0.92
 	var target: Vector3
 	var focus: Vector3
 	if walking_free:
@@ -922,14 +928,18 @@ func _update_view(dt: float, white: Vector3, direction: Vector3) -> void:
 	elif camera_mode == 0:
 		camera.projection = Camera3D.PROJECTION_PERSPECTIVE
 		camera.fov = 60
-		if state == "rolling" and stroke_time >= 0.45:
+		if _local_shot():
+			target = white - direction * 0.66 + Vector3.UP * maxf(view_pitch + 0.09, 0.64*tan(pitch_rad)+0.19)
+			focus = white + direction * 0.09
+		elif state == "rolling" and stroke_time >= 0.45:
 			# Smoothly lift to follow the balls rolling across the table instead of freezing.
 			var live_white := _world(physics.balls[0].p) if physics.balls[0].live else Vector3(0, TABLE.H, 0)
-			target = white - direction * 1.15 + Vector3.UP * (view_pitch + 0.55)
+			target = white - direction * cam_back + Vector3.UP * (view_pitch + 1.05) - direction.cross(Vector3.UP) * 0.65
 			focus = white.lerp(live_white, 0.55) + Vector3.UP * 0.025
 		else:
-			target = white - direction * cam_back + Vector3.UP * cam_height
-			focus = white + direction * lerpf(0.75, 0.55, elev_t) + Vector3.UP * 0.025
+			var player: Vector3 = actors[rules.turn].root.position
+			target = player - direction * 1.65 + Vector3.UP * 1.92 - direction.cross(Vector3.UP) * 1.75
+			focus = (player + Vector3.UP * TABLE.H).lerp(white,0.28)
 	else:
 		camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 		camera.keep_aspect = Camera3D.KEEP_HEIGHT
@@ -942,19 +952,9 @@ func _update_view(dt: float, white: Vector3, direction: Vector3) -> void:
 	else: camera_now = camera_now.lerp(target,1-exp(-dt*12))
 	camera.look_at_from_position(camera_now,focus,Vector3.UP if camera_mode == 0 or walking_free else Vector3.LEFT)
 	get_node("PocketLabels").visible = camera_mode == 1 and not walking_free
-	view_cue.visible = not walking_free and camera_mode == 0 and state in ["aim","positioning","stroke","chalking","rolling"] and (state != "rolling" or stroke_time < 0.85) and not rules.ball_in_hand
-	var rest_retract := 0.04 + (power * 0.22 if charging else 0.0)
-	var retract := MOTION.cue_retraction(stroke_time, rest_retract)
-	var tip_contact := white - direction * PHYSICS.R + Vector3.UP * 0.003
-	view_cue.position = tip_contact - cue_strike * retract
-	view_cue.basis = Basis.looking_at(cue_strike, Vector3.UP, true)
-	view_chalk.visible = not walking_free and camera_mode == 0 and state == "chalking"
-	if view_chalk.visible:
-		view_cue.visible = true
-		view_cue.position = camera.to_global(Vector3(0.19,-0.12,-0.70))
-		var axis := (Vector3.UP * 0.12 + direction - camera.global_basis.x * 0.55).normalized()
-		view_cue.basis = Basis.looking_at(axis,camera.global_basis.x,true)
-		view_chalk.transform = MOTION.chalk_pose(view_cue.position,axis,camera.global_basis.x,state_time)
+	get_node("BarRoom/CeilingRibbons").visible = camera_mode == 0 or walking_free
+	view_cue = actors[rules.turn].cue
+	view_chalk = actors[rules.turn].chalk_mesh
 
 func _draw_aim() -> void:
 	var visible_aim := not walking_free and camera_mode == 0 and _my_turn() and not rules.ball_in_hand
@@ -1348,6 +1348,8 @@ func _snap(packet: PackedByteArray) -> void:
 	remote_state = data
 	for id in physics.balls.size():
 		physics.balls[id].live = data.balls[id].live
+		physics.balls[id].falling = data.balls[id].get("falling", false)
+		if data.balls[id].live: physics.balls[id].depth = 0.0
 		physics.balls[id].v = data.balls[id].v
 		if state == "aim": physics.balls[id].p = data.balls[id].p
 	if not _my_turn(): angle = data.angle
@@ -1360,6 +1362,8 @@ func _client_render(dt: float) -> void:
 	for id in physics.balls.size():
 		var source: Dictionary = remote_state.balls[id]
 		physics.balls[id].p = (physics.balls[id].p as Vector2).lerp(source.p,blend)
+		if physics.balls[id].falling:
+			physics.balls[id].depth = lerpf(physics.balls[id].get("depth", 0.0), source.depth, blend)
 		physics.balls[id].w = source.w
 		physics.balls[id].q = (physics.balls[id].q as Quaternion).slerp(source.q,blend)
 	state_time += dt

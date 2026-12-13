@@ -37,8 +37,8 @@ const SPORTS := {
 		"objeto": "bola_volei", "esconder": []},
 	"futebol": {"scene": "res://game/soccer/soccer.tscn", "camera": [-3.0, 1.35, 8.2], "alvo": [10.0, 1.1, 0.0],
 		"objeto": "bola_futebol", "esconder": ["ball", "ball_shadow", "_marker"]},
-	"sinuca": {"scene": "res://game/billiards/billiards.tscn", "camera": [1.35, 1.3, 2.45], "alvo": [-0.4, 0.78, -0.35],
-		"objeto": "taco_sinuca", "esconder": ["view_cue", "view_chalk", "aim_line", "ghost"]},
+	"sinuca": {"scene": "res://game/billiards/billiards.tscn", "camera": [1.16, 1.68, 2.55], "alvo": [-0.18, 0.86, -0.1],
+		"objeto": "taco_sinuca", "esconder": ["actors.cue", "bridge_view", "view_cue", "view_chalk", "aim_line", "ghost"]},
 	"golfe": {"scene": "res://game/golf/golfe.tscn", "camera": [], "alvo": [],
 		"objeto": "taco_golfe", "esconder": ["golfers.ball_mesh", "golfers.club_mesh", "_landing_marker", "_slope_grid"]},
 }

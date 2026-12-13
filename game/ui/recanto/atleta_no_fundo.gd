@@ -351,7 +351,10 @@ func _process(delta: float) -> void:
 					palm = hold[1]
 					contact = true
 				"taco_golfe", "taco_sinuca":
-					target = Vector3(0.36 * MAIN_SIDE, 0.86 if kind != "taco_sinuca" else 0.98, 0.22)
+					target = Vector3(0.36 * MAIN_SIDE, 0.86, 0.22)
+					if kind == "taco_sinuca":
+						var sway := sin(_time * 1.65)
+						target += Vector3(0.035 * MAIN_SIDE * sway,0.10 + 0.045 * sway,0.035 * cos(_time * 1.65))
 					palm = Vector3(-MAIN_SIDE, 0, 0)
 		var shoulder := ARM.shoulder(_actor, _actor, side, _look.height, _look.weight)
 		_arms[i].pose(_hands[i], shoulder, target, Vector3(side * 0.64, -0.76, -0.1),
