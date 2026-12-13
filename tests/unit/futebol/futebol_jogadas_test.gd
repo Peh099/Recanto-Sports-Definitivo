@@ -421,3 +421,38 @@ func test_contested_lofted_cross_is_a_balanced_aerial_duel() -> void:
 	# Assert: neither 0% nor 100% — genuine aerial duel.
 	assert_int(cleared).is_greater(5)
 	assert_int(cleared).is_less(50)
+
+func test_keeper_skips_a_free_mate_behind_the_ball() -> void:
+	# Arrange: mate 1 free but between the ball and the own goal; mate 2 ahead.
+	var options := [{"index": 1, "target": Vector3(-16.8, 0, 2)}, {"index": 2, "target": Vector3(-6, 0, 4)}]
+	var rivals := [Vector3(10, 0, 0)]
+	# Act
+	var choice := PLAYS.keeper_choice(Vector3(-16, 1, 0), options, rivals, false, 1.0)
+	# Assert
+	assert_int(int(choice.index)).is_equal(2)
+
+func test_keeper_skips_a_mate_right_on_top_of_him() -> void:
+	# Arrange: the only mate 2 m ahead of the ball (a short throw into pressure).
+	var options := [{"index": 1, "target": Vector3(-14, 0, 0)}]
+	# Act / Assert: nobody to throw to; out of time he clears it long instead.
+	assert_bool(bool(PLAYS.keeper_choice(Vector3(-16, 1, 0), options, [Vector3(10, 0, 0)], false, 1.0).safe)).is_false()
+	var late := PLAYS.keeper_choice(Vector3(-16, 1, 0), options, [Vector3(10, 0, 0)], true, 1.0)
+	assert_int(int(late.index)).is_equal(-1)
+	assert_bool(bool(late.clear)).is_true()
+
+func test_a_long_throw_needs_more_room_around_the_mate() -> void:
+	# Arrange: a rival 3 m from the mate: open for a short throw, not a long one.
+	var short := [{"index": 1, "target": Vector3(-10, 0, 0)}]
+	var long := [{"index": 1, "target": Vector3(2, 0, 0)}]
+	# Act / Assert
+	assert_bool(bool(PLAYS.keeper_choice(Vector3(-16, 1, 0), short, [Vector3(-10, 0, 3)], false, 1.0).safe)).is_true()
+	assert_bool(bool(PLAYS.keeper_choice(Vector3(-16, 1, 0), long, [Vector3(2, 0, 3)], false, 1.0).safe)).is_false()
+
+func test_keeper_clearance_goes_up_the_field_to_the_emptiest_flank() -> void:
+	# Arrange: rivals in the middle and on the left (z < 0).
+	var rivals := [Vector3(-1, 0, 0), Vector3(-1, 0, -6)]
+	# Act
+	var spot := PLAYS.clearance_target(Vector3(-16, 1, 0), rivals, 1.0, 17.0)
+	# Assert
+	assert_float(spot.x).is_greater(-16.0 + 10.0)
+	assert_float(spot.z).is_greater(3.0)

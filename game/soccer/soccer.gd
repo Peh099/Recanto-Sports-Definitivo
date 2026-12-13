@@ -1021,6 +1021,11 @@ func _control(seat: int, input: Dictionary, dt: float) -> void:
 	# The run turns toward the keys instead of snapping to 8 directions.
 	me.intent = PLAYS.steer(_flat(me.velocity), keys, _flat(me.velocity).length() / sprint_pace, dt)
 	me.sprinting = bool(input.get("sprint", false))
+	# The keeper threw it to me and I am not steering: run to meet it (as a
+	# bot would), so his ball is not left for the rivals.
+	if keys.length() < 0.1 and _keeper_ball_for(me):
+		me.intent = _toward(me.node.position, _pass_meet_point(me))
+		me.sprinting = true
 	var charge := float(charges.get(seat, -1.0))
 	if pressed.call("switch"):
 		_switch_player(seat)
@@ -1246,9 +1251,7 @@ func _think(a: Athlete, dt: float) -> void:
 	# The ball was passed to him: meet it on its path (ground) or where it
 	# comes down (lofted).
 	if owner_index < 0 and pass_target == a.index and last_touch_team == a.team:
-		var meet := _air_landing(0.6) if ball.position.y > 1.2 else \
-			Geometry3D.get_closest_point_to_segment(_flat(pos), ball_flat, ball_flat + _flat(ball_velocity) * 2.0)
-		a.intent = _toward(pos, meet)
+		a.intent = _toward(pos, _pass_meet_point(a))
 		a.sprinting = a.stamina > 0.2
 		return
 	# A teammate's pass still travelling to someone else (or just played by
@@ -1305,6 +1308,19 @@ func _think(a: Athlete, dt: float) -> void:
 		clampf(a.home.z * 1.25 + wobble, -HALF_WIDTH + 1.0, HALF_WIDTH - 1.0))
 	a.intent = _toward(pos, _box_detour(a, support))
 	a.sprinting = a.stamina > 0.5 and _flat(pos).distance_to(support) > 4.0
+
+## Where [param a] meets the ball passed to him: on its path (ground) or
+## where it comes down (lofted).
+func _pass_meet_point(a: Athlete) -> Vector3:
+	var ball_flat := _flat(ball.position)
+	if ball.position.y > 1.2:
+		return _air_landing(0.6)
+	return Geometry3D.get_closest_point_to_segment(_flat(a.node.position), ball_flat, ball_flat + _flat(ball_velocity) * 2.0)
+
+## Whether the ball in flight is the keeper's distribution to [param a].
+func _keeper_ball_for(a: Athlete) -> bool:
+	return owner_index < 0 and pass_target == a.index and last_touch_team == a.team and last_kicker >= 0 \
+			and last_kicker < athletes.size() and athletes[last_kicker].keeper
 
 func _toward(from: Vector3, to: Vector3) -> Vector3:
 	var gap := _flat(to) - _flat(from)
@@ -1376,11 +1392,14 @@ func _keeper(a: Athlete, dt: float) -> void:
 		if epic:
 			_cinema_start("defesa", a)
 
-## The keeper's distribution (futebol.json reposicao): to the mate with a
-## free lane on the ground, lofted to an open mate behind a closed lane;
-## with nobody safe he waits up to espera_max_s, then plays the least bad.
+## The keeper's distribution (futebol.json reposicao, PLAYS.keeper_choice):
+## only to a mate ahead of him and not on top of him, on the ground through
+## a free lane or lofted to an open mate; with nobody safe he waits up to
+## espera_max_s, then plays the least bad forward mate or, with no mate
+## ahead, a long clearance up the field. The ball always leaves forward.
 func _keeper_distribute(a: Athlete) -> void:
 	var r := PLAYS.section("reposicao")
+	var forward := _side(a.team)
 	var options: Array = []
 	for m in athletes:
 		if m.team == a.team and not m.keeper and m.stun <= 0.0:
@@ -1388,16 +1407,25 @@ func _keeper_distribute(a: Athlete) -> void:
 	if options.is_empty():
 		return
 	var timed_out := a.hold >= float(r.get("espera_max_s", 3.0))
-	var choice := PLAYS.keeper_choice(ball.position, options, _rival_spots(a.team), timed_out)
-	if choice.index < 0 or not choice.safe:
+	var rivals := _rival_spots(a.team)
+	var choice := PLAYS.keeper_choice(ball.position, options, rivals, timed_out, forward)
+	if not choice.safe:
+		return
+	var apex := float(r.get("apice", 3.6))
+	var error := _rng.randf_range(-1.0, 1.0) * float(r.get("erro", 0.015))
+	if bool(choice.get("clear", false)):
+		var spot := PLAYS.clearance_target(ball.position, rivals, forward, HALF_LENGTH)
+		var long_gap := (spot - _flat(ball.position)).rotated(Vector3.UP, error)
+		stats.reposicoes += 1
+		throw_target = -1
+		pass_target = -1
+		_kick(a, PLAYS.lofted_velocity(ball.position, _flat(ball.position) + long_gap, apex, GRAVITY), false)
 		return
 	var mate := athletes[int(choice.index)]
-	var target := _flat(mate.node.position) + _flat(mate.velocity) * 0.4
-	var error := _rng.randf_range(-1.0, 1.0) * float(r.get("erro", 0.015))
+	var target := _ahead_of_keeper(_flat(mate.node.position) + _flat(mate.velocity) * 0.4, forward)
 	var velocity: Vector3
 	if choice.lofted:
-		var apex := 3.6
-		target = _flat(mate.node.position) + _flat(mate.velocity) * PLAYS.lofted_time(ball.position, apex, GRAVITY) * 0.8
+		target = _ahead_of_keeper(_flat(mate.node.position) + _flat(mate.velocity) * PLAYS.lofted_time(ball.position, apex, GRAVITY) * 0.8, forward)
 		var gap := (target - _flat(ball.position)).rotated(Vector3.UP, error)
 		velocity = PLAYS.lofted_velocity(ball.position, _flat(ball.position) + gap, apex, GRAVITY)
 	else:
@@ -1410,6 +1438,15 @@ func _keeper_distribute(a: Athlete) -> void:
 	pass_target = mate.index
 	_hand_over(mate)
 	_kick(a, velocity, false)
+
+## [param target] of the keeper's ball pushed at least reposicao.frente_min m
+## ahead of the ball (x sign [param forward]): a mate running back toward
+## the own goal is met in front of the keeper, never behind him.
+func _ahead_of_keeper(target: Vector3, forward: float) -> Vector3:
+	var ahead_min := float(PLAYS.section("reposicao").get("frente_min", 2.5))
+	if (target.x - ball.position.x) * forward < ahead_min:
+		target.x = ball.position.x + forward * ahead_min
+	return target
 
 func _keeper_parry(a: Athlete) -> void:
 	_clear_cinema_shot()
@@ -1439,8 +1476,9 @@ func _keep_in_area(p: Vector3, team: int) -> Vector3:
 ## [param velocity] of a ball leaving an athlete of [param team] at
 ## [param from], turned wide of the post when it would go into the own goal
 ## (a pass, a clearance or a slide toward it): no own goal from a kick. A
-## ball the own keeper is in the way of is left alone (he holds it).
-func _away_from_own_goal(team: int, from: Vector3, velocity: Vector3) -> Vector3:
+## ball the own keeper is in the way of is left alone (he holds it), unless
+## he is [param kicker] (his own throw always leaves the goal).
+func _away_from_own_goal(team: int, from: Vector3, velocity: Vector3, kicker := -1) -> Vector3:
 	var goal_x := -HALF_LENGTH * _side(team)
 	var flat := Vector3(velocity.x, 0, velocity.z)
 	if flat.length() < 0.1 or flat.x * signf(goal_x - from.x) <= 0.01:
@@ -1450,7 +1488,7 @@ func _away_from_own_goal(team: int, from: Vector3, velocity: Vector3) -> Vector3
 	if absf(cross_z) >= wide:
 		return velocity
 	var keeper := athletes[team * team_size]
-	if keeper.stun <= 0.0 and _in_area(keeper.node.position, team):
+	if keeper.index != kicker and keeper.stun <= 0.0 and _in_area(keeper.node.position, team):
 		var start := _flat(from)
 		var end := Vector3(goal_x, 0, cross_z)
 		var closest := Geometry3D.get_closest_point_to_segment(_flat(keeper.node.position), start, end)
@@ -1637,7 +1675,7 @@ func _release(a: Athlete) -> void:
 		_sound(SOUND_KICK, 0.0, 0.6)
 		_shake = 0.35
 		return
-	ball_velocity = _away_from_own_goal(a.team, ball.position, velocity)
+	ball_velocity = _away_from_own_goal(a.team, ball.position, velocity, a.index)
 	if _last_kick_pass and ball_velocity.y > 4.5:
 		ball.position.y = maxf(ball.position.y, 0.36)
 	a.kick_cool = 0.35
@@ -1928,7 +1966,7 @@ func _air_strike(a: Athlete, clear: bool, charge := -1.0, forced := false) -> vo
 		_clear_cinema_shot()
 	_pass_t = 0.0
 	ball_spin = Vector3.ZERO
-	ball_velocity = _away_from_own_goal(a.team, ball.position, velocity)
+	ball_velocity = _away_from_own_goal(a.team, ball.position, velocity, a.index)
 	owner_index = -1
 	last_touch_team = a.team
 	last_kicker = a.index
@@ -2803,7 +2841,8 @@ func _pickups() -> void:
 	# A pass meant for a teammate is controlled at a higher pace.
 	if (_last_kick_pass or (last_kicker >= 0 and athletes[last_kicker].keeper)) and last_touch_team == best.team:
 		stop *= float(PLAYS.section("passe").get("dominio", 1.35))
-	if relative > stop:
+	# The keeper's ball reaching the mate it was thrown to: he always controls it.
+	if relative > stop and not _keeper_ball_for(best):
 		return
 	# A defender stopping a hard shot near his goal: the epic block.
 	if last_touch_team != best.team and not _last_kick_pass and last_kicker >= 0 \

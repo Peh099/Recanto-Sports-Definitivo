@@ -140,40 +140,67 @@ static func marked_by(at: Vector3, rivals: Array) -> float:
 	return gap
 
 ## The keeper's distribution choice: [param options] [{index, target}] (where
-## each mate gets the ball), [param rivals] Vector3s. Returns {index, lofted,
-## safe}: the mate with the widest free lane (reposicao.linha_livre) goes on
-## the ground; a mate open (reposicao.marcado) behind a closed lane gets it
-## lofted, as does a long one (reposicao.longe); safe is false when neither
-## (wait). [param timed_out]: nobody got free in time, so the nearest mate
-## gets it short (lofted over a closed lane).
-static func keeper_choice(from: Vector3, options: Array, rivals: Array, timed_out := false) -> Dictionary:
+## each mate gets the ball), [param rivals] Vector3s, [param forward] the x
+## sign his team attacks (0: any way). Returns {index, lofted, safe, clear}.
+## Only mates at least reposicao.frente_min m ahead of the ball and
+## reposicao.perto_min m away count: never a ball back across the own goal,
+## never a short one to a mate a rival is pressing. The mate with the widest
+## free lane (reposicao.linha_livre) goes on the ground; a mate open behind
+## a closed lane gets it lofted, as does a long one (reposicao.longe). Open
+## means no rival within reposicao.marcado m plus marcado_por_m m per metre
+## of the pass (rivals close in while it flies). safe is false when nobody
+## qualifies (wait). [param timed_out]: nobody got free in time, so the
+## least bad forward mate gets it (lofted over a closed lane); with no mate
+## ahead at all, clear is true: a long ball up the field
+## ([method clearance_target]).
+static func keeper_choice(from: Vector3, options: Array, rivals: Array, timed_out := false, forward := 0.0) -> Dictionary:
 	var r := section("reposicao")
 	var free := float(r.get("linha_livre", 2.0))
 	var open := float(r.get("marcado", 2.2))
+	var per_m := float(r.get("marcado_por_m", 0.0))
 	var far := float(r.get("longe", 15.0))
-	var best := {"index": -1, "lofted": false, "safe": false}
+	var ahead_min := float(r.get("frente_min", 2.5))
+	var near_min := float(r.get("perto_min", 4.0))
+	var best := {"index": -1, "lofted": false, "safe": false, "clear": false}
 	var best_value := -INF
-	if timed_out:
-		var nearest := INF
-		for o in options:
-			var d := _flat(o.target).distance_to(_flat(from))
-			if d < nearest:
-				nearest = d
-				best = {"index": int(o.index), "lofted": lane_gap(from, o.target, rivals) < free, "safe": true}
-		return best
 	for o in options:
 		var target: Vector3 = o.target
+		var distance := _flat(target).distance_to(_flat(from))
+		if forward != 0.0 and ((target.x - from.x) * signf(forward) < ahead_min or distance < near_min):
+			continue
 		var lane := lane_gap(from, target, rivals)
 		var room := marked_by(target, rivals)
-		var distance := _flat(target).distance_to(_flat(from))
+		var need := open + distance * per_m
 		# A long ball goes in the air (a long one on the ground gets cut out).
-		var lofted := (lane < free or distance > far) and room >= open
-		var safe := (lane >= free and room >= open * 0.8) or lofted
-		var value := minf(lane, 6.0) + room * 1.4 + (4.0 if safe else 0.0) - (0.8 if lofted else 0.0) \
+		var lofted := (lane < free or distance > far) and room >= need
+		var safe := (lane >= free and room >= need * 0.8 and distance <= far) or lofted
+		if timed_out:
+			lofted = lane < free or distance > far
+			safe = true
+		var value := minf(lane, 6.0) + minf(room, 8.0) * 1.4 + (4.0 if safe else 0.0) - (0.8 if lofted else 0.0) \
 			- maxf(0.0, distance - 12.0) * 0.3
 		if value > best_value:
 			best_value = value
-			best = {"index": int(o.index), "lofted": lofted, "safe": safe}
+			best = {"index": int(o.index), "lofted": lofted, "safe": safe, "clear": false}
+	if timed_out and int(best.index) < 0 and not options.is_empty():
+		best = {"index": -1, "lofted": true, "safe": true, "clear": true}
+	return best
+
+## Where the keeper's long clearance comes down: reposicao.chutao m up the
+## field from [param from] (x sign [param forward]), on the flank or middle
+## (z at ±reposicao.chutao_lado m or 0) farthest from [param rivals].
+static func clearance_target(from: Vector3, rivals: Array, forward: float, half_length: float) -> Vector3:
+	var r := section("reposicao")
+	var x := clampf(from.x + signf(forward) * float(r.get("chutao", 15.0)), -half_length + 2.0, half_length - 2.0)
+	var side := float(r.get("chutao_lado", 6.5))
+	var best := Vector3(x, 0, 0)
+	var best_room := -INF
+	for z in [-side, 0.0, side]:
+		var spot := Vector3(x, 0, z)
+		var room := marked_by(spot, rivals)
+		if room > best_room:
+			best_room = room
+			best = spot
 	return best
 
 # -------------------------------------------------------------- team play ---

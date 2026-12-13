@@ -105,12 +105,18 @@
 		"peso_direcao": 8.0
 	},
 	"reposicao": {
-		"_": "The keeper's distribution: waits up to espera_max_s for a mate with a free lane (no rival within linha_livre m of the ball's path); a lane closed on the ground goes lofted if the mate is open, as does one longer than longe m; erro is his aim error (rad).",
+		"_": "The keeper's distribution: only to a mate at least frente_min m ahead of the ball and perto_min m away (never back across his goal, never a short one into pressure). Waits up to espera_max_s for a mate with a free lane (no rival within linha_livre m of the ball's path) and open (no rival within marcado m + marcado_por_m m per metre of the pass); a lane closed on the ground goes lofted (apex apice m) if the mate is open, as does one longer than longe m. Out of time: the least bad mate ahead, or with none ahead a lofted clearance chutao m up the field to the flank or middle (z ±chutao_lado) farthest from rivals. erro is his aim error (rad).",
 		"espera_max_s": 3.0,
 		"linha_livre": 2.0,
 		"marcado": 2.2,
 		"erro": 0.015,
-		"longe": 15.0
+		"longe": 15.0,
+		"frente_min": 2.5,
+		"perto_min": 4.0,
+		"marcado_por_m": 0.12,
+		"apice": 3.6,
+		"chutao": 15.0,
+		"chutao_lado": 6.5
 	},
 	"coletivo": {
 		"_": "Team play pays: each completed pass in a row (up to max_passes) narrows a shot's spread by bonus_por_passe and shrinks the keeper's reach by goleiro_por_passe. The keeper's reach never drops below goleiro_min. Carrying alone (with a teammate to pass to) past solo_s s: each extra s adds solo_por_s to a tackle's odds (up to solo_max), slows the carrier to solo_ritmo_min and widens the shot. A first-time finish (shot within primeira_s s of a pass) shrinks his reach by primeira_goleiro more; each pass in the move adds forca_por_passe to the shot's pace.",
