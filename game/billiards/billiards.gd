@@ -13,6 +13,7 @@ const GROUP_LOADING := preload("res://game/net/group_loading.gd")
 const ATHLETE_PHYSICS := preload("res://game/avatar/athlete_physics.gd")
 const COLLIDER := preload("res://game/avatar/body_collider.gd")
 const KEYS := preload("res://game/core/teclas_esportes.gd")
+const ROOM := preload("res://game/billiards/bar_room.gd")
 const PORT := 27648
 ## Visual resting tilt so the bold number medallions face cleanly toward both
 ## the first-person and top-down cameras without altering physics spin.
@@ -62,6 +63,14 @@ var remote_state := {}
 var reward_sent := false
 var camera: Camera3D
 var camera_mode := 0
+var board := preload("res://game/billiards/chalkboard.gd").new()
+var walking_free := false
+var walk_target := Vector3.INF
+var walk_sync_time := 0.0
+var walk_camera_before := 0
+var walk_angle := 0.0
+const WALK_MOUSE_SENSITIVITY := 0.006
+var walkers := {}
 var camera_now := Vector3.ZERO
 var camera_initialized := false
 var view_actor := -1
@@ -133,6 +142,8 @@ func _ready() -> void:
 	_build_room()
 	_build_actors(rules.team_size*2)
 	_build_ui()
+	board.name = "Lousa"
+	add_child(board)
 	_build_network()
 	if not network.is_empty() and not olimp.is_empty():
 		GROUP_LOADING.attach(self, "sinuca", func(): return started, _loading_text)
@@ -149,7 +160,7 @@ func _build_room() -> void:
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
 	e.background_mode = Environment.BG_COLOR
-	e.background_color = Color("#182b31")
+	e.background_color = ROOM.SKY
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color("#b2d1d1")
 	e.ambient_light_energy = 0.58
@@ -224,7 +235,7 @@ func _build_actors(count: int) -> void:
 		tag.pixel_size = 0.002
 		tag.font_size = 48
 		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		tag.position.y = 1.9
+		tag.position.y = 1.32
 		tag.modulate = tint
 		tag.set_meta("base_tint", tint)
 		actor.root.add_child(tag)
@@ -358,8 +369,8 @@ func _button(parent: Node, title: String, callback: Callable) -> Button:
 
 func _controls_text() -> String:
 	if InputPrompts.using_gamepad():
-		return KEYS.fill("sinuca", "Analógico esq.: mirar  •  {precisao}: ajuste fino\n{tacar}: segurar força e soltar para dar a tacada\n{giz}: passar giz  •  {camera}: trocar visão  •  {recusar}: centralizar efeito\nStart: pausar e trocar controles")
-	return KEYS.fill("sinuca", "Arrastar botão dir. ou {esquerda}/{direita}: mirar  •  {precisao}: precisão\nBotão esq.: travar/destravar mira  •  Espaço (segurar): força e tacada\n{giz}: passar giz  •  {camera}: visão superior  •  Roda do mouse: ajustar força\nEsc: pausar e trocar controles  •  F1: ver todos os comandos")
+		return KEYS.fill("sinuca", "Analógico esq.: mirar  •  {andar}: caminhar / voltar à mira  •  {precisao}: ajuste fino\n{tacar}: segurar força e soltar para dar a tacada\n{giz}: passar giz  •  {camera}: trocar visão  •  {recusar}: centralizar efeito\nStart: pausar e trocar controles")
+	return KEYS.fill("sinuca", "Arrastar botão dir. ou {esquerda}/{direita}: mirar  •  {andar}: caminhar / voltar à mira\n{mover}: andar no modo caminhada  •  {precisao}: precisão\nBotão esq.: travar/destravar mira  •  Espaço (segurar): força e tacada\n{giz}: passar giz  •  {camera}: visão superior  •  Roda do mouse: ajustar força\nEsc: pausar e trocar controles  •  F1: ver todos os comandos")
 
 func _build_ui() -> void:
 	preload("res://game/billiards/hud.gd").build(self)
@@ -371,6 +382,7 @@ func _my_turn() -> bool:
 	return state == "aim" and rules.winner < 0 and (local_slot == rules.turn if not network.is_empty() else _human(rules.turn))
 
 func _request_shot() -> void:
+	if walking_free: return
 	if not aim_locked or not _my_turn() or rules.ball_in_hand: return
 	var max_spin := PHYSICS.max_spin_offset(_attr(rules.turn, "tecnica"))
 	_command({"action":"shot","direction":Vector2.from_angle(angle),"power":power,"spin":spin.limit_length(max_spin),"ball":0,"pocket":-1,"bank":bank})
@@ -503,6 +515,9 @@ func _physics_process(dt: float) -> void:
 			net_clock = 0
 
 func _prepare_turn() -> void:
+	walkers.erase(rules.turn)
+	if walking_free and (_walk_slot() == rules.turn or rules.winner >= 0):
+		_set_free_walk(false)
 	ai_wait = 0.55
 	stroke_time = -1
 	charging = false
@@ -598,8 +613,34 @@ func _cpu(dt: float) -> void:
 	var force := clampf(0.19+cue.distance_to(target)*0.11+physics.balls[selected].p.distance_to(PHYSICS.POCKETS[pocket])*0.07,0.20,0.63)
 	_accept_command(rules.turn,{"action":"shot","direction":Vector2.from_angle(angle),"power":force,"spin":Vector2.ZERO,"ball":called,"pocket":pocket,"bank":best>12})
 
+func _walk_camera_active() -> bool:
+	return walking_free and not board.visible and not pause_menu.is_open() and (painel == null or not painel.is_open()) and get_window().has_focus()
+
+func _sync_walk_mouse() -> void:
+	var mode := Input.MOUSE_MODE_CAPTURED if _walk_camera_active() else Input.MOUSE_MODE_VISIBLE
+	if Input.mouse_mode != mode:
+		Input.mouse_mode = mode
+
+func _exit_tree() -> void:
+	if walking_free:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and _walk_camera_active() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		walk_angle += event.screen_relative.x * WALK_MOUSE_SENSITIVITY
+		get_viewport().set_input_as_handled()
+
 func _unhandled_input(event: InputEvent) -> void:
 	if presenting: return
+	if board.visible:
+		if KEYS.is_pause(event) or KEYS.pressed("sinuca","giz",event): board.close()
+		get_viewport().set_input_as_handled()
+		return
+	if board.nearby() and not pause_menu.is_open() and KEYS.pressed("sinuca","giz",event):
+		board.show()
+		_sync_walk_mouse()
+		get_viewport().set_input_as_handled()
+		return
 	if charging and _my_turn() and not pause_menu.is_open():
 		var cancel_charge: bool = KEYS.is_pause(event) \
 			or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT) \
@@ -613,6 +654,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		pause_menu.set_open(not pause_menu.is_open())
 		get_viewport().set_input_as_handled()
 		return
+	if not pause_menu.is_open() and (_can_walk(_walk_slot()) or walking_free) and not charging and KEYS.pressed("sinuca", "andar", event):
+		_set_free_walk(not walking_free)
+		get_viewport().set_input_as_handled()
+		return
+	if walking_free: return
 	if KEYS.pressed("sinuca","camera",event): toggle_view()
 	if not _my_turn() or pause_menu.is_open(): return
 	if camera_mode == 1:
@@ -678,10 +724,93 @@ func _mouse_table(pixel: Vector2) -> Vector2:
 func _world(p: Vector2) -> Vector3:
 	return Vector3(p.x,TABLE.H+PHYSICS.R,p.y)
 
+func _walk_slot() -> int:
+	return rules.turn if network.is_empty() and settings.get("hotseat",false) else local_slot
+
+func _can_walk(slot: int) -> bool:
+	return slot >= 0 and slot < actors.size() and rules.winner < 0 and state != "waiting" and (slot != rules.turn or state == "aim")
+
+func _set_free_walk(enabled: bool) -> void:
+	walking_free = enabled
+	_sync_walk_mouse()
+	if enabled:
+		walk_camera_before = camera_mode
+		aim_locked = false
+		options_panel.hide()
+		walk_target = actors[_walk_slot()].root.position
+		walk_angle = atan2(-walk_target.z, -walk_target.x)
+	else:
+		walkers.erase(_walk_slot())
+		walk_target = Vector3.INF
+		camera_mode = walk_camera_before
+	camera_initialized = false
+	_send_walk_state()
+
+## AABB with sliding: protects the table, side benches and room walls.
+static func _walk_allowed(p: Vector3) -> bool:
+	return ROOM.can_walk(p)
+
+func _move_free_walk(input: Vector2, dt: float) -> void:
+	walk_angle += KEYS.stick(JOY_AXIS_RIGHT_X,JOY_AXIS_RIGHT_Y).x * dt * 2.5
+	var forward := Vector3(cos(walk_angle), 0.0, sin(walk_angle))
+	var right := Vector3(-forward.z, 0.0, forward.x)
+	var direction := right * input.x - forward * input.y
+	var step := direction.limit_length(1.0) * dt * 1.8
+	var x := walk_target + Vector3(step.x, 0, 0)
+	if _walk_allowed(x): walk_target = x
+	var z := walk_target + Vector3(0, 0, step.z)
+	if _walk_allowed(z): walk_target = z
+	walk_sync_time += dt
+	if walk_sync_time >= 0.1:
+		walk_sync_time = 0.0
+		_send_walk_state()
+
+func _send_walk_state() -> void:
+	if walking_free: walkers[_walk_slot()] = walk_target
+	if network.is_empty() or host or local_slot < 0: return
+	_walk_request.rpc_id(1, walking_free, walk_target if walking_free else Vector3.ZERO)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _walk_request(enabled: bool, position: Vector3) -> void:
+	if not host or not peers.has(api.get_remote_sender_id()): return
+	var slot := int(peers[api.get_remote_sender_id()])
+	if not enabled:
+		walkers.erase(slot)
+		return
+	if not _can_walk(slot) or not position.is_finite() or position.y != 0.0 or not _walk_allowed(position): return
+	walkers[slot] = position
+
+func _cue_ball_solids() -> Array:
+	var solids: Array = []
+	for ball in physics.balls:
+		if int(ball.id) != 0 and bool(ball.live):
+			solids.append(MOTION.COLLIDER.sphere(_world(ball.p), PHYSICS.R, "bola"))
+	return solids
+
+## Temporarily hide a waiting athlete only if they block the shot sightline.
+static func _blocks_shot_view(actor_pos: Vector3, eye: Vector3, target: Vector3) -> bool:
+	var a := Vector2(eye.x, eye.z)
+	var b := Vector2(target.x, target.z)
+	var p := Vector2(actor_pos.x, actor_pos.z)
+	var axis := b - a
+	if axis.length_squared() < 0.0001:
+		return false
+	var along := (p - a).dot(axis) / axis.length_squared()
+	if along < 0.0 or along > 1.0:
+		return false
+	var height := lerpf(eye.y, target.y, along) - actor_pos.y
+	return height > 0.0 and height < 1.8 and p.distance_to(a + axis * along) < 0.48
+
 func _process(dt: float) -> void:
 	if not is_instance_valid(pause_menu): return
+	if walking_free: _sync_walk_mouse()
 	if pause_menu.is_open() and network.is_empty(): return
-	if _my_turn() and not pause_menu.is_open():
+	if walking_free and not _can_walk(_walk_slot()):
+		_set_free_walk(false)
+	if _walk_camera_active():
+		_move_free_walk(KEYS.move("sinuca"),dt)
+		walkers[_walk_slot()] = walk_target
+	elif not walking_free and _my_turn() and not pause_menu.is_open():
 		var move := KEYS.move("sinuca")
 		var pace := lerpf(1.0, _attr(rules.turn, "velocidade"), 0.7)
 		var max_spin := PHYSICS.max_spin_offset(_attr(rules.turn, "tecnica"))
@@ -690,7 +819,7 @@ func _process(dt: float) -> void:
 			angle += move.x*dt*(0.12 if KEYS.held("sinuca","precisao") else 0.8)*pace
 			power = clampf(power-move.y*dt*0.3*pace,0.02,1)
 		var english := KEYS.stick(JOY_AXIS_RIGHT_X,JOY_AXIS_RIGHT_Y)
-		if english.length_squared() > 0.02: spin = (spin+Vector2(english.x,-english.y)*dt*0.5).limit_length(max_spin)
+		if not walking_free and english.length_squared() > 0.02: spin = (spin+Vector2(english.x,-english.y)*dt*0.5).limit_length(max_spin)
 		if charging: power = minf(1,power+dt*0.55*pace)
 	for id in physics.balls.size():
 		var b := physics.balls[id]
@@ -708,6 +837,7 @@ func _process(dt: float) -> void:
 	var active_goal := MOTION.nearest(behind)
 	var active_idx := rules.turn if rules.turn >= 0 and rules.turn < actors.size() else 0
 	var actor_roots: Array = []
+	var cue_ball_solids := _cue_ball_solids()
 	for i in actors.size():
 		var active := i == rules.turn and state in ["aim","positioning","stroke","chalking","rolling"]
 		var preparing := active and (state in ["positioning","stroke"] or (state == "rolling" and stroke_time < 0.85))
@@ -717,10 +847,10 @@ func _process(dt: float) -> void:
 			# Smooth rail-native avoidance: yield an outer passing lane and slide along the
 			# perimeter whenever the shooter is moving past or aiming in this sector (no post-update
 			# teleporting that causes leg jitter against the table or each other).
-			if state in ["positioning", "stroke", "rolling"]:
+			if state in ["aim", "positioning", "stroke", "rolling"]:
 				var arc_to_shooter := absf(wrapf(actors[i].track - actors[active_idx].track, -MOTION.PERIMETER * 0.5, MOTION.PERIMETER * 0.5))
 				var arc_to_goal := wrapf(actors[i].track - active_goal, -MOTION.PERIMETER * 0.5, MOTION.PERIMETER * 0.5)
-				if state in ["positioning", "stroke"] and absf(arc_to_goal) < 1.30:
+				if state in ["aim", "positioning", "stroke"] and absf(arc_to_goal) < 1.30:
 					var push_dir := 1.0 if arc_to_goal >= 0.0 else -1.0
 					goal = fposmod(active_goal + push_dir * 1.65, MOTION.PERIMETER)
 				# Extra radial clearance when the two athletes pass beside each other on the rail.
@@ -733,16 +863,21 @@ func _process(dt: float) -> void:
 				if absf(peer_arc) < 0.95 and i > j:
 					var side_dir := 1.0 if peer_arc >= 0.0 else -1.0
 					goal = fposmod(actors[j].track + side_dir * 1.10, MOTION.PERIMETER)
-		actors[i].update(dt,goal,white if preparing else Vector3(0,TABLE.H,0),preparing,white,d,stroke_time if active else -1.0,state_time if active and state == "chalking" else 0,not preparing,extra_lane)
+		actors[i].update(dt,goal,white if preparing else Vector3(0,TABLE.H,0),preparing,white,d,stroke_time if active else -1.0,state_time if active and state == "chalking" else 0,not preparing,extra_lane,cue_ball_solids,walkers.get(i, Vector3.INF) if _can_walk(i) else Vector3.INF)
 		actors[i].cue.show()
-		actors[i].root.visible = not (camera_mode == 0 and i == rules.turn)
-		if camera_mode == 0 and i == rules.turn:
+		actors[i].root.visible = walking_free or not (camera_mode == 0 and i == rules.turn)
+		if camera_mode == 0 and i == rules.turn and not walking_free:
 			actors[i].cue.hide()
 			actors[i].chalk_mesh.hide()
 		actor_roots.append(actors[i].root)
 	# Register other athletes into each player's BodyGuard so held cues/arms never clip peers.
 	ATHLETE_PHYSICS.sync_peer_guards(actor_roots, 3.4)
 	_update_view(dt,_world(PHYSICS.POOL_START) if rules.ball_in_hand else white,d)
+	if not walking_free and camera_mode == 0:
+		for i in actors.size():
+			if i != active_idx and _blocks_shot_view(actors[i].root.position,camera.position,white):
+				actors[i].root.hide()
+				actors[i].cue.hide()
 	_draw_aim()
 	_hud()
 
@@ -758,7 +893,7 @@ func _update_view(dt: float, white: Vector3, direction: Vector3) -> void:
 		view_actor = rules.turn
 	if _view_table_solids.is_empty():
 		_view_table_solids = MOTION.view_table_shapes(global_transform)
-	var cue_strike := MOTION.view_cue_aim(white, direction, _view_table_solids)
+	var cue_strike := MOTION.view_cue_aim(white, direction, _view_table_solids, 2.5, _cue_ball_solids())
 	var pitch_rad := asin(clampf(-cue_strike.y, 0.0, 0.92))
 	_cue_elevation = pitch_rad
 	var elev_t := clampf((rad_to_deg(pitch_rad) - 4.0) / 28.0, 0.0, 1.0)
@@ -769,7 +904,22 @@ func _update_view(dt: float, white: Vector3, direction: Vector3) -> void:
 	var cam_height := maxf(view_pitch, cue_y_at_cam + 0.25)
 	var target: Vector3
 	var focus: Vector3
-	if camera_mode == 0:
+	if walking_free:
+		direction = Vector3(cos(walk_angle),0,sin(walk_angle))
+		var actor_pos: Vector3 = actors[_walk_slot()].root.global_position
+		camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+		camera.fov = 60
+		# Shorten the boom along its axis to keep the athlete centered near walls.
+		var room := ROOM.HALF - Vector2(0.15,0.15)
+		var boom := 1.9
+		if absf(direction.x) > 0.0001:
+			boom = minf(boom, (room.x + signf(direction.x) * actor_pos.x) / absf(direction.x))
+		if absf(direction.z) > 0.0001:
+			boom = minf(boom, (room.y + signf(direction.z) * actor_pos.z) / absf(direction.z))
+		var close := 1.0 - smoothstep(0.3, 1.9, boom)
+		target = actor_pos - direction * boom + Vector3.UP * lerpf(1.58, 2.35, close)
+		focus = actor_pos + direction * 0.28 + Vector3.UP * 0.56
+	elif camera_mode == 0:
 		camera.projection = Camera3D.PROJECTION_PERSPECTIVE
 		camera.fov = 60
 		if state == "rolling" and stroke_time >= 0.45:
@@ -790,15 +940,15 @@ func _update_view(dt: float, white: Vector3, direction: Vector3) -> void:
 		camera_now = target
 		camera_initialized = true
 	else: camera_now = camera_now.lerp(target,1-exp(-dt*12))
-	camera.look_at_from_position(camera_now,focus,Vector3.UP if camera_mode == 0 else Vector3.LEFT)
-	get_node("PocketLabels").visible = camera_mode == 1
-	view_cue.visible = camera_mode == 0 and state in ["aim","positioning","stroke","chalking","rolling"] and (state != "rolling" or stroke_time < 0.85) and not rules.ball_in_hand
+	camera.look_at_from_position(camera_now,focus,Vector3.UP if camera_mode == 0 or walking_free else Vector3.LEFT)
+	get_node("PocketLabels").visible = camera_mode == 1 and not walking_free
+	view_cue.visible = not walking_free and camera_mode == 0 and state in ["aim","positioning","stroke","chalking","rolling"] and (state != "rolling" or stroke_time < 0.85) and not rules.ball_in_hand
 	var rest_retract := 0.04 + (power * 0.22 if charging else 0.0)
 	var retract := MOTION.cue_retraction(stroke_time, rest_retract)
 	var tip_contact := white - direction * PHYSICS.R + Vector3.UP * 0.003
 	view_cue.position = tip_contact - cue_strike * retract
 	view_cue.basis = Basis.looking_at(cue_strike, Vector3.UP, true)
-	view_chalk.visible = camera_mode == 0 and state == "chalking"
+	view_chalk.visible = not walking_free and camera_mode == 0 and state == "chalking"
 	if view_chalk.visible:
 		view_cue.visible = true
 		view_cue.position = camera.to_global(Vector3(0.19,-0.12,-0.70))
@@ -807,9 +957,9 @@ func _update_view(dt: float, white: Vector3, direction: Vector3) -> void:
 		view_chalk.transform = MOTION.chalk_pose(view_cue.position,axis,camera.global_basis.x,state_time)
 
 func _draw_aim() -> void:
-	var visible_aim := camera_mode == 0 and _my_turn() and not rules.ball_in_hand
+	var visible_aim := not walking_free and camera_mode == 0 and _my_turn() and not rules.ball_in_hand
 	aim_line.visible = visible_aim
-	ghost.visible = _my_turn() and rules.ball_in_hand
+	ghost.visible = not walking_free and _my_turn() and rules.ball_in_hand
 	ghost.position = _world(placement)
 	ghost.material_override.albedo_color = Color(0.4,1,0.7,0.5) if physics.can_place(placement,rules.kitchen) else Color(1,0.2,0.2,0.5)
 	if not visible_aim: return
@@ -853,11 +1003,11 @@ func _draw_aim() -> void:
 func _hud() -> void:
 	if steam_portraits != null:
 		_refresh_steam_portraits()
-	var my_turn := _my_turn()
+	var my_turn := _my_turn() and not walking_free
 	score_label.text = "%02d × %02d" % [rules.scores[0], rules.scores[1]]
 	var turn_name := names[rules.turn] if rules.turn < names.size() else "Jogador"
 	turn_label.text = "%s • Eq. %d · %s" % [turn_name, rules.turn % 2 + 1, rules.phase_label()]
-	var msg := rules.message
+	var msg := KEYS.fill("sinuca", "{mover}: andar · {andar}: voltar à partida") if walking_free else rules.message
 	if steam_start_button != null:
 		steam_start_button.visible = state == "waiting"
 		steam_start_button.disabled = not _steam_can_start()
@@ -867,6 +1017,7 @@ func _hud() -> void:
 		var connection_label := "Steam" if bool(settings.get("steam", false)) else "LAN • porta %d" % PORT
 		msg += ("\n" if not msg.is_empty() else "") + "%s • %d/%d" % [connection_label, peers.size(), actors.size()]
 	elif network == "join" and local_slot < 0: msg = rules.message if state == "waiting" else "Conectando à sala…"
+	if board.nearby(): msg = KEYS.fill("sinuca","{giz} · Pegar giz da lousa")
 	status_label.text = msg
 	status_label.tooltip_text = msg
 	status_label.visible = not msg.is_empty()
@@ -996,21 +1147,23 @@ func _present_match() -> void:
 ## hand, aiming, the aim locked, charging the stroke.
 func _command_rows() -> Array:
 	var view := ["camera","Visão superior" if camera_mode == 0 else "Primeira pessoa"]
-	if not _my_turn():
-		return [view]
+	if not _my_turn() and not walking_free:
+		return [view,["andar","Andar pelo salão"]] if _can_walk(_walk_slot()) else [view]
+	if walking_free:
+		return [["mover", "Andar pelo salão"], ["mira", "Girar câmera"], ["andar", "Voltar à partida"]]
 	if charging:
 		return [["tecla:Space","Solte para tacar"]]
 	if aim_locked:
 		return [["tecla:Space","(Segure) Carregar a força"],["tacar","Destravar a mira"],["roda","Ajustar a força"],
 			["recusar","Centralizar o efeito"],["giz","Passar giz"]]
 	var aim := ["mira","Mirar com o mouse"] if camera_mode == 1 else ["mouse:%d" % MOUSE_BUTTON_RIGHT,"(Segure e arraste) Mirar"]
-	return [["tacar","Travar a mira"],aim,["precisao","(Segure) Mira de precisão"],["giz","Passar giz"],view]
+	return [["andar","Andar pelo salão"],["tacar","Travar a mira"],aim,["precisao","(Segure) Mira de precisão"],["giz","Passar giz"],view]
 
 ## Tabs of the F1 sheet: aiming, the stroke, the cue ball in hand.
 func _command_tabs() -> Array:
 	return [
 		{"title":"Mira","color":VISUAL.MINT,"items":[["tacar","Clique: travar / destravar"],["mouse:%d" % MOUSE_BUTTON_RIGHT,"Segure e arraste: mirar"],
-			["esquerda","Ajuste fino à esquerda"],["direita","Ajuste fino à direita"],["precisao","Segure: precisão"],["camera","Trocar câmera"],["esc","Pausa e controles"]]},
+			["andar","Caminhar pelo salão / voltar à mira"],["mover","Andar no modo caminhada"],["esquerda","Ajuste fino à esquerda"],["direita","Ajuste fino à direita"],["precisao","Segure: precisão"],["camera","Trocar câmera"],["esc","Pausa e controles"]]},
 		{"title":"Tacada","color":VISUAL.YELLOW,"items":[["tecla:Space","Segure: força · solte: taca"],["roda","Ajustar a força"],
 			["frente","Mais força"],["tras","Menos força"],["recusar","Centralizar efeito"],["giz","Passar giz"]]},
 	]
@@ -1038,6 +1191,7 @@ func _build_network() -> void:
 	api.connection_failed.connect(func(): rules.message = "Conexão falhou • confira IP, porta e firewall"; state = "waiting")
 	api.server_disconnected.connect(func(): rules.message = "O anfitrião desconectou"; state = "waiting"; local_slot = -1)
 	api.peer_disconnected.connect(func(id):
+		walkers.erase(peers.get(id,-1))
 		peers.erase(id)
 		last_requests.erase(id)
 		steam_ready.erase(id))
@@ -1126,6 +1280,7 @@ func _join(look: Dictionary, wanted := "") -> void:
 		_assign.rpc_id(sender,fixed,actors.size())
 		_roster.rpc(names,looks)
 		_snap.rpc_id(sender,_snapshot())
+		board.sync_to(sender)
 		_olimp_try_start()
 		return
 	for slot in range(1,actors.size()):
@@ -1139,6 +1294,7 @@ func _join(look: Dictionary, wanted := "") -> void:
 			_assign.rpc_id(sender,slot,actors.size())
 			_roster.rpc(names,looks)
 			_snap.rpc_id(sender,_snapshot())
+			board.sync_to(sender)
 			return
 
 @rpc("authority","call_remote","reliable")
@@ -1169,7 +1325,7 @@ func request(data: Dictionary) -> void:
 	_accept_command(peers[sender],data)
 
 func _snapshot() -> PackedByteArray:
-	var data := {"rules":rules.snapshot(),"balls":physics.balls,"state":state,"time":state_time,"stroke":stroke_time,"direction":shot_direction,"white":shot_white,"chalk":chalk,"angle":angle,"called":called,"pocket":pocket}
+	var data := {"rules":rules.snapshot(),"balls":physics.balls,"state":state,"time":state_time,"stroke":stroke_time,"direction":shot_direction,"white":shot_white,"chalk":chalk,"angle":angle,"called":called,"pocket":pocket,"walkers":walkers}
 	return var_to_bytes(data).compress(FileAccess.COMPRESSION_DEFLATE)
 
 @rpc("authority","call_remote","unreliable_ordered")
@@ -1186,6 +1342,9 @@ func _snap(packet: PackedByteArray) -> void:
 	shot_white = data.white
 	chalk.assign(data.chalk)
 	if old_turn != rules.turn or (old_state != "aim" and state == "aim"): _prepare_turn()
+	walkers = data.get("walkers", {}).duplicate()
+	walkers.erase(local_slot)
+	if walking_free: walkers[local_slot] = walk_target
 	remote_state = data
 	for id in physics.balls.size():
 		physics.balls[id].live = data.balls[id].live

@@ -106,6 +106,12 @@ func _ready() -> void :
 	_ensure_voice_bus()
 	_ensure_announcer_bus()
 	_load_settings()
+	# Start editor play sessions fullscreen, keeping explicit window overrides.
+	var args := OS.get_cmdline_args()
+	if OS.has_feature("editor") and DisplayServer.get_name() != "headless" \
+			and (not AppData.is_harness() or "--editor-pid" in args) \
+			and "--windowed" not in args and "--resolution" not in args and "--window" not in LaunchGate.dev_args():
+		window_mode = WindowMode.FULLSCREEN
 	apply_pad_focus()
 	set_process(false)
 

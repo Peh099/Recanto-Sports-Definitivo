@@ -86,6 +86,7 @@ const COMMANDS := {
 		["precisao", "Mira de precisão", {"t":"key","c":KEY_SHIFT}, {"t":"joya","c":JOY_AXIS_TRIGGER_LEFT}],
 		["recusar", "Centralizar efeito", {"t":"key","c":KEY_Q}, {"t":"joyb","c":JOY_BUTTON_B}],
 		["camera", "Trocar câmera", {"t":"key","c":KEY_C}, {"t":"joyb","c":JOY_BUTTON_BACK}],
+		["andar", "Alternar caminhada livre", {"t":"key","c":KEY_F}, {"t":"joyb","c":JOY_BUTTON_LEFT_SHOULDER}],
 	],
 	"futebol": [
 		["frente", "Mover para frente", {"t": "key", "c": KEY_W}, {}],

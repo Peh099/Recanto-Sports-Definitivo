@@ -312,11 +312,10 @@ static func build(parent: Node3D, physics: RefCounted) -> void:
 
 	var felt := _polygon(parent,felt_outline(),T.H,cloth)
 	felt.name = "Pano"
-	var floor_mat := T.material(Color("#24201c"),0.56)
-	var floor := T.box(parent,Vector3(0,-0.04,0),Vector3(10,0.08,10),Color.WHITE)
-	floor.material_override = floor_mat
-	for i in range(-15,16):
-		T.box(parent,Vector3(i*0.32,0.001,0),Vector3(0.004,0.001,10),Color("#161512"))
+	T.box(parent,Vector3(0,-0.04,0),Vector3(9.6,0.08,11.6),Color("#a45242"))
+	for i in range(-5,6):
+		T.box(parent,Vector3(i*0.9,0.001,0),Vector3(0.006,0.001,11.6),Color("#73382d"))
+		T.box(parent,Vector3(0,0.001,i),Vector3(9.6,0.001,0.006),Color("#73382d"))
 
 	# Closed recessed slate base & full-length continuous cabinet aprons (zero gaps or loose wood).
 	var under_bed := T.box(parent, Vector3(0.0, T.H - 0.045, 0.0), Vector3(P.HALF.x * 2.0 + 0.20, 0.08, P.HALF.y * 2.0 + 0.20), Color("#151413"))
@@ -440,12 +439,7 @@ static func build(parent: Node3D, physics: RefCounted) -> void:
 		for p: Vector2 in P.SPOTS:
 			T.rod(parent,Vector3(p.x,T.H,p.y),Vector3(p.x,T.H+0.0005,p.y),0.002,Color("#aec098"))
 
-	# Quiet club room; balanced overhead pool lighting so metal castings, wood grain, and balls pop.
-	for side in [-1,1]:
-		T.box(parent,Vector3(side*3,1.35,0),Vector3(0.12,2.7,8),Color("#303b35"))
-		T.box(parent,Vector3(side*2.6,0.3,0),Vector3(0.45,0.6,3.4),Color("#282220"))
-		T.box(parent,Vector3(0,1.35,side*3.7),Vector3(6,2.7,0.1),Color("#303b35"))
-		T.box(parent,Vector3(0,0.5,side*3.62),Vector3(6,0.95,0.04),Color("#201b18"))
+	load("res://game/billiards/bar_room.gd").build(parent)
 	for z in [-0.75,0.75]:
 		var light := OmniLight3D.new()
 		light.position = Vector3(0,2.35,z)
