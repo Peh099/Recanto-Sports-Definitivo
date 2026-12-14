@@ -43,12 +43,13 @@ static func _bar(w: Node3D) -> void:
 				T.rod(w,neck,neck+Vector3.UP*0.09,0.029,tint,0.021)
 				T.rod(w,base+Vector3.UP*0.055,base+Vector3.UP*0.125,0.061,BRASS)
 		var bulb := Vector3(side*1.87,2.04,-0.04)
-		T.rod(w,bulb,bulb+Vector3.UP*0.7,0.012,DARK)
+		T.rod(w,bulb,bulb+Vector3.UP*(CEILING_H - bulb.y),0.012,DARK)
 		T.rod(w,bulb,bulb+Vector3.UP*0.18,0.245,Color("#b94d23"),0.065)
 		T.rod(w,bulb-Vector3.UP*0.02,bulb,0.22,BRASS)
 		_light(w,bulb-Vector3.UP*0.16,Color("#ffae51"))
 
 const HALF := Vector2(4.8, 5.8)
+const CEILING_H := 4.4
 const BLUE := Color("#2783aa")
 const SKY := Color("#87d9fb")
 const CREAM := Color("#fff4cd")
@@ -108,7 +109,7 @@ static func _flags(w: Node3D) -> void:
 		for i in 128:
 			var length := rng.randf_range(0.16,0.56)
 			var b := Basis(Vector3.BACK,rng.randf_range(-0.56,0.56)).scaled_local(Vector3(0.046,length,0.006))
-			var pos := Vector3((i-63.5)*0.075,2.95-length/2-0.17*sin(i*PI/128),-5.55+row*3.45)
+			var pos := Vector3((i-63.5)*0.075,CEILING_H - 0.12 - length/2 - 0.17*sin(i*PI/128),-5.55+row*3.45)
 			batch.set_instance_transform(row*128+i,Transform3D(b,pos))
 			batch.set_instance_color(row*128+i,[BRASS,CREAM,Color("#15965e"),Color("#267cf4")][rng.randi()%4])
 	var ribbons := MultiMeshInstance3D.new()
@@ -130,17 +131,19 @@ static func build(parent: Node3D) -> void:
 	counter.position.x = -HALF.x
 	counter.rotation.y = PI/2
 	_bar(counter)
+	var bar_header_h := CEILING_H - 2.7
+	var street_header_h := CEILING_H - 2.66
 	for side in [-1,1]:
 		if side == 1:
-			T.box(w,Vector3(4.86,1.5,0),Vector3(0.12,3,11.6),BLUE)
+			T.box(w,Vector3(4.86,CEILING_H*0.5,0),Vector3(0.12,CEILING_H,11.6),BLUE)
 		else:
 			for end in [-1,1]:
-				T.box(w,Vector3(-4.86,1.5,end*4.37),Vector3(0.12,3,2.86),BLUE)
-			T.box(w,Vector3(-4.86,2.85,0),Vector3(0.12,0.3,6),BLUE)
-		T.box(w,Vector3(side*3.68,1.5,-5.87),Vector3(2.25,3,0.14),BLUE)
+				T.box(w,Vector3(-4.86,CEILING_H*0.5,end*4.37),Vector3(0.12,CEILING_H,2.86),BLUE)
+			T.box(w,Vector3(-4.86,2.7+bar_header_h*0.5,0),Vector3(0.12,bar_header_h,6),BLUE)
+		T.box(w,Vector3(side*3.68,CEILING_H*0.5,-5.87),Vector3(2.25,CEILING_H,0.14),BLUE)
 		T.box(w,Vector3(side*4.79,0.16,0),Vector3(0.04,0.32,11.6),Color("#125374"))
-	T.box(w,Vector3(0,1.5,5.86),Vector3(9.6,3,0.12),BLUE)
-	T.box(w,Vector3(0,2.83,-5.8),Vector3(9.6,0.34,0.24),BLUE)
+	T.box(w,Vector3(0,CEILING_H*0.5,5.86),Vector3(9.6,CEILING_H,0.12),BLUE)
+	T.box(w,Vector3(0,2.66+street_header_h*0.5,-5.8),Vector3(9.6,street_header_h,0.24),BLUE)
 	for panel in w.get_children():
 		if panel is MeshInstance3D and panel.material_override.albedo_color.is_equal_approx(BLUE):
 			var plaster := ShaderMaterial.new()
@@ -151,7 +154,7 @@ static func build(parent: Node3D) -> void:
 	plane.size = Vector2(9.6,11.6)
 	roof.mesh = plane
 	roof.rotation.x = PI
-	roof.position.y = 3
+	roof.position.y = CEILING_H
 	roof.material_override = T.material(Color("#493127"),1.0)
 	roof.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	w.add_child(roof)

@@ -175,6 +175,58 @@ func _apply_finger_rotations(curl: float, spread: float) -> void:
 	_thumb.rotation = Vector3(oppose, twist, -_side * abduct)
 	_thumb_tip.rotation.x = lerpf(0.16, 0.74, curl)
 
+## Real-life billiards open-bridge finger pose: arched fingers fanning gently
+## forward onto the cloth while the thumb presses upward alongside the index
+## finger to form a crisp V-groove cradle under the cue shaft.
+func pose_billiards_bridge(arch := 0.0, dt := 0.0) -> void:
+	arch = clampf(arch, 0.0, 1.0)
+	var blend := 1.0 - exp(-20.0 * dt) if dt > 0.0 else 1.0
+	# Order: i=0 pinky, i=1 ring, i=2 middle, i=3 index.
+	# Extended forward at the knuckles and gently arched down at PIP/DIP so
+	# the fingers read clearly in first-person and plant cleanly on the cloth.
+	var mcp_x := [
+		lerpf(0.24, 0.40, arch),
+		lerpf(0.18, 0.34, arch),
+		lerpf(0.12, 0.28, arch),
+		lerpf(0.06, 0.22, arch),
+	]
+	var pip_x := [
+		lerpf(0.46, 0.38, arch),
+		lerpf(0.50, 0.42, arch),
+		lerpf(0.48, 0.40, arch),
+		lerpf(0.42, 0.34, arch),
+	]
+	var dip_x := [
+		lerpf(0.16, 0.12, arch),
+		lerpf(0.18, 0.14, arch),
+		lerpf(0.16, 0.12, arch),
+		lerpf(0.14, 0.10, arch),
+	]
+	# Positive splay tilts toward thumb/cue side (-X for left hand); negative fans outward.
+	var splay := [-0.24, -0.12, -0.02, 0.05]
+	for i in _knuckles.size():
+		var target_k := Vector3(float(mcp_x[i]), 0.0, -_side * float(splay[i]))
+		_knuckles[i].rotation = _knuckles[i].rotation.lerp(target_k, blend)
+		_middle_joints[i].rotation.x = lerpf(_middle_joints[i].rotation.x, float(pip_x[i]), blend)
+		_tips[i].rotation.x = lerpf(_tips[i].rotation.x, float(dip_x[i]), blend)
+	# Thumb tucked snugly beside index and angled slightly dorsally (-X rot) so
+	# its upper side and the index knuckle form the V-groove under the cue.
+	var target_thumb := Vector3(lerpf(-0.20, -0.14, arch), _side * 0.34, -_side * 0.18)
+	_thumb.rotation = _thumb.rotation.lerp(target_thumb, blend)
+	_thumb_tip.rotation.x = lerpf(_thumb_tip.rotation.x, -0.06, blend)
+
+## Swap or clear the fitted wrist/palm accessory (e.g. when the active shooter
+## changes in hotseat billiards).
+func set_wrist_accessory(wrist_part: String, wrist_colors: Array = []) -> void:
+	if _wrist_accessory != null:
+		_wrist_accessory.queue_free()
+		_wrist_accessory = null
+	if _palm_accessory != null:
+		_palm_accessory.queue_free()
+		_palm_accessory = null
+	if not wrist_part.is_empty():
+		_build_wrist_accessory(wrist_part, wrist_colors)
+
 func _forearm_radii(y: float) -> Vector2:
 	var t := clampf((y + FOREARM_REST_LENGTH) / (FOREARM_REST_LENGTH - 0.02), 0.0, 1.0)
 	var belly := sin(t * PI * 0.85) * 0.004

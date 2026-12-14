@@ -13,8 +13,8 @@ const WRIST_OFFSET := 0.070
 ## Saddle point between the left thumb and index knuckle in _hand_node space
 ## (unscaled FP_VIEW_ARM units: -X is screen-right/thumb side, +Y is toward
 ## fingertips, -Z is dorsal/upward).
-const V_GROOVE_LOCAL := Vector3(-0.043, 0.015, -0.016)
-const CUE_SHAFT_RADIUS := 0.0065
+const V_GROOVE_LOCAL := Vector3(-0.048, 0.014, -0.025)
+const CUE_SHAFT_RADIUS := 0.0075
 
 var palm := Node3D.new()
 var shaft: Node3D
@@ -91,10 +91,10 @@ func pose(white: Vector3, flat: Vector3, strike: Vector3, pull: float, tint: Col
 	shaft.position = white - flat * P.R + Vector3.UP * 0.003 - strike * pull
 	palm.basis = Basis.looking_at(flat, Vector3.UP)
 
-	var goal := 0.14
-	var fallback := 0.14
+	var goal := 0.22
+	var fallback := 0.22
 	var has_fallback := false
-	for i in 19:
+	for i in 12:
 		var trial := 0.30 - i * 0.01
 		var sample := white - flat * trial
 		if clearance(sample) < -0.135:
@@ -109,17 +109,17 @@ func pose(white: Vector3, flat: Vector3, strike: Vector3, pull: float, tint: Col
 		if not has_fallback:
 			fallback = trial
 			has_fallback = true
-		if _near_pocket(sample, 0.105):
+		if _near_pocket(sample, 0.095):
 			continue
 		goal = trial
 		break
-	if goal == 0.14 and has_fallback and not _near_pocket(white - flat * fallback, 0.04):
+	if goal == 0.22 and has_fallback:
 		goal = fallback
 
 	distance = move_toward(distance, goal, dt * 1.8) if visible else goal
 	var base := white - flat * distance
 	base.y = surface(base)
-	if _near_pocket(base, 0.125):
+	if _near_pocket(base, 0.115):
 		base.y = maxf(base.y, T.H + 0.056)
 	palm.position = base
 
@@ -127,7 +127,7 @@ func pose(white: Vector3, flat: Vector3, strike: Vector3, pull: float, tint: Col
 		var along := maxf(0.0, distance - P.R)
 		var cue_y := white.y + 0.003 - strike.y * along
 		var cue_local_y := clampf(cue_y - base.y, 0.014, 0.095)
-		var arch := smoothstep(0.026, 0.068, cue_local_y)
+		var arch := smoothstep(0.028, 0.070, cue_local_y)
 
 		# Left hand open-bridge basis in palm local space:
 		# Base flat left hand: +X = screen-left, +Y = forward (-Z), +Z = palm down (-Y).
@@ -135,20 +135,22 @@ func pose(white: Vector3, flat: Vector3, strike: Vector3, pull: float, tint: Col
 		# Ergonomic open-bridge orientation: slight inward yaw toward cue line,
 		# upward arch at the knuckles, and gentle pronation so the pinky side
 		# settles toward the cloth while the thumb-index V rises under the cue.
-		var yaw := Basis(Vector3.UP, -0.22)
-		var pitch := Basis(Vector3.RIGHT, lerpf(0.26, 0.42, arch))
-		var roll := Basis(Vector3.FORWARD, 0.09)
+		var yaw := Basis(Vector3.UP, -0.20)
+		var pitch := Basis(Vector3.RIGHT, lerpf(0.18, 0.34, arch))
+		var roll := Basis(Vector3.FORWARD, 0.08)
 		var hand_basis := (yaw * pitch * roll * flat_left).orthonormalized()
 
 		# Position the wrist so the thumb-index V-groove lands directly under
-		# the cue shaft centerline (zero sideways detachment).
+		# the cue shaft centerline (zero clipping, zero sideways detachment).
 		var target_v := Vector3(0.0, (cue_local_y - CUE_SHAFT_RADIUS) / HAND_SCALE, 0.0)
 		var v_from_wrist := hand_basis * (Vector3(0.0, WRIST_OFFSET, 0.0) + V_GROOVE_LOCAL)
 		var wrist := target_v - v_from_wrist
-		wrist.y = maxf(wrist.y, 0.026 / HAND_SCALE)
+		wrist.y = maxf(wrist.y, 0.012 / HAND_SCALE)
 
-		var elbow := wrist + Vector3(-0.30, 0.12 + 0.04 * arch, 0.38)
-		var shoulder := elbow + Vector3(-0.20, 0.28, 0.34)
+		# Keep forearm and upper arm at natural 1:1 anatomical rest length
+		# (0.35 in hand_rig space) so the arm never looks stretched from higher angles.
+		var elbow := wrist + Vector3(-0.21, 0.04 + 0.03 * arch, 0.27).normalized() * 0.35
+		var shoulder := elbow + Vector3(-0.14, 0.19, 0.26).normalized() * 0.35
 
 		var pose_dt := dt if visible else 0.0
 		_fp_arm.pose_billiards_bridge(arch, pose_dt)
