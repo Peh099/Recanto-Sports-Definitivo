@@ -91,6 +91,10 @@ static func build(g: Node3D) -> void:
 	row.add_theme_constant_override("separation", 5)
 	toolbar.add_child(row)
 	g.view_button = _compact_btn(g._button(row, "Visão superior [C]", g.toggle_view), 12, 26.0)
+	if g._test_third_person_available():
+		g.test_view_button = _compact_btn(g._button(row, "Teste: 1ªP [T]", g.toggle_test_third_person), 12, 26.0)
+		g.test_view_button.tooltip_text = "Modo teste: alterna entre 1ª e 3ª pessoa na sua vez de jogar"
+		g._refresh_test_view_button()
 	g.tacada_button = _compact_btn(g._button(row, "Tacada", func():
 		if g._my_turn(): g.options_panel.visible = not g.options_panel.visible), 12, 26.0)
 	_compact_btn(g._button(row, "Ⅱ", func(): g.pause_menu.set_open(true)), 12, 26.0)

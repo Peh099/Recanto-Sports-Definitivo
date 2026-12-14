@@ -64,6 +64,12 @@ var remote_state := {}
 var reward_sent := false
 var camera: Camera3D
 var camera_mode := 0
+## Test-only toggle: lets the local player view their own avatar in third person
+## on their own turn and switch back and forth with first person.
+var test_third_person := false
+var test_orbit_yaw := 0.0
+var test_orbit_pitch := 0.42
+var test_orbit_dist := 2.40
 var board := preload("res://game/billiards/chalkboard.gd").new()
 var walking_free := false
 var _auto_walk_turn := false
@@ -90,6 +96,7 @@ var footer_panel: Control
 var power_panel: Control
 var tacada_button: Button
 var view_button: Button
+var test_view_button: Button
 var aim_line: MeshInstance3D
 var ghost: MeshInstance3D
 var score_label: Label
@@ -138,6 +145,7 @@ var started: bool:
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	settings = GameConfig.get_meta("sinuca_settings",{}).duplicate(true)
+	test_third_person = bool(settings.get("test_third_person", false))
 	olimp = settings.get("olimpiada",{})
 	network = String(settings.get("network",""))
 	host = network != "join"
@@ -672,7 +680,26 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if walking_free: return
+	if _test_third_person_available() and not pause_menu.is_open() and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_T:
+		toggle_test_third_person()
+		get_viewport().set_input_as_handled()
+		return
 	if KEYS.pressed("sinuca","camera",event): toggle_view()
+	if test_third_person and camera_mode == 0 and not pause_menu.is_open():
+		if event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_RIGHT) and not charging:
+			test_orbit_yaw += event.relative.x * 0.006
+			test_orbit_pitch = clampf(test_orbit_pitch + event.relative.y * 0.005, -0.08, 1.15)
+			get_viewport().set_input_as_handled()
+			return
+		if event is InputEventMouseButton and event.pressed and not aim_locked and not charging:
+			if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+				test_orbit_dist = clampf(test_orbit_dist - 0.18, 1.0, 4.2)
+				get_viewport().set_input_as_handled()
+				return
+			if event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				test_orbit_dist = clampf(test_orbit_dist + 0.18, 1.0, 4.2)
+				get_viewport().set_input_as_handled()
+				return
 	if not _my_turn() or pause_menu.is_open(): return
 	if camera_mode == 1:
 		return
@@ -858,7 +885,10 @@ func _process(dt: float) -> void:
 	var t := INF
 	if absf(back.x) > 0.0001: t = minf(t,((1.025 if back.x > 0 else -1.025)-white.x)/back.x)
 	if absf(back.z) > 0.0001: t = minf(t,((1.75 if back.z > 0 else -1.75)-white.z)/back.z)
-	var behind := white+back*t
+	# Never strand the shooter 2+ meters away at the far end rail when the cue
+	# ball is near the opposite end: project onto the nearest side rail instead,
+	# just as a real player steps to the side of the table for a long reach.
+	var behind := white + back * minf(t, 1.15)
 	behind.y = 0
 	var active_goal := MOTION.nearest(behind)
 	var active_idx := rules.turn if rules.turn >= 0 and rules.turn < actors.size() else 0
@@ -922,8 +952,33 @@ func _process(dt: float) -> void:
 	_draw_aim()
 	_hud()
 
+func _test_third_person_available() -> bool:
+	return OS.is_debug_build() or bool(settings.get("test_third_person", false))
+
+func toggle_test_third_person() -> void:
+	if not _test_third_person_available():
+		return
+	test_third_person = not test_third_person
+	if test_third_person:
+		if camera_mode == 1:
+			camera_mode = 0
+		var dir := Vector3(cos(angle), 0.0, sin(angle))
+		var offset := -dir * 1.65 + dir.cross(Vector3.UP) * (1.75 * MOTION.CUE_SIDE)
+		test_orbit_yaw = atan2(offset.z, offset.x)
+		test_orbit_pitch = 0.42
+		test_orbit_dist = 2.40
+	camera_initialized = false
+	_refresh_test_view_button()
+
+func _refresh_test_view_button() -> void:
+	if test_view_button == null:
+		return
+	test_view_button.text = "Teste: 3ªP [T]" if test_third_person else "Teste: 1ªP [T]"
+	VISUAL.button(test_view_button, "primary" if test_third_person else "secondary", VISUAL.YELLOW if test_third_person else VISUAL.MINT)
+	preload("res://game/billiards/hud.gd")._compact_btn(test_view_button, 12, 26.0)
+
 func _local_shot() -> bool:
-	return not presenting and not walking_free and camera_mode == 0 and not rules.ball_in_hand and (state in ["aim","positioning","stroke"] or (state == "rolling" and stroke_time < 0.45)) and (local_slot == rules.turn if not network.is_empty() else _human(rules.turn))
+	return not test_third_person and not presenting and not walking_free and camera_mode == 0 and not rules.ball_in_hand and (state in ["aim","positioning","stroke"] or (state == "rolling" and stroke_time < 0.45)) and (local_slot == rules.turn if not network.is_empty() else _human(rules.turn))
 
 func toggle_view() -> void:
 	camera_mode = 1-camera_mode
@@ -986,9 +1041,18 @@ func _update_view(dt: float, white: Vector3, direction: Vector3, rail_distance :
 			var live_white := _world(physics.balls[0].p) if physics.balls[0].live else Vector3(0, TABLE.H, 0)
 			target = white - direction * cam_back + Vector3.UP * (view_pitch + 1.05) - direction.cross(Vector3.UP) * 0.65
 			focus = white.lerp(live_white, 0.55) + Vector3.UP * 0.025
+		elif test_third_person:
+			var player: Vector3 = actors[rules.turn].root.position
+			focus = player + Vector3.UP * (TABLE.H + 0.16)
+			var horiz := cos(test_orbit_pitch) * test_orbit_dist
+			var offset := Vector3(cos(test_orbit_yaw) * horiz, sin(test_orbit_pitch) * test_orbit_dist, sin(test_orbit_yaw) * horiz)
+			target = focus + offset
+			target.x = clampf(target.x, -ROOM.HALF.x + 0.22, ROOM.HALF.x - 0.22)
+			target.z = clampf(target.z, -ROOM.HALF.y + 0.22, ROOM.HALF.y - 0.22)
+			target.y = clampf(target.y, 0.35, ROOM.CEILING_H - 0.25)
 		else:
 			var player: Vector3 = actors[rules.turn].root.position
-			target = player - direction * 1.65 + Vector3.UP * 1.92 - direction.cross(Vector3.UP) * 1.75
+			target = player - direction * 1.65 + Vector3.UP * 1.92 + direction.cross(Vector3.UP) * (1.75 * MOTION.CUE_SIDE)
 			focus = (player + Vector3.UP * TABLE.H).lerp(white,0.28)
 	else:
 		camera.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -1098,7 +1162,9 @@ func _hud() -> void:
 	refuse_button.visible = my_turn and rules.can_refuse
 	accept_break.visible = choose_break
 	repeat_break.visible = choose_break
-	view_button.text = "1ª pessoa [C]" if camera_mode == 1 else "Visão mesa [C]"
+	view_button.text = ("3ª pessoa [C]" if test_third_person else "1ª pessoa [C]") if camera_mode == 1 else "Visão mesa [C]"
+	if test_view_button != null:
+		test_view_button.visible = _test_third_person_available() and not walking_free
 	power_panel.visible = my_turn and (not options_panel.visible or charging)
 	if painel != null: painel.set_rows(_command_rows())
 	# The old result panel gave way to the shared end screen; a guest's closes
@@ -1197,7 +1263,7 @@ func _present_match() -> void:
 ## Commands of the moment on the card (painel_comandos.gd): the cue ball in
 ## hand, aiming, the aim locked, charging the stroke.
 func _command_rows() -> Array:
-	var view := ["camera","Visão superior" if camera_mode == 0 else "Primeira pessoa"]
+	var view := ["camera","Visão superior" if camera_mode == 0 else ("Terceira pessoa" if test_third_person else "Primeira pessoa")]
 	if not _my_turn() and not walking_free:
 		return [view,["andar","Andar pelo salão"]] if _can_walk(_walk_slot()) else [view]
 	if walking_free:
@@ -1207,10 +1273,16 @@ func _command_rows() -> Array:
 	if charging:
 		return [["tecla:Space","Solte para tacar"]]
 	if aim_locked:
-		return [["tecla:Space","(Segure) Carregar a força"],["tacar","Destravar a mira"],["roda","Ajustar a força"],
+		var locked_rows := [["tecla:Space","(Segure) Carregar a força"],["tacar","Destravar a mira"],["roda","Ajustar a força"],
 			["recusar","Centralizar o efeito"],["giz","Passar giz"]]
-	var aim := ["mira","Mirar com o mouse"] if camera_mode == 1 else ["mouse:%d" % MOUSE_BUTTON_RIGHT,"(Segure e arraste) Mirar"]
-	return [["andar","Andar pelo salão"],["tacar","Travar a mira"],aim,["precisao","(Segure) Mira de precisão"],["giz","Passar giz"],view]
+		if _test_third_person_available():
+			locked_rows.append(["tecla:T","Teste: 1ª pessoa" if test_third_person else "Teste: 3ª pessoa"])
+		return locked_rows
+	var aim := ["mira","Mirar com o mouse"] if camera_mode == 1 else (["mouse:%d" % MOUSE_BUTTON_RIGHT,"(Segure e arraste) Girar câmera"] if test_third_person else ["mouse:%d" % MOUSE_BUTTON_RIGHT,"(Segure e arraste) Mirar"])
+	var rows := [["andar","Andar pelo salão"],["tacar","Travar a mira"],aim,["precisao","(Segure) Mira de precisão"],["giz","Passar giz"],view]
+	if _test_third_person_available():
+		rows.append(["tecla:T","Teste: 1ª pessoa" if test_third_person else "Teste: 3ª pessoa"])
+	return rows
 
 ## Tabs of the F1 sheet: aiming, the stroke, the cue ball in hand.
 func _command_tabs() -> Array:
