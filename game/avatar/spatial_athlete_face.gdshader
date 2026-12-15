@@ -41,6 +41,9 @@ uniform vec3 lining_color : source_color = vec3(0.07, 0.07, 0.08);
 // through their leather. It eases back over the last centimeter. -1 = off.
 uniform float foot_tuck_below = -1.0;
 uniform float foot_tuck_depth = 0.004;
+// Below this rest height (m) the body is not drawn: a worn foot (the open
+// sandal's, its own surface) replaces the body's foot there. Off when < 0.
+uniform float foot_cut_below = -1.0;
 group_uniforms hair_cap;
 // With a hair cut on, the scalp above the hairline takes the hair color, so no
 // bare skin shows between strands. 0 = bald.
@@ -308,6 +311,9 @@ void vertex() {
 
 void fragment() {
 	vec2 rest = UV;   // (x, height)
+	if (foot_cut_below >= 0.0 && rest.y < foot_cut_below) {
+		discard;
+	}
 	float side_sign = rest.x >= 0.0 ? 1.0 : -1.0;
 	float on_face = smoothstep(face_front - face_depth, face_front - face_depth * 0.6, UV2.x) * step(face_min_height, rest.y);
 	vec2 local = vec2(abs(rest.x) - eye_center.x, rest.y - eye_center.y);

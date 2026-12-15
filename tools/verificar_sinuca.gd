@@ -97,7 +97,7 @@ func _bridge_image(title: String, from_left := false) -> void:
 	if not capture:
 		return
 	var actor = game.actors[0]
-	var bridge: Vector3 = actor.animator.palm_surface(actor.FREE_HAND)[0]
+	var bridge: Vector3 = actor.hand_point(actor.FREE_HAND)
 	var direction: Vector3 = actor.cue.global_basis.z
 	var side := direction.cross(Vector3.UP)
 	var camera: Camera3D = game.camera
@@ -223,7 +223,7 @@ func _run() -> void:
 	tick(0.06)
 	point = chalking_actor.chalk_mesh.position - chalking_actor.cue.basis.z * 0.011
 	check(point.distance_to(chalking_actor.cue.position) < 0.001,"avatar chalk face meets the tip")
-	var chalk_gap: float = chalking_actor.chalk_mesh.position.distance_to(chalking_actor.animator.palm_surface(chalking_actor.FREE_HAND)[0])
+	var chalk_gap: float = chalking_actor.chalk_mesh.position.distance_to(chalking_actor.hand_point(chalking_actor.FREE_HAND))
 	check(chalk_gap < 0.08,"chalk remains in reach of the supporting hand (%.3f m)" % chalk_gap)
 	check((chalking_actor.cue.position - chalking_actor.cue.basis.z * chalking_actor.CUE_LENGTH).y > 0.0,"cue butt clears the floor during chalking")
 	if capture:
@@ -271,7 +271,7 @@ func _run() -> void:
 	for i in 900:
 		tick(1.0/60)
 		if game.state == "stroke" and game.stroke_time >= 0.10 and not bridge_before.is_finite():
-			bridge_before = game.actors[0].animator.palm_surface(game.actors[0].FREE_HAND)[0]
+			bridge_before = game.actors[0].hand_point(game.actors[0].FREE_HAND)
 			await _bridge_image("03a-ponte-preparo")
 			await _bridge_image("03a-ponte-preparo-esquerda", true)
 			# The bridge arm (the left) stays out of the body and the table.
@@ -304,7 +304,7 @@ func _run() -> void:
 	await _bridge_image("03b-ponte-impacto")
 	tick(0.12)
 	await _bridge_image("03c-ponte-acompanhamento")
-	var bridge_after: Vector3 = game.actors[0].animator.palm_surface(game.actors[0].FREE_HAND)[0]
+	var bridge_after: Vector3 = game.actors[0].hand_point(game.actors[0].FREE_HAND)
 	var bridge_drift := bridge_before.distance_to(bridge_after)
 	check(bridge_before.is_finite() and bridge_drift < 0.02, "bridge hand stays on the same spot through the stroke (%.3f m)" % bridge_drift)
 	print("SINUCA_BRIDGE drift_m=", bridge_drift)

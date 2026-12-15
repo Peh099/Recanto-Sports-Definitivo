@@ -1,0 +1,13 @@
+Sinuca 3ª pessoa — mãos e alcance (tools/captura_sinuca_maos.gd), 2026-12-14
+grip_err = distância (m) do centro da pegada da mão nova ao ponto de pegada no taco.
+ANTES (mão luva do avatar):
+  reta-comprida 0.073 | diagonal-canto 0.062 | meio-mesa-45 0.148 | meio-mesa-135 0.148
+DEPOIS:
+SINUCA_MAOS reta-comprida grip_err=0.0 grip_behind_shoulder=0.403 bridge_to_cue=0.006
+SINUCA_MAOS reta-lateral grip_err=0.0 grip_behind_shoulder=0.333 bridge_to_cue=0.002
+SINUCA_MAOS diagonal-canto grip_err=0.0 grip_behind_shoulder=0.316 bridge_to_cue=0.007
+SINUCA_MAOS diagonal-oposta grip_err=0.0 grip_behind_shoulder=0.257 bridge_to_cue=0.007
+SINUCA_MAOS canto-junto-tabela grip_err=0.0 grip_behind_shoulder=0.04 bridge_to_cue=0.007
+SINUCA_MAOS meio-mesa-45 grip_err=0.006 grip_behind_shoulder=-0.34 bridge_to_cue=0.007
+SINUCA_MAOS meio-mesa-135 grip_err=0.005 grip_behind_shoulder=-0.341 bridge_to_cue=0.007
+SINUCA_MAOS perto-tabela grip_err=0.0 grip_behind_shoulder=0.339 bridge_to_cue=0.001

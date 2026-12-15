@@ -25,6 +25,10 @@ var _thumb_tip := Node3D.new()
 var _skin: Material
 var _acc_base_rx := 0.043
 var _acc_base_rz := 0.036
+## Thin wrist-sized forearm and upper arm, tapering thinner toward the elbow:
+## for a hand drawn on another arm's wrist (billiards hands_3p.gd), its short
+## forearm stub comes out of that arm with no visible step. Set before setup().
+var narrow_forearm := false
 
 # Smoothed orientation and finger state so transitions between dribble, shot,
 # pass, defense, and release never snap in a single frame.
@@ -178,9 +182,9 @@ func _apply_finger_rotations(curl: float, spread: float) -> void:
 ## Real-life billiards open-bridge finger pose: arched fingers fanning gently
 ## forward onto the cloth while the thumb presses upward alongside the index
 ## finger to form a crisp V-groove cradle under the cue shaft.
-func pose_billiards_bridge(arch := 0.0, dt := 0.0) -> void:
+func pose_billiards_bridge(arch := 0.0, dt := 0.0, weight := 1.0) -> void:
 	arch = clampf(arch, 0.0, 1.0)
-	var blend := 1.0 - exp(-20.0 * dt) if dt > 0.0 else 1.0
+	var blend := (1.0 - exp(-20.0 * dt) if dt > 0.0 else 1.0) * clampf(weight, 0.0, 1.0)
 	# Order: i=0 pinky, i=1 ring, i=2 middle, i=3 index.
 	# Extended forward at the knuckles and gently arched down at PIP/DIP so
 	# the fingers read clearly in first-person and plant cleanly on the cloth.
@@ -215,6 +219,48 @@ func pose_billiards_bridge(arch := 0.0, dt := 0.0) -> void:
 	_thumb.rotation = _thumb.rotation.lerp(target_thumb, blend)
 	_thumb_tip.rotation.x = lerpf(_thumb_tip.rotation.x, -0.06, blend)
 
+## Real cue grip: index and middle fingers wrap firmly around the cue, ring
+## and pinky a little looser, and the thumb closes over it from the other side.
+## [param weight] blends from the pose the hand has now (0) to the grip (1).
+func pose_billiards_grip(weight := 1.0) -> void:
+	weight = clampf(weight, 0.0, 1.0)
+	# Order: i=0 pinky, i=1 ring, i=2 middle, i=3 index.
+	var mcp := [0.98, 0.96, 0.92, 0.86]
+	var pip := [1.30, 1.32, 1.30, 1.24]
+	var dip := [0.86, 0.84, 0.80, 0.72]
+	var splay := [0.10, 0.04, -0.01, -0.05]
+	for i in _knuckles.size():
+		_knuckles[i].rotation = _knuckles[i].rotation.lerp(Vector3(float(mcp[i]), 0.0, -_side * float(splay[i])), weight)
+		_middle_joints[i].rotation.x = lerpf(_middle_joints[i].rotation.x, float(pip[i]), weight)
+		_tips[i].rotation.x = lerpf(_tips[i].rotation.x, float(dip[i]), weight)
+	_thumb.rotation = _thumb.rotation.lerp(GRIP_THUMB * Vector3(1.0, _side, _side), weight)
+	_thumb_tip.rotation.x = lerpf(_thumb_tip.rotation.x, GRIP_THUMB_TIP, weight)
+
+## The thumb of pose_billiards_grip (right hand; mirrored by _side).
+const GRIP_THUMB := Vector3(0.95, 0.70, -0.30)
+const GRIP_THUMB_TIP := 0.45
+
+## Where a cylinder held by pose_billiards_grip runs (its axis passes through
+## this point, along the hand's X), in _hand_node space: the center of the
+## circle through the joints of the curled index, middle and ring fingers.
+func grip_center() -> Vector3:
+	var sum := Vector3.ZERO
+	for i in [1, 2, 3]:
+		var knuckle: Transform3D = _knuckles[i].transform
+		var middle: Transform3D = knuckle * _middle_joints[i].transform
+		var tip: Transform3D = middle * _tips[i].transform
+		sum += _circle_center(knuckle.origin, middle.origin, tip.origin)
+	return sum / 3.0
+
+static func _circle_center(a: Vector3, b: Vector3, c: Vector3) -> Vector3:
+	var ab := b - a
+	var ac := c - a
+	var normal := ab.cross(ac)
+	var denominator := 2.0 * normal.length_squared()
+	if denominator < 0.0000001:
+		return (a + b + c) / 3.0
+	return a + (normal.cross(ab) * ac.length_squared() + ac.cross(normal) * ab.length_squared()) / denominator
+
 ## Swap or clear the fitted wrist/palm accessory (e.g. when the active shooter
 ## changes in hotseat billiards).
 func set_wrist_accessory(wrist_part: String, wrist_colors: Array = []) -> void:
@@ -228,6 +274,9 @@ func set_wrist_accessory(wrist_part: String, wrist_colors: Array = []) -> void:
 		_build_wrist_accessory(wrist_part, wrist_colors)
 
 func _forearm_radii(y: float) -> Vector2:
+	if narrow_forearm:
+		var n := smoothstep(-FOREARM_REST_LENGTH - UPPER_REST_LENGTH, -0.02, y)
+		return Vector2(lerpf(0.024, 0.039, n), lerpf(0.022, 0.032, n))
 	var t := clampf((y + FOREARM_REST_LENGTH) / (FOREARM_REST_LENGTH - 0.02), 0.0, 1.0)
 	var belly := sin(t * PI * 0.85) * 0.004
 	return Vector2(lerpf(0.050, 0.039, t) + belly, lerpf(0.048, 0.032, t) + belly * 0.85)
@@ -346,7 +395,11 @@ func _generate_arm_palm_mesh() -> ArrayMesh:
 func _sample_profile(y: float, cx: float, sz: float, cap_t: float) -> Vector3:
 	var rx: float
 	var rz: float
-	if y < -FOREARM_REST_LENGTH:
+	if narrow_forearm and y < -0.02:
+		var narrow := _forearm_radii(y)
+		rx = narrow.x
+		rz = narrow.y
+	elif y < -FOREARM_REST_LENGTH:
 		var t := clampf((y + UPPER_REST_LENGTH + FOREARM_REST_LENGTH) / UPPER_REST_LENGTH, 0.0, 1.0)
 		rx = lerpf(0.056, 0.050, t)
 		rz = lerpf(0.054, 0.048, t)

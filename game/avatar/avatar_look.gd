@@ -815,6 +815,9 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 					for shoe in FOOT_TUCKS:
 						if shown.has(shoe):
 							material.set_shader_parameter("foot_tuck_below", FOOT_TUCKS[shoe])
+					# The sandal brings its own bare foot: the body's stops inside it.
+					if shown.has("sandal_sinuca"):
+						material.set_shader_parameter("foot_cut_below", SANDAL_FOOT_CUT)
 					if shown.has("shoes_low") and not shown.has("shoes_high"):
 						material.set_shader_parameter("lining_below", LOW_SHOE_SOCK_LINE)
 						material.set_shader_parameter("lining_color", trim)
@@ -877,11 +880,59 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 					# Seams and stitching baked in the rebuilt items' vertex colors.
 					material.vertex_color_use_as_albedo = (part.mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_COLOR) != 0
 				"Sinuca_Foot":
-					material = _item_material(look.skin)
+					# The foot in the sandal is drawn as the body's own skin
+					# (same toon shader and tone), with no face, hair or blush.
+					material = _reference_face(look)
+					material.set_shader_parameter("hair_cap", 0.0)
+					material.set_shader_parameter("blush_strength", 0.0)
+					material.set_shader_parameter("face_min_height", 1000.0)
+					_sink_foot_rim(part, surface)
 				"Item_P":
 					material = _panel_material(item_colors.get(piece, []), piece)
 			if material != null:
 				part.set_surface_override_material(surface, material)
+
+## The sandal's foot (surface Sinuca_Foot) ends in an open rim round the
+## ankle: its top band, from FOOT_RIM_FROM up (mesh height), sinks this deep
+## into itself so the rim goes inside the leg and the leg's skin hides it
+## (no jagged edge where the two meet).
+const FOOT_RIM_FROM := 0.055
+## Rest height (m) under which the body's own foot is not drawn in sandals.
+const SANDAL_FOOT_CUT := 0.06
+const FOOT_RIM_SINK := 0.007
+static var _sunk_feet := {}
+
+static func _sink_foot_rim(part: MeshInstance3D, foot_surface: int) -> void:
+	var original := part.mesh as ArrayMesh
+	if original == null:
+		return
+	if _sunk_feet.values().has(original):
+		return
+	var key := original.get_instance_id()
+	if not _sunk_feet.has(key):
+		var result := ArrayMesh.new()
+		result.blend_shape_mode = original.blend_shape_mode
+		for shape in original.get_blend_shape_count():
+			result.add_blend_shape(original.get_blend_shape_name(shape))
+		for surface in original.get_surface_count():
+			var arrays := original.surface_get_arrays(surface)
+			if surface == foot_surface and arrays[Mesh.ARRAY_NORMAL] != null:
+				var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+				var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+				var top := -INF
+				for vertex in vertices:
+					top = maxf(top, vertex.y)
+				for v in vertices.size():
+					var sink := smoothstep(FOOT_RIM_FROM, top, vertices[v].y)
+					vertices[v] -= normals[v] * FOOT_RIM_SINK * sink
+				arrays[Mesh.ARRAY_VERTEX] = vertices
+			var flags := original.surface_get_format(surface) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
+			result.add_surface_from_arrays(original.surface_get_primitive_type(surface), arrays, original.surface_get_blend_shape_arrays(surface), {}, flags)
+			result.surface_set_material(surface, original.surface_get_material(surface))
+			result.surface_set_name(surface, original.surface_get_name(surface))
+		result.custom_aabb = original.custom_aabb
+		_sunk_feet[key] = result
+	part.mesh = _sunk_feet[key]
 
 ## Sneakers built in panels (tools/blender/build_roupas.py and the sport
 ## sets): open shells round the foot, with gaps at the collar.
