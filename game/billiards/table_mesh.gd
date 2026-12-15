@@ -457,4 +457,5 @@ static func build(parent: Node3D, physics: RefCounted) -> void:
 		light.light_color = Color("#fff6e6")
 		light.light_energy = 1.05
 		light.omni_range = 5.5
+		light.add_to_group("bar_mesa")
 		parent.add_child(light)

@@ -1,0 +1,23 @@
+{
+	"alcance_m": 1.15,
+	"provocacao_intervalo_s": 1.2,
+	"volume_tacada_db": -10.0,
+	"goles": 4,
+	"tampinhas_por_rodada": 5,
+	"tampinha_velocidade": 3.6,
+	"tampinha_balanco": 0.045,
+	"tampinha_gravidade": 9.8,
+	"copo_raio": 0.075,
+	"copo_altura": 0.13,
+	"cachorro_velocidade": 0.75,
+	"cachorro_pausa_s": [3.0, 8.0],
+	"cachorro_sono_s": [14.0, 26.0],
+	"fotos_max": 8,
+	"foto_bolas_na_tacada": 2,
+	"video_fila_max": 8,
+	"video_por_pessoa": 3,
+	"video_desvio_s": 5.0,
+	"video_acerto_s": 20.0,
+	"video_espera_s": 15.0,
+	"video_volta_m": 1.6
+}

@@ -73,6 +73,54 @@ central. As caçapas têm abertura e poço; materiais e modelos são próprios d
 projeto. [Real Pool 3D](https://eivaagames.com/games/real-pool-3d/) foi usado como
 referência de enquadramento e apresentação.
 
+## Bar interativo
+
+Andando pelo salão (F na sua vez; automático na vez do outro), chegue perto e use
+**E** (ação) e **Q** (2ª ação): jukebox, TV (placar, replay da última tacada,
+aquário, jornal), cordinha das luzes, cadeiras, balcão (refrigerante, petisco,
+sino), tampinha no copo, cachorro e mural de fotos. **1** aplaude e **2** bate o
+taco no chão. Ajustes em `game/data/sinuca_bar.json`.
+
+- `bar_state.gd`: regras, sem nós. `bar_life.gd`: entrada, rede e efeitos.
+- `bar_props.gd`, `bar_tv.gd`, `bar_dog.gd`, `bar_photos.gd`: cada objeto.
+- Na LAN o anfitrião decide e o estado vai no snapshot. As fotos (vitórias e
+  tacadas com duas bolas ou mais) são de cada computador, em `sinuca_fotos/`.
+- Verificação: `tools/verificar_sinuca_bar_lan.gd` (LAN) e
+  `tools/captura_sinuca_bar.gd` (imagens).
+
+### YouTube na TV
+
+Perto da TV, **Q** abre o menu: cole um link (entra na fila da sala) ou escreva uma
+busca (abre no navegador da pessoa). Cada um escolhe se assiste; só então o
+computador dele fala com o YouTube. O player oficial aparece num painel no canto,
+a jukebox se cala, e pular exige a maioria de quem está assistindo.
+
+- `bar_video.gd`: regras (links, fila, votos, relógio). `bar_youtube.gd`: menu,
+  painel e rede. `tv_browser.gd`: único arquivo que conhece o plugin Godot WRY.
+- O painel abre https://peh099.github.io/recanto-tv/ (repositório `recanto-tv`),
+  que identifica o jogo para o YouTube. Nada é baixado, o player não é alterado e
+  nada do jogo fica na frente: pausa, comandos (F1), lousa e fotos escondem o painel
+  e pausam o vídeo.
+- Antes do primeiro uso a pessoa aceita os termos do YouTube e a política de
+  privacidade do jogo (exigência do YouTube; `CONSENT_VERSION` pede de novo).
+  O vídeo também para com a janela minimizada. Não cobre por este recurso nem
+  ponha anúncios no player.
+- No Windows o painel usa o plugin (WebView2). No Linux, `tv_linux.gd` abre
+  `tv_linux.py`: o WebKitGTK do sistema dentro da janela do jogo (X11; pacotes
+  `python3-gi` e `gir1.2-webkit2-4.1`). Um export para Linux precisa levar o
+  `.py` fora do pacote. Sem isso, ou se o player não responder, o menu oferece
+  "Ver no navegador".
+- De frente para a TV, **E** assiste nela: a câmera se alinha, os bonecos somem só
+  para quem assiste e o player ocupa a tela da parede. Ao sair (E, F, andar) ele
+  vai para o canto sem cortar a música; chegar perto, virado para a TV
+  (`video_volta_m`), o devolve a ela. No canto ele tem 360×203: o YouTube exige
+  200×200 no mínimo, então não diminua. Longe da TV o player nunca fica na parede:
+  bonecos e taco o cobririam, o que o YouTube não permite.
+- **Falta testar no Windows**: posição do painel, teclado depois de clicar no vídeo,
+  tela cheia e exportação com `godot_wry.dll` ao lado do executável.
+- Verificação: `tools/verificar_sinuca_youtube_lan.gd` e
+  `tools/captura_sinuca_youtube.gd` (player simulado nos dois).
+
 ## Rede e verificação
 
 O anfitrião valida turnos, fases, parâmetros e posições e simula regras/física.

@@ -346,6 +346,58 @@ def sinuca():
     save("sinuca/quebra.wav", fade(room(x, 0.4, 522, 0.12), out=0.1))
 
 
+def bar():
+    # Objetos do bar da sinuca: palma, taco no chão, sino, lata, petisco,
+    # latido, tampinha, copo, interruptor e botão da jukebox.
+    def put(name, x, peak=-3.0):
+        save("sinuca/bar_%s.wav" % name, fade(x), peak_db=peak)
+
+    sec = 1.5
+    x = np.zeros(int(sec * RATE))
+    r = rng(701)
+    for k in range(7):
+        t = t_axis(0.12)
+        clap = band(noise(0.12, 702 + k), 700, 4200) * env_exp(t, 0.014, 0.0006)
+        at(x, clap * r.uniform(0.7, 1.0), 0.02 + k * 0.19)
+    put("palmas", room(x, 0.4, 710, 0.15))
+    x = np.zeros(int(0.9 * RATE))
+    for k in range(3):
+        t = t_axis(0.25)
+        knock = mode(t, 165, 0.05, 1.0) + mode(t, 430, 0.03, 0.6) + mode(t, 960, 0.012, 0.35)
+        at(x, knock, 0.02 + k * 0.26)
+    put("taco", room(x, 0.3, 711, 0.12))
+    t = t_axis(1.6)
+    put("sino", sum(mode(t, 2090 * m, d, a) for m, d, a in ((1, 0.55, 1.0), (2.01, 0.35, 0.5), (2.98, 0.22, 0.35), (4.2, 0.1, 0.2))))
+    x = np.zeros(int(0.9 * RATE))
+    t = t_axis(0.08)
+    at(x, mode(t, 2600, 0.01) + band(noise(0.08, 720), 1500, 8000) * env_exp(t, 0.008, 0.0004), 0.01)
+    t = t_axis(0.75)
+    at(x, 0.5 * band(noise(0.75, 721), 3500, 13000) * env_exp(t, 0.2, 0.01), 0.07)
+    put("lata", x)
+    x = np.zeros(int(0.6 * RATE))
+    for k in range(5):
+        t = t_axis(0.1)
+        at(x, band(noise(0.1, 730 + k), 900, 6500) * env_exp(t, 0.016, 0.001), 0.01 + k * 0.1)
+    put("petisco", x, -6.0)
+    x = np.zeros(int(0.65 * RATE))
+    for k in range(2):
+        t = t_axis(0.2)
+        f = 430 + 170 * np.exp(-((t - 0.04) / 0.04) ** 2)
+        ph = 2 * np.pi * np.cumsum(f) / RATE
+        buzz = sum(np.sin(ph * h) / h for h in range(1, 12))
+        yap = peaks(buzz + 0.5 * noise(0.2, 740 + k), (750, 1500, 2600), (260, 380, 600), (1.0, 0.7, 0.3))
+        at(x, yap * env_exp(t, 0.055, 0.012), 0.01 + k * 0.27)
+    put("latido", x, -5.0)
+    t = t_axis(0.16)
+    put("tampinha", mode(t, 3900, 0.022) + mode(t, 6100, 0.014, 0.6) + mode(t, 2500, 0.01, 0.4), -8.0)
+    t = t_axis(0.7)
+    put("copo", mode(t, 2350, 0.16) + mode(t, 4150, 0.1, 0.5) + mode(t, 6400, 0.05, 0.3))
+    t = t_axis(0.1)
+    put("luz", mode(t, 1500, 0.007) + mode(t, 620, 0.012, 0.6) + 0.4 * band(noise(0.1, 750), 1500, 7000) * env_exp(t, 0.003, 0.0003), -8.0)
+    t = t_axis(0.3)
+    put("botao", mode(t, 880, 0.05) * (t < 0.12) + np.where(t >= 0.1, mode(np.maximum(t - 0.1, 0), 1320, 0.06), 0), -10.0)
+
+
 def intro():
     # Whoosh dos cortes: ruído com faixa que sobe e cresce até o corte (fim).
     sec = 0.5
@@ -372,5 +424,5 @@ def intro():
 
 
 if __name__ == "__main__":
-    for make in (comum, volei, tenis, golfe, futebol, sinuca, intro):
+    for make in (comum, volei, tenis, golfe, futebol, sinuca, bar, intro):
         make()

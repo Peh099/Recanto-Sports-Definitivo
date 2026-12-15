@@ -7,13 +7,14 @@ const BRASS := Color("#efb95c")
 const MINT := Color("#49ffce")
 const RED := Color("#ff674b")
 
-static func _light(w: Node3D, pos: Vector3, tint: Color) -> void:
+static func _light(w: Node3D, pos: Vector3, tint: Color) -> OmniLight3D:
 	var lamp := OmniLight3D.new()
 	lamp.position = pos
 	lamp.light_color = tint
 	lamp.light_energy = 1.65
 	lamp.omni_range = 1.9
 	w.add_child(lamp)
+	return lamp
 
 static func _bar(w: Node3D) -> void:
 	# Recess the shelves behind the old wall, leaving the whole aisle open.
@@ -25,10 +26,7 @@ static func _bar(w: Node3D) -> void:
 	T.box(w,Vector3(0,0.675,0.055),Vector3(5.9,0.018,0.018),BRASS)
 	T.box(w,Vector3(0,1.55,-0.52),Vector3(2.14,1.08,0.12),TRIM)
 	T.box(w,Vector3(0,1.55,-0.445),Vector3(2.06,1,0.04),Color("#11282b"))
-
-
-
-	_light(w,Vector3(0,1.58,-0.18),MINT)
+	_light(w,Vector3(0,1.58,-0.18),MINT).add_to_group("bar_tv")
 	var glass := [Color("#308260"),Color("#ad5122"),Color("#44758c")]
 	for side in [-1,1]:
 		T.box(w,Vector3(side*2.97,1.35,-0.32),Vector3(0.12,2.7,0.7),DARK)
@@ -46,7 +44,7 @@ static func _bar(w: Node3D) -> void:
 		T.rod(w,bulb,bulb+Vector3.UP*(CEILING_H - bulb.y),0.012,DARK)
 		T.rod(w,bulb,bulb+Vector3.UP*0.18,0.245,Color("#b94d23"),0.065)
 		T.rod(w,bulb-Vector3.UP*0.02,bulb,0.22,BRASS)
-		_light(w,bulb-Vector3.UP*0.16,Color("#ffae51"))
+		_light(w,bulb-Vector3.UP*0.16,Color("#ffae51")).add_to_group("bar_luminaria")
 
 const HALF := Vector2(4.8, 5.8)
 const CEILING_H := 4.4
@@ -54,12 +52,29 @@ const BLUE := Color("#2783aa")
 const SKY := Color("#87d9fb")
 const CREAM := Color("#fff4cd")
 
+## The jukebox's footprint against the back wall (bar_props.gd): centre and half size.
+const JUKEBOX := Vector3(2.6, 0, 5.46)
+const JUKEBOX_HALF := Vector2(0.45, 0.30)
+
 static func can_walk(p: Vector3) -> bool:
 	if absf(p.x) > HALF.x - 0.35 or absf(p.z) > HALF.y - 0.38:
 		return false
 	if p.x > 3.05 and absf(p.z) < 3.05:
 		return false
+	if absf(p.x - JUKEBOX.x) < JUKEBOX_HALF.x + 0.28 and absf(p.z - JUKEBOX.z) < JUKEBOX_HALF.y + 0.28:
+		return false
 	return absf(p.x) >= 1.12 or absf(p.z) >= 1.84
+
+## The closest spot to [param p] where one may walk: whoever lines up a shot
+## stands against the table, inside the strip can_walk keeps clear.
+static func nearest_walkable(p: Vector3) -> Vector3:
+	var floor_spot := Vector3(p.x, 0, p.z)
+	if can_walk(floor_spot): return floor_spot
+	for ring in range(1, 61):
+		for i in 32:
+			var spot := floor_spot + Vector3.RIGHT.rotated(Vector3.UP, TAU * i / 32.0) * ring * 0.05
+			if can_walk(spot): return spot
+	return floor_spot
 
 static func _chair(w: Node3D, z: float, side: float) -> void:
 	var c := Node3D.new()

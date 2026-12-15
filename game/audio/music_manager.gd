@@ -470,6 +470,22 @@ func next_track(fade := 0.25) -> void:
 	track_changed.emit(current_track_meta())
 
 
+## Jumps the current playlist to its track [param index] (wrapped), so every
+## computer of a room hears the same song.
+func play_index(index: int) -> void:
+	var list := _eligible_tracks(_primary)
+	if list.is_empty():
+		return
+	_current_playlist_idx(_primary, list.size())
+	var order: Array = _playlist_order[_primary]
+	_playlist_pos[_primary] = order.find(posmod(index, list.size()))
+	var p := _ensure_stream(_primary, true)
+	if p != null and p.stream != null:
+		_gain[_primary] = 0.08
+		_set_target(_primary, 1.0, 0.25)
+		p.play(0.0)
+	track_changed.emit(current_track_meta())
+
 func can_skip() -> bool:
 	return not _primary.is_empty() and _eligible_tracks(_primary).size() > 1
 

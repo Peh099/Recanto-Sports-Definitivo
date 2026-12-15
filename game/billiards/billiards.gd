@@ -71,6 +71,8 @@ var test_orbit_yaw := 0.0
 var test_orbit_pitch := 0.42
 var test_orbit_dist := 2.40
 var board := preload("res://game/billiards/chalkboard.gd").new()
+## The bar's interactive objects (jukebox, chairs, dog, ...).
+var bar := preload("res://game/billiards/bar_life.gd").new()
 var walking_free := false
 var _auto_walk_turn := false
 var walk_target := Vector3.INF
@@ -158,6 +160,8 @@ func _ready() -> void:
 	_build_ui()
 	board.name = "Lousa"
 	add_child(board)
+	bar.name = "VidaDoBar"
+	add_child(bar)
 	_build_network()
 	if not network.is_empty() and not olimp.is_empty():
 		GROUP_LOADING.attach(self, "sinuca", func(): return started, _loading_text)
@@ -186,6 +190,7 @@ func _build_room() -> void:
 	sun.light_energy = 0.8
 	sun.shadow_enabled = true
 	add_child(sun)
+	bar.setup(self, e, sun)
 	camera = Camera3D.new()
 	camera.fov = 60
 	camera.near = 0.015
@@ -633,7 +638,7 @@ func _cpu(dt: float) -> void:
 	_accept_command(rules.turn,{"action":"shot","direction":Vector2.from_angle(angle),"power":force,"spin":Vector2.ZERO,"ball":called,"pocket":pocket,"bank":best>12})
 
 func _walk_camera_active() -> bool:
-	return walking_free and not board.visible and not pause_menu.is_open() and (painel == null or not painel.is_open()) and get_window().has_focus()
+	return walking_free and not board.visible and not bar.busy() and not pause_menu.is_open() and (painel == null or not painel.is_open()) and get_window().has_focus()
 
 func _sync_walk_mouse() -> void:
 	var mode := Input.MOUSE_MODE_CAPTURED if _walk_camera_active() else Input.MOUSE_MODE_VISIBLE
@@ -659,6 +664,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if board.nearby() and not pause_menu.is_open() and KEYS.pressed("sinuca","giz",event):
 		board.show()
 		_sync_walk_mouse()
+		get_viewport().set_input_as_handled()
+		return
+	if bar.handle(event):
 		get_viewport().set_input_as_handled()
 		return
 	if charging and _my_turn() and not pause_menu.is_open():
@@ -777,7 +785,7 @@ func _set_free_walk(enabled: bool) -> void:
 		walk_camera_before = camera_mode
 		aim_locked = false
 		options_panel.hide()
-		walk_target = actors[_walk_slot()].root.position
+		walk_target = ROOM.nearest_walkable(actors[_walk_slot()].root.position)
 		walk_angle = atan2(-walk_target.z, -walk_target.x)
 		walk_pitch = 0.22
 	else:
@@ -860,7 +868,7 @@ func _process(dt: float) -> void:
 		if walking_free:
 			_set_free_walk(false)
 	if _walk_camera_active():
-		_move_free_walk(KEYS.move("sinuca"),dt)
+		_move_free_walk(Vector2.ZERO if bar.holds_feet() else KEYS.move("sinuca"),dt)
 		walkers[_walk_slot()] = walk_target
 	elif not walking_free and _my_turn() and not pause_menu.is_open():
 		var move := KEYS.move("sinuca")
@@ -873,6 +881,7 @@ func _process(dt: float) -> void:
 		var english := KEYS.stick(JOY_AXIS_RIGHT_X,JOY_AXIS_RIGHT_Y)
 		if not walking_free and english.length_squared() > 0.02: spin = (spin+Vector2(english.x,-english.y)*dt*0.5).limit_length(max_spin)
 		if charging: power = minf(1,power+dt*0.55*pace)
+	bar.tick(dt)
 	for id in physics.balls.size():
 		var b := physics.balls[id]
 		balls[id].visible = b.live or b.get("falling", false)
@@ -885,10 +894,12 @@ func _process(dt: float) -> void:
 	var t := INF
 	if absf(back.x) > 0.0001: t = minf(t,((1.025 if back.x > 0 else -1.025)-white.x)/back.x)
 	if absf(back.z) > 0.0001: t = minf(t,((1.75 if back.z > 0 else -1.75)-white.z)/back.z)
-	# Never strand the shooter 2+ meters away at the far end rail when the cue
-	# ball is near the opposite end: project onto the nearest side rail instead,
-	# just as a real player steps to the side of the table for a long reach.
-	var behind := white + back * minf(t, 1.15)
+	# Stand where the cue's line leaves the table (a diagonal shot from the
+	# middle leaves it by a corner: standing beside it, at the nearest rail, the
+	# arms could not reach the cue). Out of reach on foot (MOTION.LONG_INSIDE) the
+	# shooter still stands there, with the rest and the cue's
+	# extension (standing at the nearest rail instead put him off the line).
+	var behind := white + back * t
 	behind.y = 0
 	var active_goal := MOTION.nearest(behind)
 	var active_idx := rules.turn if rules.turn >= 0 and rules.turn < actors.size() else 0
@@ -923,7 +934,9 @@ func _process(dt: float) -> void:
 		var aim_pull := 0.04 + (power * 0.22 if active and charging else 0.0)
 		if active and state == "positioning" and not _human(rules.turn) and actors[i].stance > 0.92:
 			aim_pull = 0.08 + 0.055 * sin(_position_settled_time * TAU * 1.45)
-		actors[i].update(dt,goal,white if preparing else Vector3(0,TABLE.H,0),preparing,white,d,stroke_time if active else -1.0,state_time if active and state == "chalking" else 0,not preparing,extra_lane,cue_ball_solids,walkers.get(i, Vector3.INF) if _can_walk(i) else Vector3.INF,aim_pull)
+		var strolling: bool = walkers.has(i) and _can_walk(i)
+		bar.dress(i, strolling)
+		actors[i].update(dt,goal,white if preparing else Vector3(0,TABLE.H,0),preparing,white,d,stroke_time if active else -1.0,state_time if active and state == "chalking" else 0,not preparing,extra_lane,cue_ball_solids,bar.walk_goal(i, walkers[i]) if strolling else Vector3.INF,aim_pull)
 		actors[i].cue.show()
 		actors[i].root.show()
 		actors[i].root.get_node("Name").visible = i != active_idx or walking_free
@@ -935,7 +948,10 @@ func _process(dt: float) -> void:
 		var shooter = actors[active_idx]
 		shooter.root.hide()
 		shooter.cue.hide()
-		if shooter.stance > 0.35 or state in ["stroke", "rolling"]:
+		# After the follow-through hand and cue leave the cloth, backwards.
+		var leaving := smoothstep(0.8, 1.4, stroke_time) if state == "rolling" else 0.0
+		bridge_view.position = (Vector3.DOWN * 0.12 - d * 1.1) * leaving
+		if leaving < 1.0 and (shooter.stance > 0.35 or state in ["stroke", "rolling"]):
 			var pull := MOTION.cue_retraction(stroke_time, 0.04 + (power * 0.22 if charging else 0.0))
 			var shooter_look: Dictionary = looks[active_idx] if active_idx < looks.size() else {}
 			var view_elev := minf(_cue_elevation, 0.34)
@@ -944,6 +960,14 @@ func _process(dt: float) -> void:
 			bridge_view.hide()
 	else:
 		bridge_view.hide()
+	if bar.first_person():
+		actors[_walk_slot()].root.hide()
+		actors[_walk_slot()].cue.hide()
+	if bar.youtube.watching:
+		# Nobody between the eyes and the TV: the player would be over them.
+		for actor in actors:
+			actor.root.hide()
+			actor.cue.hide()
 	if not walking_free and camera_mode == 0:
 		for i in actors.size():
 			if i != active_idx and _blocks_shot_view(actors[i].root.position,camera.position,white):
@@ -977,8 +1001,10 @@ func _refresh_test_view_button() -> void:
 	VISUAL.button(test_view_button, "primary" if test_third_person else "secondary", VISUAL.YELLOW if test_third_person else VISUAL.MINT)
 	preload("res://game/billiards/hud.gd")._compact_btn(test_view_button, 12, 26.0)
 
+## This player's own shot seen from the eyes: from lining up until every ball
+## has stopped and the rules pass the turn on.
 func _local_shot() -> bool:
-	return not test_third_person and not presenting and not walking_free and camera_mode == 0 and not rules.ball_in_hand and (state in ["aim","positioning","stroke"] or (state == "rolling" and stroke_time < 0.45)) and (local_slot == rules.turn if not network.is_empty() else _human(rules.turn))
+	return not test_third_person and not presenting and not walking_free and camera_mode == 0 and not rules.ball_in_hand and state in ["aim","positioning","stroke","rolling"] and (local_slot == rules.turn if not network.is_empty() else _human(rules.turn))
 
 func toggle_view() -> void:
 	camera_mode = 1-camera_mode
@@ -1016,6 +1042,13 @@ func _update_view(dt: float, white: Vector3, direction: Vector3, rail_distance :
 		target = pivot + cam_offset
 		target.y = clampf(target.y, 0.38, ROOM.CEILING_H - 0.32)
 		focus = pivot + direction * 0.95 - Vector3.UP * (sin(walk_pitch) * 0.72)
+		# Over the jukebox, never inside it.
+		if absf(target.x - ROOM.JUKEBOX.x) < ROOM.JUKEBOX_HALF.x + 0.1 and target.z > ROOM.JUKEBOX.z - ROOM.JUKEBOX_HALF.y - 0.1:
+			target.y = maxf(target.y, 1.58)
+		if bar.first_person():
+			var seen: Array = bar.view()
+			target = seen[0]
+			focus = seen[1]
 	elif camera_mode == 0:
 		camera.projection = Camera3D.PROJECTION_PERSPECTIVE
 		camera.fov = 60
@@ -1030,6 +1063,9 @@ func _update_view(dt: float, white: Vector3, direction: Vector3, rail_distance :
 			var aim_h := maxf(view_pitch + 0.09, cue_clear_h)
 			var aim_target := white - direction * cam_dist + Vector3.UP * aim_h
 			var aim_focus := white + direction * lerpf(0.18, 0.72, elev_t) + Vector3.UP * lerpf(0.0, 0.04, elev_t)
+			if state == "rolling" and physics.balls[0].live:
+				# The eyes stay over the shot and turn a little after the cue ball.
+				aim_focus = aim_focus.lerp(_world(physics.balls[0].p), 0.35 * smoothstep(0.3, 1.1, stroke_time))
 			var settle := 1.0 if state in ["stroke", "rolling"] else smoothstep(0.15, 0.92, shooter.stance)
 			var walk_bob: float = shooter.animator.gait_bounce if shooter.animator != null else 0.0
 			var eye_pos: Vector3 = shooter.root.global_position + Vector3.UP * (1.46 + walk_bob * 0.5) + shooter.root.global_basis.z * 0.10
@@ -1132,7 +1168,6 @@ func _hud() -> void:
 		var connection_label := "Steam" if bool(settings.get("steam", false)) else "LAN • porta %d" % PORT
 		msg += ("\n" if not msg.is_empty() else "") + "%s • %d/%d" % [connection_label, peers.size(), actors.size()]
 	elif network == "join" and local_slot < 0: msg = rules.message if state == "waiting" else "Conectando à sala…"
-	if board.nearby(): msg = KEYS.fill("sinuca","{giz} · Pegar giz da lousa")
 	status_label.text = msg
 	status_label.tooltip_text = msg
 	status_label.visible = not msg.is_empty()
@@ -1267,9 +1302,13 @@ func _command_rows() -> Array:
 	if not _my_turn() and not walking_free:
 		return [view,["andar","Andar pelo salão"]] if _can_walk(_walk_slot()) else [view]
 	if walking_free:
+		if bar.youtube.watching:
+			return bar.offers() + ([["andar", "Voltar à partida"]] if _my_turn() else [])
+		if bar.holds_feet():
+			return bar.offers() + [["mira", "Girar câmera"]]
 		if _my_turn():
-			return [["mover", "Andar pelo salão"], ["mira", "Girar câmera"], ["andar", "Voltar à partida"]]
-		return [["mover", "Andar pelo salão"], ["mira", "Girar câmera"]]
+			return bar.offers() + [["mover", "Andar pelo salão"], ["mira", "Girar câmera"], ["aplaudir", "Aplaudir"], ["bater_taco", "Bater o taco"], ["andar", "Voltar à partida"]]
+		return bar.offers() + [["mover", "Andar pelo salão"], ["mira", "Girar câmera"], ["aplaudir", "Aplaudir"], ["bater_taco", "Bater o taco"]]
 	if charging:
 		return [["tecla:Space","Solte para tacar"]]
 	if aim_locked:
@@ -1291,6 +1330,8 @@ func _command_tabs() -> Array:
 			["andar","Caminhar pelo salão / voltar à mira"],["mover","Andar no modo caminhada"],["esquerda","Ajuste fino à esquerda"],["direita","Ajuste fino à direita"],["precisao","Segure: precisão"],["camera","Trocar câmera"],["esc","Pausa e controles"]]},
 		{"title":"Tacada","color":VISUAL.YELLOW,"items":[["tecla:Space","Segure: força · solte: taca"],["roda","Ajustar a força"],
 			["frente","Mais força"],["tras","Menos força"],["recusar","Centralizar efeito"],["giz","Passar giz"]]},
+		{"title":"Salão","color":VISUAL.CORAL,"items":[["andar","Andar pelo salão / voltar à mira"],["giz","Usar o objeto à frente"],["recusar","2ª ação do objeto · gole · YouTube na TV"],
+			["tacar","Jogar a tampinha"],["aplaudir","Aplaudir"],["bater_taco","Bater o taco no chão"]]},
 	]
 
 func _build_network() -> void:
@@ -1450,7 +1491,7 @@ func request(data: Dictionary) -> void:
 	_accept_command(peers[sender],data)
 
 func _snapshot() -> PackedByteArray:
-	var data := {"rules":rules.snapshot(),"balls":physics.balls,"state":state,"time":state_time,"stroke":stroke_time,"direction":shot_direction,"white":shot_white,"chalk":chalk,"angle":angle,"called":called,"pocket":pocket,"walkers":walkers}
+	var data := {"rules":rules.snapshot(),"balls":physics.balls,"state":state,"time":state_time,"stroke":stroke_time,"direction":shot_direction,"white":shot_white,"chalk":chalk,"angle":angle,"called":called,"pocket":pocket,"walkers":walkers,"bar":bar.snapshot()}
 	return var_to_bytes(data).compress(FileAccess.COMPRESSION_DEFLATE)
 
 @rpc("authority","call_remote","unreliable_ordered")
@@ -1470,6 +1511,7 @@ func _snap(packet: PackedByteArray) -> void:
 	walkers = data.get("walkers", {}).duplicate()
 	walkers.erase(local_slot)
 	if walking_free: walkers[local_slot] = walk_target
+	bar.apply(data.get("bar", {}))
 	remote_state = data
 	for id in physics.balls.size():
 		physics.balls[id].live = data.balls[id].live
