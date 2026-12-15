@@ -1246,9 +1246,11 @@ func _apply_page(page: Control, focus := true) -> void:
 		FX.stagger_in(_box(page))
 	_shade.texture = _gradient(PackedColorArray([
 		Color(VISUAL.NIGHT, 1.0), Color(VISUAL.NIGHT, 0.85), Color(VISUAL.NIGHT, 0.25), Color(VISUAL.NIGHT, 0.06),
-	]) if page == _home else PackedColorArray([
+	]) if page == _home else (PackedColorArray([
+		Color(VISUAL.NIGHT, 0.92), Color(VISUAL.NIGHT, 0.82), Color(VISUAL.NIGHT, 0.34), Color(VISUAL.NIGHT, 0.04),
+	]) if page == _match_page else PackedColorArray([
 		Color(VISUAL.NIGHT, 0.86), Color(VISUAL.NIGHT, 0.44), Color(VISUAL.NIGHT, 0.28), Color(VISUAL.NIGHT, 0.68),
-	]))
+	])))
 	if focus:
 		_focus_page(page)
 
@@ -1352,9 +1354,14 @@ const BASKETBALL_BOTS := ["Automático", "Luis", "Hian", "Anderson", "Edinho", "
 const GOLF := preload("res://game/golf/golfe_config.gd")
 
 func _build_match_page() -> void:
-	_match_page = _page()
+	_match_page = _page(false)
+	(_match_page as MarginContainer).add_theme_constant_override("margin_left", 48)
+	(_match_page as MarginContainer).add_theme_constant_override("margin_top", 84)
+	(_match_page as MarginContainer).add_theme_constant_override("margin_bottom", 18)
+	var content := _box(_match_page)
+	content.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_match_setup = MATCH_SETUP.new()
-	_box(_match_page).add_child(_match_setup)
+	content.add_child(_match_setup)
 	_match_setup.connect("guest_closed", func():
 		if _visible_page == _match_page:
 			_show(_main_menu))

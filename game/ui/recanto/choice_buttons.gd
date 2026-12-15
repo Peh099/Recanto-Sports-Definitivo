@@ -20,12 +20,14 @@ class Options extends HBoxContainer:
 	var _accents: Array[Color] = []
 	var _tint_icons := false
 	var _locked := false
+	## Clean flat segmented-bar mode (no individual button borders or repeated icons).
+	var segmented := false
 	## Label size of the buttons (smaller for long lists of long names).
 	var font_pixels := 23
 
 	func configure(labels: Array, icon_name: String, accents: Array[Color] = []) -> void:
-		add_theme_constant_override("separation", 8)
-		_tint_icons = not icon_name.is_empty()
+		add_theme_constant_override("separation", 3 if segmented else 8)
+		_tint_icons = not icon_name.is_empty() and not segmented
 		var group := ButtonGroup.new()
 		for index in labels.size():
 			var button := Button.new()
@@ -42,7 +44,7 @@ class Options extends HBoxContainer:
 					return
 				select(index)
 				item_selected.emit(index))
-			FX.juice(button, 1.03)
+			FX.juice(button, 1.02 if segmented else 1.03)
 			_buttons.append(button)
 			_accents.append(accents[index] if index < accents.size() else PALETTE[index % PALETTE.size()])
 			add_child(button)
@@ -54,17 +56,59 @@ class Options extends HBoxContainer:
 			var button := _buttons[i]
 			var active := i == selected
 			button.set_pressed_no_signal(active)
-			VISUAL.button(button, "primary" if active else "secondary", _accents[i], false)
-			var ink: Color = VISUAL.NIGHT if active else VISUAL.CREAM
-			if _tint_icons:
-				for state in ["normal", "hover", "pressed", "focus", "hover_pressed"]:
-					button.add_theme_color_override("icon_" + state + "_color", ink)
-			button.add_theme_font_override("font", VISUAL.DISPLAY)
-			button.add_theme_font_size_override("font_size", font_pixels)
-			button.add_theme_color_override("font_shadow_color", Color(Color.BLACK, 0.48) if not active else Color(_accents[i].lightened(0.55), 0.62))
-			button.add_theme_constant_override("shadow_offset_y", 1)
-			button.custom_minimum_size.y = 43
+			if segmented:
+				_style_segment(button, active, _accents[i])
+			else:
+				VISUAL.button(button, "primary" if active else "secondary", _accents[i], false)
+				var ink: Color = VISUAL.NIGHT if active else VISUAL.CREAM
+				if _tint_icons:
+					for state in ["normal", "hover", "pressed", "focus", "hover_pressed"]:
+						button.add_theme_color_override("icon_" + state + "_color", ink)
+				button.add_theme_font_override("font", VISUAL.DISPLAY)
+				button.add_theme_font_size_override("font_size", font_pixels)
+				button.add_theme_color_override("font_shadow_color", Color(Color.BLACK, 0.48) if not active else Color(_accents[i].lightened(0.55), 0.62))
+				button.add_theme_constant_override("shadow_offset_y", 1)
+				button.custom_minimum_size.y = 43
 		_apply_locked_style()
+
+	func _style_segment(button: Button, active: bool, accent: Color) -> void:
+		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		button.custom_minimum_size.y = 32
+		var normal := StyleBoxFlat.new()
+		normal.set_corner_radius_all(4)
+		normal.content_margin_left = 10
+		normal.content_margin_right = 10
+		normal.content_margin_top = 4
+		normal.content_margin_bottom = 4
+		if active:
+			normal.bg_color = accent
+			normal.shadow_color = Color(accent, 0.28)
+			normal.shadow_size = 8
+			normal.shadow_offset = Vector2(0, 2)
+		else:
+			normal.bg_color = Color(1.0, 1.0, 1.0, 0.0)
+		var hover := normal.duplicate() as StyleBoxFlat
+		hover.bg_color = accent.lightened(0.10) if active else Color(1.0, 1.0, 1.0, 0.09)
+		var pressed := normal.duplicate() as StyleBoxFlat
+		pressed.bg_color = accent.darkened(0.12) if active else Color(1.0, 1.0, 1.0, 0.14)
+		var disabled_sb := normal.duplicate() as StyleBoxFlat
+		disabled_sb.bg_color = Color(accent, 0.35) if active else Color(1.0, 1.0, 1.0, 0.0)
+		button.add_theme_stylebox_override("normal", normal)
+		button.add_theme_stylebox_override("hover", hover)
+		button.add_theme_stylebox_override("pressed", pressed)
+		button.add_theme_stylebox_override("hover_pressed", pressed)
+		button.add_theme_stylebox_override("disabled", disabled_sb)
+		button.add_theme_stylebox_override("focus", VISUAL.focus())
+		var ink := VISUAL.NIGHT if active else Color(VISUAL.CREAM, 0.78)
+		var hover_ink := VISUAL.NIGHT if active else VISUAL.CREAM
+		button.add_theme_color_override("font_color", ink)
+		button.add_theme_color_override("font_hover_color", hover_ink)
+		button.add_theme_color_override("font_pressed_color", hover_ink)
+		button.add_theme_color_override("font_focus_color", hover_ink)
+		button.add_theme_color_override("font_disabled_color", Color(VISUAL.MUTED, 0.55))
+		button.add_theme_font_override("font", VISUAL.DISPLAY if active else VISUAL.BODY_BOLD)
+		button.add_theme_font_size_override("font_size", font_pixels)
+		button.remove_theme_color_override("font_shadow_color")
 
 	func set_disabled(disabled: bool) -> void:
 		for button in _buttons:
@@ -105,4 +149,46 @@ static func add_to(parent: Control, title: String, labels: Array, icon: String, 
 	var buttons := Options.new()
 	buttons.configure(labels, icon, accents)
 	column.add_child(buttons)
+	return buttons
+
+
+## Clean horizontal match-sheet row: uppercase label on the left, unified dark
+## segmented rail on the right, separated by a thin hairline (no nested boxes).
+static func add_row_to(parent: Control, title: String, labels: Array, accents: Array[Color] = [],
+		font_size := 16) -> Options:
+	var wrapper := VBoxContainer.new()
+	wrapper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	wrapper.add_theme_constant_override("separation", 5)
+	parent.add_child(wrapper)
+	var row := HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 14)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	wrapper.add_child(row)
+	var caption := VISUAL.label(title.to_upper(), 13, Color(VISUAL.CREAM, 0.62), VISUAL.BODY_BOLD)
+	caption.custom_minimum_size.x = 148
+	caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	caption.clip_text = true
+	row.add_child(caption)
+	var rail := PanelContainer.new()
+	rail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var rail_sb := StyleBoxFlat.new()
+	rail_sb.bg_color = Color(VISUAL.NIGHT, 0.72)
+	rail_sb.border_color = Color(1.0, 1.0, 1.0, 0.08)
+	rail_sb.set_border_width_all(1)
+	rail_sb.set_corner_radius_all(6)
+	rail_sb.set_content_margin_all(3)
+	rail.add_theme_stylebox_override("panel", rail_sb)
+	row.add_child(rail)
+	var buttons := Options.new()
+	buttons.segmented = true
+	buttons.font_pixels = font_size
+	buttons.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buttons.configure(labels, "", accents)
+	rail.add_child(buttons)
+	var rule := ColorRect.new()
+	rule.custom_minimum_size.y = 1
+	rule.color = Color(1.0, 1.0, 1.0, 0.07)
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrapper.add_child(rule)
 	return buttons

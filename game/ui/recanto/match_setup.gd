@@ -24,13 +24,22 @@ const TENNIS_SETUP := preload("res://game/tennis/setup_page.gd")
 
 const TITLES := {"basquete": "Basquete", "tenis": "Tênis", "volei": "Vôlei",
 	"futebol": "Futebol", "golfe": "Golfe", "sinuca": "Sinuca"}
+const SPORT_ACCENTS := {
+	"basquete": Color("#ff6b35"),
+	"tenis": Color("#d4ee3b"),
+	"volei": Color("#38bdf8"),
+	"futebol": Color("#00e599"),
+	"golfe": Color("#4ade80"),
+	"sinuca": Color("#facc15"),
+}
 const BASKETBALL_ARENAS := ["basketball_2v2", "basketball_jungle", "basketball_space"]
 ## Basketball's "any bot" name (basketball_session.gd).
 const BASKETBALL_ANY := "Automático"
 const GOLF_COLORS := [VISUAL.GOLF, VISUAL.YELLOW, VISUAL.LAVENDER, VISUAL.CORAL]
 ## Saved choices and bots of each sport, across matches.
 const MEMORY_KEY := "recanto_match_setup"
-const SEAT_SIZE := Vector2(118, 158)
+const SEAT_SIZE := Vector2(102, 124)
+const SEAT_SIZE_COMPACT := Vector2(78, 108)
 
 ## Sport shown ("basquete", "tenis", …).
 var sport := ""
@@ -38,10 +47,12 @@ var sport := ""
 var network := "local"
 
 var _title: Label
+var _accent_bar: ColorRect
 var _mode: Label
-var _mode_badge: PanelContainer
-var _options: HFlowContainer
+var _mode_dot: ColorRect
+var _options: VBoxContainer
 var _choices := {}
+var _sections := {}
 var _seats: HBoxContainer
 var _hint: Label
 var _play: Button
@@ -78,51 +89,62 @@ var _seat_requests := {}
 signal guest_closed
 
 func _ready() -> void:
-	custom_minimum_size.x = 1040
+	custom_minimum_size.x = 700
 	add_theme_constant_override("separation", 10)
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 16)
+	# Broadcast-style editorial header: mode kicker with accent dot + huge sport title.
+	var head := VBoxContainer.new()
+	head.add_theme_constant_override("separation", 2)
 	add_child(head)
-	_title = VISUAL.label("NOVA PARTIDA", 46, VISUAL.CREAM, VISUAL.DISPLAY)
-	_title.size_flags_horizontal = SIZE_EXPAND_FILL
+	var kicker := HBoxContainer.new()
+	kicker.add_theme_constant_override("separation", 8)
+	kicker.alignment = BoxContainer.ALIGNMENT_BEGIN
+	head.add_child(kicker)
+	_mode_dot = ColorRect.new()
+	_mode_dot.custom_minimum_size = Vector2(8, 8)
+	_mode_dot.size_flags_vertical = SIZE_SHRINK_CENTER
+	_mode_dot.color = VISUAL.MINT
+	kicker.add_child(_mode_dot)
+	_mode = VISUAL.label("PARTIDA LOCAL", 13, Color(VISUAL.CREAM, 0.7), VISUAL.NUMBERS)
+	kicker.add_child(_mode)
+	_title = VISUAL.label("NOVA PARTIDA", 50, VISUAL.CREAM, VISUAL.DISPLAY)
+	_title.add_theme_color_override("font_shadow_color", Color(Color.BLACK, 0.65))
+	_title.add_theme_constant_override("shadow_offset_y", 3)
 	head.add_child(_title)
-	_mode_badge = PanelContainer.new()
-	_mode_badge.size_flags_vertical = SIZE_SHRINK_CENTER
-	_mode_badge.add_theme_stylebox_override("panel", _badge_style(VISUAL.LINE))
-	head.add_child(_mode_badge)
-	_mode = VISUAL.label("", 16, VISUAL.MINT, VISUAL.NUMBERS)
-	_mode_badge.add_child(_mode)
-	# The choices flow into rows and wrap when a row would pass the page.
-	_options = HFlowContainer.new()
-	_options.add_theme_constant_override("h_separation", 10)
-	_options.add_theme_constant_override("v_separation", 8)
+	_accent_bar = ColorRect.new()
+	_accent_bar.custom_minimum_size = Vector2(64, 4)
+	_accent_bar.size_flags_horizontal = SIZE_SHRINK_BEGIN
+	_accent_bar.color = VISUAL.MINT
+	head.add_child(_accent_bar)
+	# Match rules sheet: clean typographic rows with segmented rails (no nested cards).
+	_options = VBoxContainer.new()
+	_options.add_theme_constant_override("separation", 5)
 	add_child(_options)
 	var seats_head := HBoxContainer.new()
 	add_child(seats_head)
-	seats_head.add_child(VISUAL.label("JOGADORES", 17, VISUAL.MUTED, VISUAL.NUMBERS))
-	_hint = VISUAL.label("", 15, VISUAL.MUTED)
+	seats_head.add_child(VISUAL.label("ESCALAÇÃO", 13, Color(VISUAL.CREAM, 0.62), VISUAL.BODY_BOLD))
+	_hint = VISUAL.label("", 13, Color(VISUAL.CREAM, 0.55))
 	_hint.size_flags_horizontal = SIZE_EXPAND_FILL
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	seats_head.add_child(_hint)
 	_seats = HBoxContainer.new()
-	_seats.add_theme_constant_override("separation", 12)
-	_seats.alignment = BoxContainer.ALIGNMENT_CENTER
+	_seats.add_theme_constant_override("separation", 14)
+	_seats.alignment = BoxContainer.ALIGNMENT_BEGIN
 	add_child(_seats)
-	# Mais opções (or quick group invite/copy) on the left; Treino and Jogar on the right.
+	# Action bar: secondary utilities on the left, bold Jogar CTA on the right.
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 10)
 	add_child(actions)
 	var more_toggle := Button.new()
 	_more_toggle = more_toggle
-	more_toggle.text = "Mais opções ▾"
-	VISUAL.button(more_toggle, "secondary", VISUAL.MUTED)
-	FX.juice(more_toggle, 1.03)
+	more_toggle.text = "Rede LAN ▾"
+	_style_ghost(more_toggle, VISUAL.MUTED)
+	FX.juice(more_toggle, 1.02)
 	actions.add_child(more_toggle)
 	_group_invite = Button.new()
 	_group_invite.text = "+ Convidar"
 	_group_invite.tooltip_text = "Convide amigos do Steam para este grupo sem sair desta tela."
-	VISUAL.button(_group_invite, "secondary", VISUAL.MINT)
-	FX.juice(_group_invite, 1.03)
+	_style_ghost(_group_invite, VISUAL.MINT)
+	FX.juice(_group_invite, 1.02)
 	_group_invite.pressed.connect(func():
 		if Net.sports_group_id == 0:
 			return
@@ -137,8 +159,8 @@ func _ready() -> void:
 	_group_copy = Button.new()
 	_group_copy.text = "Copiar código"
 	_group_copy.tooltip_text = "Copia o código do grupo para enviar a um amigo."
-	VISUAL.button(_group_copy, "secondary", VISUAL.YELLOW)
-	FX.juice(_group_copy, 1.03)
+	_style_ghost(_group_copy, VISUAL.YELLOW)
+	FX.juice(_group_copy, 1.02)
 	_group_copy.pressed.connect(func():
 		if Net.sports_group_id == 0:
 			return
@@ -146,23 +168,22 @@ func _ready() -> void:
 		TRANSPORT.flash_button(_group_copy, "Código copiado ✓", "Copiar código", VISUAL.MINT))
 	_group_copy.hide()
 	actions.add_child(_group_copy)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
-	actions.add_child(spacer)
 	_practice = Button.new()
 	_practice.text = "Treino"
-	VISUAL.button(_practice, "secondary")
-	FX.juice(_practice, 1.03)
+	_style_ghost(_practice, VISUAL.CREAM)
+	FX.juice(_practice, 1.02)
 	_practice.tooltip_text = "Pratique arremessos sem bots."
 	_practice.pressed.connect(_start.bind(true))
 	actions.add_child(_practice)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
+	actions.add_child(spacer)
 	_play = Button.new()
-	VISUAL.button(_play, "primary")
+	_style_cta(_play, VISUAL.MINT)
 	FX.juice(_play, 1.03)
 	_play.icon = UiStyle.icon("right", false, true)
-	_play.add_theme_constant_override("icon_max_width", 22)
-	_play.add_theme_font_size_override("font_size", 22)
-	_play.custom_minimum_size = Vector2(240, 54)
+	_play.add_theme_constant_override("icon_max_width", 20)
+	_play.custom_minimum_size = Vector2(220, 48)
 	_play.pressed.connect(func():
 		if guest:
 			_toggle_ready()
@@ -170,20 +191,20 @@ func _ready() -> void:
 			_start())
 	actions.add_child(_play)
 	_more = VBoxContainer.new()
-	_more.add_theme_constant_override("separation", 8)
+	_more.add_theme_constant_override("separation", 6)
 	_more.hide()
 	add_child(_more)
 	more_toggle.pressed.connect(func():
 		_more.visible = not _more.visible
-		more_toggle.text = "Mais opções ▴" if _more.visible else "Mais opções ▾"
+		more_toggle.text = "Rede LAN ▴" if _more.visible else "Rede LAN ▾"
 		if _more.visible:
 			_lan_host.grab_focus.call_deferred())
-	_more.add_child(VISUAL.label("REDE LOCAL (LAN / VPN)", 17, VISUAL.MUTED, VISUAL.NUMBERS))
+	_more.add_child(VISUAL.label("REDE LOCAL (LAN / VPN)", 13, VISUAL.MUTED, VISUAL.NUMBERS))
 	_lan_host = CheckButton.new()
 	_lan_host.text = "Hospedar uma sala na rede local em vez de jogar aqui"
 	_lan_host.toggled.connect(func(_on: bool): _fit())
 	_more.add_child(_lan_host)
-	_lan_ip_hint = VISUAL.label("", 14, VISUAL.MINT)
+	_lan_ip_hint = VISUAL.label("", 13, VISUAL.MINT)
 	_lan_ip_hint.hide()
 	_more.add_child(_lan_ip_hint)
 	var join_row := HBoxContainer.new()
@@ -202,12 +223,13 @@ func _ready() -> void:
 	join_row.add_child(_port)
 	var join := Button.new()
 	join.text = "Entrar na LAN"
-	VISUAL.button(join, "secondary")
-	FX.juice(join, 1.03)
+	_style_ghost(join, VISUAL.MINT)
+	FX.juice(join, 1.02)
 	join.pressed.connect(_join_lan)
 	join_row.add_child(join)
-	_notice = VISUAL.label("", 16, VISUAL.YELLOW)
+	_notice = VISUAL.label("", 14, VISUAL.YELLOW)
 	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_notice.hide()
 	add_child(_notice)
 
 ## Shows [param id]'s setup with the choices played last time.
@@ -260,10 +282,10 @@ func close_guest() -> void:
 
 func _open_sport(id: String) -> void:
 	sport = id
-	_notice.text = ""
+	_set_notice("")
 	_lan_host.set_pressed_no_signal(false)
 	_more.hide()
-	_more_toggle.text = "Mais opções ▾"
+	_more_toggle.text = "Rede LAN ▾"
 	_port.visible = sport == "tenis"
 	_build_options()
 
@@ -282,11 +304,76 @@ func focus_target() -> Control:
 		return _group_invite
 	return _play
 
-static func _badge_style(accent: Color) -> StyleBoxFlat:
-	var sb := VISUAL.surface(Color(VISUAL.NIGHT, 0.92), 12, 6, accent)
-	sb.content_margin_left = 12
-	sb.content_margin_right = 12
-	return sb
+func _sport_accent() -> Color:
+	return SPORT_ACCENTS.get(sport, VISUAL.MINT)
+
+func _set_notice(text: String, color := VISUAL.YELLOW) -> void:
+	_notice.text = text
+	_notice.visible = not text.is_empty()
+	_notice.add_theme_color_override("font_color", color)
+
+static func _style_cta(control: Button, accent: Color) -> void:
+	control.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = accent
+	normal.set_corner_radius_all(6)
+	normal.content_margin_left = 18
+	normal.content_margin_right = 18
+	normal.content_margin_top = 8
+	normal.content_margin_bottom = 8
+	normal.shadow_color = Color(accent, 0.30)
+	normal.shadow_size = 12
+	normal.shadow_offset = Vector2(0, 3)
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = accent.lightened(0.10)
+	hover.shadow_size = 16
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = accent.darkened(0.12)
+	var disabled := normal.duplicate() as StyleBoxFlat
+	disabled.bg_color = Color(VISUAL.PANEL, 0.6)
+	disabled.shadow_size = 0
+	control.add_theme_stylebox_override("normal", normal)
+	control.add_theme_stylebox_override("hover", hover)
+	control.add_theme_stylebox_override("pressed", pressed)
+	control.add_theme_stylebox_override("hover_pressed", pressed)
+	control.add_theme_stylebox_override("disabled", disabled)
+	control.add_theme_stylebox_override("focus", VISUAL.focus())
+	control.add_theme_font_override("font", VISUAL.DISPLAY)
+	control.add_theme_font_size_override("font_size", 22)
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		control.add_theme_color_override(state, VISUAL.NIGHT)
+	control.add_theme_color_override("font_disabled_color", VISUAL.MUTED)
+
+static func _style_ghost(control: Button, accent: Color) -> void:
+	control.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	control.custom_minimum_size.y = 42
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(VISUAL.NIGHT, 0.58)
+	normal.border_color = Color(accent, 0.35)
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(6)
+	normal.content_margin_left = 14
+	normal.content_margin_right = 14
+	normal.content_margin_top = 6
+	normal.content_margin_bottom = 6
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(VISUAL.HOVER_BG, 0.85)
+	hover.border_color = Color(accent, 0.80)
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color(VISUAL.PRESSED_BG, 0.92)
+	pressed.border_color = accent
+	control.add_theme_stylebox_override("normal", normal)
+	control.add_theme_stylebox_override("hover", hover)
+	control.add_theme_stylebox_override("pressed", pressed)
+	control.add_theme_stylebox_override("hover_pressed", pressed)
+	control.add_theme_stylebox_override("disabled", normal)
+	control.add_theme_stylebox_override("focus", VISUAL.focus())
+	control.add_theme_font_override("font", VISUAL.BODY_BOLD)
+	control.add_theme_font_size_override("font_size", 15)
+	var ink := VISUAL.CREAM if accent == VISUAL.MUTED else accent.lightened(0.25)
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		control.add_theme_color_override(state, ink)
+	control.add_theme_color_override("font_disabled_color", VISUAL.MUTED)
 
 func _local_player_name() -> String:
 	var net_name := Net.local_display_name().strip_edges()
@@ -405,80 +492,88 @@ func _build_options() -> void:
 		_options.remove_child(child)
 		child.queue_free()
 	_choices.clear()
+	_sections.clear()
+	var accent := _sport_accent()
 	var side: Array[Color] = [VISUAL.CORAL, VISUAL.MINT]
+	var chaos_colors: Array[Color] = [accent, VISUAL.CORAL]
 	match sport:
 		"basquete":
-			_choice("quadra", "Quadra", ["Urbana", "Selva", "Órbita"], 0, "", [VISUAL.CORAL, VISUAL.GOLF, VISUAL.LAVENDER])
-			_choice("formato", "Equipes", ["1 × 1", "2 × 2", "3 × 3"], 1, "multiplayer")
-			_choice("lado", "Seu lado", ["Casa", "Visitante"], 0, "singleplayer", side)
-			_choice("fim", "Fim da partida", ["11 pts", "3 min", "5 min", "10 min"], 0, "target")
+			_choice("quadra", "Quadra", ["Urbana", "Selva", "Órbita"], 0)
+			_choice("formato", "Equipes", ["1 × 1", "2 × 2", "3 × 3"], 1)
+			_choice("lado", "Seu lado", ["Casa", "Visitante"], 0, "", side)
+			_choice("fim", "Fim da partida", ["11 pts", "3 min", "5 min", "10 min"], 0)
 			# Basquete Caos (design/gdd/basquete-caos.md), also on the LAN.
-			var chaos := _choice("modo", "Modo", ["Normal", "Caos"], 0, "", [VISUAL.YELLOW, VISUAL.CORAL])
+			var chaos := _choice("modo", "Modo", ["Normal", "Caos"], 0, "", chaos_colors)
 			chaos.tooltip_text = "Caos: especiais (Z / R) que enchem jogando bem, uma carta maluca a cada 4 cestas e eventos da quadra. No Caos, \"11 pts\" vira 21 pontos."
 		"tenis":
-			_choice("formato", "Equipes", ["1 × 1", "2 × 2"], 0, "multiplayer")
-			_choice("lado", "Seu lado", ["Casa", "Visitante"], 0, "singleplayer", side)
-			var length := _choice("duracao", "Duração", ["1 set", "Melhor de 3", "Torneio"], 0, "trophy")
+			_choice("formato", "Equipes", ["1 × 1", "2 × 2"], 0)
+			_choice("lado", "Seu lado", ["Casa", "Visitante"], 0, "", side)
+			var length := _choice("duracao", "Duração", ["1 set", "Melhor de 3", "Torneio"], 0)
 			for index in TENNIS_SETUP.DURATION_DETAILS.size():
 				length.option(index).tooltip_text = TENNIS_SETUP.DURATION_DETAILS[index]
-			_choice("regras", "Regras", ["Especiais", "Simples"], 0, "star")
-			_choice("nivel", "Nível dos bots", ["Iniciante", "Normal", "Difícil"], 1, "gamepad", [VISUAL.GOLF, VISUAL.YELLOW, VISUAL.CORAL])
-			_choice("jogadores", "Neste computador", ["Só eu", "2 jogadores"], 0, "gamepad")
+			_choice("regras", "Regras", ["Especiais", "Simples"], 0)
+			_choice("nivel", "Nível dos bots", ["Iniciante", "Normal", "Difícil"], 1, "", [VISUAL.GOLF, VISUAL.YELLOW, VISUAL.CORAL])
+			_choice("jogadores", "Neste PC", ["Só eu", "2 jogadores"], 0)
 		"volei":
-			_choice("quadra", "Quadra", CATALOG.VENUES.map(func(venue: Array): return venue[0]), 0, "", [VISUAL.MINT, VISUAL.CORAL, VISUAL.CYAN, VISUAL.YELLOW])
-			_choice("formato", "Equipes", ["2 × 2", "3 × 3"], 1, "multiplayer")
-			_choice("pontos", "Pontos", ["7", "15", "25"], 1, "target")
+			_choice("quadra", "Quadra", CATALOG.VENUES.map(func(venue: Array): return venue[0]), 0)
+			_choice("formato", "Equipes", ["2 × 2", "3 × 3"], 1)
+			_choice("pontos", "Pontos", ["7", "15", "25"], 1)
 			# Online only: a local match always puts you at home (match.gd).
-			_choice("lado", "Seu lado", ["Casa", "Visitante"], 0, "singleplayer", side)
+			_choice("lado", "Seu lado", ["Casa", "Visitante"], 0, "", side)
 			# Modo Caos (design/gdd/volei-caos.md) on any venue.
-			var chaos := _choice("modo", "Modo", ["Normal", "Caos"], 0, "", [VISUAL.LAVENDER, VISUAL.CORAL])
+			var chaos := _choice("modo", "Modo", ["Normal", "Caos"], 0, "", chaos_colors)
 			chaos.tooltip_text = "Caos: eventos na quadra (avião, buraco, gelo, onda, tornado…) e os especiais Superataque e Superdefesa, que enchem com toques limpos."
 		"futebol":
-			_choice("campo", "Campo", SOCCER.map_names(), 0, "", [VISUAL.MINT, VISUAL.YELLOW, VISUAL.LAVENDER, VISUAL.CYAN, VISUAL.CORAL])
-			_choice("formato", "Equipes", SOCCER.SIZE_LABELS, SOCCER.SIZES.find(4), "multiplayer")
-			_choice("lado", "Seu lado", ["Casa", "Visitante"], 0, "singleplayer", side)
-			var chaos := _choice("modo", "Modo", ["Normal", "Caos"], 0, "", [VISUAL.YELLOW, VISUAL.CORAL])
+			_choice("campo", "Campo", SOCCER.map_names(), 0)
+			_choice("formato", "Equipes", SOCCER.SIZE_LABELS, SOCCER.SIZES.find(4))
+			_choice("lado", "Seu lado", ["Casa", "Visitante"], 0, "", side)
+			var chaos := _choice("modo", "Modo", ["Normal", "Caos"], 0, "", chaos_colors)
 			chaos.tooltip_text = "Caos: caixas de poder pelo campo e um especial que enche com gols, assistências, roubadas e chutes."
-			_choice("fim", "Fim da partida", ["Por tempo", "Por gols"], 0, "target")
+			_choice("fim", "Fim da partida", ["Por tempo", "Por gols"], 0)
 			_choice("tempo", "Tempo de jogo", SOCCER.DURATION_LABELS)
-			_choice("gols", "Primeiro a (até %d min)" % (SOCCER.GOALS_TIME_LIMIT / 60), SOCCER.GOAL_LABELS, 1)
+			_choice("gols", "Primeiro a", SOCCER.GOAL_LABELS, 1)
 		"golfe":
 			var courses: Array = []
 			for i in GOLF.COURSE.course_count():
 				courses.append(GOLF.COURSE.course_name(i))
-			_choice("campo", "Campo", courses, 0, "", [VISUAL.GOLF, VISUAL.CYAN, VISUAL.YELLOW, VISUAL.CORAL, VISUAL.LAVENDER])
-			var chaos := _choice("modo", "Modo", ["Normal", "Caos"], 0, "", [VISUAL.GOLF, VISUAL.CORAL])
+			_choice("campo", "Campo", courses, 0)
+			var chaos := _choice("modo", "Modo", ["Normal", "Caos"], 0, "", chaos_colors)
 			chaos.tooltip_text = "Caos: cartas malucas, caixas de poderes, especial Terremoto e opção do modo Corrida."
-			var race := _choice("formato", "Formato do Caos", ["Tacadas", "Corrida"], 0, "", [VISUAL.GOLF, VISUAL.MINT])
+			var race := _choice("formato", "Formato do Caos", ["Tacadas", "Corrida"], 0)
 			race.tooltip_text = "Corrida (exclusivo do Caos): suba montanhas separadas por pontes/jumps, ande pelo mapa, pegue armas e atrapalhe os rivais antes do tempo acabar."
-			_choice("buracos", "Buracos", ["3 buracos", "Campo inteiro"], 0, "target")
+			_choice("buracos", "Buracos", ["3 buracos", "Campo inteiro"], 0)
 		"sinuca":
-			var size := _choice("formato", "Equipes", ["1 × 1", "2 × 2"], 0, "multiplayer")
+			var size := _choice("formato", "Equipes", ["1 × 1", "2 × 2"], 0)
 			size.tooltip_text = "Em duplas, os parceiros alternam a cada tacada."
 			# Online only: a local match always puts you on the first team (billiards.gd).
-			_choice("lado", "Seu lado", ["Casa", "Visitante"], 0, "singleplayer", side)
-			var seats := _choice("jogadores", "Neste computador", ["Contra bots", "Revezar"], 0, "gamepad", [VISUAL.MINT, VISUAL.YELLOW])
+			_choice("lado", "Seu lado", ["Casa", "Visitante"], 0, "", side)
+			var seats := _choice("jogadores", "Neste PC", ["Contra bots", "Revezar"], 0)
 			seats.tooltip_text = "Revezar: pessoas no mesmo aparelho passam o controle a cada vez."
 
-func _choice(key: String, title: String, labels: Array, default := 0, icon := "",
+func _choice(key: String, title: String, labels: Array, default := 0, _icon := "",
 		accents: Array[Color] = []) -> CHOICES.Options:
-	var options := CHOICES.add_to(_options, title, labels, icon, accents)
-	# Long lists of long names (the volleyball courts) take a smaller label.
+	var resolved: Array[Color] = accents
+	if resolved.is_empty():
+		var tint := _sport_accent()
+		resolved = []
+		for _i in labels.size():
+			resolved.append(tint)
 	var letters := 0
 	for text in labels:
 		letters += String(text).length()
-	if letters > 52:
-		options.font_pixels = 18
+	var font_px := 13 if letters > 44 else 15
+	var options := CHOICES.add_row_to(_options, title, labels, resolved, font_px)
 	options.select(default)
 	options.item_selected.connect(func(_index: int): _fit())
 	_choices[key] = options
+	_sections[key] = options.get_parent().get_parent().get_parent() as Control
 	return options
 
 func _pick(key: String) -> int:
 	return (_choices[key] as CHOICES.Options).selected if _choices.has(key) else 0
 
 func _section(key: String) -> Control:
-	return (_choices[key] as Control).get_parent().get_parent() as Control
+	return _sections[key] as Control
 
 # -------------------------------------------------------------------- seats ---
 
@@ -658,26 +753,26 @@ func _fit() -> void:
 	else:
 		network = "host" if _lan_host.button_pressed else ("group" if in_group else "local")
 	_bots = _bots_by_mode["local" if _local() else "online"]
-	_title.text = "NOVA PARTIDA  ·  %s" % String(TITLES.get(sport, "")).to_upper()
-	var badge_color := VISUAL.LINE
+	var accent := _sport_accent()
+	_title.text = String(TITLES.get(sport, "Nova Partida")).to_upper()
+	_accent_bar.color = accent
 	match network:
 		"group":
 			_mode.text = "GRUPO ONLINE  ·  %d JOGADORES" % _members.size()
 			_mode.add_theme_color_override("font_color", VISUAL.MINT)
-			badge_color = VISUAL.MINT
+			_mode_dot.color = VISUAL.MINT
 		"guest":
 			_mode.text = "GRUPO ONLINE  ·  O LÍDER ESCOLHE"
 			_mode.add_theme_color_override("font_color", VISUAL.LAVENDER)
-			badge_color = VISUAL.LAVENDER
+			_mode_dot.color = VISUAL.LAVENDER
 		"host":
 			_mode.text = "SALA NA REDE LOCAL"
 			_mode.add_theme_color_override("font_color", VISUAL.YELLOW)
-			badge_color = VISUAL.YELLOW
+			_mode_dot.color = VISUAL.YELLOW
 		_:
-			_mode.text = "PARTIDA LOCAL"
-			_mode.add_theme_color_override("font_color", VISUAL.MUTED)
-			badge_color = VISUAL.LINE
-	_mode_badge.add_theme_stylebox_override("panel", _badge_style(badge_color))
+			_mode.text = "NOVA PARTIDA  ·  LOCAL"
+			_mode.add_theme_color_override("font_color", Color(VISUAL.CREAM, 0.68))
+			_mode_dot.color = accent
 	for key in _choices:
 		(_choices[key] as CHOICES.Options).set_locked(guest)
 	_more_toggle.visible = not guest and network != "group"
@@ -686,7 +781,7 @@ func _fit() -> void:
 	_group_copy.visible = show_group_actions
 	if guest or network == "group":
 		_more.hide()
-		_more_toggle.text = "Mais opções ▾"
+		_more_toggle.text = "Rede LAN ▾"
 	_lan_ip_hint.visible = _lan_host.button_pressed
 	if _lan_ip_hint.visible:
 		_lan_ip_hint.text = "Seu IP na rede local: %s  (compartilhe com quem for entrar)" % _local_lan_ip()
@@ -729,39 +824,32 @@ func _fit_group_play() -> void:
 		var mine := _members.filter(func(m): return int(m.id) == Net.my_steam_id())
 		var ready := not mine.is_empty() and bool(mine[0].ready)
 		if ready:
-			VISUAL.button(_play, "secondary", VISUAL.MINT)
-			var normal_sb := (_play.get_theme_stylebox("normal").duplicate() as StyleBoxFlat)
-			normal_sb.border_color = VISUAL.MINT
-			_play.add_theme_stylebox_override("normal", normal_sb)
+			_style_ghost(_play, VISUAL.MINT)
+			_play.custom_minimum_size = Vector2(220, 48)
 			_play.icon = null
 			_play.text = "Pronto ✓  ·  Cancelar"
-			_notice.text = "Você está pronto! Aguardando o líder começar."
-			_notice.add_theme_color_override("font_color", VISUAL.MINT)
+			_set_notice("Você está pronto! Aguardando o líder começar.", VISUAL.MINT)
 		else:
-			VISUAL.button(_play, "primary", VISUAL.YELLOW)
+			_style_cta(_play, VISUAL.YELLOW)
 			_play.icon = UiStyle.icon("right", false, true)
 			_play.text = "Marcar pronto"
-			_notice.text = "Confira as regras e marque Pronto quando quiser jogar."
-			_notice.add_theme_color_override("font_color", VISUAL.MUTED)
-		_play.add_theme_font_size_override("font_size", 22)
+			_set_notice("Confira as regras e marque Pronto quando quiser jogar.", VISUAL.MUTED)
 		_play.disabled = false
 	elif network == "group":
-		VISUAL.button(_play, "primary", VISUAL.YELLOW)
+		_style_cta(_play, VISUAL.YELLOW)
 		_play.icon = UiStyle.icon("right", false, true)
-		_play.add_theme_font_size_override("font_size", 22)
 		var waiting: Array = _members.filter(func(m): return not bool(m.owner) and not bool(m.ready)).map(func(m): return String(m.name))
 		_play.disabled = not waiting.is_empty()
 		if waiting.is_empty():
-			_notice.text = "Todos prontos! Pode começar a partida."
-			_notice.add_theme_color_override("font_color", VISUAL.MINT)
+			_set_notice("Todos prontos! Pode começar a partida.", VISUAL.MINT)
 		else:
-			_notice.text = "Aguardando ficarem prontos: %s" % ", ".join(waiting)
-			_notice.add_theme_color_override("font_color", VISUAL.YELLOW)
+			_set_notice("Aguardando ficarem prontos: %s" % ", ".join(waiting), VISUAL.YELLOW)
 	else:
-		VISUAL.button(_play, "primary", VISUAL.YELLOW)
+		_style_cta(_play, _sport_accent())
 		_play.icon = UiStyle.icon("right", false, true)
-		_play.add_theme_font_size_override("font_size", 22)
-		_notice.add_theme_color_override("font_color", VISUAL.YELLOW)
+		if _notice.text.begins_with("Você está pronto") or _notice.text.begins_with("Confira as regras") \
+				or _notice.text.begins_with("Todos prontos") or _notice.text.begins_with("Aguardando ficarem"):
+			_set_notice("")
 
 func _rebuild_seats() -> void:
 	var keep_key := ""
@@ -773,26 +861,43 @@ func _rebuild_seats() -> void:
 		_seats.remove_child(child)
 		child.queue_free()
 	var occupants := _occupants()
+	var teams := _layout()
+	var total_seats := 0
+	for team in teams:
+		total_seats += (team.seats as Array).size()
+	var compact := total_seats > 6
 	var bot_seats := 0
 	var restore_card: Button = null
-	for team in _layout():
-		var card := PanelContainer.new()
-		card.add_theme_stylebox_override("panel", VISUAL.surface(VISUAL.NIGHT, 14, 10, team.accent))
-		_seats.add_child(card)
+	for team_idx in teams.size():
+		if team_idx > 0:
+			var vs := VISUAL.label("VS", 20, Color(VISUAL.CREAM, 0.32), VISUAL.DISPLAY)
+			vs.size_flags_vertical = SIZE_SHRINK_CENTER
+			vs.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			vs.custom_minimum_size.x = 26
+			_seats.add_child(vs)
+		var team: Dictionary = teams[team_idx]
 		var column := VBoxContainer.new()
 		column.add_theme_constant_override("separation", 6)
-		card.add_child(column)
-		var title := VISUAL.label(team.title, 22, team.accent, VISUAL.DISPLAY)
-		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		column.add_child(title)
+		_seats.add_child(column)
+		# Clean team header: sharp colored bar + bold uppercase team tag (no outer dark card).
+		var tag := HBoxContainer.new()
+		tag.add_theme_constant_override("separation", 6)
+		column.add_child(tag)
+		var bar := ColorRect.new()
+		bar.custom_minimum_size = Vector2(14, 3)
+		bar.size_flags_vertical = SIZE_SHRINK_CENTER
+		bar.color = team.accent
+		tag.add_child(bar)
+		var title := VISUAL.label(team.title, 13, team.accent, VISUAL.DISPLAY)
+		tag.add_child(title)
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
+		row.add_theme_constant_override("separation", 6 if compact else 8)
 		column.add_child(row)
 		for seat in team.seats:
 			var who: Dictionary = occupants[seat.key]
 			if who.kind == "bot":
 				bot_seats += 1
-			var seat_btn := _seat_card(seat, who)
+			var seat_btn := _seat_card(seat, who, compact)
 			seat_btn.set_meta("seat_key", String(seat.key))
 			if not keep_key.is_empty() and String(seat.key) == keep_key and seat_btn.focus_mode != Control.FOCUS_NONE:
 				restore_card = seat_btn
@@ -803,12 +908,11 @@ func _rebuild_seats() -> void:
 				restore_card.grab_focus()).call_deferred()
 	_play.disabled = sport == "golfe" and network == "local" and bot_seats == 0
 	if _play.disabled:
-		_notice.text = "Chame ao menos um rival para jogar."
-		_notice.add_theme_color_override("font_color", VISUAL.YELLOW)
+		_set_notice("Chame ao menos um rival para jogar.", VISUAL.YELLOW)
 	elif _notice.text == "Chame ao menos um rival para jogar.":
-		_notice.text = ""
+		_set_notice("")
 
-func _seat_card(seat: Dictionary, who: Dictionary) -> Button:
+func _seat_card(seat: Dictionary, who: Dictionary, compact := false) -> Button:
 	var accent: Color = seat.accent
 	var shown := ""
 	var role := String(seat.role)
@@ -855,7 +959,7 @@ func _seat_card(seat: Dictionary, who: Dictionary) -> Button:
 			tip = "Vaga livre: clique para trocar para esta vaga (um bot a ocupa se ficar livre)." if guest \
 				else "Vaga livre. Clique para chamar um bot%s." % ("" if _local() else "; sem bot, um amigo pode ocupá-la")
 	var card := seat_card(shown, role, look, accent, who.kind == "empty", role_color, interactive, ready_highlight,
-		guest and who.kind != "empty")
+		guest and who.kind != "empty", compact)
 	card.tooltip_text = tip
 	if interactive and guest:
 		card.pressed.connect(_request_seat.bind(String(seat.key)))
@@ -866,60 +970,85 @@ func _seat_card(seat: Dictionary, who: Dictionary) -> Button:
 ## Guest: asks the leader to move this player to the empty seat [param key].
 func _request_seat(key: String) -> void:
 	Net.sports_group_request_seat(key)
-	_notice.text = "Trocando de vaga…"
-	_notice.add_theme_color_override("font_color", VISUAL.MINT)
+	_set_notice("Trocando de vaga…", VISUAL.MINT)
 	_refresh_clock = 0.0
 
-## A seat card: a round portrait of [param look] (a big "+" when
-## [param empty] and editable), the name and a short role line. Shared with the Olympiad.
+## A seat card: crisp top-bar athletic card with a round portrait of [param look]
+## (a big "+" when [param empty] and editable), name and short role line. Shared with the Olympiad.
 static func seat_card(shown: String, role: String, look: Dictionary, accent: Color,
 		empty := false, role_color := VISUAL.MUTED, interactive := true,
-		ready_highlight := false, guest_empty := false) -> Button:
+		ready_highlight := false, guest_empty := false, compact := false) -> Button:
 	var card := Button.new()
-	card.custom_minimum_size = SEAT_SIZE
+	var card_size := SEAT_SIZE_COMPACT if compact else SEAT_SIZE
+	card.custom_minimum_size = card_size
+	var top_tint := VISUAL.MINT if ready_highlight else accent
+	var base := StyleBoxFlat.new()
+	base.bg_color = Color(VISUAL.NIGHT, 0.80 if not empty else 0.56)
+	base.border_color = top_tint if (ready_highlight or not empty) else Color(top_tint, 0.45)
+	base.border_width_top = 3
+	base.border_width_left = 0
+	base.border_width_right = 0
+	base.border_width_bottom = 0
+	base.set_corner_radius_all(6)
+	base.corner_radius_top_left = 4
+	base.corner_radius_top_right = 4
+	base.set_content_margin_all(4)
+	if ready_highlight:
+		base.shadow_color = Color(VISUAL.MINT, 0.25)
+		base.shadow_size = 8
 	if interactive:
 		card.focus_mode = Control.FOCUS_ALL
-		VISUAL.button(card, "secondary", accent, false)
+		card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var hover := base.duplicate() as StyleBoxFlat
+		hover.bg_color = Color(VISUAL.HOVER_BG, 0.90)
+		hover.border_color = top_tint.lightened(0.18)
+		hover.shadow_color = Color(top_tint, 0.22)
+		hover.shadow_size = 10
+		var pressed := base.duplicate() as StyleBoxFlat
+		pressed.bg_color = Color(VISUAL.PRESSED_BG, 0.95)
+		pressed.border_color = top_tint
+		card.add_theme_stylebox_override("normal", base)
+		card.add_theme_stylebox_override("hover", hover)
+		card.add_theme_stylebox_override("pressed", pressed)
+		card.add_theme_stylebox_override("hover_pressed", pressed)
+		card.add_theme_stylebox_override("disabled", base)
+		card.add_theme_stylebox_override("focus", VISUAL.focus())
 		FX.juice(card, 1.03)
 	else:
 		card.focus_mode = Control.FOCUS_NONE
 		card.mouse_default_cursor_shape = Control.CURSOR_ARROW
-		var border := VISUAL.MINT if ready_highlight else Color(accent, 0.45)
-		var bg := Color(VISUAL.NIGHT).lightened(0.03) if ready_highlight else VISUAL.NIGHT
-		var flat := VISUAL.surface(bg, 12, 12, border)
-		flat.set_border_width_all(2 if ready_highlight else 1)
-		if ready_highlight:
-			flat.shadow_color = Color(VISUAL.MINT, 0.28)
-			flat.shadow_size = 8
 		for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
-			card.add_theme_stylebox_override(state, flat)
+			card.add_theme_stylebox_override(state, base)
 	var column := VBoxContainer.new()
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_theme_constant_override("separation", 2)
+	column.add_theme_constant_override("separation", 3)
 	card.add_child(column)
 	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	column.offset_top = 6
+	column.offset_top = 8
 	column.offset_bottom = -6
+	var avatar_px := 50 if compact else 64
 	var frame := PanelContainer.new()
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var ring_color := VISUAL.MINT if ready_highlight else (Color(accent, 0.45) if empty and guest_empty else accent)
-	var disc_fill := VISUAL.NIGHT.lerp(accent, 0.16) if empty and guest_empty else ring_color.darkened(0.58)
-	frame.add_theme_stylebox_override("panel", VISUAL.surface(disc_fill, 46, 0, ring_color))
+	var disc_fill := VISUAL.NIGHT.lerp(accent, 0.14) if empty and guest_empty else ring_color.darkened(0.62)
+	var disc := VISUAL.surface(disc_fill, avatar_px / 2, 0, Color(ring_color, 0.75))
+	disc.set_border_width_all(2 if ready_highlight else 1)
+	frame.add_theme_stylebox_override("panel", disc)
 	column.add_child(frame)
 	if empty:
 		var glyph := "BOT" if guest_empty else "+"
-		var glyph_size := 24 if guest_empty else 54
+		var glyph_size := (16 if compact else 20) if guest_empty else (32 if compact else 40)
 		var glyph_color := VISUAL.MUTED if guest_empty else accent
 		var plus := VISUAL.label(glyph, glyph_size, glyph_color, VISUAL.DISPLAY)
 		plus.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		plus.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		plus.custom_minimum_size = Vector2(92, 92)
+		plus.custom_minimum_size = Vector2(avatar_px, avatar_px)
 		frame.add_child(plus)
 	else:
 		var face := TextureRect.new()
-		face.custom_minimum_size = Vector2(92, 92)
+		face.custom_minimum_size = Vector2(avatar_px, avatar_px)
 		face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		face.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -927,11 +1056,13 @@ static func seat_card(shown: String, role: String, look: Dictionary, accent: Col
 		if not look.is_empty():
 			portrait(face, look)
 	var role_face := VISUAL.BODY_BOLD if role_color != VISUAL.MUTED else VISUAL.BODY
-	for line in [[shown, 18, VISUAL.CREAM, VISUAL.DISPLAY], [role, 13, role_color, role_face]]:
+	var name_px := 13 if compact else 15
+	var role_px := 11 if compact else 12
+	for line in [[shown, name_px, VISUAL.CREAM, VISUAL.DISPLAY], [role, role_px, role_color, role_face]]:
 		var label := VISUAL.label(line[0], line[1], line[2], line[3])
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.clip_text = true
-		label.custom_minimum_size.x = SEAT_SIZE.x - 10
+		label.custom_minimum_size.x = card_size.x - 8
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		column.add_child(label)
 	return card
@@ -1288,8 +1419,7 @@ func _start_billiards(occupants: Dictionary, hosting: bool, flags: Dictionary) -
 func _join_lan() -> void:
 	var address := _ip.text.strip_edges()
 	if address.is_empty():
-		_notice.text = "Digite o IP do anfitrião para entrar na sala LAN."
-		_notice.add_theme_color_override("font_color", VISUAL.CORAL)
+		_set_notice("Digite o IP do anfitrião para entrar na sala LAN.", VISUAL.CORAL)
 		_ip.grab_focus()
 		return
 	match sport:
