@@ -2,6 +2,7 @@ extends RefCounted
 
 const GAIT_MESH := preload("res://game/avatar/athlete_gait_mesh.gd")
 const ARM_LENGTHEN := preload("res://game/avatar/arm_lengthen.gd")
+const BUILD := preload("res://game/avatar/athlete_build.gd")
 const DATA := preload("res://game/avatar/movimentos_recanto.res")
 ## Football clips authored in code (fut_*), merged into the same library.
 const FOOTBALL := preload("res://game/avatar/movimentos_futebol.gd")
@@ -276,6 +277,8 @@ static func head_scale() -> float:
 ## the neck), NECK_LIFT at NECK_LIFT_FROM scale plus NECK_LIFT_PER_SHRINK for
 ## each unit of scale below that. The weighted neck stretches along.
 const NECK_LIFT := 0.014
+## Extra neck of the athletic build (athlete_build.gd).
+const NECK_ATHLETIC := 0.014
 const NECK_LIFT_FROM := 0.75
 const NECK_LIFT_PER_SHRINK := 0.08
 ## Skeleton units to world meters (avatar 0.82 x model 1.72).
@@ -283,7 +286,7 @@ const SKELETON_TO_WORLD := 0.82 * 1.72
 
 ## How far the head rides up the neck at the current head scale (skeleton units).
 static func neck_lift() -> float:
-	return NECK_LIFT + NECK_LIFT_PER_SHRINK * maxf(0.0, NECK_LIFT_FROM - head_scale())
+	return NECK_LIFT + NECK_ATHLETIC * BUILD.amount() + NECK_LIFT_PER_SHRINK * maxf(0.0, NECK_LIFT_FROM - head_scale())
 
 ## Length of the athlete's arms relative to the sculpted model (project
 ## setting recanto/avatar/comprimento_braco). The sculpted chibi arm is short
@@ -292,6 +295,17 @@ static func neck_lift() -> float:
 ## cartoon moments only.
 static func arm_length_scale() -> float:
 	return maxf(1.0, float(ProjectSettings.get_setting("recanto/avatar/comprimento_braco", 1.0)))
+
+## Arm length (relative to the sculpt) every sport's reaches were tuned with.
+const REACH_TUNED := 1.45
+## Share of that extra reach allowed now (0: the arm keeps its resting length,
+## e.g. a hand that only hangs by the side).
+var reach_keep := 1.0
+
+## How much the resting arm may lengthen to keep that reach: the athletic
+## build's arm is shorter at rest, and only a target past it draws it out.
+func kept_reach() -> float:
+	return lerpf(1.0, maxf(1.0, REACH_TUNED / (arm_length_scale() * current_arm_length_scale())), reach_keep)
 
 ## The imported body's weighted neck stretches with the head offset. Headwear
 ## and facial features still follow the same Head bone. The arms take their
@@ -736,6 +750,9 @@ func _pose_experimental(torso: Basis, thighs: Array[Transform3D], shins: Array[T
 	var rig := experimental_skeleton
 	var axis := rig.global_basis.orthonormalized().inverse() * _avatar.global_basis.orthonormalized()
 	var hip := rig.find_bone("Hips")
+	# Crouches and bounces are set for the sculpt's legs: longer legs bending
+	# the same angles bring the hips down further (a jump's height is not scaled).
+	lift = _air + (lift - _air) * BUILD.leg_scale()
 	lift = _eased_value("lift", lift)
 	var hip_x := _eased_value("hip_x", _hip_shift_now)
 	rig.set_bone_pose_position(hip, rig.get_bone_rest(hip).origin + axis * Vector3(hip_x, lift, 0.0) / 1.72)
@@ -1034,8 +1051,11 @@ func reach_experimental_arm(side: float, world_target: Vector3, world_pole: Vect
 	# Rubber-hose stretch (only when stretch_limit > 1): the arm lengthens just
 	# enough to reach the target with the elbow bent by stretch_fold.
 	var wanted := 1.0
+	var kept := kept_reach()
 	if stretch_limit > 1.0:
-		wanted = clampf(start.distance_to(target) / ((a + b) * stretch_fold), 1.0, stretch_limit)
+		wanted = clampf(start.distance_to(target) / ((a + b) * stretch_fold), 1.0, stretch_limit * kept)
+	elif kept > 1.0:
+		wanted = clampf(start.distance_to(target) / ((a + b) * 0.98), 1.0, kept)
 	var stretch_a := 1.0 - exp(-STRETCH_RATE * _last_delta) if _last_delta > 0.0 else 1.0
 	var stretch := float(_stretch.get(suffix, 1.0)) if freeze_stretch\
 	else _set_arm_stretch(suffix, lerpf(float(_stretch.get(suffix, 1.0)), wanted, stretch_a))

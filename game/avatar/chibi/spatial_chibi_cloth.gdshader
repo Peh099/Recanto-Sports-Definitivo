@@ -25,6 +25,8 @@ group_uniforms trims;
 uniform float trim_width : hint_range(0.0, 0.03) = 0.011;
 uniform float edge_width : hint_range(0.0, 0.01) = 0.0028;
 uniform bool folded_collar = false;
+// 1 on the tank top: its straps have no inner dark line.
+uniform float strap_top : hint_range(0.0, 1.0) = 0.0;
 // Side stripe of the shorts, as an angle around the leg (radians).
 uniform float stripe_half_angle : hint_range(0.0, 0.8) = 0.32;
 // Leg axis at the hip and the knee, rest (x, y, z) of the right leg; mirrored for the left.
@@ -44,6 +46,9 @@ uniform float waist_lift_band : hint_range(0.01, 0.12) = 0.06;
 // Rest heights of the outer layers. Ease the covered cloth inwards without
 // removing triangles, so the waist stays continuous around curved hems.
 uniform float outer_hem = 10.0;
+// Where the covered band starts easing in: lower than outer_hem when the outer
+// top hangs past its sculpted hem (athlete_build.gd HEM_DROP).
+uniform float outer_tuck = 10.0;
 uniform float outer_waistband = -10.0;
 
 group_uniforms number;
@@ -75,7 +80,7 @@ void vertex() {
 		// UV.y is the rest height: full lift at the waist, none down the leg.
 		float lift = waist_lift * smoothstep(hip_joint.z - waist_lift_band, hip_joint.z, UV.y);
 		// Gently tuck only the covered band right at/above the outer hem so thighs below stay full.
-		float under_top = smoothstep(outer_hem - 0.010, outer_hem + 0.006, UV.y);
+		float under_top = smoothstep(outer_tuck - 0.010, outer_tuck + 0.006, UV.y);
 		VERTEX += NORMAL * mix(lift, -0.010, under_top);
 	}
 	if (piece == 0) {
@@ -106,9 +111,12 @@ void fragment() {
 		float phase = abs(fract(along / pattern_spacing + 0.5) - 0.5);   // 0 at a band center, 0.5 between
 		float pattern = band(phase, pattern_fill * 0.5) * step(0.5, float(jersey_pattern));
 		col = mix(col, pattern_color, pattern);
-		float width = trim_width + neckline * 0.0025;
+		// Thin piping: the shoulder straps keep the jersey color between two lines.
+		float width = trim_width * mix(0.8, 0.55, neckline);
 		float trim = band(to_edge, width);
 		float edge = band(abs(to_edge - width), edge_width) * step(0.0005, width);
+		// On the narrow straps the two dark lines would run into one gray band.
+		edge *= 1.0 - smoothstep(0.575, 0.600, rest.z) * step(0.5, strap_top);
 		float lip = band(to_edge, width * 0.35);
 		vec3 binding_color = mix(trim_color, trim_color * 0.78, lip * (0.35 + neckline * 0.55));
 		// On the polo, the folded mesh defines the collar; keep the cut edge quieter.

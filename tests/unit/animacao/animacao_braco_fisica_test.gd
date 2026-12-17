@@ -14,6 +14,8 @@ const SHOULDER := Vector3(0.16, 0.84, 0.0)
 const ELBOW := Vector3(0.35, 0.73, 0.0)
 const WRIST := Vector3(0.46, 0.62, 0.05)
 const K := 1.45
+## recanto/avatar/comprimento_braco in project.godot.
+const PROJECT_ARM := 1.2
 
 var _holder: Node3D
 
@@ -31,8 +33,11 @@ func _athlete() -> MOTION:
 
 # --- Arm bake (pure) ----------------------------------------------------------
 
-func test_project_arm_is_145_percent() -> void:
-	assert_float(ARM.factor()).is_equal_approx(1.45, 0.001)
+func test_project_arm_is_120_percent_and_keeps_the_tuned_reach() -> void:
+	assert_float(ARM.factor()).is_equal_approx(PROJECT_ARM, 0.001)
+	# At rest the arm is short; toward a far target it draws out to the reach
+	# (145%) every sport was tuned with.
+	assert_float(ARM.factor() * _athlete().kept_reach()).is_equal_approx(MOTION.REACH_TUNED, 0.001)
 
 func test_hand_moves_rigidly_with_the_wrist() -> void:
 	var joints := [SHOULDER, ELBOW, WRIST]
@@ -93,13 +98,13 @@ func test_athlete_arm_is_baked_and_hand_keeps_its_size() -> void:
 	var motion := _athlete()
 	var rig := motion.experimental_skeleton
 	await get_tree().process_frame
-	assert_float(float(rig.get_meta("arm_baked", 1.0))).is_equal_approx(1.45, 0.001)
+	assert_float(float(rig.get_meta("arm_baked", 1.0))).is_equal_approx(PROJECT_ARM, 0.001)
 	assert_float(motion.current_arm_length_scale()).is_equal_approx(1.0, 0.0001)
 	var sculpt: Dictionary = rig.get_meta("arm_sculpt_joints")
 	var joints: Array = sculpt[".R"]
 	var sculpt_arm: float = (joints[0] as Vector3).distance_to(joints[1]) + (joints[1] as Vector3).distance_to(joints[2])
 	var now := rig.get_bone_rest(rig.find_bone("Forearm.R")).origin.length() + rig.get_bone_rest(rig.find_bone("Hand.R")).origin.length()
-	assert_float(now / sculpt_arm).is_equal_approx(1.45, 0.002)
+	assert_float(now / sculpt_arm).is_equal_approx(PROJECT_ARM, 0.002)
 	# The fingers hang off the hand at their sculpted offset.
 	var finger := rig.find_bone("Fingers1.R")
 	var hand := rig.find_bone("Hand.R")
@@ -111,7 +116,7 @@ func test_athlete_body_mesh_is_baked() -> void:
 	var body: MeshInstance3D
 	for node in _holder.find_children("Corpo", "MeshInstance3D", true, false):
 		body = node
-	_expect(body != null and float(body.get_meta("arm_baked", 1.0)) > 1.4, "malha do corpo sem o braço alongado")
+	_expect(body != null and float(body.get_meta("arm_baked", 1.0)) > 1.1, "malha do corpo sem o braço alongado")
 
 func test_solver_takes_crossed_arms_out_of_the_trunk() -> void:
 	var motion := _athlete()

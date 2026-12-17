@@ -8,6 +8,7 @@ const EXPERIMENTAL_MODEL := "res://game/avatar/atleta_experimental.glb"
 const BODY_MODEL := "res://game/avatar/atleta_corpo.scn"
 const MODEL := "res://game/avatar/atleta_base.glb"
 const ARM_LENGTHEN := preload("res://game/avatar/arm_lengthen.gd")
+const BUILD := preload("res://game/avatar/athlete_build.gd")
 const WARDROBE_LAYERS := preload("res://game/avatar/wardrobe_layers.gd")
 const BODY_GUARD := preload("res://game/avatar/body_guard.gd")
 const HEAD_FIT := preload("res://game/avatar/head_item_fit.gd")
@@ -808,6 +809,11 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 			match kind:
 				"Recanto_Skin":
 					material = _reference_face(look)
+					_cover_skin(material, avatar, shown)
+					for top in YOKE_TOPS:
+						if shown.has(top) and not (item_colors.get(top, []) as Array).is_empty():
+							material.set_shader_parameter("yoke_on", 1.0)
+							material.set_shader_parameter("yoke_color", item_colors[top][0])
 					# Panel sneakers: the foot under them takes the lining's color.
 					for shoe in PANEL_SHOES:
 						if shown.has(shoe):
@@ -855,15 +861,18 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 					material.set_shader_parameter("hip_joint", BODY_HIP)
 					material.set_shader_parameter("knee_joint", BODY_KNEE)
 					if not top and outer_hem < 10.0:
+						# The outer top hangs lower on the athletic build (athlete_build.gd).
 						material.set_shader_parameter("outer_hem", outer_hem)
+						material.set_shader_parameter("outer_tuck", outer_hem + BUILD.hem_drop(outer_hem))
 					if top and piece != "top_hoodie" and tucked > -10.0:
 						material.set_shader_parameter("outer_waistband", tucked)
 					if piece.begins_with("top_"):
 						material.set_shader_parameter("folded_collar", piece == "top_polo")
+						material.set_shader_parameter("strap_top", 1.0 if piece == "top_tank" else 0.0)
 						material.set_shader_parameter("number_texture", _jersey_number(str(clean_number(look.get("number", DEFAULT_NUMBER)))))
 						material.set_shader_parameter("number_ink", JERSEY_INK)
 						material.set_shader_parameter("number_outline", JERSEY_TRIM)
-					material.set_shader_parameter("number_center", Vector2(0.0, 0.49))
+					material.set_shader_parameter("number_center", Vector2(0.0, 0.49 if piece == "top_polo" else 0.515))
 					material.set_shader_parameter("number_size", Vector2(0.128, 0.102))
 					material.set_shader_parameter("number_front_y", -0.05)
 				"Recanto_Shoes", "Recanto_Hair":
@@ -886,11 +895,17 @@ static func _tint_reference(avatar: Node3D, gear: Node, look: Dictionary) -> voi
 					material.set_shader_parameter("hair_cap", 0.0)
 					material.set_shader_parameter("blush_strength", 0.0)
 					material.set_shader_parameter("face_min_height", 1000.0)
+					material.set_shader_parameter("yoke_on", 0.0)
 					_sink_foot_rim(part, surface)
 				"Item_P":
 					material = _panel_material(item_colors.get(piece, []), piece)
 			if material != null:
 				part.set_surface_override_material(surface, material)
+
+## Tops whose neck hole reaches the shoulders: the skin left bare there is
+## drawn as their cloth (spatial_athlete_face.gdshader, yoke_*).
+const YOKE_TOPS := ["top_sinuca_torneio", "top_sinuca_casual", "top_sinuca_street",
+	"top_natal_papai", "top_natal_pinheiro", "top_natal_sueter"]
 
 ## The sandal's foot (surface Sinuca_Foot) ends in an open rim round the
 ## ankle: its top band, from FOOT_RIM_FROM up (mesh height), sinks this deep
@@ -948,6 +963,64 @@ const FOOT_TUCKS := {"shoes_high": 0.09, "shoes_low": 0.07}
 ## lip, and the foot below it in the sock's color (no sock cloth crosses the lip).
 const LOW_SHOE_SOCK_LINE := 0.073
 
+## Rest height (m) up to which each kind of top hides the trunk's skin: under
+## the neck hole with sleeves, under the armholes without.
+const TRUNK_SLEEVED := 0.56
+const TRUNK_SLEEVELESS := 0.47
+## Shirts worn open over the chest hide it only up to here.
+const TRUNK_OPEN := {"top_sinuca": 0.45}
+## A top reaching at least this far down the arm (1 = elbow) has sleeves.
+const SLEEVE_FROM := 0.25
+## Distance (m) from the neck's axis where the sleeved tops start covering the
+## shoulders: coats close round the neck, shirts have wider neck holes.
+const NECK_COAT := 0.050
+const NECK_SHIRT := 0.058
+const NECK_OPEN := 0.11
+## Cuffs end at the wrist: what hangs past it never counts the hand as covered.
+const SLEEVE_FULL := 2.1
+
+## Tells the skin which parts of it the worn clothes cover, so it stays inside
+## them in any pose (spatial_athlete_face.gdshader, group "covered").
+static func _cover_skin(material: ShaderMaterial, avatar: Node3D, shown: Dictionary) -> void:
+	for piece: String in shown:
+		var is_top := piece.begins_with("top_")
+		if not is_top and not (piece.begins_with("bottom_") or piece.begins_with("pants_") or piece.begins_with("shorts_")):
+			continue
+		var part := avatar.find_child("Item__" + piece, true, false) as MeshInstance3D
+		if part == null or part.mesh == null:
+			continue
+		var reach := _cloth_reach(ARM_LENGTHEN.sculpt_mesh(part))
+		if not is_top:
+			material.set_shader_parameter("cover_leg", reach.low)
+			continue
+		var sleeved: bool = reach.sleeve > SLEEVE_FROM
+		material.set_shader_parameter("cover_arm", reach.sleeve if sleeved else -1.0)
+		if sleeved:
+			material.set_shader_parameter("cover_neck", NECK_COAT if piece in WARDROBE_LAYERS.COATS and not piece in YOKE_TOPS else (NECK_OPEN if TRUNK_OPEN.has(piece) or piece in YOKE_TOPS else NECK_SHIRT))
+		material.set_shader_parameter("cover_trunk", Vector2(reach.low, TRUNK_OPEN.get(piece, TRUNK_SLEEVED if sleeved else TRUNK_SLEEVELESS)))
+
+static var _reach_cache := {}
+
+## How far the sculpted garment [param mesh] goes: {"low": rest height of its
+## lowest edge on the trunk or legs, "sleeve": end of its sleeves along the arm
+## (0 shoulder, 1 elbow, 2 wrist)}. Cached per mesh.
+static func _cloth_reach(mesh: Mesh) -> Dictionary:
+	var key := mesh.get_instance_id()
+	if _reach_cache.has(key):
+		return _reach_cache[key]
+	var low := 10.0
+	var sleeve := 0.0
+	for surface in mesh.get_surface_count():
+		for point: Vector3 in mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]:
+			var p := Vector3(absf(point.x), point.y, point.z)
+			if p.x < 0.135 or p.y < 0.36:
+				low = minf(low, p.y)
+			else:
+				sleeve = maxf(sleeve, minf(BUILD.along_arm(p), SLEEVE_FULL))
+	var reach := {"low": low, "sleeve": sleeve}
+	_reach_cache[key] = reach
+	return reach
+
 ## Height of the torso hem of any worn outer top (excluding sleeves that hang below it).
 static func _outer_top_hem(avatar: Node3D, shown: Dictionary) -> float:
 	for node in avatar.find_children("Item__top_*", "MeshInstance3D", true, false):
@@ -959,14 +1032,14 @@ static func _outer_top_hem(avatar: Node3D, shown: Dictionary) -> float:
 			var source := top.mesh.surface_get_material(0)
 			if source == null or not source.resource_name.begins_with("Item_P"):
 				continue
-		if top.has_meta("torso_hem"):
-			return float(top.get_meta("torso_hem"))
+		if top.has_meta("torso_hem_rest"):
+			return float(top.get_meta("torso_hem_rest"))
 		var hem := 10.0
 		for surface in top.mesh.get_surface_count():
-			for point: Vector3 in top.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]:
+			for point: Vector3 in ARM_LENGTHEN.sculpt_mesh(top).surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]:
 				if absf(point.x) < 0.09:
 					hem = minf(hem, point.y)
-		top.set_meta("torso_hem", hem)
+		top.set_meta("torso_hem_rest", hem)
 		return hem
 	return 10.0
 
@@ -985,7 +1058,7 @@ static func _waistband_top(avatar: Node3D, shown: Dictionary) -> float:
 			var rname := source.resource_name
 			if not (rname.begins_with("Item_P") or rname.begins_with("Item_")):
 				continue
-			return bottom.mesh.get_aabb().end.y - WAISTBAND_TUCK
+			return ARM_LENGTHEN.sculpt_mesh(bottom).get_aabb().end.y - WAISTBAND_TUCK
 	return -10.0
 
 ## Begin the tuck slightly below the top to account for a curved waistband.
@@ -1182,6 +1255,7 @@ static func _install_head_items(avatar: Node3D, parts: Dictionary = {}) -> void:
 		node.skin = skin
 		if node.has_meta("arm_baked"):
 			node.remove_meta("arm_baked")
+			node.remove_meta("sculpt_mesh")
 		node.visible = false
 		installed[part] = true
 	rig.set_meta("installed_pieces", installed)
@@ -1338,13 +1412,17 @@ static func _reference_beard(rig: Skeleton3D, look: Dictionary) -> void:
 		beard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		rig.add_child(beard)
 		beard.skeleton = beard.get_path_to(rig)
-		beard.skin = Skin.new()
-		beard.skin.add_named_bind("Head", rig.get_bone_global_rest(head).affine_inverse())
 		var hair_material := ShaderMaterial.new()
 		hair_material.shader = preload("res://game/avatar/spatial_athlete_hair.gdshader")
 		beard.material_override = hair_material
 	if beard.get_meta("beard_cut", "") != cut:
+		# A new cut comes sculpted: its own bind, to be baked like the first one
+		# (arm_lengthen.gd), or it would keep the big chibi head's size.
 		beard.mesh = load("res://game/avatar/barbas/%s.res" % cut)
+		beard.skin = Skin.new()
+		beard.skin.add_named_bind("Head", ARM_LENGTHEN.sculpt_rest(rig, rig.find_bone("Head")).affine_inverse())
+		for baked: StringName in [&"arm_baked", &"sculpt_mesh"]:
+			beard.remove_meta(baked)
 		beard.set_meta("beard_cut", cut)
 	if beard.mesh == null:
 		return
@@ -1391,7 +1469,7 @@ static func _reference_hair(avatar: Node3D, look: Dictionary, clip: Array = [], 
 	hair.skeleton = hair.get_path_to(rig)
 	# The fitted vertices are in skeleton space and weighted to bone 0 = Head.
 	var skin := Skin.new()
-	skin.add_named_bind("Head", rig.get_bone_global_rest(rig.find_bone("Head")).affine_inverse())
+	skin.add_named_bind("Head", ARM_LENGTHEN.sculpt_rest(rig, rig.find_bone("Head")).affine_inverse())
 	hair.skin = skin
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://game/avatar/spatial_athlete_hair.gdshader")

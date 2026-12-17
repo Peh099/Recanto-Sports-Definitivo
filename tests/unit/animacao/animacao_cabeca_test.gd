@@ -21,7 +21,8 @@ func test_head_at_three_quarters_keeps_its_tuned_neck() -> void:
 	# Arrange
 	ProjectSettings.set_setting(SETTING, 0.75)
 	# Act / Assert: the lift the 75% head was tuned with.
-	assert_float(MOTION.neck_lift()).is_equal_approx(MOTION.NECK_LIFT, 0.0001)
+	assert_float(MOTION.neck_lift()).is_equal_approx(
+		MOTION.NECK_LIFT + MOTION.NECK_ATHLETIC * MOTION.BUILD.amount(), 0.0001)
 
 func test_smaller_head_rides_higher_on_the_neck() -> void:
 	ProjectSettings.set_setting(SETTING, 0.75)
@@ -42,9 +43,9 @@ func test_hands_room_follows_the_smaller_head() -> void:
 	assert_float(ARM.head_rise()).is_less(rise_three_quarters)
 	assert_float(ARM.head_rise()).is_greater(ARM.NECK_RISE)
 
-func test_project_uses_cartoon_head() -> void:
-	# project.godot sets the head to 78% of the sculpted size for expressive cartoon chibi proportions.
-	assert_float(float(_saved)).is_equal_approx(0.78, 0.001)
+func test_project_uses_athletic_head() -> void:
+	# project.godot: a head of about a quarter of the height (athletic cartoon, not chibi).
+	assert_float(float(_saved)).is_equal_approx(0.62, 0.001)
 
 func test_volley_head_sphere_follows_the_head_size() -> void:
 	# Arrange: the sphere was measured on the 75% head.

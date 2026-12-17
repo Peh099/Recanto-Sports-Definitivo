@@ -22,6 +22,13 @@ const HAND := ["Hand", "WristBlend", "Fingers1", "Fingers2", "Thumb"]
 ## Bones whose rest offset from the parent is lengthened (the joints).
 const JOINTS := ["Forearm", "ElbowBlend", "ForearmTwist", "Hand", "WristBlend"]
 const SIDES := [".R", ".L"]
+## Tops worn over the waistband (wardrobe_layers.gd OUTER_TOPS; listed here
+## because that script loads this one).
+const OUTER_TOPS := ["top_hoodie", "top_bomber", "top_varsity", "top_puffer", "top_windbreaker",
+	"top_crewneck", "top_oversized", "top_sinuca", "top_sinuca_torneio", "top_sinuca_casual",
+	"top_sinuca_street", "top_natal_sueter", "top_natal_papai", "top_natal_pinheiro",
+	"top_colete_tech", "top_jaqueta_track"]
+const BUILD := preload("res://game/avatar/athlete_build.gd")
 
 static var _mesh_cache := {}
 static var _skin_cache := {}
@@ -58,14 +65,36 @@ static func apply(avatar: Node3D, skeleton: Skeleton3D, k := -1.0) -> void:
 					rest.origin *= k
 					skeleton.set_bone_rest(bone, rest)
 					skeleton.set_bone_pose_position(bone, rest.origin)
+		_move_joints(skeleton, rests, BUILD.amount())
 		skeleton.set_meta("arm_baked", k)
 	bake_meshes(avatar, skeleton)
+
+## Moves every joint with the athlete's build (athlete_build.gd), so the skin
+## baked with the same map stays on its bones.
+static func _move_joints(skeleton: Skeleton3D, sculpt: Array[Transform3D], weight: float) -> void:
+	if weight <= 0.0:
+		return
+	var moved: Array[Transform3D] = []
+	for bone in skeleton.get_bone_count():
+		var rest := skeleton.get_bone_global_rest(bone)
+		rest.origin += BUILD.shift(BUILD.region(skeleton.get_bone_name(bone)), sculpt[bone].origin, weight)
+		moved.append(rest)
+	for bone in skeleton.get_bone_count():
+		var parent := skeleton.get_bone_parent(bone)
+		var local := moved[bone] if parent < 0 else moved[parent].affine_inverse() * moved[bone]
+		skeleton.set_bone_rest(bone, local)
+		skeleton.set_bone_pose_position(bone, local.origin)
 
 ## Separate wardrobe meshes are authored against the sculpted rest, even when
 ## they are installed after the avatar skeleton has already been lengthened.
 static func sculpt_rest(skeleton: Skeleton3D, bone: int) -> Transform3D:
 	var rests: Array = skeleton.get_meta("arm_sculpt_rests", [])
 	return rests[bone] if bone < rests.size() else skeleton.get_bone_global_rest(bone)
+
+## The mesh of [param instance] as sculpted (before any bake): heights read
+## from it are the rest heights the shaders compare with.
+static func sculpt_mesh(instance: MeshInstance3D) -> Mesh:
+	return instance.get_meta("sculpt_mesh", instance.mesh) as Mesh
 
 ## Bakes the visible skinned meshes of [param avatar] that are not baked yet
 ## (hidden wardrobe pieces are baked when they first show up). Returns how
@@ -80,7 +109,7 @@ static func bake_meshes(avatar: Node3D, skeleton: Skeleton3D) -> int:
 		if instance.has_meta("arm_baked") or not _shown(instance, avatar):
 			continue
 		instance.set_meta("arm_baked", k)
-		if k <= 1.0001 or instance.skin == null or not instance.mesh is ArrayMesh:
+		if (k <= 1.0001 and BUILD.amount() <= 0.0) or instance.skin == null or not instance.mesh is ArrayMesh:
 			continue
 		if _bake_instance(instance, skeleton, k):
 			count += 1
@@ -172,6 +201,7 @@ static func _bake_instance(instance: MeshInstance3D, skeleton: Skeleton3D, k: fl
 	for i in skin.get_bind_count():
 		var name := _bind_bone_name(skin, skeleton, i)
 		var kind := classify(name)
+		kind.append(BUILD.region(name))
 		kinds.append(kind)
 		if kind[0] != "":
 			any_arm = true
@@ -180,7 +210,7 @@ static func _bake_instance(instance: MeshInstance3D, skeleton: Skeleton3D, k: fl
 		if bone >= 0 and not found_relation and kind[0] == "":
 			mesh_from_skeleton = (sculpt_rest(skeleton, bone) * skin.get_bind_pose(i)).affine_inverse()
 			found_relation = true
-	if not any_arm:
+	if not any_arm and BUILD.amount() <= 0.0:
 		return false
 	if not found_relation:
 		for i in bind_bones.size():
@@ -203,7 +233,8 @@ static func _bake_instance(instance: MeshInstance3D, skeleton: Skeleton3D, k: fl
 	if not _skin_cache.has(skin_key):
 		_skin_cache[skin_key] = _baked_skin(skin, bind_bones, skeleton)
 	if not _mesh_cache.has(mesh_key):
-		_mesh_cache[mesh_key] = _baked_mesh(mesh, kinds, joints, k)
+		_mesh_cache[mesh_key] = _baked_mesh(mesh, kinds, joints, k, mesh_from_skeleton, String(instance.name).trim_prefix("Item__"))
+	instance.set_meta("sculpt_mesh", mesh)
 	instance.skin = _skin_cache[skin_key]
 	instance.mesh = _mesh_cache[mesh_key]
 	return true
@@ -222,10 +253,15 @@ static func _baked_skin(skin: Skin, bind_bones: Array[int], skeleton: Skeleton3D
 			out.set_bind_pose(i, current.affine_inverse() * original * skin.get_bind_pose(i))
 	return out
 
-static func _displace(vertices: PackedVector3Array, bones: PackedInt32Array, weights: PackedFloat32Array, per: int, kinds: Array, joints: Dictionary, k: float, out: PackedVector3Array) -> void:
+static func _displace(vertices: PackedVector3Array, bones: PackedInt32Array, weights: PackedFloat32Array, per: int, kinds: Array, joints: Dictionary, k: float, out: PackedVector3Array, mesh_from_skeleton: Transform3D, piece := "") -> void:
+	var build := BUILD.amount()
+	var outer_top := piece in OUTER_TOPS
+	var to_skeleton := mesh_from_skeleton.affine_inverse()
 	for v in out.size():
 		var p := vertices[v]
 		var shift := Vector3.ZERO
+		# One shift per region of the build, whatever the number of bones.
+		var regions := {}
 		for slot in per:
 			var w := weights[v * per + slot]
 			if w <= 0.0:
@@ -234,12 +270,20 @@ static func _displace(vertices: PackedVector3Array, bones: PackedInt32Array, wei
 			if bind < 0 or bind >= kinds.size():
 				continue
 			var kind: Array = kinds[bind]
+			if build > 0.0:
+				regions[kind[2]] = float(regions.get(kind[2], 0.0)) + w
 			if kind[0] == "" or not joints.has(kind[1]):
 				continue
 			shift += displacement(kind[0], p, joints[kind[1]], k) * w
+		for where: String in regions:
+			shift += mesh_from_skeleton.basis * BUILD.shift(where, to_skeleton * p, build) * float(regions[where])
+		if outer_top and regions.has("body"):
+			shift += mesh_from_skeleton.basis * Vector3(0.0, BUILD.hem_drop((to_skeleton * p).y) * float(regions["body"]), 0.0)
+		if piece == "top_tank":
+			shift += mesh_from_skeleton.basis * Vector3(0.0, BUILD.strap_drop(to_skeleton * p), 0.0)
 		out[v] = out[v] + shift
 
-static func _baked_mesh(mesh: ArrayMesh, kinds: Array, joints: Dictionary, k: float) -> ArrayMesh:
+static func _baked_mesh(mesh: ArrayMesh, kinds: Array, joints: Dictionary, k: float, mesh_from_skeleton: Transform3D, piece := "") -> ArrayMesh:
 	var out := ArrayMesh.new()
 	out.blend_shape_mode = mesh.blend_shape_mode
 	for b in mesh.get_blend_shape_count():
@@ -254,15 +298,21 @@ static func _baked_mesh(mesh: ArrayMesh, kinds: Array, joints: Dictionary, k: fl
 			var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
 			var per := bones.size() / maxi(vertices.size(), 1)
 			var moved := vertices.duplicate()
-			_displace(vertices, bones, weights, per, kinds, joints, k, moved)
+			_displace(vertices, bones, weights, per, kinds, joints, k, moved, mesh_from_skeleton, piece)
 			arrays[Mesh.ARRAY_VERTEX] = moved
+			if piece == "top_hoodie" and arrays[Mesh.ARRAY_COLOR] != null:
+				var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+				var to_skeleton := mesh_from_skeleton.affine_inverse()
+				for v in colors.size():
+					colors[v].r = minf(colors[v].r, BUILD.rib_limit(to_skeleton * vertices[v]))
+				arrays[Mesh.ARRAY_COLOR] = colors
 			# Blend shapes hold absolute positions: they move the same way.
 			for b in blends.size():
 				var shape: Array = blends[b]
 				var shape_vertices: PackedVector3Array = shape[Mesh.ARRAY_VERTEX]
 				if shape_vertices.size() == vertices.size():
 					var shape_moved := shape_vertices.duplicate()
-					_displace(vertices, bones, weights, per, kinds, joints, k, shape_moved)
+					_displace(vertices, bones, weights, per, kinds, joints, k, shape_moved, mesh_from_skeleton, piece)
 					shape[Mesh.ARRAY_VERTEX] = shape_moved
 		var flags := format & (Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS | Mesh.ARRAY_FLAG_USES_EMPTY_VERTEX_ARRAY)
 		for custom in 4:

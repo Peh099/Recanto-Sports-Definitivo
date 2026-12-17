@@ -43,7 +43,7 @@ const HANDS_TOGETHER := 0.16
 ## is put MARGIN outside when fixed.
 const TOLERANCE := 0.004
 const MARGIN := 0.012
-const MAX_STEPS := 6
+const MAX_STEPS := 8
 const SIDES := [-1.0, 1.0]
 const ARM_PARTS := ["braço", "cotovelo", "antebraço", "punho", "palma"]
 ## Bones of one arm (with the suffix) whose local poses a fix may change.
@@ -374,8 +374,9 @@ static func solve(motion: MOTION, obstacles := [], items := [], anchored := []) 
 		for s in item.sides:
 			_restore(motion, snaps[float(s)])
 		item.node.global_transform = _hand_xf(motion, float(item.sides[0])) * (entry[1] as Transform3D)
-	# 2. Arms out of the body and the obstacles.
-	for side in SIDES:
+	# 2. Arms out of the body and the obstacles; twice, since taking the second
+	# arm out may lay it across the first (a clear arm costs one check).
+	for side in SIDES + SIDES:
 		var group: Array = [side]
 		for entry in riding:
 			if (entry[0].sides as Array).has(side):

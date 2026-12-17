@@ -21,9 +21,15 @@ uniform vec3 brow_color : source_color = vec3(0.04, 0.03, 0.03);
 uniform vec3 lip_color : source_color = vec3(0.18, 0.08, 0.07);
 
 group_uniforms layout;
-// Chibi layout on a head centered at height 0.885: eyes 0.09 below the center, mouth 0.18.
-uniform vec2 eye_center = vec2(0.122, 0.797);
-uniform float mouth_height = 0.706;
+// Athletic layout (rest heights; athlete_build.gd shortens the crown above the
+// eyes, so they end up near the middle of the head).
+uniform vec2 eye_center = vec2(0.099, 0.804);
+uniform float mouth_height = 0.709;
+// Eyes and brows drawn at this size about the eye's center (1 = the old chibi face).
+uniform float feature_scale : hint_range(0.4, 1.2) = 0.70;
+// Soft shade under the tip of the nose: rest height and strength.
+uniform float nose_height = 0.742;
+uniform float nose_shade : hint_range(0.0, 1.0) = 0.5;
 // Features only where the head faces forward: the front of the face is 0.148
 // ahead of the axis; the mask fades in over the last few centimeters.
 uniform float face_front = 0.148;
@@ -44,6 +50,29 @@ uniform float foot_tuck_depth = 0.004;
 // Below this rest height (m) the body is not drawn: a worn foot (the open
 // sandal's, its own surface) replaces the body's foot there. Off when < 0.
 uniform float foot_cut_below = -1.0;
+group_uniforms covered;
+// Skin under clothes sinks into itself, so a sleeve or a trouser leg that bends
+// differently from the body never shows it (avatar_look.gd _cover_skin).
+// Ends of the covered arm (0 shoulder, 1 elbow, 2 wrist; -1 bare), rest height
+// of the covered leg's lower end and of the covered trunk (10/-10 bare).
+uniform float cover_arm = -1.0;
+uniform float cover_leg = 10.0;
+uniform vec2 cover_trunk = vec2(10.0, -10.0);
+uniform float cover_depth = 0.013;
+// The shoulders are covered from this far (m) from the neck's axis out.
+uniform float cover_neck = 10.0;
+group_uniforms yoke;
+// Under tops cut with a wide neck hole the bare shoulders are drawn as the
+// top's own cloth up to a round collar at the base of the neck. 0 = off.
+uniform float yoke_on : hint_range(0.0, 1.0) = 0.0;
+uniform vec3 yoke_color : source_color = vec3(0.5);
+// Collar radius (m) about the neck's axis (forward position) and the rest
+// height of the shoulders at the collar, sloping down outward (the jaw is above).
+uniform float yoke_radius = 0.056;
+uniform float yoke_axis = 0.024;
+uniform float yoke_top = 0.668;
+// Half width of the yoke (m): the sleeves cover what is past it.
+uniform float yoke_width = 0.135;
 group_uniforms hair_cap;
 // With a hair cut on, the scalp above the hairline takes the hair color, so no
 // bare skin shows between strands. 0 = bald.
@@ -166,7 +195,7 @@ vec4 eye(vec2 p, float side_sign) {
 	float white = fill(open_eye);
 	// Expressive iris with live eye_look tracking (eye_look.x is world-horizontal,
 	// mirrored by side_sign so both eyes look the same direction!).
-	float iris_scale = (st == 5) ? 0.56 : 0.84;
+	float iris_scale = (st == 5) ? 0.56 : 0.76;
 	vec2 look_off = vec2(eye_look.x * side_sign * 0.022, eye_look.y * 0.016);
 	if (expression_override == 4) {
 		look_off = vec2(side_sign * 0.018, side_sign * 0.018); // goofy crossed/dizzy pupils
@@ -179,10 +208,10 @@ vec4 eye(vec2 p, float side_sign) {
 	float big = (st == 8 || expression_override == 1) ? 1.45 : 1.05;
 	float shine = fill(length(p - iris_c - vec2(0.016, 0.016) * eye_size) - 0.012 * eye_size * big) * white;
 	float shine2 = fill(length(p - iris_c - vec2(-0.014, -0.016) * eye_size) - 0.0065 * eye_size * big) * white;
-	float lid_line = fill(abs(below_lid) - 0.0085 * eye_size) * fill(abs(p.x) - r.x * 1.08) * step(0.001, lid_drop + abs(shape.w));
+	float lid_line = fill(abs(below_lid) - 0.0095 * eye_size) * fill(outline - 0.0075 * eye_size) * step(0.001, lid_drop + abs(shape.w));
 	float top_line = fill(abs(outline) - 0.0065 * eye_size) * step(-0.01, p.y);
 	// Bold comic rim around lower sclera for crisp cartoon readability from far away.
-	float bottom_rim = fill(abs(outline) - 0.004 * eye_size) * step(p.y, 0.0) * 0.85;
+	float bottom_rim = fill(abs(outline) - 0.0028 * eye_size) * step(p.y, 0.0) * step(below_lid, 0.0) * 0.6;
 	vec3 c = mix(SCLERA, eye_color, iris);
 	c = mix(c, eye_color * 0.22, pupil);
 	c = mix(c, vec3(1.0), max(shine, shine2));
@@ -304,9 +333,43 @@ vec4 mouth(vec2 p) {
 	return vec4(lip_color, fill(d));
 }
 
+// 1 on the skin hidden so deep under a top (shoulders, upper half of the
+// sleeve) that it is not drawn: there the cloth and the body bend too
+// differently for sinking alone, and no opening looks in that far.
+varying float buried;
+
+// x: share (0..1) of the skin point at rest (x, height, depth) that is well inside
+// the clothes; it fades out before every opening. y: the same for "buried".
+vec2 cover(vec3 rest) {
+	const vec3 SHOULDER = vec3(0.115, 0.598, 0.022);
+	const vec3 ELBOW = vec3(0.270, 0.502, 0.024);
+	const vec3 WRIST = vec3(0.361, 0.416, 0.066);
+	vec3 p = vec3(abs(rest.x), rest.yz);
+	vec3 upper = ELBOW - SHOULDER;
+	vec3 lower = WRIST - ELBOW;
+	float u = dot(p - SHOULDER, upper) / dot(upper, upper);
+	float l = dot(p - ELBOW, lower) / dot(lower, lower);
+	float along = length(p - ELBOW - lower * clamp(l, 0.0, 1.0)) < length(p - SHOULDER - upper * clamp(u, 0.0, 1.0))
+		? 1.0 + max(l, 0.0) : min(u, 1.0);
+	float on_arm = smoothstep(0.0, 0.10, u) * (1.0 - smoothstep(0.64, 0.66, p.y))
+		* max(smoothstep(0.15, 0.17, p.x), smoothstep(0.46, 0.50, p.y));
+	float arm = on_arm * (1.0 - smoothstep(cover_arm - 0.28, cover_arm - 0.14, along));
+	float off_arm = 1.0 - smoothstep(0.135, 0.150, p.x);
+	float trunk = off_arm * smoothstep(cover_trunk.x + 0.008, cover_trunk.x + 0.030, p.y)
+		* (1.0 - smoothstep(cover_trunk.y - 0.03, cover_trunk.y, p.y));
+	float from_neck = length(vec2(p.x, p.z - 0.024));
+	float shoulder = smoothstep(cover_neck, cover_neck + 0.012, from_neck) * smoothstep(0.47, 0.50, p.y)
+		* (1.0 - smoothstep(0.674, 0.684, p.y)) * (1.0 - smoothstep(0.12, 0.24, u));
+	float leg = off_arm * smoothstep(cover_leg + 0.012, cover_leg + 0.035, p.y) * (1.0 - smoothstep(0.37, 0.40, p.y));
+	return vec2(max(max(arm, shoulder), max(trunk, leg)), max(shoulder, arm * (1.0 - smoothstep(cover_arm * 0.45, cover_arm * 0.55, along))));
+}
+
 void vertex() {
 	float tuck = 1.0 - smoothstep(foot_tuck_below - 0.01, foot_tuck_below, UV.y);
 	VERTEX -= NORMAL * foot_tuck_depth * tuck * step(0.0, foot_tuck_below);
+	vec2 covered = cover(vec3(UV.x, UV.y, UV2.x));
+	VERTEX -= NORMAL * cover_depth * covered.x;
+	buried = covered.y;
 }
 
 void fragment() {
@@ -314,11 +377,15 @@ void fragment() {
 	if (foot_cut_below >= 0.0 && rest.y < foot_cut_below) {
 		discard;
 	}
+	if (buried > 0.9) {
+		discard;
+	}
 	float side_sign = rest.x >= 0.0 ? 1.0 : -1.0;
 	float on_face = smoothstep(face_front - face_depth, face_front - face_depth * 0.6, UV2.x) * step(face_min_height, rest.y);
 	vec2 local = vec2(abs(rest.x) - eye_center.x, rest.y - eye_center.y);
-	vec4 ey = eye(local, side_sign);
-	float br = brow(local, side_sign);
+	vec2 feature = local / feature_scale;
+	vec4 ey = eye(feature, side_sign);
+	float br = brow(feature, side_sign);
 	vec4 lips = mouth(vec2(rest.x, rest.y - mouth_height));
 	vec3 col = skin_tone * face_shade;
 	// Warm cartoon cheek blush right under the outer edge of each eye.
@@ -327,6 +394,10 @@ void fragment() {
 	float cheek = (1.0 - smoothstep(0.0, 1.0, length(cheek_p / vec2(0.048, 0.026)))) * on_face * blush_strength * blush_boost;
 	vec3 blush_tint = mix(skin_tone * vec3(1.15, 0.68, 0.66), vec3(0.96, 0.44, 0.46), 0.35);
 	col = mix(col, blush_tint, clamp(cheek * 0.55, 0.0, 0.55));
+	vec2 nose_p = vec2(rest.x, rest.y - nose_height);
+	float nose_line = 1.0 - smoothstep(0.0, 0.007, abs(nose_p.y - 6.0 * nose_p.x * nose_p.x));
+	nose_line *= 1.0 - smoothstep(0.012, 0.024, abs(nose_p.x));
+	col = mix(col, skin_tone * vec3(0.62, 0.52, 0.52), nose_line * nose_shade * on_face);
 	col = mix(col, brow_color, br * on_face);
 	col = mix(col, ey.rgb, ey.a * on_face);
 	col = mix(col, lips.rgb, lips.a * on_face);
@@ -335,6 +406,10 @@ void fragment() {
 	float cap = smoothstep(line - 0.006, line + 0.006, rest.y) * hair_cap;
 	col = mix(col, hair_color * 0.8, cap);
 	col = mix(col, lining_color, step(rest.y, lining_below));
+	float from_neck = length(vec2(rest.x, UV2.x - yoke_axis)) - yoke_radius;
+	float yoke = (1.0 - fill(from_neck)) * step(rest.y, yoke_top - 0.4 * max(from_neck, 0.0))
+		* step(0.54, rest.y) * step(abs(rest.x), yoke_width) * yoke_on;
+	col = mix(col, yoke_color * mix(0.80, 1.0, smoothstep(0.007, 0.009, from_neck)), yoke);
 	ALBEDO = col;
 	ROUGHNESS = 0.72;
 	SPECULAR = 0.25;
