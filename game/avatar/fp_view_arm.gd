@@ -513,6 +513,8 @@ func _add_phalanx(parent: Node3D, length: float, r_start: float, r_end: float, i
 	part.material_override = _skin
 	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	part.set_meta("fp_finger_part", true)
+	# The shape a glove finger is made over (billiards hand_wear.gd).
+	part.set_meta("fp_phalanx", [length, r_start, r_end, is_tip])
 	parent.add_child(part)
 
 func _tapered_capsule_mesh(length: float, r_start: float, r_end: float, is_tip: bool) -> ArrayMesh:

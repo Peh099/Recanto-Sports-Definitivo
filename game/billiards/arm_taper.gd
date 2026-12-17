@@ -41,9 +41,39 @@ const WRIST_RADIUS := 0.020
 const CLOTH_ROOM := 0.12
 ## Most a sleeve stands off the rounded arm, as a share of the arm's radius.
 const CLOTH_ROOM_MAX := 1.6
+## Long sleeves narrow, across this share of the forearm, to a cuff this far
+## (m, world) from the bone, just off the sculpted wrist; its folds spread
+## this much farther.
+const CUFF_SHARE := Vector2(0.50, 0.74)
+const CUFF_RADIUS := 0.0385
+const CUFF_FOLD := 0.0035
 const HAND_BONES := ["Hand", "WristBlend", "Fingers1", "Fingers2", "Thumb"]
 const ARM_BONES := ["Forearm", "ForearmTwist", "ElbowBlend", "WristBlend", "Hand", "Fingers1", "Fingers2", "Thumb"]
 const UPPER_BONES := ["UpperArm"]
+const TWIST_BONE := "UpperArmTwist"
+## The avatar's own wrist items, shaped on the mitten hand: not drawn here, the
+## sculpted hands wear theirs (hand_wear.gd).
+const WRIST_ITEMS := ["Item__gloves", "Item__gloves_keeper", "Item__glove_golf", "Item__glove_sinuca",
+	"Item__wristbands", "Item__watch", "Item__watch_round"]
+## The compression sleeve, rebuilt over the tube: from this share of the upper
+## arm to this share of the forearm, this far (m, world) off the skin; its hems
+## (width, rise) and its stripe (distance above the elbow, half width).
+const SLEEVE_ITEM := "Item__sleeve_arm"
+const SLEEVE_FROM := 0.46
+const SLEEVE_TO := 0.94
+const SLEEVE_GAP := 0.0030
+const SLEEVE_ELBOW := 0.0035
+const SLEEVE_HEM := Vector2(0.016, 0.0016)
+const SLEEVE_STRIPE := Vector2(0.030, 0.011)
+const SLEEVE_STEP := 0.004
+const SLEEVE_RADIAL := 40
+## The captain's armband keeps its own shape, drawn in to this far (m, world)
+## off the arm or the shirt's sleeve under it.
+const ARMBAND_ITEM := "Item__armband_captain"
+const ARMBAND_GAP := 0.0025
+## Its thickness, as a share of the shop's (made for a thicker arm).
+const ARMBAND_THIN := 0.45
+const ARMBAND_SECTORS := 36
 static var _cache := {}
 
 ## Rounds every skinned mesh of [param model] whose skin has the arm bones.
@@ -62,14 +92,275 @@ static func apply(model: Node, skeleton: Skeleton3D) -> void:
 			"upper": _profile(body, skeleton, "UpperArm" + suffix, "Forearm" + suffix, _group(body.skin, suffix, UPPER_BONES)),
 			"fore": _profile(body, skeleton, "Forearm" + suffix, "Hand" + suffix, _group(body.skin, suffix, ARM_BONES)),
 		}
+		profiles[suffix]["twist"] = _twist(body, profiles[suffix].upper, suffix)
 	for mesh: MeshInstance3D in meshes:
 		if mesh.skin == null or not mesh.mesh is ArrayMesh:
+			continue
+		if String(mesh.name) in WRIST_ITEMS:
+			mesh.hide()
+			continue
+		if String(mesh.name) == ARMBAND_ITEM:
+			continue
+		if String(mesh.name) == SLEEVE_ITEM:
+			_put_sleeve(mesh, skeleton, profiles[".R"])
 			continue
 		var key := "%d:%d" % [mesh.mesh.get_instance_id(), mesh.skin.get_instance_id()]
 		if not _cache.has(key):
 			_cache[key] = _taper(mesh, profiles, mesh == body)
 		if _cache[key] != null:
 			mesh.mesh = _cache[key]
+	# Last: it goes over the shirt's sleeve, rounded by now.
+	for mesh: MeshInstance3D in meshes:
+		if String(mesh.name) == ARMBAND_ITEM and mesh.visible and mesh.mesh is ArrayMesh:
+			_fit_armband(mesh, meshes, skeleton, profiles[".L"])
+
+## Mean weight the arm's skin gives to the upper arm's twist bone, by share of
+## the upper arm (20ths; past the elbow too, up to 1.5): what is made to lie on
+## the skin follows it with the same share, or the skin comes out through it.
+static func _twist(body: MeshInstance3D, upper: Dictionary, suffix: String) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(31)
+	var group := _group(body.skin, suffix, [TWIST_BONE])
+	if upper.is_empty() or group.is_empty():
+		return out
+	var near := _group(body.skin, suffix, UPPER_BONES + [TWIST_BONE, "Forearm", "ElbowBlend"])
+	var counts := PackedInt32Array()
+	counts.resize(out.size())
+	var arrays := body.mesh.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	for v in vertices.size():
+		if _weight(arrays, v, near) < 0.5:
+			continue
+		var t: float = ((upper.bind as Transform3D) * vertices[v]).dot(upper.axis) / float(upper.length)
+		var bin := int(round(t * 20.0))
+		if bin >= 0 and bin < out.size():
+			out[bin] += _weight(arrays, v, group)
+			counts[bin] += 1
+	for bin in out.size():
+		if counts[bin] > 0:
+			out[bin] /= counts[bin]
+		elif bin > 0:
+			out[bin] = out[bin - 1]
+	return out
+
+static func _twist_at(twist: PackedFloat32Array, t: float) -> float:
+	var x := clampf(t * 20.0, 0.0, twist.size() - 1.001)
+	var i := int(x)
+	return lerpf(twist[i], twist[i + 1], x - i)
+
+## The compression sleeve as a tube over the rounded arm, with its rolled hems
+## and stripe, bending with the same weights as the skin under it.
+static func _put_sleeve(mesh: MeshInstance3D, skeleton: Skeleton3D, profile: Dictionary) -> void:
+	if profile.upper.is_empty() or profile.fore.is_empty():
+		return
+	var upper: Dictionary = profile.upper
+	var fore: Dictionary = profile.fore
+	var own := float(_sample(upper.radii, 0.5))
+	var key := "manguito:%.4f:%.4f:%.4f:%s" % [upper.length, fore.length, own, upper.axis]
+	if not _cache.has(key):
+		var elbow: Vector3 = (upper.bind as Transform3D).affine_inverse() * (upper.axis * upper.length)
+		var unscale := (upper.bind as Transform3D).basis.inverse()
+		var from: float = -(1.0 - SLEEVE_FROM) * upper.length
+		var to: float = SLEEVE_TO * fore.length
+		var rows := []
+		var count := ceili((to - from) / SLEEVE_STEP)
+		for i in count + 1:
+			rows.append([lerpf(from, to, float(i) / float(count)), 1.0])
+		# The edges turn inward to the skin: no open rim shows.
+		rows.push_front([from, 0.0])
+		rows.append([to, 0.0])
+		var verts := PackedVector3Array()
+		var colors := PackedColorArray()
+		var bones := PackedInt32Array()
+		var weights := PackedFloat32Array()
+		for row in rows:
+			var at: float = row[0]
+			var along: Vector3 = upper.axis if at < 0.0 else fore.axis
+			# The rings turn evenly from one part to the other across the elbow.
+			var turn := smoothstep(-ELBOW_BEND, ELBOW_BEND, at / fore.length)
+			var normal := (upper.axis as Vector3).slerp(fore.axis, turn).normalized()
+			var side := normal.cross(Vector3.FORWARD).normalized()
+			var other := normal.cross(side)
+			var radius: float = upper_radius(own, 1.0 + at / upper.length) if at < 0.0 else tube_radius(minf(at / fore.length, MID_SHARE))
+			var edge := minf(at - from, to - at)
+			var hem := clampf(edge / SLEEVE_HEM.x, 0.0, 1.0)
+			# A little more room in the crook of the bent elbow.
+			radius += SLEEVE_ELBOW * (1.0 - smoothstep(0.0, ELBOW_BEND, absf(at) / float(fore.length))) * float(row[1])
+			radius += (SLEEVE_GAP + SLEEVE_HEM.y * sin(hem * PI)) * float(row[1])
+			var band := clampf((SLEEVE_STRIPE.y - absf(at + SLEEVE_STRIPE.x)) / SLEEVE_STEP + 0.5, 0.0, 1.0)
+			var trim := clampf((SLEEVE_HEM.x - edge) / SLEEVE_STEP + 0.5, 0.0, 1.0)
+			var twist := _twist_at(profile.twist, 1.0 + at / float(upper.length))
+			for s in SLEEVE_RADIAL:
+				var angle := TAU * float(s) / float(SLEEVE_RADIAL)
+				var point := along * at + (side * cos(angle) + other * sin(angle)) * radius
+				verts.append(elbow + unscale * point)
+				colors.append(Color(trim, band, 1.0))
+				var share := smoothstep(-ELBOW_BEND, ELBOW_BEND, point.dot(fore.axis) / float(fore.length))
+				bones.append_array([0, 1, 2, 0])
+				weights.append_array([(1.0 - twist) * (1.0 - share), (1.0 - twist) * share, twist, 0.0])
+		var indices := PackedInt32Array()
+		for r in rows.size() - 1:
+			for s in SLEEVE_RADIAL:
+				var a := r * SLEEVE_RADIAL + s
+				var b := r * SLEEVE_RADIAL + (s + 1) % SLEEVE_RADIAL
+				indices.append_array([a, b, a + SLEEVE_RADIAL, b, b + SLEEVE_RADIAL, a + SLEEVE_RADIAL])
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		arrays[Mesh.ARRAY_NORMAL] = _outward_normals(verts, indices)
+		arrays[Mesh.ARRAY_COLOR] = colors
+		arrays[Mesh.ARRAY_BONES] = bones
+		arrays[Mesh.ARRAY_WEIGHTS] = weights
+		arrays[Mesh.ARRAY_INDEX] = indices
+		var made := ArrayMesh.new()
+		made.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		_cache[key] = made
+	var material := mesh.get_active_material(0)
+	var skin := Skin.new()
+	for bone in ["UpperArm.R", "Forearm.R", TWIST_BONE + ".R"]:
+		skin.add_named_bind(bone, skeleton.get_bone_global_rest(skeleton.find_bone(bone)).affine_inverse())
+	mesh.mesh = _cache[key]
+	mesh.skin = skin
+	mesh.set_surface_override_material(0, material)
+
+static func _outward_normals(verts: PackedVector3Array, indices: PackedInt32Array) -> PackedVector3Array:
+	var normals := PackedVector3Array()
+	normals.resize(verts.size())
+	for i in range(0, indices.size(), 3):
+		var a := verts[indices[i]]
+		var face := (verts[indices[i + 2]] - a).cross(verts[indices[i + 1]] - a) * 1000.0
+		for k in 3:
+			normals[indices[i + k]] += face
+	for v in normals.size():
+		normals[v] = normals[v].normalized()
+	return normals
+
+## Draws the armband in around the arm, its thickness, rims and the C kept:
+## each vertex keeps its height over the band's inner face.
+static func _fit_armband(mesh: MeshInstance3D, meshes: Array, skeleton: Skeleton3D, profile: Dictionary) -> void:
+	var upper: Dictionary = profile.upper
+	if upper.is_empty():
+		return
+	var arrays := mesh.mesh.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var bind: Transform3D = upper.bind
+	var axis: Vector3 = upper.axis
+	var side := axis.cross(Vector3.FORWARD).normalized()
+	var other := axis.cross(side)
+	var local := PackedVector3Array()
+	var low := Vector3.INF
+	var high := -Vector3.INF
+	for v in vertices:
+		var p := bind * v
+		var q := Vector3(p.dot(side), p.dot(axis), p.dot(other))
+		local.append(q)
+		low = low.min(q)
+		high = high.max(q)
+	var middle := (low + high) * 0.5
+	var inner := PackedFloat32Array()
+	inner.resize(ARMBAND_SECTORS)
+	inner.fill(INF)
+	for q in local:
+		# (Not by its rims, which roll in toward the arm.)
+		if absf(q.y - middle.y) > (high.y - low.y) * 0.25:
+			continue
+		var flat := Vector2(q.x - middle.x, q.z - middle.z)
+		var sector := posmod(int(round(flat.angle() / TAU * ARMBAND_SECTORS)), ARMBAND_SECTORS)
+		inner[sector] = minf(inner[sector], flat.length())
+	# What it goes around: the arm, or the widest the shirt's sleeve is there.
+	var around := 0.0
+	var own := float(_sample(upper.radii, 0.5))
+	for i in 5:
+		around = maxf(around, upper_radius(own, lerpf(low.y, high.y, i / 4.0) / float(upper.length)))
+	for cloth: MeshInstance3D in meshes:
+		if cloth == mesh or not cloth.visible or cloth.skin == null or not String(cloth.name).begins_with("Item__top_"):
+			continue
+		around = maxf(around, _widest(cloth, bind, axis, _group(cloth.skin, ".L", UPPER_BONES), low.y, high.y))
+	around += ARMBAND_GAP
+	for v in vertices.size():
+		var q := local[v]
+		var flat := Vector2(q.x - middle.x, q.z - middle.z)
+		var x := fposmod(flat.angle() / TAU * ARMBAND_SECTORS, ARMBAND_SECTORS)
+		var i := int(x) % ARMBAND_SECTORS
+		var face := lerpf(inner[i], inner[(i + 1) % ARMBAND_SECTORS], x - floorf(x))
+		var moved := flat.normalized() * (around + maxf(0.0, flat.length() - face) * ARMBAND_THIN)
+		vertices[v] = bind.affine_inverse() * (side * moved.x + axis * q.y + other * moved.y)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_TANGENT] = null
+	# The band is stiff: all of it follows the arm as the skin at its middle.
+	var twist := _twist_at(profile.twist, middle.y / float(upper.length))
+	var bones := PackedInt32Array()
+	var weights := PackedFloat32Array()
+	for v in vertices.size():
+		bones.append_array([0, 1, 0, 0])
+		weights.append_array([1.0 - twist, twist, 0.0, 0.0])
+	arrays[Mesh.ARRAY_BONES] = bones
+	arrays[Mesh.ARRAY_WEIGHTS] = weights
+	var fitted := ArrayMesh.new()
+	fitted.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var material := mesh.get_active_material(0)
+	var skin := Skin.new()
+	for bone in ["UpperArm.L", TWIST_BONE + ".L"]:
+		skin.add_named_bind(bone, skeleton.get_bone_global_rest(skeleton.find_bone(bone)).affine_inverse())
+	mesh.skin = skin
+	mesh.mesh = fitted
+	mesh.set_surface_override_material(0, material)
+
+## The farthest [param cloth] drawn on bones [param group] stands from the
+## line [param axis], between [param from] and [param to] along it (m, world).
+static func _widest(cloth: MeshInstance3D, bind: Transform3D, axis: Vector3, group: Array, from: float, to: float) -> float:
+	var widest := 0.0
+	for surface in cloth.mesh.get_surface_count():
+		var arrays := cloth.mesh.surface_get_arrays(surface)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		for v in vertices.size():
+			var p := bind * vertices[v]
+			var at := p.dot(axis)
+			if at >= from and at <= to and _weight(arrays, v, group) >= 0.5:
+				widest = maxf(widest, (p - axis * at).length())
+	return widest
+
+## How far (m, world) the clothes drawn on the [param suffix] forearm stand
+## from its bone, by centimeter up from the wrist (0 where it is bare).
+static func cloth_radii(model: Node, skeleton: Skeleton3D, suffix: String) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(10)
+	var scale := skeleton.global_basis.get_scale()
+	var elbow := skeleton.get_bone_global_rest(skeleton.find_bone("Forearm" + suffix)).origin * scale
+	var wrist := skeleton.get_bone_global_rest(skeleton.find_bone("Hand" + suffix)).origin * scale
+	var up_arm := wrist.direction_to(elbow)
+	for cloth: MeshInstance3D in model.find_children("Item__*", "MeshInstance3D", true, false):
+		if not cloth.visible or cloth.skin == null or not cloth.mesh is ArrayMesh or String(cloth.name) in WRIST_ITEMS:
+			continue
+		var group := _group(cloth.skin, suffix, ["Forearm"])
+		if group.is_empty():
+			continue
+		for surface in cloth.mesh.get_surface_count():
+			var arrays := cloth.mesh.surface_get_arrays(surface)
+			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			for v in vertices.size():
+				var p := vertices[v] * scale - wrist
+				var at := p.dot(up_arm)
+				var bin := int(at / 0.01)
+				# (At the wrist itself lie the corners of the old hand, cut out.)
+				if at < 0.001 or bin >= out.size() or _weight(arrays, v, group) < 0.5:
+					continue
+				out[bin] = maxf(out[bin], (p - up_arm * at).length())
+	return out
+
+## The worn shop watch [param part] for hand_wear.gd: its mesh and the frame of
+## the forearm it is made on (from the elbow, along it, and out of the back of
+## the hand). Empty when it is not a watch.
+static func watch_source(model: Node, skeleton: Skeleton3D, part: String) -> Dictionary:
+	if not part in ["watch", "watch_round"]:
+		return {}
+	var mesh := model.find_child("Item__" + part, true, false) as MeshInstance3D
+	if mesh == null or not mesh.mesh is ArrayMesh:
+		return {}
+	var from := skeleton.get_bone_global_rest(skeleton.find_bone("Forearm.L")).origin
+	var axis := from.direction_to(skeleton.get_bone_global_rest(skeleton.find_bone("Hand.L")).origin)
+	return {"mesh": mesh.get_meta("wardrobe_base_mesh", mesh.mesh), "from": from, "axis": axis,
+		"up": (Vector3.UP - axis * axis.y).normalized()}
 
 ## A limb segment's frame, from bone [param from] to bone [param to] (mesh
 ## space scaled as in the world, [param from] at the origin), and its skin's
@@ -202,6 +493,11 @@ static func _taper(mesh: MeshInstance3D, profiles: Dictionary, skin_surface: boo
 						# sleeve away (a hoodie's, by 17 units).
 						var room := clampf(length_now / maxf(natural, round_radius), 1.0 + CLOTH_ROOM, CLOTH_ROOM_MAX)
 						wanted = lerpf(length_now, round_radius * room, s)
+						if not in_upper:
+							# A long sleeve closes evenly on the sculpted wrist, instead of
+							# sinking into it with the skin's hidden end.
+							var close := CUFF_RADIUS + CUFF_FOLD * inverse_lerp(1.0 + CLOTH_ROOM, CLOTH_ROOM_MAX, room)
+							wanted = lerpf(wanted, close, smoothstep(CUFF_SHARE.x, CUFF_SHARE.y, t))
 					var direction := radial / length_now if length_now > 0.000001 else Vector3.ZERO
 					# Round about the bones' line (the upper arm easing into it). Past
 					# the wrist the forearm ends; the elbow's tip keeps its place.

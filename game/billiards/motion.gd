@@ -361,7 +361,7 @@ func build(parent: Node3D, look: Dictionary, index: int) -> void:
 	HAND.apply(model)
 	ARM_TAPER.apply(model, animator.experimental_skeleton)
 	hands = HANDS.new()
-	hands.build(root, look, skin_tint, model)
+	hands.build(root, look, skin_tint, model, animator.experimental_skeleton)
 	figure = model
 	figure_rest = model.position
 	figure_rest_yaw = model.rotation.y

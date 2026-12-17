@@ -11,6 +11,8 @@ extends RefCounted
 ## of avatar side s is -s.
 const FP_VIEW_ARM := preload("res://game/avatar/fp_view_arm.gd")
 const AVATAR_LOOK := preload("res://game/avatar/avatar_look.gd")
+const HAND_WEAR := preload("res://game/billiards/hand_wear.gd")
+const ARM_TAPER := preload("res://game/billiards/arm_taper.gd")
 ## Hand size against the real-size FP_VIEW_ARM model: matches the avatar's
 ## forearm at the wrist (ATHLETE_SCALE 1.32 cartoon proportions).
 const SCALE := 0.92
@@ -62,13 +64,15 @@ static func fp_side(side: float) -> float:
 ## Builds both hands under [param parent] (they follow its visibility; their
 ## transform is global).
 ## [param model] is the avatar: the hands take its own skin material
-## (skin_material_of), [param tint] only when it has none.
-func build(parent: Node3D, look: Dictionary, tint: Color, model: Node = null) -> void:
+## (skin_material_of), [param tint] only when it has none. With its [param
+## skeleton] (after arm_taper.gd) the wrist items clear its sleeves.
+func build(parent: Node3D, look: Dictionary, tint: Color, model: Node = null, skeleton: Skeleton3D = null) -> void:
 	skin.roughness = 0.76
 	skin.albedo_color = tint
 	var drawn := skin_material_of(model) if model != null else null
 	var material: Material = drawn if drawn != null else skin
 	var wrist := _glove(look)
+	var watch := ARM_TAPER.watch_source(model, skeleton, String(wrist.part)) if skeleton != null else {}
 	for side in [-1.0, 1.0]:
 		var rig := Node3D.new()
 		rig.name = "Mao3P" + (".R" if side > 0.0 else ".L")
@@ -79,7 +83,13 @@ func build(parent: Node3D, look: Dictionary, tint: Color, model: Node = null) ->
 		var arm := FP_VIEW_ARM.new()
 		arm.narrow_forearm = true
 		rig.add_child(arm)
-		arm.setup(fp_side(side), WRIST_OFFSET, material, node, String(wrist.part), wrist.colors)
+		arm.setup(fp_side(side), WRIST_OFFSET, material, node)
+		var sleeve := PackedFloat32Array()
+		if skeleton != null and not String(wrist.part).is_empty():
+			sleeve = ARM_TAPER.cloth_radii(model, skeleton, ".R" if side > 0.0 else ".L")
+			for i in sleeve.size():
+				sleeve[i] /= SCALE
+		HAND_WEAR.dress(arm, String(wrist.part), wrist.colors, fp_side(side), STUB, sleeve, watch)
 		for mesh: MeshInstance3D in rig.find_children("*", "MeshInstance3D", true, false):
 			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		_rigs[side] = rig
@@ -89,8 +99,9 @@ func build(parent: Node3D, look: Dictionary, tint: Color, model: Node = null) ->
 	_grip_center = (_arms[-1.0] as FP_VIEW_ARM).grip_center()
 	_grip_center.x = 0.0
 
-## The wrist item (glove, watch, wristband) is drawn on these hands: the
-## avatar's own one is cut away with its hand or sinks into the tapered wrist.
+## The wrist item (glove, watch, wristband) is drawn on these hands
+## (hand_wear.gd): the avatar's own one, made for its mitten hand, is hidden
+## by arm_taper.gd.
 static func _glove(look: Dictionary) -> Dictionary:
 	if look.is_empty():
 		return {"part": "", "colors": []}
