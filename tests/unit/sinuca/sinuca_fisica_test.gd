@@ -220,3 +220,16 @@ func test_inclinacao_do_taco_reduz_velocidade_horizontal_e_gera_curva_masse() ->
 	# Curva lateral: o vetor velocidade gira para a direita (+y) com efeito direito e esquerda (-y) com efeito esquerdo.
 	assert_float(v1_dir.y - v0_dir.y).is_greater(0.05)
 	assert_float(v1_esq.y - v0_esq.y).is_less(-0.05)
+
+func test_table_height_keeps_the_skirt_and_the_cue_tilt() -> void:
+	# The skirt follows the cloth's height, and a shot over the rail tilts the
+	# cue by the same angle wherever the table stands (it is measured from it).
+	var motion_cls := preload("res://game/billiards/motion.gd")
+	var table_cls := preload("res://game/billiards/table.gd")
+	assert_float(table_cls.H - motion_cls.APRON_BOTTOM).is_equal_approx(0.241, 0.0005)
+	var white := Vector3(0.0, table_cls.H + P.R, P.HALF.y - 0.12)
+	var way := Vector3(0.0, 0.0, -1.0)
+	var here: Vector3 = motion_cls.view_cue_aim(white, way, motion_cls.view_table_shapes(Transform3D.IDENTITY))
+	var lift := Vector3.UP * 0.3
+	var raised: Vector3 = motion_cls.view_cue_aim(white + lift, way, motion_cls.view_table_shapes(Transform3D(Basis(), lift)))
+	assert_vector(raised).is_equal_approx(here, Vector3.ONE * 0.0005)

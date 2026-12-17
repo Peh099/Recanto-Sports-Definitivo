@@ -453,7 +453,7 @@ static func build(parent: Node3D, physics: RefCounted) -> void:
 	load("res://game/billiards/bar_room.gd").build(parent)
 	for z in [-0.75,0.75]:
 		var light := OmniLight3D.new()
-		light.position = Vector3(0,2.35,z)
+		light.position = Vector3(0,T.H+1.57,z)
 		light.light_color = Color("#fff6e6")
 		light.light_energy = 1.05
 		light.omni_range = 5.5

@@ -898,7 +898,7 @@ static func cue_retraction(stroke: float, resting: float) -> float:
 ## The table's apron (its wooden skirt) hangs to this height (m): below it the
 ## table is open between its corner legs, so shins and knees may go under it
 ## (as at a real table); the hips and thighs above it stay outside.
-const APRON_BOTTOM := 0.539
+const APRON_BOTTOM := TABLE.H - 0.241
 ## The corner legs: centres (table units, mirrored) and half width (m).
 const TABLE_LEG_AT := Vector2(0.804, 1.478)
 const TABLE_LEG_HALF := 0.066
@@ -1209,7 +1209,8 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 		if _grip_way != Vector3.ZERO and dt > 0.0:
 			grip_way = _grip_way.slerp(grip_way, 1.0 - exp(-14.0 * dt)).normalized()
 		_grip_way = grip_way
-		var bridge_elbow_dir := (-right * 0.90 + Vector3.UP * lerpf(0.28, 0.52, elev_blend) + back * 0.16).normalized()
+		# Out and a little forward: pointing back, it sank into the chest.
+		var bridge_elbow_dir := (-right * 0.90 + Vector3.UP * lerpf(0.28, 0.52, elev_blend) - back * 0.20).normalized()
 		var carry_free_pole_dir: Vector3 = ((carry_data.free_pole as Vector3) - shoulder_l).normalized()
 		var bridge_way := carry_free_pole_dir.slerp(bridge_elbow_dir, stance_weight)
 		bridge_way = _outer_pole(bridge_way, bridge - shoulder_l, -right)
@@ -1571,4 +1572,7 @@ func _reach(side: float, anchor: Vector3, pole: Vector3, basis: Basis, local: Ve
 			_smooth_free_target = target
 			_smooth_free_pole = pole_dir
 	_hand_basis[side] = basis
+	# Upright, the free hand only hangs or holds the chalk: no extra reach.
+	animator.reach_keep = clampf(stance, 0.0, 1.0) if side == FREE_HAND else 1.0
 	animator.reach_experimental_arm(side, target, pole_dir, basis.y, basis.z)
+	animator.reach_keep = 1.0

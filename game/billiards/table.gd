@@ -1,7 +1,11 @@
 extends RefCounted
 const P := preload("res://game/billiards/physics.gd")
 const PROPS := preload("res://game/ui/recanto/sports_props.gd")
-const H := 0.78
+## Height of the cloth over the floor (m), for the athletic build's long arms:
+## lower, they bend the arms so much that the cue rest comes out on near shots.
+## Only looks and poses depend on it: the balls roll in 2D on the cloth
+## (physics.gd), and the aim cameras are measured from it.
+const H := 0.88
 const COLORS := [Color("#f6f1df"),Color("#c82228"),Color("#e6b818"),Color("#177a42"),Color("#6d3822"),Color("#165eb3"),Color("#e37396"),Color("#12151c")]
 ## Authentic Aramith tournament phenolic resin palette (0 cue, 1..7 solids, 8 black; 9..15 stripes reuse 1..7).
 const POOL_COLORS := [Color("#f6f1df"),Color("#eebc12"),Color("#1652b5"),Color("#cc2424"),Color("#5c2694"),Color("#e86214"),Color("#127542"),Color("#721e28"),Color("#111317")]

@@ -1068,8 +1068,8 @@ func _update_view(dt: float, white: Vector3, direction: Vector3, rail_distance :
 				aim_focus = aim_focus.lerp(_world(physics.balls[0].p), 0.35 * smoothstep(0.3, 1.1, stroke_time))
 			var settle := 1.0 if state in ["stroke", "rolling"] else smoothstep(0.15, 0.92, shooter.stance)
 			var walk_bob: float = shooter.animator.gait_bounce if shooter.animator != null else 0.0
-			var eye_pos: Vector3 = shooter.root.global_position + Vector3.UP * (1.46 + walk_bob * 0.5) + shooter.root.global_basis.z * 0.10
-			var eye_focus: Vector3 = white.lerp(shooter.root.global_position + shooter.root.global_basis.z * 1.4 + Vector3.UP * 0.88, 0.25)
+			var eye_pos: Vector3 = shooter.root.global_position + Vector3.UP * (TABLE.H + 0.68 + walk_bob * 0.5) + shooter.root.global_basis.z * 0.10
+			var eye_focus: Vector3 = white.lerp(shooter.root.global_position + shooter.root.global_basis.z * 1.4 + Vector3.UP * (TABLE.H + 0.10), 0.25)
 			target = eye_pos.lerp(aim_target, settle)
 			focus = eye_focus.lerp(aim_focus, settle)
 		elif state == "rolling" and stroke_time >= 0.45:
@@ -1088,7 +1088,7 @@ func _update_view(dt: float, white: Vector3, direction: Vector3, rail_distance :
 			target.y = clampf(target.y, 0.35, ROOM.CEILING_H - 0.25)
 		else:
 			var player: Vector3 = actors[rules.turn].root.position
-			target = player - direction * 1.65 + Vector3.UP * 1.92 + direction.cross(Vector3.UP) * (1.75 * MOTION.CUE_SIDE)
+			target = player - direction * 1.65 + Vector3.UP * (TABLE.H + 1.14) + direction.cross(Vector3.UP) * (1.75 * MOTION.CUE_SIDE)
 			focus = (player + Vector3.UP * TABLE.H).lerp(white,0.28)
 	else:
 		camera.projection = Camera3D.PROJECTION_ORTHOGONAL
