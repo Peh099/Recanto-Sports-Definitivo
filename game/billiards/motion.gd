@@ -14,8 +14,26 @@ const ARM_TAPER := preload("res://game/billiards/arm_taper.gd")
 ## floor to the cloth (outer edge of the frame) and the four rails on top.
 const FRAME_OUT := 0.18
 const RAIL_TOP := 0.056
-const WALK_TUNING := {"passada_cadencia": [[0.0, 1.55], [0.75, 2.65]],
-	"passada_contato": [[0.0, 0.65], [0.75, 0.58]], "passada_meia_largura": 0.076}
+## A calm walk round the table and through the bar (gait.gd keys). The
+## cadence keeps rising up to the free walk's 1.8 m/s so a step stays about
+## a leg long (it used to stop at 0.75 m/s: 0.68 m strides, feet over-
+## reaching); ~60% of the cycle on each foot (a walk's double support); low
+## foot lift (a walk, not a march) and only a whisper of bounce.
+const WALK_TUNING := {"passada_cadencia": [[0.0, 1.6], [0.75, 2.5], [1.35, 3.1], [1.8, 3.5]],
+	"passada_contato": [[0.0, 0.62], [0.75, 0.50], [1.35, 0.40], [1.8, 0.34]],
+	"passada_altura_pe": [[0.0, 0.03], [0.75, 0.045], [1.8, 0.06]],
+	"passada_calcanhar": [[0.0, 0.0]],
+	"passada_quique": [[0.0, 0.004], [1.8, 0.008]],
+	"passada_meia_largura": 0.076}
+## The walk's hips and trunk (athlete_motion stride style, softer than the
+## basketball run): the pelvis turns with the swinging leg and drops over
+## the supporting one, the hips shift onto it, the shoulders counter-rotate.
+const WALK_PELVIS_SWING := 0.16
+const WALK_PELVIS_ROLL := 0.075
+const WALK_HIP_SHIFT := 0.034
+const WALK_TRUNK_TWIST := 1.25
+const WALK_TRUNK_ROLL := 0.045
+const WALK_TRUNK_BOB := 0.02
 const CORNERS := [Vector3(-1.025,0,1.75),Vector3(1.025,0,1.75),Vector3(1.025,0,-1.75),Vector3(-1.025,0,-1.75)]
 const PERIMETER := 11.1
 const WAITING_LANE := 0.65
@@ -1014,8 +1032,22 @@ func update(dt: float, goal: float, facing: Vector3, active: bool, white: Vector
 	animator.alive = 0.12 * (1.0 - stance_weight)
 	var sk := animator.experimental_skeleton
 	_update_walk(sk, raw_vel, dt)
+	# Walking, the stride's cycle drives the hips and trunk too (not only the
+	# feet): faded in with the walk, out in the stance and sitting down.
+	var stroll := walk_weight * (1.0 - stance_weight) * (1.0 - smoothstep(0.0, SEAT_WALK, seat_weight))
+	var striding := sk != null and stroll > 0.02
+	animator.pelvis_swing = WALK_PELVIS_SWING * stroll
+	animator.pelvis_roll = WALK_PELVIS_ROLL * stroll
+	animator.hip_shift = WALK_HIP_SHIFT * stroll
+	animator.trunk_twist_scale = WALK_TRUNK_TWIST * stroll
+	animator.trunk_roll = WALK_TRUNK_ROLL * stroll
+	animator.trunk_bob = WALK_TRUNK_BOB * stroll
+	animator.walk_blend = 1.0
+	var local_vel := root.global_basis.inverse() * raw_vel
+	var stride_way := Vector2(local_vel.x, local_vel.z).normalized() if raw_vel.length() > 0.05 else Vector2(0.0, 1.0)
 	# The idle clip holds its frame in the stance (it would bob the hips).
-	animator.animate("idle",dt,1.0 - stance_weight,true,-1.0,true)
+	animator.animate("idle",dt,1.0 - stance_weight,true,-1.0,true,
+		Vector2(walk_gait.phase, 0.0) if striding else Vector2(-1.0, 0.0), striding, stride_way)
 	_update_seat(sk)
 	var table := view_table_shapes(root.get_parent().global_transform)
 	var strike := view_cue_aim(white, direction, table, 2.5, ball_solids) if stance_weight > 0.0 else direction
