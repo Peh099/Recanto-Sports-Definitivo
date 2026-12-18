@@ -31,6 +31,7 @@ static func juice(button: BaseButton, grow := 1.05) -> void:
 	if button.has_meta("juiced"):
 		return
 	button.set_meta("juiced", true)
+	grow = minf(grow, 1.018)
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	var center := func(): button.pivot_offset = button.size * 0.5
 	button.resized.connect(center)
@@ -38,7 +39,7 @@ static func juice(button: BaseButton, grow := 1.05) -> void:
 	var to := func(target: float, time: float):
 		if not button.is_inside_tree():
 			return
-		var tween := button.create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		var tween := button.create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		tween.tween_property(button, "scale", Vector2.ONE * target, time)
 	var enter := func():
 		if button.disabled:
@@ -55,7 +56,7 @@ static func juice(button: BaseButton, grow := 1.05) -> void:
 	button.focus_exited.connect(func():
 		if not button.is_hovered():
 			to.call(1.0, 0.14))
-	button.button_down.connect(func(): to.call(0.95, 0.06))
+	button.button_down.connect(func(): to.call(0.98, 0.06))
 	button.button_up.connect(func(): to.call(grow if button.is_hovered() or button.has_focus() else 1.0, 0.18))
 	button.pressed.connect(func(): play(button, SFX_PRESS, -8.0))
 
@@ -65,8 +66,8 @@ static func sport_button(button: Button, accent: Color, pixels: int, solid := tr
 	var ink := VISUAL.ACTION_INK if solid else VISUAL.CREAM
 	for state in ["normal", "hover", "pressed", "focus", "hover_pressed", "disabled"]:
 		var style := StyleBoxFlat.new()
-		style.skew = Vector2(-0.08, 0)
-		style.set_corner_radius_all(10)
+		style.skew = Vector2(-0.025, 0)
+		style.set_corner_radius_all(8)
 		style.content_margin_left = 24
 		style.content_margin_right = 24
 		style.content_margin_top = 6
@@ -79,16 +80,16 @@ static func sport_button(button: Button, accent: Color, pixels: int, solid := tr
 				if not solid:
 					style.border_width_left = 3
 				else:
-					style.shadow_color = Color(accent, 0.25)
-					style.shadow_size = 14
+					style.shadow_color = Color(Color.BLACK, 0.25)
+					style.shadow_size = 5
 			"hover", "hover_pressed":
 				style.bg_color = fill.lightened(0.12) if solid else Color(VISUAL.HOVER_BG, 0.92)
 				style.set_border_width_all(1)
 				style.border_color = VISUAL.CREAM if solid else accent
 				if not solid:
 					style.border_width_left = 3
-				style.shadow_color = Color(accent, 0.42)
-				style.shadow_size = 18
+				style.shadow_color = Color(Color.BLACK, 0.30)
+				style.shadow_size = 6
 			"pressed":
 				style.bg_color = fill.darkened(0.12) if solid else VISUAL.PRESSED_BG
 				style.set_border_width_all(1)
@@ -97,8 +98,7 @@ static func sport_button(button: Button, accent: Color, pixels: int, solid := tr
 				style.bg_color = Color.TRANSPARENT
 				style.set_border_width_all(2)
 				style.border_color = VISUAL.FOCUS
-				style.shadow_color = Color(VISUAL.FOCUS, 0.35)
-				style.shadow_size = 8
+				style.shadow_size = 0
 				style.draw_center = false
 		button.add_theme_stylebox_override(state, style)
 	button.add_theme_font_override("font", VISUAL.DISPLAY)
@@ -177,10 +177,11 @@ static func calm() -> bool:
 ## A tilt (degrees) for [param button] on hover/focus, on top of juice()'s
 ## pop: big cards lean a little toward the player.
 static func tilt(button: BaseButton, degrees := 1.6) -> void:
+	degrees = minf(degrees, 0.5)
 	var lean := func(on: bool):
 		if not button.is_inside_tree() or calm():
 			return
-		var tween := button.create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		var tween := button.create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		tween.tween_property(button, "rotation_degrees", -degrees if on else 0.0, 0.2)
 	button.mouse_entered.connect(func(): lean.call(true))
 	button.focus_entered.connect(func(): lean.call(true))
@@ -195,6 +196,7 @@ static func tilt(button: BaseButton, degrees := 1.6) -> void:
 ## beat) and zooms in while [param button] is hovered or focused.
 ## [param art] must not be laid out by a container while it moves.
 static func living_art(button: BaseButton, art: Control, hover_zoom := 1.1) -> void:
+	hover_zoom = minf(hover_zoom, 1.035)
 	var center := func(): art.pivot_offset = art.size * 0.5
 	art.resized.connect(center)
 	center.call()
@@ -206,7 +208,7 @@ static func living_art(button: BaseButton, art: Control, hover_zoom := 1.1) -> v
 		if old is Tween:
 			(old as Tween).kill()
 		var tween := art.create_tween().set_loops().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-		tween.tween_property(art, "scale", Vector2.ONE * 1.035, beat)
+		tween.tween_property(art, "scale", Vector2.ONE * 1.01, beat)
 		tween.tween_property(art, "scale", Vector2.ONE, beat)
 		art.set_meta("idle_tween", tween)
 	var zoom := func(on: bool):

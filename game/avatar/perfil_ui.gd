@@ -107,11 +107,11 @@ func update_card(data: Dictionary) -> void:
 func _build_card() -> void:
 	for child in _card.get_children():
 		child.queue_free()
-	var style := VISUAL.surface(Color("#1e2440"), 16, 10, VISUAL.LAVENDER.darkened(0.3))
-	style.set_border_width_all(2)
-	style.border_width_bottom = 4
-	style.shadow_color = Color(VISUAL.LAVENDER, 0.16)
-	style.shadow_size = 8
+	var style := VISUAL.surface(VISUAL.PANEL, 10, 12, VISUAL.LINE)
+	style.border_width_left = 3
+	style.border_color = VISUAL.LAVENDER.darkened(0.25)
+	style.shadow_color = Color(Color.BLACK, 0.25)
+	style.shadow_size = 5
 	_card.add_theme_stylebox_override("panel", style)
 	var snap := PROGRESS.snapshot()
 	var row := HBoxContainer.new()

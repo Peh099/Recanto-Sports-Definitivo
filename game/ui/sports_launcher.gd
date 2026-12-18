@@ -809,15 +809,12 @@ func _reset_quit() -> void:
 		_quit_btn.text = "SAIR"
 		FX.sport_button(_quit_btn, VISUAL.MUTED, 27, false)
 
-## Slow glow pulse that keeps the main call to action alive.
+## Keep the primary action visually steady.
 func _pulse(button: Button) -> void:
 	_stop_pulse()
 	if button == null or not is_instance_valid(button):
 		return
-	var glow := button.create_tween().set_loops()
-	glow.tween_property(button, "self_modulate", Color(1.12, 1.08, 0.95), 0.7).set_trans(Tween.TRANS_SINE)
-	glow.tween_property(button, "self_modulate", Color.WHITE, 0.7).set_trans(Tween.TRANS_SINE)
-	_play_pulse = glow
+	button.self_modulate = Color.WHITE
 
 func _stop_pulse() -> void:
 	if _play_pulse != null and _play_pulse.is_valid():

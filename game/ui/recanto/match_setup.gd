@@ -107,8 +107,8 @@ func _ready() -> void:
 	_mode = VISUAL.label("PARTIDA LOCAL", 13, Color(VISUAL.CREAM, 0.7), VISUAL.NUMBERS)
 	kicker.add_child(_mode)
 	_title = VISUAL.label("NOVA PARTIDA", 50, VISUAL.CREAM, VISUAL.DISPLAY)
-	_title.add_theme_color_override("font_shadow_color", Color(Color.BLACK, 0.65))
-	_title.add_theme_constant_override("shadow_offset_y", 3)
+	_title.add_theme_color_override("font_shadow_color", Color(Color.BLACK, 0.38))
+	_title.add_theme_constant_override("shadow_offset_y", 1)
 	head.add_child(_title)
 	_accent_bar = ColorRect.new()
 	_accent_bar.custom_minimum_size = Vector2(64, 4)
@@ -321,12 +321,13 @@ static func _style_cta(control: Button, accent: Color) -> void:
 	normal.content_margin_right = 18
 	normal.content_margin_top = 8
 	normal.content_margin_bottom = 8
-	normal.shadow_color = Color(accent, 0.30)
-	normal.shadow_size = 12
-	normal.shadow_offset = Vector2(0, 3)
+	normal.shadow_color = Color(Color.BLACK, 0.25)
+	normal.shadow_size = 4
+	normal.shadow_offset = Vector2(0, 2)
 	var hover := normal.duplicate() as StyleBoxFlat
 	hover.bg_color = accent.lightened(0.10)
-	hover.shadow_size = 16
+	hover.shadow_color = Color(Color.BLACK, 0.32)
+	hover.shadow_size = 5
 	var pressed := normal.duplicate() as StyleBoxFlat
 	pressed.bg_color = accent.darkened(0.12)
 	var disabled := normal.duplicate() as StyleBoxFlat
@@ -994,16 +995,16 @@ static func seat_card(shown: String, role: String, look: Dictionary, accent: Col
 	base.corner_radius_top_right = 4
 	base.set_content_margin_all(4)
 	if ready_highlight:
-		base.shadow_color = Color(VISUAL.MINT, 0.25)
-		base.shadow_size = 8
+		# "Pronto" reads from the mint top bar and ring, not from a glow.
+		base.border_width_top = 4
 	if interactive:
 		card.focus_mode = Control.FOCUS_ALL
 		card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		var hover := base.duplicate() as StyleBoxFlat
 		hover.bg_color = Color(VISUAL.HOVER_BG, 0.90)
 		hover.border_color = top_tint.lightened(0.18)
-		hover.shadow_color = Color(top_tint, 0.22)
-		hover.shadow_size = 10
+		hover.shadow_color = Color(Color.BLACK, 0.30)
+		hover.shadow_size = 5
 		var pressed := base.duplicate() as StyleBoxFlat
 		pressed.bg_color = Color(VISUAL.PRESSED_BG, 0.95)
 		pressed.border_color = top_tint

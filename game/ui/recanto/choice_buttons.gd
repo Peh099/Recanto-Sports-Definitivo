@@ -80,33 +80,35 @@ class Options extends HBoxContainer:
 		normal.content_margin_right = 10
 		normal.content_margin_top = 4
 		normal.content_margin_bottom = 4
+		# Quiet treatment: the active segment is a lifted dark tile marked by an
+		# accent underline and accent text, with no colored glow.
 		if active:
-			normal.bg_color = accent
-			normal.shadow_color = Color(accent, 0.28)
-			normal.shadow_size = 8
-			normal.shadow_offset = Vector2(0, 2)
+			normal.bg_color = VISUAL.NIGHT.lightened(0.10)
+			normal.border_color = accent
+			normal.border_width_bottom = 3
 		else:
 			normal.bg_color = Color(1.0, 1.0, 1.0, 0.0)
 		var hover := normal.duplicate() as StyleBoxFlat
-		hover.bg_color = accent.lightened(0.10) if active else Color(1.0, 1.0, 1.0, 0.09)
+		hover.bg_color = VISUAL.HOVER_BG if active else Color(1.0, 1.0, 1.0, 0.07)
 		var pressed := normal.duplicate() as StyleBoxFlat
-		pressed.bg_color = accent.darkened(0.12) if active else Color(1.0, 1.0, 1.0, 0.14)
+		pressed.bg_color = VISUAL.PRESSED_BG if active else Color(1.0, 1.0, 1.0, 0.11)
 		var disabled_sb := normal.duplicate() as StyleBoxFlat
-		disabled_sb.bg_color = Color(accent, 0.35) if active else Color(1.0, 1.0, 1.0, 0.0)
+		disabled_sb.bg_color = Color(VISUAL.NIGHT.lightened(0.10), 0.5) if active else Color(1.0, 1.0, 1.0, 0.0)
+		disabled_sb.border_color = Color(accent, 0.4)
 		button.add_theme_stylebox_override("normal", normal)
 		button.add_theme_stylebox_override("hover", hover)
 		button.add_theme_stylebox_override("pressed", pressed)
 		button.add_theme_stylebox_override("hover_pressed", pressed)
 		button.add_theme_stylebox_override("disabled", disabled_sb)
 		button.add_theme_stylebox_override("focus", VISUAL.focus())
-		var ink := VISUAL.NIGHT if active else Color(VISUAL.CREAM, 0.78)
-		var hover_ink := VISUAL.NIGHT if active else VISUAL.CREAM
+		var ink := accent.lightened(0.15) if active else Color(VISUAL.CREAM, 0.78)
+		var hover_ink := accent.lightened(0.25) if active else VISUAL.CREAM
 		button.add_theme_color_override("font_color", ink)
 		button.add_theme_color_override("font_hover_color", hover_ink)
 		button.add_theme_color_override("font_pressed_color", hover_ink)
 		button.add_theme_color_override("font_focus_color", hover_ink)
 		button.add_theme_color_override("font_disabled_color", Color(VISUAL.MUTED, 0.55))
-		button.add_theme_font_override("font", VISUAL.DISPLAY if active else VISUAL.BODY_BOLD)
+		button.add_theme_font_override("font", VISUAL.BODY_BOLD)
 		button.add_theme_font_size_override("font_size", font_pixels)
 		button.remove_theme_color_override("font_shadow_color")
 

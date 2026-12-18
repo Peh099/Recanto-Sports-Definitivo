@@ -313,7 +313,7 @@ func _label(parent: Control, text: String, size: int, tint: Color) -> Label:
 	var label := VISUAL.label(text, size, tint, VISUAL.DISPLAY)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.add_theme_color_override("font_outline_color", VISUAL.NIGHT)
-	label.add_theme_constant_override("outline_size", 7)
+	label.add_theme_constant_override("outline_size", 4)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(label)
 	return label

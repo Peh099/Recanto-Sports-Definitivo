@@ -41,9 +41,9 @@ static func surface(color: Color, radius: int, padding: int, border := LINE) -> 
 
 static func glass(radius := 16, padding := 20, border := GLASS_EDGE, alpha := 0.80) -> StyleBoxFlat:
 	var style := surface(Color(PANEL, alpha), radius, padding, border)
-	style.shadow_color = Color(Color.BLACK, 0.42)
-	style.shadow_size = 14
-	style.shadow_offset = Vector2(0, 6)
+	style.shadow_color = Color(Color.BLACK, 0.32)
+	style.shadow_size = 8
+	style.shadow_offset = Vector2(0, 3)
 	return style
 
 static func build() -> Theme:
@@ -82,8 +82,7 @@ static func build() -> Theme:
 static func focus() -> StyleBoxFlat:
 	var style := surface(Color.TRANSPARENT, 10, 0, FOCUS)
 	style.set_border_width_all(2)
-	style.shadow_color = Color(FOCUS, 0.35)
-	style.shadow_size = 6
+	style.shadow_size = 0
 	return style
 
 static func button(control: Button, kind := "secondary", accent := Color(-1, 0, 0), style_font := true) -> void:
@@ -96,14 +95,14 @@ static func button(control: Button, kind := "secondary", accent := Color(-1, 0, 
 	var border := Color(tint.lightened(0.18), 0.7) if primary else (Color(tint, 0.45) if explicit_accent else GLASS_EDGE)
 	control.custom_minimum_size.y = maxf(control.custom_minimum_size.y, 48.0)
 	var raised := surface(normal, 10, 12, border)
-	raised.shadow_color = Color(tint, 0.24) if primary else Color(Color.BLACK, 0.28)
-	raised.shadow_size = 10 if primary else 6
-	raised.shadow_offset = Vector2(0, 3)
+	raised.shadow_color = Color(Color.BLACK, 0.25)
+	raised.shadow_size = 4
+	raised.shadow_offset = Vector2(0, 2)
 	var hover := raised.duplicate() as StyleBoxFlat
 	hover.bg_color = tint.lightened(0.12) if primary else Color(HOVER_BG, 0.92)
 	hover.border_color = tint.lightened(0.25) if primary else tint
-	hover.shadow_color = Color(tint, 0.36)
-	hover.shadow_size = 14
+	hover.shadow_color = Color(Color.BLACK, 0.32)
+	hover.shadow_size = 5
 	var pressed := surface(tint.darkened(0.14) if primary else PRESSED_BG, 10, 12, tint)
 	control.add_theme_stylebox_override("normal", raised)
 	control.add_theme_stylebox_override("hover", hover)
@@ -126,10 +125,10 @@ static func label(value: String, pixels: int, color := CREAM, face: Font = BODY)
 	result.add_theme_font_size_override("font_size", sized)
 	result.add_theme_color_override("font_color", color)
 	if face == DISPLAY and sized >= 18 and color != NIGHT and color != ACTION_INK:
-		result.add_theme_color_override("font_shadow_color", Color(NIGHT, 0.55))
+		result.add_theme_color_override("font_shadow_color", Color(NIGHT, 0.38))
 		result.add_theme_constant_override("shadow_offset_x", 0)
-		result.add_theme_constant_override("shadow_offset_y", 2)
-		result.add_theme_constant_override("shadow_outline_size", 2 if sized >= 32 else 0)
+		result.add_theme_constant_override("shadow_offset_y", 1)
+		result.add_theme_constant_override("shadow_outline_size", 0)
 	return result
 static func meter(bar: ProgressBar, tint: Color, height: int) -> StyleBoxFlat:
 	bar.show_percentage = false

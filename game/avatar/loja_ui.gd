@@ -590,11 +590,11 @@ func _icon_box(id: String, size: int, with_stars := false) -> PanelContainer:
 	var box := PanelContainer.new()
 	box.mouse_filter = MOUSE_FILTER_IGNORE
 	if not _icon_box_style_cache.has(index):
-		var style := VISUAL.surface(CARD_BG.lerp(color, 0.16), 12, 4)
+		var style := VISUAL.surface(CARD_BG.lerp(color, 0.09), 8, 4)
 		style.set_border_width_all(0)
 		_icon_box_style_cache[index] = style
 	box.add_theme_stylebox_override("panel", _icon_box_style_cache[index])
-	box.add_child(_glow(color, 0.35 + 0.15 * index))
+	box.add_child(_glow(color, 0.12 + 0.06 * index))
 	var picture := TextureRect.new()
 	picture.mouse_filter = MOUSE_FILTER_IGNORE
 	picture.custom_minimum_size = Vector2(size, size)
@@ -708,26 +708,25 @@ static func _card_styles(index: int) -> Dictionary:
 	if not _card_style_cache.has(index):
 		var color := tier_color(index)
 		var bg := CARD_BG.lerp(color, 0.07)
-		var base := VISUAL.surface(bg, 16, 0, color.darkened(0.2))
-		base.set_border_width_all(2)
-		base.border_width_top = 5
-		base.border_width_bottom = 4
+		var base := VISUAL.surface(bg, 10, 0, color.darkened(0.35))
+		base.set_border_width_all(1)
+		base.border_width_top = 3
 		base.shadow_color = Color(Color.BLACK, 0.3)
 		base.shadow_size = 4
 		base.shadow_offset = Vector2(0, 3)
 		var hover := base.duplicate() as StyleBoxFlat
 		hover.bg_color = bg.lightened(0.08)
 		hover.border_color = color.lightened(0.15)
-		hover.shadow_color = Color(color, 0.45)
-		hover.shadow_size = 12
+		hover.shadow_color = Color(Color.BLACK, 0.3)
+		hover.shadow_size = 5
 		hover.shadow_offset = Vector2.ZERO
 		var picked := base.duplicate() as StyleBoxFlat
 		picked.bg_color = bg.lightened(0.1)
 		picked.border_color = VISUAL.YELLOW
-		picked.set_border_width_all(3)
-		picked.border_width_top = 5
-		picked.shadow_color = Color(VISUAL.YELLOW, 0.4)
-		picked.shadow_size = 14
+		picked.set_border_width_all(2)
+		picked.border_width_top = 3
+		picked.shadow_color = Color(Color.BLACK, 0.3)
+		picked.shadow_size = 5
 		picked.shadow_offset = Vector2.ZERO
 		_card_style_cache[index] = {"base": base, "hover": hover, "picked": picked}
 	if _focus_style_cache == null:
