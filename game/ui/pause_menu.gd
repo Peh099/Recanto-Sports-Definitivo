@@ -934,9 +934,17 @@ func _restyle_sports_pause() -> void:
 	var box: VBoxContainer = $PausePanel/PauseBox
 	box.add_theme_constant_override("separation", 10)
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	# Top row: the sport tag, and "Sair do jogo" tucked in the corner (moved
+	# out of the list below, so it is not taken for "Voltar ao menu").
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 8)
+	box.add_child(top)
+	box.move_child(top, 0)
 	var tag := SPORTS_VISUAL.label("RECANTO SPORTS  /  " + sport_label, 13, sport_color, SPORTS_VISUAL.NUMBERS)
-	box.add_child(tag)
-	box.move_child(tag, 0)
+	tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tag.clip_text = true
+	top.add_child(tag)
 	var title: Label = $PausePanel/PauseBox/PauseTitle
 	title.text = "PARTIDA PAUSADA"
 	title.add_theme_font_override("font", SPORTS_VISUAL.DISPLAY)
@@ -947,7 +955,7 @@ func _restyle_sports_pause() -> void:
 	var labels := {
 		"ResumeBtn": "Continuar partida", "SettingsBtn": "Configurações", "TeamsBtn": "Equipes",
 		"ControllersBtn": "Controles conectados", "HowToBtn": "Como jogar",
-		"MenuBtn": "Voltar ao menu", "ExitBtn": "Sair do jogo",
+		"MenuBtn": "Voltar ao menu",
 	}
 	for key in labels:
 		var button: Button = box.get_node(key)
@@ -955,6 +963,28 @@ func _restyle_sports_pause() -> void:
 		button.icon = null
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		SPORTS_VISUAL.button(button, "primary" if key == "ResumeBtn" else "secondary")
+	var exit: Button = box.get_node("ExitBtn")
+	exit.reparent(top, false)
+	exit.text = "Sair do jogo"
+	exit.icon = null
+	exit.tooltip_text = "Fecha o Recanto Sports."
+	SPORTS_VISUAL.button(exit, "secondary", SPORTS_VISUAL.CORAL)
+	exit.custom_minimum_size = Vector2(0, 30)
+	exit.size_flags_horizontal = Control.SIZE_SHRINK_END
+	exit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	exit.add_theme_font_size_override("font_size", 13)
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		exit.add_theme_color_override(state, SPORTS_VISUAL.CORAL.lightened(0.15))
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		var style := exit.get_theme_stylebox(state).duplicate() as StyleBoxFlat
+		if style != null:
+			style.content_margin_top = 4
+			style.content_margin_bottom = 4
+			style.content_margin_left = 10
+			style.content_margin_right = 10
+			if state == "normal":
+				style.bg_color = Color(SPORTS_VISUAL.CORAL, 0.12)
+			exit.add_theme_stylebox_override(state, style)
 	_sports_submenus()
 
 func _sports_submenus() -> void:

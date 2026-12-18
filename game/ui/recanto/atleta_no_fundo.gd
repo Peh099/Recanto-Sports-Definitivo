@@ -289,8 +289,23 @@ func _build_prop(kind: String) -> Node3D:
 		"taco_golfe":
 			return _stick(0.76, 0.012, Color("#c9ccd3"), Color("#3b4170"))
 		"taco_sinuca":
-			return _stick(1.45, 0.016, Color("#c49a6c"), Color("#f2f2ee"))
+			return _pool_cue()
 	return null
+
+## The pool cue as in the game (billiards/motion.gd, same parts and colors),
+## standing on its butt: rubber bumper on the floor, dark wrapped butt, maple
+## shaft tapering up to the ivory ferrule and the blue-chalked tip. Its
+## origin is the floor point, +Y up to the tip (1.45 m).
+func _pool_cue() -> Node3D:
+	const TABLE := preload("res://game/billiards/table.gd")
+	const LENGTH := 1.45
+	var cue := Node3D.new()
+	TABLE.rod(cue, Vector3.ZERO, Vector3(0, 0.012, 0), 0.0150, Color("#141418"), 0.0150)
+	TABLE.rod(cue, Vector3(0, 0.012, 0), Vector3(0, 0.38, 0), 0.0145, Color("#262633"), 0.0124)
+	TABLE.rod(cue, Vector3(0, 0.38, 0), Vector3(0, LENGTH - 0.025, 0), 0.0124, Color("#bb8954"), 0.0055)
+	TABLE.rod(cue, Vector3(0, LENGTH - 0.025, 0), Vector3(0, LENGTH - 0.006, 0), 0.0055, Color("#eee1c4"), 0.0054)
+	TABLE.rod(cue, Vector3(0, LENGTH - 0.006, 0), Vector3(0, LENGTH, 0), 0.0054, Color("#468eb5"), 0.0050)
+	return cue
 
 func _process(delta: float) -> void:
 	if _actor == null or _motion == null or render_target_update_mode == SubViewport.UPDATE_DISABLED:
